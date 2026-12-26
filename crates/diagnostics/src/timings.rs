@@ -351,4 +351,23 @@ mod tests {
 
         assert!(report.contains("\n   kind=card\n"), "{report}");
     }
+
+    #[test]
+    fn the_summary_counts_successes_and_failures_apart() {
+        fn timed(outcome: std::io::Result<()>) -> std::io::Result<()> {
+            adamantine_core::timed_result!(tracing::Level::INFO, "save", ; { outcome })
+        }
+        let report = report_of(|| {
+            timed(Ok(())).unwrap();
+            timed(Ok(())).unwrap();
+            timed(Err(std::io::Error::other("disk full"))).unwrap_err();
+        });
+
+        let row = report
+            .lines()
+            .find(|line| line.starts_with("save "))
+            .unwrap();
+        let counts: Vec<_> = row.split_whitespace().skip(1).take(3).collect();
+        assert_eq!(counts, ["3", "2", "1"], "count, ok and error of {row:?}");
+    }
 }
