@@ -8,7 +8,7 @@ use std::path::Path;
 
 use adamantine_config::ConfigError;
 use adamantine_core::text::copy_name;
-use adamantine_core::worldinfo::{WorldBook, serialize_worldbook_json};
+use adamantine_core::worldinfo::WorldBook;
 use adamantine_storage::db::Database;
 use adamantine_storage::{DbError, ObjectKind};
 use thiserror::Error;
@@ -180,7 +180,7 @@ pub fn save(db: &Database, id: Option<Uuid>, book: &WorldBook) -> Result<Uuid, D
 /// suggest. Errors with [`DbError::NotFound`] when there is none.
 pub fn export(db: &Database, id: Uuid) -> Result<ExportFile, ExportError> {
     let book = db.get_worldbook(id)?;
-    let json = serialize_worldbook_json(&book)?;
+    let json = serde_json::to_string_pretty(&book)?;
     Ok(ExportFile::new(book.name, json, FALLBACK_EXPORT_STEM))
 }
 

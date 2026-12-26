@@ -33,7 +33,7 @@ use adamantine_core::persona::PersonaFile;
 use adamantine_core::preset::{ContextPreset, InstructPreset, PresetKind, ReasoningPreset};
 use adamantine_core::system_prompt::SystemPromptFile;
 use adamantine_core::text::{folded_name, format_size};
-use adamantine_core::worldinfo::{ParseWorldBookError, ParsedWorldBook};
+use adamantine_core::worldinfo::ParsedWorldBook;
 use adamantine_storage::db::Database;
 use adamantine_storage::{DbError, ObjectKind};
 use serde_json::{Map, Value};
@@ -612,11 +612,11 @@ pub enum ImportError {
         source: image::ImageError,
     },
 
-    #[error("failed to read World book {path}")]
+    #[error("failed to read World book {path}: failed to parse World book JSON")]
     WorldBook {
         path: PathBuf,
         #[source]
-        source: ParseWorldBookError,
+        source: adamantine_core::redact::JsonError,
     },
 
     #[error("{path}: the file's JSON is not an object")]
