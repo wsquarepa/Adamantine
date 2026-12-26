@@ -10,7 +10,6 @@ use std::path::{Path, PathBuf};
 
 use adamantine_app::preset_store::{
     self, NameTaken, Origin, PresetDeleteError, PresetEntry, PresetRestoreError, PresetSaveError,
-    SettingsDefault,
 };
 use adamantine_core::config::Config;
 use adamantine_core::preset::{
@@ -332,7 +331,7 @@ fn duplicating_stores_a_copy_at_once_under_the_first_free_copy_name() {
     preset_store::save(&data.db, raw, &full_preset("Raw (copy)")).unwrap();
 }
 
-fn delete(data: &mut DataDir, id: Uuid) -> Result<SettingsDefault, PresetDeleteError> {
+fn delete(data: &mut DataDir, id: Uuid) -> Result<(), PresetDeleteError> {
     let path = data.config_path();
     preset_store::delete::<InstructPreset>(&mut data.db, &path, id)
 }
@@ -427,7 +426,7 @@ fn thinking(name: &str, prefix: &str, suffix: &str) -> ReasoningPreset {
 }
 
 #[track_caller]
-fn kept_error<T: std::fmt::Debug>(result: Result<T, PresetDeleteError>) -> (PresetKind, String) {
+fn kept_error(result: Result<(), PresetDeleteError>) -> (PresetKind, String) {
     match result {
         Err(PresetDeleteError::Database(DbError::KeptPreset { kind, name })) => (kind, name),
         other => panic!("expected a kept preset, got {other:?}"),
@@ -452,14 +451,9 @@ fn the_context_default_cannot_be_deleted_and_deleting_the_chosen_one_restores_it
         (PresetKind::Context, "Default".to_owned())
     );
     let other = preset_store::create(&data.db, &story("Other", "")).unwrap();
-    assert_eq!(
-        preset_store::delete::<ContextPreset>(&mut data.db, &path, other).unwrap(),
-        SettingsDefault::Unchanged
-    );
-    assert_eq!(
-        preset_store::delete::<ContextPreset>(&mut data.db, &path, mine).unwrap(),
-        SettingsDefault::Replaced
-    );
+    preset_store::delete::<ContextPreset>(&mut data.db, &path, other).unwrap();
+    assert_eq!(data.config().template_preset, Some(mine.to_string()));
+    preset_store::delete::<ContextPreset>(&mut data.db, &path, mine).unwrap();
 
     assert_eq!(
         data.config().template_preset,
