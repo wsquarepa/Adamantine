@@ -9,6 +9,7 @@ use adamantine_app::settings::SettingChange;
 use adamantine_core::config::{Config, ServerTemplateMatch};
 use adamantine_core::preset::PresetKind;
 use adamantine_core::text::error_chain;
+use adamantine_storage::db::Database;
 use gpui::{Context, Entity, Task, Window};
 use uuid::Uuid;
 
@@ -320,7 +321,7 @@ impl AppView {
         };
         self.read(
             Read::DismissedTemplates,
-            server_template::dismissed_count,
+            Database::count_dismissed_templates,
             move |_, counted, _, cx| match counted {
                 Ok(count) => {
                     modal
@@ -342,7 +343,7 @@ impl AppView {
     pub(super) fn forget_dismissed_templates(&mut self, cx: &mut Context<Self>) {
         self.write(
             TemplateWrite::Forget,
-            |db| server_template::forget_dismissals(db),
+            |db| db.clear_dismissed_templates(),
             |view, outcome, window, cx| match outcome {
                 Ok(_) => {
                     if let Some(modal) = view.settings_modal() {

@@ -36,6 +36,7 @@ impl Database {
         })
     }
 
+    /// Returns how many there were.
     pub fn clear_dismissed_templates(&self) -> Result<u64> {
         timed_result!(tracing::Level::INFO, "db.dismissed_template.clear_all", ; {
             let affected = self

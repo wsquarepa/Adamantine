@@ -199,7 +199,7 @@ async fn a_dismissed_template_is_not_offered_again_until_dismissals_are_forgotte
 
     server_template::dismiss(&db, &suggestion).unwrap();
 
-    assert_eq!(server_template::dismissed_count(&db).unwrap(), 1);
+    assert_eq!(db.count_dismissed_templates().unwrap(), 1);
     assert_eq!(
         decision_for(&db, &config, CHATML_TEMPLATE).await,
         TemplateDecision::Quiet
@@ -221,9 +221,9 @@ async fn a_dismissed_template_is_not_offered_again_until_dismissals_are_forgotte
         TemplateDecision::Ask(_)
     ));
 
-    assert_eq!(server_template::forget_dismissals(&db).unwrap(), 1);
+    assert_eq!(db.clear_dismissed_templates().unwrap(), 1);
 
-    assert_eq!(server_template::dismissed_count(&db).unwrap(), 0);
+    assert_eq!(db.count_dismissed_templates().unwrap(), 0);
     assert_eq!(
         decision_for(&db, &config, CHATML_TEMPLATE).await,
         TemplateDecision::Ask(suggestion)

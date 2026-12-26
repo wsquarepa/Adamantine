@@ -12,7 +12,6 @@ use adamantine_app::export_file::{ExportFile, write_export};
 use adamantine_app::import::import_without_overwrite;
 use adamantine_app::preset_store::{self, DeletedRestore, GlobalPreset, Origin};
 use adamantine_app::sampling_presets::{self, SamplingDocument};
-use adamantine_app::server_template;
 use adamantine_app::settings::{self, Environment, SettingChange};
 use adamantine_core::preset::{ContextPreset, InstructPreset, PresetKind, ReasoningPreset};
 use adamantine_core::sampling::{
@@ -45,7 +44,7 @@ pub(crate) fn is_read_only(command: &PresetCommand) -> bool {
 pub(crate) async fn dispatch(command: &PresetCommand, db: &mut Database) -> anyhow::Result<()> {
     match command {
         PresetCommand::ForgetDismissals => {
-            let forgotten = server_template::forget_dismissals(db)?;
+            let forgotten = db.clear_dismissed_templates()?;
             let noun = if forgotten == 1 {
                 "suggestion"
             } else {

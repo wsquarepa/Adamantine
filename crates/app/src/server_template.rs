@@ -142,13 +142,3 @@ fn similarity_percent(score: f64) -> u8 {
 pub fn dismiss(db: &Database, suggestion: &TemplateSuggestion) -> Result<()> {
     db.record_template_dismissal(&suggestion.template_hash)
 }
-
-/// Forgets every dismissed template. Returns how many there were.
-pub fn forget_dismissals(db: &Database) -> Result<u64> {
-    db.clear_dismissed_templates()
-}
-
-/// How many templates are dismissed.
-pub fn dismissed_count(db: &Database) -> Result<u64> {
-    db.count_dismissed_templates()
-}
