@@ -74,9 +74,9 @@ fn show_frame(term: &Term, frame: &str) -> Result<usize> {
     Ok(frame.lines().count())
 }
 
-/// Lets the user move from row `start` through `count` rows. `frame` gives the lines to show for the
-/// selected row, which are cleared in the end. Returns the row one of the keys `choosing` was
-/// pressed at, or `None` on Esc / Ctrl+C / `q`, and when there are no rows.
+/// Lets the user move from row `start` through `count` rows, of which there must be one. `frame`
+/// gives the lines to show for the selected row, which are cleared in the end. Returns the row one of
+/// the keys `choosing` was pressed at, or `None` on Esc / Ctrl+C / `q`.
 fn pick(
     count: usize,
     start: usize,
@@ -84,9 +84,6 @@ fn pick(
     choosing: &[Key],
     frame: impl Fn(usize) -> String,
 ) -> Result<Option<usize>> {
-    if count == 0 {
-        return Ok(None);
-    }
     with_hidden_cursor(|term| {
         let mut selected = start;
         loop {
@@ -194,7 +191,8 @@ fn arrow_window_start(sel: usize, n: usize) -> usize {
 /// Selector that always shows up to 9 rows with the cursor centered when
 /// possible. Up/Down clamp at the ends instead of wrapping, and only Enter chooses.
 ///
-/// Returns `Ok(None)` on Esc / Ctrl+C / `q`. `default` is clamped into range.
+/// Returns `Ok(None)` on Esc / Ctrl+C / `q`. `default` is clamped into range, and `items` must not be
+/// empty.
 pub fn arrow_select(prompt: &str, items: &[String], default: usize) -> Result<Option<usize>> {
     let n = items.len();
     let prompt_q = style("?".to_string()).for_stderr().yellow();
@@ -202,7 +200,7 @@ pub fn arrow_select(prompt: &str, items: &[String], default: usize) -> Result<Op
     let cursor = style(">".to_string()).for_stderr().cyan().bold();
     let active_item = Style::new().for_stderr().cyan();
 
-    let start = default.min(n.saturating_sub(1));
+    let start = default.min(n - 1);
     let outcome = pick(n, start, Ends::Stop, &[Key::Enter], |sel_idx| {
         let window_start = arrow_window_start(sel_idx, n);
         let visible = ARROW_VISIBLE.min(n);
