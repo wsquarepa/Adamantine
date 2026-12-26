@@ -3,7 +3,8 @@
 //! and scoring with normalized Levenshtein distance.
 
 use crate::text::error_chain;
-use minijinja::{Environment, UndefinedBehavior, Value};
+use minijinja::value::Serde;
+use minijinja::{Environment, UndefinedBehavior};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use unicode_normalization::UnicodeNormalization;
@@ -73,7 +74,7 @@ struct CanonicalMessage {
     content: &'static str,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 struct CanonicalContext {
     messages: Vec<CanonicalMessage>,
     bos_token: &'static str,
@@ -110,17 +111,15 @@ pub enum RenderTemplateError {
 
     #[error("server chat_template source exceeds {max_bytes} bytes (got {got})")]
     SourceTooLarge { max_bytes: usize, got: usize },
-
-    #[error("rendered chat_template output exceeds {max_bytes} bytes")]
-    OutputTooLarge { max_bytes: usize },
 }
 
-const RENDER_FUEL: u64 = 1_000_000;
-
-// minijinja's fuel cap counts VM instructions, not allocated bytes. String-repeat
-// (`{{ 'A' * N }}`) is a single Mul instruction regardless of N, so fuel alone does not
-// bound output size. MAX_RENDER_BYTES catches that specific vector.
-const MAX_RENDER_BYTES: usize = 1024 * 1024;
+// minijinja takes one fuel for an instruction and one for about 64 bytes of data, and refuses a
+// repeated string (`{{ 'A' * N }}`) before it builds what the fuel cannot pay for. This allows
+// about 1 MiB of text; the template fixtures of the tests take under 50 fuel.
+//
+// Not bounded is the text of a list that holds one long string many times: minijinja 3.1 charges
+// for it only once it is built. Closing that needs a release that charges while it writes.
+const RENDER_FUEL: u64 = 1024 * 1024 / 64;
 
 // Reject oversized untrusted template source before parse/render. Real chat templates
 // are a few KB; 256 KiB leaves headroom for verbose multi-modal templates.
@@ -130,10 +129,7 @@ const MAX_TEMPLATE_SOURCE_BYTES: usize = 256 * 1024;
 /// Uses `UndefinedBehavior::Lenient` so missing variables (`tools`, `documents`, etc.)
 /// render as empty rather than raising.
 ///
-/// Fuel cap of `RENDER_FUEL` instructions blocks crafted templates that expand
-/// unboundedly (e.g. `{{ 'A' * 50000000 }}`). Real templates consume under 5 000
-/// instructions; 1 000 000 is a 200x safety margin.
-///
+/// A template whose work and data need more than `RENDER_FUEL` is refused.
 /// Source size is rejected before parse when it exceeds `MAX_TEMPLATE_SOURCE_BYTES`.
 fn render_jinja(template: &str, ctx: &CanonicalContext) -> Result<String, RenderTemplateError> {
     if template.len() > MAX_TEMPLATE_SOURCE_BYTES {
@@ -148,19 +144,7 @@ fn render_jinja(template: &str, ctx: &CanonicalContext) -> Result<String, Render
     let tmpl = env
         .template_from_str(template)
         .map_err(RenderTemplateError::Parse)?;
-    let value = Value::from_serialize(serde_json::json!({
-        "messages": ctx.messages,
-        "bos_token": ctx.bos_token,
-        "eos_token": ctx.eos_token,
-        "add_generation_prompt": ctx.add_generation_prompt,
-    }));
-    let rendered = tmpl.render(value).map_err(RenderTemplateError::Render)?;
-    if rendered.len() > MAX_RENDER_BYTES {
-        return Err(RenderTemplateError::OutputTooLarge {
-            max_bytes: MAX_RENDER_BYTES,
-        });
-    }
-    Ok(rendered)
+    tmpl.render(Serde(ctx)).map_err(RenderTemplateError::Render)
 }
 
 /// Render a preset over the scoring conversation (single user turn, no system).
@@ -305,6 +289,8 @@ pub fn template_hash(server_template: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use minijinja::ErrorKind;
+
     use super::*;
     use crate::preset::{builtin_instruct_presets, find_by_name};
 
@@ -556,17 +542,18 @@ mod tests {
     }
 
     #[test]
-    fn render_jinja_rejects_output_exceeding_size_cap() {
-        // `'A' * N` is a single Mul instruction, so the fuel cap does not bound it;
-        // the MAX_RENDER_BYTES output-size cap is what rejects this template.
-        let result = render_jinja(
-            "{{ 'A' * 50000000 }}",
-            &CanonicalContext::single_user_turn(),
-        );
-        assert!(
-            result.is_err(),
-            "render must be rejected when output exceeds MAX_RENDER_BYTES"
-        );
+    fn a_huge_repeat_is_refused_before_it_is_built() {
+        for template in ["{{ 'A' * 50000000 }}", "{{ 'AB' * 18446744073709551615 }}"] {
+            let refused = render_jinja(template, &CanonicalContext::single_user_turn());
+            assert!(
+                matches!(
+                    &refused,
+                    Err(RenderTemplateError::Render(error)) if error.kind() == ErrorKind::OutOfFuel
+                ),
+                "{template}: {:?}",
+                refused.map(|rendered| rendered.len())
+            );
+        }
     }
 
     #[test]
