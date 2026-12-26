@@ -142,8 +142,8 @@ impl AppView {
     ///
     /// The store can wait for the user without a limit, as a locked keyring does. So it is asked
     /// beside the queue of writes, which would hold up every chat, and without the writer lock.
-    /// Keys it takes once they are out of use, since the passkey changed or the window closed
-    /// meanwhile, are removed from it again.
+    /// Keys it takes once they are out of use, since the passkey changed, the device was forgotten or
+    /// the window closed meanwhile, are removed from it again.
     pub(super) fn remember_this_device(
         &mut self,
         store: Arc<dyn CredentialStore>,
@@ -158,12 +158,15 @@ impl AppView {
             return;
         };
         let path = open.directory.path().to_path_buf();
-        let directory = Arc::downgrade(&open.directory);
+        let remembering = Arc::new(());
+        let wanted = Arc::downgrade(&remembering);
+        self.remembering = Some(remembering);
         let work = run_blocking(cx, {
             let (store, path, keys) = (store.clone(), path.clone(), keys.clone());
+            let wanted = wanted.clone();
             move || {
                 remembered_device::remember_directory_keeping_gate(store.as_ref(), &path, &keys)?;
-                if directory.strong_count() == 0 {
+                if wanted.strong_count() == 0 {
                     remembered_device::forget(store.as_ref(), &path)?;
                 }
                 Ok::<_, RememberedDeviceError>(())
@@ -182,6 +185,9 @@ impl AppView {
                         )
                         .show(window, cx);
                     }
+                    return;
+                }
+                if wanted.strong_count() == 0 {
                     return;
                 }
                 let in_use = view
@@ -213,8 +219,8 @@ impl AppView {
 
     /// Deletes the remembered device's entry for this directory, turns the setting off and says
     /// so. Without a credential store, or with one that is unavailable, the setting is still
-    /// turned off so the store is no longer consulted. Does nothing while the entry is being
-    /// rewritten.
+    /// turned off so the store is no longer consulted. Withdraws a wish to remember the device that
+    /// the store has not answered yet. Does nothing while the entry is being rewritten.
     pub(super) fn forget_this_device(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.os_sign_in.can_forget() {
             return;
@@ -227,6 +233,7 @@ impl AppView {
             self.forget_without_store(window, cx);
             return;
         };
+        self.remembering = None;
         let work = tokio_bridge::spawn_blocking(cx, move || {
             remembered_device::forget(store.as_ref(), &path)
         });

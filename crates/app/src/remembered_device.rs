@@ -16,9 +16,10 @@
 //!
 //! Any other version, or any other flag bit set, is [`RememberedDeviceError::Stale`].
 //!
-//! Binding the entry to the path and the salt hash means a moved directory or a re-salted one
-//! (what a passkey change leaves behind) is refused as [`RememberedDeviceError::Stale`] instead
-//! of being tried. A stale entry is left in place until the user forgets it or remembers again.
+//! Binding the entry to the path and the salt hash means a moved directory, or one whose salt was
+//! replaced, is refused as [`RememberedDeviceError::Stale`] instead of being tried. A stale entry
+//! is left in place until the user forgets it or remembers again. A passkey change keeps the salt
+//! and deletes the entry ([`crate::passkey_change`]).
 //!
 //! A gated entry runs OS re-authentication ([`crate::os_reauth`]) in [`recall`] before its keys
 //! are returned, and so before [`unlock`] opens the database. The gate is a UI check, not
@@ -275,8 +276,9 @@ pub fn remember(
     store.set(&binding.account, &entry).map_err(unavailable)
 }
 
-/// Keeps every deletion of an entry in this process out of the read and the write that change its
-/// gate, so that the write cannot bring back an entry deleted after the read.
+/// Keeps every deletion of an entry, and every other rewrite, in this process out of the read and
+/// the write that change its gate or remember it again. So the write cannot bring back an entry
+/// deleted after the read, or a gate changed since.
 static CHANGE_LOCK: Mutex<()> = Mutex::new(());
 
 fn change_lock() -> MutexGuard<'static, ()> {
@@ -284,8 +286,8 @@ fn change_lock() -> MutexGuard<'static, ()> {
     CHANGE_LOCK.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Deletes the entry for `data_dir`, once a gate change being written is over. Succeeds when there
-/// is none.
+/// Deletes the entry for `data_dir`, once a rewrite of it under way is over. Succeeds when there is
+/// none.
 pub fn forget(store: &dyn CredentialStore, data_dir: &Path) -> Result<(), RememberedDeviceError> {
     let _lock = change_lock();
     store
@@ -436,7 +438,8 @@ pub fn set_gate(
 
 /// [`remember_directory`] with the gate of the entry already remembered for `path`, so that
 /// remembering again never turns OS re-authentication off. An entry that is missing or does not
-/// fit the directory leaves the new one ungated.
+/// fit the directory leaves the new one ungated. A deletion asked for meanwhile waits, and then
+/// deletes the entry written.
 ///
 /// Errors as [`remember_directory`] does, and with [`RememberedDeviceError::Unavailable`] when
 /// the store cannot be read.
@@ -445,6 +448,7 @@ pub fn remember_directory_keeping_gate(
     path: &Path,
     keys: &KeySet,
 ) -> Result<(), RememberedDeviceError> {
+    let _lock = change_lock();
     let gate = match remembered_gate(store, path) {
         Ok(gate) => gate.unwrap_or(Gate::Ungated),
         Err(RememberedDeviceError::Stale { .. }) => Gate::Ungated,

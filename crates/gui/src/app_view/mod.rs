@@ -239,6 +239,9 @@ pub struct AppView {
     /// wizard, which chooses what is made there.
     modals: Vec<OpenModal>,
     remembered_device_problem: Option<unlock::RememberedProblem>,
+    /// Held while the last wish to remember this device stands. Dropping it, as forgetting the
+    /// device or closing the window does, has a store that takes the keys later give them up again.
+    remembering: Option<Arc<()>>,
     /// Reads or changes what the open Settings' OS sign-in row shows. Replacing it drops what
     /// the one before would still have shown.
     os_sign_in_work: Option<Task<()>>,
@@ -439,6 +442,7 @@ impl AppView {
             server_template: ServerTemplate::default(),
             modals: Vec::new(),
             remembered_device_problem: None,
+            remembering: None,
             os_sign_in_work: None,
             os_sign_in: OsSignIn::default(),
             attempt: None,

@@ -693,8 +693,8 @@ impl CredentialStore for HeldWriteStore<'_> {
     }
 }
 
-#[test]
-fn an_entry_forgotten_while_its_gate_is_written_stays_forgotten() {
+/// Forgets the entry of a directory while `write` rewrites it, and checks that it stays forgotten.
+fn assert_forgotten_during(write: impl FnOnce(&dyn CredentialStore, &Directory) + Send) {
     let directory = encrypted_dir(PASSKEY);
     let entries = InMemoryCredentialStore::new();
     remembered(&entries, &directory);
@@ -706,10 +706,8 @@ fn an_entry_forgotten_while_its_gate_is_written_stays_forgotten() {
         release: Mutex::new(released),
     };
 
-    let allowed = allow_gate(&ScriptedAuthenticator::passing(), Gate::Gated).unwrap();
-
     thread::scope(|scope| {
-        scope.spawn(|| set_gate(&store, directory.path(), &directory.keys, allowed).unwrap());
+        scope.spawn(|| write(&store, &directory));
         is_writing.recv().unwrap();
         scope.spawn(|| forget(&store, directory.path()).unwrap());
         // Long enough for a deletion that does not wait to be over before the write.
@@ -718,6 +716,21 @@ fn an_entry_forgotten_while_its_gate_is_written_stays_forgotten() {
     });
 
     assert_eq!(remembered_gate(&entries, directory.path()).unwrap(), None);
+}
+
+#[test]
+fn an_entry_forgotten_while_its_gate_is_written_stays_forgotten() {
+    let allowed = allow_gate(&ScriptedAuthenticator::passing(), Gate::Gated).unwrap();
+    assert_forgotten_during(|store, directory| {
+        set_gate(store, directory.path(), &directory.keys, allowed).unwrap();
+    });
+}
+
+#[test]
+fn an_entry_forgotten_while_it_is_remembered_again_stays_forgotten() {
+    assert_forgotten_during(|store, directory| {
+        remember_directory_keeping_gate(store, directory.path(), &directory.keys).unwrap();
+    });
 }
 
 #[test]
