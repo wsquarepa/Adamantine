@@ -394,9 +394,9 @@ async fn complete(client: &ApiClient, prompt: &str) -> std::result::Result<Strin
 
 #[cfg(test)]
 mod tests {
-    use std::pin::{Pin, pin};
-    use std::task::Poll;
+    use std::pin::pin;
 
+    use futures_util::poll;
     use serde_json::json;
     use tokio::sync::mpsc;
     use wiremock::matchers::{method, path};
@@ -487,11 +487,6 @@ mod tests {
 
     async fn open(ctx: ChatContext) -> FileSummarizer {
         FileSummarizer::open(ctx).await.expect("the database opens")
-    }
-
-    /// Polls `future` once, and returns what that poll gave.
-    async fn poll_once<F: Future>(mut future: Pin<&mut F>) -> Poll<F::Output> {
-        std::future::poll_fn(move |cx| Poll::Ready(future.as_mut().poll(cx))).await
     }
 
     /// The summary [`notes`] is condensed with.
@@ -601,7 +596,7 @@ mod tests {
         wait_for_requests(&server, 1).await;
         let file = notes();
         let mut waiting = pin!(second.regenerate(&store.session_id, &file));
-        assert!(poll_once(waiting.as_mut()).await.is_pending());
+        assert!(poll!(waiting.as_mut()).is_pending());
 
         dropped.abort();
 
@@ -628,14 +623,14 @@ mod tests {
         {
             let mut writing = pin!(too_small.regenerate(&store.session_id, &file));
             assert!(
-                poll_once(writing.as_mut()).await.is_pending(),
+                poll!(writing.as_mut()).is_pending(),
                 "the write waits on the lock"
             );
         }
 
         let next = open(ctx).await;
         let mut waiting = pin!(next.regenerate(&store.session_id, &file));
-        assert!(poll_once(waiting.as_mut()).await.is_pending());
+        assert!(poll!(waiting.as_mut()).is_pending());
         store
             .reader
             .execute_batch("COMMIT")
@@ -665,11 +660,11 @@ mod tests {
         let file = notes();
         {
             let mut writing = pin!(too_small.regenerate(&store.session_id, &file));
-            assert!(poll_once(writing.as_mut()).await.is_pending());
+            assert!(poll!(writing.as_mut()).is_pending());
         }
         drop(too_small);
 
-        assert!(poll_once(pin!(closed.recv())).await.is_pending());
+        assert!(poll!(pin!(closed.recv())).is_pending());
         store
             .reader
             .execute_batch("COMMIT")
@@ -709,7 +704,7 @@ mod tests {
         let summarizer = open(context(&store, &api_url(&server))).await;
         let file = notes();
         let mut regenerating = pin!(summarizer.regenerate(&store.session_id, &file));
-        assert!(poll_once(regenerating.as_mut()).await.is_pending());
+        assert!(poll!(regenerating.as_mut()).is_pending());
 
         assert_eq!(condensed_with(&summarizer, &store).await, done("old"));
     }
@@ -781,7 +776,7 @@ mod tests {
         assert_eq!(progress().await, "absent");
         {
             let mut making = pin!(summarizer.regenerate(&store.session_id, &file));
-            assert!(poll_once(making.as_mut()).await.is_pending());
+            assert!(poll!(making.as_mut()).is_pending());
             assert_eq!(progress().await, "under way");
             seed(&store, &failed("why"));
             assert_eq!(progress().await, "under way");
