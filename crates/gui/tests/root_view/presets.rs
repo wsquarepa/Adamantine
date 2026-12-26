@@ -742,19 +742,11 @@ async fn the_preset_details_icon_buttons_have_tooltips(cx: &mut TestAppContext) 
     let _data_dir = isolated_data_dir();
     let (_view, mut visual, _, creative) = open_preset_library(cx, WIDE_WINDOW);
 
-    for (preset, button, tooltip) in [
-        (
-            creative,
-            action(Kind::SamplingPreset, Act::Duplicate),
-            "Duplicate",
-        ),
-        (
-            creative,
-            action(Kind::SamplingPreset, Act::Delete),
-            "Delete",
-        ),
+    for (button, tooltip) in [
+        (action(Kind::SamplingPreset, Act::Duplicate), "Duplicate"),
+        (action(Kind::SamplingPreset, Act::Delete), "Delete"),
     ] {
-        click(&mut visual, preset_row(preset));
+        click(&mut visual, preset_row(creative));
         assert_eq!(rendered(&mut visual, tooltip), None, "{tooltip}");
 
         rest_on(&mut visual, button);
@@ -1485,9 +1477,6 @@ async fn an_instruct_preset_saved_from_its_editor_is_stored_without_blank_stop_r
     );
     click_in_instruct_editor(&mut visual, INSTRUCT_SYSTEM_SAME_AS_USER_SELECTOR);
     click(&mut visual, EDITOR_SAVE_SELECTOR);
-    wait_until(&mut visual, |visual| {
-        view.read_with(visual, |view, _| !view.work_busy())
-    });
 
     assert_eq!(editor_breadcrumb(&view, &visual), None);
     let after = stored_instruct(chatml);
@@ -1665,12 +1654,6 @@ async fn moving_the_cursor_to_another_preset_renders_it_at_once_and_hides_the_la
     });
 }
 
-fn wait_for_global_presets(view: &Entity<AppView>, visual: &mut VisualTestContext) {
-    wait_until(visual, |visual| {
-        view.read_with(visual, |view, _| !view.work_busy())
-    });
-}
-
 fn context_diagnostics(
     view: &Entity<AppView>,
     visual: &VisualTestContext,
@@ -1733,16 +1716,8 @@ async fn a_broken_story_string_shows_its_error_and_is_not_saved_while_an_unknown
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_library_on(cx, plaintext_startup(), Kind::ContextPreset);
+    let (view, mut visual) = edit_default_context(cx);
     let before = stored_context(DEFAULT_CONTEXT_PRESET_ID);
-    click(
-        &mut visual,
-        leak(object_selector(
-            Kind::ContextPreset,
-            DEFAULT_CONTEXT_PRESET_ID,
-        )),
-    );
-    click(&mut visual, action(Kind::ContextPreset, Act::Edit));
     assert_eq!(
         editor_breadcrumb(&view, &visual).as_deref(),
         Some("Library / Context presets / Default")
@@ -1757,7 +1732,6 @@ async fn a_broken_story_string_shows_its_error_and_is_not_saved_while_an_unknown
     assert_eq!(diagnostics[0].0, Severity::Error);
     assert!(rendered(&mut visual, leak(editor_diagnostic_selector(0))).is_some());
     click(&mut visual, EDITOR_SAVE_SELECTOR);
-    wait_for_global_presets(&view, &mut visual);
 
     assert!(
         editor_breadcrumb(&view, &visual).is_some(),
@@ -1778,7 +1752,6 @@ async fn a_broken_story_string_shows_its_error_and_is_not_saved_while_an_unknown
         )]
     );
     click(&mut visual, EDITOR_SAVE_SELECTOR);
-    wait_for_global_presets(&view, &mut visual);
 
     assert_eq!(editor_breadcrumb(&view, &visual), None);
     assert_eq!(
@@ -1941,7 +1914,6 @@ async fn a_reasoning_preset_with_only_a_prefix_warns_that_no_thinking_block_is_r
     );
     assert!(rendered(&mut visual, leak(editor_diagnostic_selector(0))).is_some());
     click(&mut visual, EDITOR_SAVE_SELECTOR);
-    wait_for_global_presets(&view, &mut visual);
 
     assert_eq!(editor_breadcrumb(&view, &visual), None);
     let stored = stored_reasoning(DEEPSEEK_REASONING_PRESET_ID);
@@ -2011,7 +1983,6 @@ async fn restore_built_in_shows_only_on_an_edited_built_in_and_clears_its_badge_
 
     click(&mut visual, action(Kind::InstructPreset, Act::Restore));
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_for_global_presets(&view, &mut visual);
 
     assert_eq!(stored_instruct(chatml_id()), bundled_chatml());
     assert!(
@@ -2138,7 +2109,6 @@ async fn restore_deleted_built_ins_shows_only_while_one_is_missing_and_brings_it
     click(&mut visual, instruct_row(chatml_id()));
     click(&mut visual, action(Kind::InstructPreset, Act::Delete));
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_for_global_presets(&view, &mut visual);
     assert!(!row_labels(&view, &visual).contains(&"ChatML, Built-in".to_owned()));
     assert_eq!(
         bounds_of(&mut visual, LIBRARY_FILTER_SELECTOR),
@@ -2157,7 +2127,6 @@ async fn restore_deleted_built_ins_shows_only_while_one_is_missing_and_brings_it
     );
 
     click(&mut visual, GLOBAL_PRESET_RESTORE_DELETED_SELECTOR);
-    wait_for_global_presets(&view, &mut visual);
 
     assert_eq!(stored_instruct(chatml_id()), bundled_chatml());
     assert!(row_labels(&view, &visual).contains(&"ChatML, Built-in".to_owned()));
@@ -2181,7 +2150,6 @@ async fn restore_deleted_built_ins_reports_each_refusal_and_stays_while_one_is_m
     let button = bounds_of(&mut visual, GLOBAL_PRESET_RESTORE_DELETED_SELECTOR);
 
     click(&mut visual, GLOBAL_PRESET_RESTORE_DELETED_SELECTOR);
-    wait_for_global_presets(&view, &mut visual);
 
     assert_eq!(list_note(&view, &visual).as_deref(), Some(CHATML_TAKEN));
     assert_eq!(
@@ -2223,11 +2191,7 @@ async fn exporting_an_instruct_preset_writes_its_json(cx: &mut TestAppContext) {
     let written: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&file).expect("the file is written"))
             .expect("the file is JSON");
-    assert_eq!(
-        written,
-        serde_json::to_value(bundled_chatml()).unwrap(),
-        "the 3.x shape of the row"
-    );
+    assert_eq!(written, serde_json::to_value(bundled_chatml()).unwrap());
 }
 
 #[gpui::test]
@@ -2397,7 +2361,6 @@ async fn restoring_a_built_in_restored_elsewhere_meanwhile_says_there_is_nothing
 
     click(&mut visual, action(Kind::InstructPreset, Act::Restore));
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_for_global_presets(&view, &mut visual);
 
     assert_eq!(
         list_note(&view, &visual).as_deref(),
@@ -2484,7 +2447,6 @@ async fn deleting_an_instruct_preset_asks_first_and_then_removes_its_row(cx: &mu
             .is_ok()
     );
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_for_global_presets(&view, &mut visual);
 
     assert!(
         stored_database()

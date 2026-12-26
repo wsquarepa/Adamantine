@@ -58,7 +58,6 @@ async fn a_persona_is_edited_and_saved_entirely_by_keyboard(cx: &mut TestAppCont
     let (view, mut visual) = open_personas(cx);
     let charles = persona_id(CHARLES);
 
-    // The grid's cursor starts on Charles, the first persona by name.
     click(&mut visual, charles_card());
     press(&mut visual, "f2");
 
