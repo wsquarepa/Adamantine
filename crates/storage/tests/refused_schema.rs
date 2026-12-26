@@ -318,9 +318,13 @@ fn a_version_still_in_the_write_ahead_log_counts() {
 #[test]
 fn a_database_that_holds_nothing_yet_is_created_only_through_open() {
     let key = derive_key("a passkey", &[3; SALT_LEN]).unwrap();
-    let contents: [(&str, &str); 2] = [
+    let contents: [(&str, &str); 3] = [
         ("an empty file", ""),
         ("no tables", "PRAGMA journal_mode = WAL; VACUUM;"),
+        (
+            "an empty version table",
+            "CREATE TABLE schema_version (version INTEGER NOT NULL);",
+        ),
     ];
     for (content, sql) in contents {
         for key in [None, Some(&key)] {

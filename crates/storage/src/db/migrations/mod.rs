@@ -51,8 +51,8 @@ fn apply_missing(conn: &Connection, migrations: &[(i64, Migration)]) -> Result<(
     Ok(())
 }
 
-/// The schema version stamped in `conn`: `None` for an empty database, and 0 for one with tables
-/// and no version. Reads only.
+/// The schema version stamped in `conn`: `None` for a database that holds nothing yet, and 0 for
+/// one with tables and no version. Reads only.
 pub fn schema_version(conn: &Connection) -> Result<Option<i64>> {
     schema_version_in(conn, "main")
 }
@@ -73,7 +73,7 @@ pub fn schema_version_in(conn: &Connection, schema: &str) -> Result<Option<i64>>
         .map_err(query_error("failed to look for the schema_version table"))?;
     let stamped = if has_version_table {
         conn.query_row(
-            &format!("SELECT COALESCE(MAX(version), 0) FROM \"{quoted_schema}\".schema_version"),
+            &format!("SELECT MAX(version) FROM \"{quoted_schema}\".schema_version"),
             [],
             |row| row.get(0),
         )
