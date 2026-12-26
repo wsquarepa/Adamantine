@@ -1050,18 +1050,11 @@ async fn right_click_opens_that_rows_menu_at_the_pointer_and_its_entries_click(
 /// The frame a client-decorated Linux window shows, inside the shadow it draws around itself.
 #[cfg(target_os = "linux")]
 fn decorated_frame(
-    cx: &mut TestAppContext,
     visual: &mut VisualTestContext,
     frame: gpui::Size<gpui::Pixels>,
 ) -> gpui::Bounds<gpui::Pixels> {
     const SHADOW: gpui::Pixels = px(20.);
-    let window = visual.windows()[0];
-    cx.simulate_window_decorations_change(
-        window,
-        gpui::Decorations::Client {
-            tiling: gpui::Tiling::default(),
-        },
-    );
+    use_client_decorations(visual);
     visual.simulate_resize(size(frame.width + SHADOW * 2., frame.height + SHADOW * 2.));
     gpui::Bounds::new(point(SHADOW, SHADOW), frame)
 }
@@ -1117,14 +1110,14 @@ async fn a_menu_stays_inside_the_window_frame_wherever_it_is_opened(cx: &mut Tes
     );
     let windows = [size(px(1200.), px(800.)), size(px(520.), px(400.))];
     for window in windows {
-        let frame = decorated_frame(cx, &mut visual, window);
+        let frame = decorated_frame(&mut visual, window);
         assert_menus_stay_inside(&mut visual, MESSAGE_LIST_SELECTOR, frame);
     }
     for _ in 0..12 {
         new_blank_chat(&view, &mut visual);
     }
     for window in windows {
-        let frame = decorated_frame(cx, &mut visual, window);
+        let frame = decorated_frame(&mut visual, window);
         assert_menus_stay_inside(&mut visual, SESSION_LIST_SELECTOR, frame);
     }
 }

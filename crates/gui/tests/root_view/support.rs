@@ -100,11 +100,11 @@ use adamantine_gui::startup::{
 };
 use adamantine_storage::db::Database;
 use gpui::{
-    App, AppContext as _, Background, Bounds, ClipboardItem, Entity, ExternalPaths, FileDropEvent,
-    Focusable as _, Global, InputEvent as _, InteractiveElement as _, KeyDownEvent, KeyUpEvent,
-    Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement as _, Pixels,
-    Point, ScaledPixels, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, WindowHandle,
-    div, point, px, size,
+    App, AppContext as _, Background, Bounds, ClipboardItem, Decorations, Entity, ExternalPaths,
+    FileDropEvent, Focusable as _, Global, InputEvent as _, InteractiveElement as _, KeyDownEvent,
+    KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent,
+    ParentElement as _, Pixels, Point, ScaledPixels, ScrollDelta, ScrollEvent, TestAppContext,
+    Tiling, VisualTestContext, WindowHandle, div, point, px, size,
 };
 use gpui_component::{Root, Theme, WindowExt as _};
 use serde_json::{Value, json};
@@ -189,6 +189,13 @@ pub(crate) const WIDE: (f32, f32) = (1200., 800.);
 pub(crate) fn resize(visual: &mut VisualTestContext, (width, height): (f32, f32)) {
     visual.simulate_resize(size(px(width), px(height)));
     draw_again(visual);
+}
+
+/// Has the window draw its own frame and shadow, as on a desktop that leaves them to the app.
+pub(crate) fn use_client_decorations(visual: &mut VisualTestContext) {
+    let window = visual.windows()[0];
+    let tiling = Tiling::default();
+    visual.simulate_window_decorations_change(window, Decorations::Client { tiling });
 }
 
 /// A start-up whose directory is plaintext, so the view goes straight to the layout.

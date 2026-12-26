@@ -497,13 +497,8 @@ async fn the_saved_geometry_leaves_out_the_shadow_on_the_sides_that_have_one(
 #[gpui::test]
 async fn a_window_opens_at_the_saved_size_without_counting_its_shadow(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (window, _view, mut visual) = open_visual_app(cx, Config::default());
-    cx.simulate_window_decorations_change(
-        window.into(),
-        Decorations::Client {
-            tiling: Tiling::default(),
-        },
-    );
+    let (_window, _view, mut visual) = open_visual_app(cx, Config::default());
+    use_client_decorations(&mut visual);
 
     draw_next_frame(&mut visual);
 
@@ -646,12 +641,7 @@ async fn the_close_control_closes_through_the_close_guard(cx: &mut TestAppContex
     let (window, _view) = open_app_with(cx, Config::default(), plaintext_startup());
     let mut visual = VisualTestContext::from_window(window.into(), cx);
     settle_stored_work(&mut visual);
-    cx.simulate_window_decorations_change(
-        window.into(),
-        Decorations::Client {
-            tiling: Tiling::default(),
-        },
-    );
+    use_client_decorations(&mut visual);
     draw_again(&mut visual);
     let sidebar = bounds_of(&mut visual, SIDEBAR_SELECTOR);
     let chat = bounds_of(&mut visual, CHAT_SELECTOR);
