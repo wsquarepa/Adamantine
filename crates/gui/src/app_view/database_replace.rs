@@ -61,12 +61,13 @@ fn refusal(error: &DatabaseReplaceError) -> String {
              Only a copy of the same version can replace the database."
         ),
         // The reason leads, and the path the error names goes below it.
-        DatabaseReplaceError::ReadCopyVersion { .. } => {
+        DatabaseReplaceError::ReadCopyVersion { .. }
+        | DatabaseReplaceError::AnotherDatabase { .. } => {
             let summary = match error.not_a_copy() {
                 Some(NotACopy::EncryptedOrNoDatabase) => {
                     "That file is encrypted, or is not an Adamantine database"
                 }
-                Some(NotACopy::NoSchemaVersion) => {
+                Some(NotACopy::AnotherDatabase) => {
                     "That file is not a copy of an Adamantine database"
                 }
                 None => "That file could not be read",

@@ -198,32 +198,31 @@ fn every_command_refuses_an_older_database_and_leaves_the_directory_as_it_was() 
 
 #[test]
 fn import_refuses_an_older_copy_as_an_older_database() {
-    let dir = common::temp_dir();
-    common::seed_persona_db(&dir.path().join("data.db"));
-    let older = common::temp_dir();
-    let copy = older.path().join("data.db");
-    drop(Database::open(&copy, None).unwrap());
-    stamp_older_schema(&rusqlite::Connection::open(&copy).unwrap()).unwrap();
-    let before = (
-        common::files_below(dir.path()),
-        common::files_below(older.path()),
-    );
+    let stamps: [fn(&rusqlite::Connection) -> rusqlite::Result<()>; 2] =
+        [stamp_older_schema, |connection| {
+            connection.execute_batch("DROP TABLE schema_version")
+        }];
+    for stamp in stamps {
+        let dir = common::temp_dir();
+        common::seed_persona_db(&dir.path().join("data.db"));
+        let older = common::temp_dir();
+        let copy = older.path().join("data.db");
+        drop(Database::open(&copy, None).unwrap());
+        stamp(&rusqlite::Connection::open(&copy).unwrap()).unwrap();
+        let files = || [dir.path(), older.path()].map(common::files_below);
+        let before = files();
 
-    let output = Command::new(client_bin())
-        .args(["-d", dir.path().to_str().unwrap(), "--no-encrypt"])
-        .args(["db", "import", "--yes", copy.to_str().unwrap()])
-        .output()
-        .expect("spawn client");
+        let output = Command::new(client_bin())
+            .args(["-d", dir.path().to_str().unwrap(), "--no-encrypt"])
+            .args(["db", "import", "--yes", copy.to_str().unwrap()])
+            .output()
+            .expect("spawn client");
 
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(stderr, made_before_4_0_0(&copy));
-    assert_eq!(output.status.code(), Some(3));
-    assert!(
-        (
-            common::files_below(dir.path()),
-            common::files_below(older.path())
-        ) == before
-    );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(stderr, made_before_4_0_0(&copy));
+        assert_eq!(output.status.code(), Some(3));
+        assert!(files() == before);
+    }
 }
 
 /// The older version is still in the write-ahead log, which the backup before an import would move

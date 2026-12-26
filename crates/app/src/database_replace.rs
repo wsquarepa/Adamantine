@@ -10,13 +10,14 @@ use adamantine_backup::snapshot::{Snapshot, create_snapshot, holds_database};
 use adamantine_core::config::BackupConfig;
 use adamantine_core::crypto::{DerivedKey, KeySet, chmod_0600, with_suffix};
 use adamantine_core::text::error_chain;
+use adamantine_storage::db::migrations::schema_version;
 use adamantine_storage::db::{BASE_VERSION, CURRENT_VERSION, Database, connect_without_a_trace};
 use adamantine_storage::{DbError, OlderDatabase};
 use rusqlite::{Connection, OpenFlags};
 use thiserror::Error;
 
 use crate::backup_points::IndexUnavailable;
-use crate::data_dir::{DATABASE_FILE, sidecar_paths};
+use crate::data_dir::{DATABASE_FILE, is_not_a_database, sidecar_paths};
 
 const REPLACEMENT_SUFFIX: &str = ".import.tmp";
 
@@ -26,8 +27,10 @@ pub enum DatabaseReplaceError {
     ReadCopyVersion {
         path: PathBuf,
         #[source]
-        source: rusqlite::Error,
+        source: DbError,
     },
+    #[error("{} has no tables of an Adamantine database", .path.display())]
+    AnotherDatabase { path: PathBuf },
     #[error(
         "the copy has schema version {found} and this version of the app uses {expected}, so it \
          cannot replace the database"
@@ -89,44 +92,43 @@ pub enum NotACopy {
     /// `SQLite` does not take it for a database without a key: it is encrypted, as the safety
     /// copy of an encrypted directory is, or it is no database at all.
     EncryptedOrNoDatabase,
-    /// It opens and has no `schema_version` table.
-    NoSchemaVersion,
+    /// It opens, and is empty or the database of another program.
+    AnotherDatabase,
 }
 
 impl DatabaseReplaceError {
     /// What the chosen file was found to be, when it was read and is no copy. `None` for a file
     /// that could not be read, and for every other error.
     pub fn not_a_copy(&self) -> Option<NotACopy> {
-        let Self::ReadCopyVersion { source, .. } = self else {
-            return None;
-        };
-        if source.sqlite_error_code() == Some(rusqlite::ErrorCode::NotADatabase) {
-            return Some(NotACopy::EncryptedOrNoDatabase);
+        match self {
+            Self::AnotherDatabase { .. } => Some(NotACopy::AnotherDatabase),
+            Self::ReadCopyVersion { source, .. } if is_not_a_database(source) => {
+                Some(NotACopy::EncryptedOrNoDatabase)
+            }
+            _ => None,
         }
-        source
-            .to_string()
-            .contains("no such table: schema_version")
-            .then_some(NotACopy::NoSchemaVersion)
     }
 }
 
-/// The copy is opened read-only, so a missing file is an error rather than a new empty database.
-fn copy_schema_version(copy: &Path) -> Result<i64, DatabaseReplaceError> {
-    let unreadable = |source| DatabaseReplaceError::ReadCopyVersion {
-        path: copy.to_path_buf(),
-        source,
-    };
-    let highest_version = |connection: &Connection| {
-        connection.query_row(
-            "SELECT COALESCE(MAX(version), 0) FROM schema_version",
-            [],
-            |row| row.get(0),
-        )
-    };
+/// A table of every version of the app since its first database, which no other program is likely to
+/// have.
+const OWN_TABLE: &str = "session_worldbooks";
+
+/// The schema version of the database `connection` reads, or `None` when it is another program's:
+/// many have a `schema_version` table, so a version too low for a copy says nothing by itself.
+fn own_schema_version(connection: &Connection) -> Result<Option<i64>, DbError> {
+    let found = schema_version(connection)?.unwrap_or(0);
+    let is_own = found >= BASE_VERSION || connection.table_exists(None, OWN_TABLE)?;
+    Ok(is_own.then_some(found))
+}
+
+/// The [`own_schema_version`] of the copy, which is opened read-only, so a missing file is an error
+/// rather than a new empty database.
+fn copy_schema_version(copy: &Path) -> Result<Option<i64>, DatabaseReplaceError> {
     // The ordinary open below would leave the files of a write-ahead log beside a database that
     // has one, and says better why a copy cannot be read.
     if let Ok(connection) = connect_without_a_trace(copy, None)
-        && let Ok(version) = highest_version(&connection)
+        && let Ok(version) = own_schema_version(&connection)
     {
         return Ok(version);
     }
@@ -134,25 +136,27 @@ fn copy_schema_version(copy: &Path) -> Result<i64, DatabaseReplaceError> {
         copy,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
-    .and_then(|connection| highest_version(&connection))
-    .map_err(unreadable)
+    .map_err(DbError::from)
+    .and_then(|connection| own_schema_version(&connection))
+    .map_err(|source| DatabaseReplaceError::ReadCopyVersion {
+        path: copy.to_path_buf(),
+        source,
+    })
 }
 
 /// Errors with [`DatabaseReplaceError::OlderDatabase`] when a version before 4.0.0 made the
 /// plaintext copy at `copy`, and with [`DatabaseReplaceError::SchemaMismatch`] when it was not
-/// written at this build's schema version for another reason. The version is the highest row of the
-/// copy's `schema_version` table, read without writing to the copy; a file that is missing, is not
-/// a plaintext `SQLite` database or has no such table errors with
-/// [`DatabaseReplaceError::ReadCopyVersion`].
+/// written at this build's schema version for another reason. A copy with tables and no version
+/// counts as older. Errors with [`DatabaseReplaceError::AnotherDatabase`] for the database of
+/// another program or an empty one, and with [`DatabaseReplaceError::ReadCopyVersion`] for a file
+/// that is missing or is not a plaintext `SQLite` database. Nothing is written to the copy.
 pub fn check_copy_version(copy: &Path) -> Result<(), DatabaseReplaceError> {
-    let found = copy_schema_version(copy)?;
-    match found {
-        CURRENT_VERSION => Ok(()),
-        ..BASE_VERSION => Err(OlderDatabase {
-            path: copy.to_path_buf(),
-        }
-        .into()),
-        found => Err(DatabaseReplaceError::SchemaMismatch {
+    let path = || copy.to_path_buf();
+    match copy_schema_version(copy)? {
+        None => Err(DatabaseReplaceError::AnotherDatabase { path: path() }),
+        Some(CURRENT_VERSION) => Ok(()),
+        Some(..BASE_VERSION) => Err(OlderDatabase { path: path() }.into()),
+        Some(found) => Err(DatabaseReplaceError::SchemaMismatch {
             found,
             expected: CURRENT_VERSION,
         }),
@@ -348,6 +352,15 @@ mod tests {
         Connection::open(&other)
             .and_then(|database| database.execute_batch("CREATE TABLE t (v TEXT);"))
             .expect("another database");
+        let other_versioned = dir.path().join("other-versioned.db");
+        Connection::open(&other_versioned)
+            .and_then(|database| {
+                database.execute_batch(
+                    "CREATE TABLE schema_version (version INTEGER);
+                     INSERT INTO schema_version (version) VALUES (3);",
+                )
+            })
+            .expect("another database");
         let encrypted = dir.path().join("encrypted.db");
         Connection::open(&encrypted)
             .and_then(|database| {
@@ -359,7 +372,8 @@ mod tests {
         for (copy, expected) in [
             (text, Some(NotACopy::EncryptedOrNoDatabase)),
             (encrypted, Some(NotACopy::EncryptedOrNoDatabase)),
-            (other, Some(NotACopy::NoSchemaVersion)),
+            (other, Some(NotACopy::AnotherDatabase)),
+            (other_versioned, Some(NotACopy::AnotherDatabase)),
             (missing, None),
         ] {
             let error = check_copy_version(&copy).expect_err("it cannot replace the database");
