@@ -14,6 +14,7 @@ use std::thread;
 use std::time::Duration;
 
 use adamantine_core::character::slugify;
+use adamantine_core::crypto::sync_dir;
 use adamantine_core::text::error_chain;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
 use serde_json::{Map, Value};
@@ -660,18 +661,6 @@ impl ThemeStore {
     }
 }
 
-/// Syncs the folder `dir` itself. On Unix a file renamed into a folder, or removed from it, is
-/// durable only once the folder is synced, so a crash after a rename's removal of the old file
-/// could otherwise keep the removal and lose the new file. Elsewhere a rename is durable on its
-/// own and this does nothing.
-fn sync_dir(dir: &Path) -> io::Result<()> {
-    if cfg!(unix) {
-        fs::File::open(dir)?.sync_all()
-    } else {
-        Ok(())
-    }
-}
-
 fn has_theme_extension(path: &Path) -> bool {
     path.extension()
         .is_some_and(|extension| extension.eq_ignore_ascii_case(THEME_FILE_EXTENSION))
@@ -1260,10 +1249,20 @@ mod tests {
     }
 
     #[test]
-    fn syncing_a_folder_succeeds_and_fails_only_where_folders_are_synced() {
+    fn syncing_the_folder_fails_only_where_folders_are_synced_and_it_cannot_be_opened() {
         let dir = tempfile::tempdir().expect("a temporary folder");
-        sync_dir(dir.path()).expect("an existing folder syncs");
-        let missing = sync_dir(&dir.path().join("missing"));
+        let sync = |path: PathBuf| {
+            ThemeStore {
+                dir: path,
+                built_ins: Vec::new(),
+            }
+            .sync()
+        };
+        sync(dir.path().to_owned()).expect("an existing folder syncs");
+        let missing = sync(dir.path().join("missing"));
         assert_eq!(missing.is_err(), cfg!(unix), "{missing:?}");
+        // The file system at /proc refuses to flush a folder.
+        #[cfg(target_os = "linux")]
+        sync("/proc".into()).expect("a folder that cannot be flushed is no failure");
     }
 }
