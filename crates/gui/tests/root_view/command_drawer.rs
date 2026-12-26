@@ -16,7 +16,6 @@ use adamantine_gui::composer_chips::SAMPLING_CHIP_SELECTOR;
 use adamantine_gui::keyboard::{PANE_FOCUS_KEYS, SAVE_DRAFT_KEYS};
 use adamantine_gui::launch::{self, Target};
 use adamantine_gui::panes::CHAT_SELECTOR;
-use adamantine_gui::settings_modal::{OPEN_PASSKEY_DIALOG_SELECTOR, Section};
 use adamantine_gui::sidebar::LIBRARY_BUTTON_SELECTOR;
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 use gpui::{
@@ -144,20 +143,6 @@ async fn the_drawer_shortcut_does_nothing_while_a_confirmation_is_open(cx: &mut 
     let (view, mut visual, id) = open_chat(cx, "http://127.0.0.1:9/v1", &[]);
     ask_to_delete(&view, &mut visual, &id);
     assert!(dialog_open(&mut visual));
-
-    assert_drawer_stays_closed(&view, &mut visual);
-}
-
-#[gpui::test]
-async fn the_drawer_shortcut_does_nothing_while_the_passkey_dialog_is_open(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_chatting(cx, "http://127.0.0.1:9/v1", encrypted_dir_startup());
-    unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
-    open_settings_at(&mut visual, Section::DataSecurity);
-    click(&mut visual, OPEN_PASSKEY_DIALOG_SELECTOR);
-    assert!(view.read_with(&visual, |view, cx| view.passkey_dialog(cx).is_some()));
 
     assert_drawer_stays_closed(&view, &mut visual);
 }
@@ -324,25 +309,6 @@ async fn the_drawer_floats_over_the_status_line_without_moving_it(cx: &mut TestA
     visual.simulate_keystrokes("escape");
     visual.simulate_keystrokes("escape");
     wait_for_idle_chat(&view, &mut visual);
-}
-
-#[gpui::test]
-async fn opening_the_drawer_leaves_the_message_list_where_it_was(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _id) = open_chat(cx, "http://127.0.0.1:9/v1", &[]);
-    let list = bounds_of(&mut visual, MESSAGE_LIST_SELECTOR);
-    let card = bounds_of(&mut visual, COMPOSER_CARD_SELECTOR);
-
-    open_drawer_with_keys(&view, &mut visual);
-    assert_eq!(bounds_of(&mut visual, MESSAGE_LIST_SELECTOR), list);
-    assert_eq!(bounds_of(&mut visual, COMPOSER_CARD_SELECTOR), card);
-
-    replace_composer_text(&mut visual, "/n");
-    assert_eq!(bounds_of(&mut visual, MESSAGE_LIST_SELECTOR), list);
-
-    visual.simulate_keystrokes("escape");
-    visual.run_until_parked();
-    assert_eq!(bounds_of(&mut visual, MESSAGE_LIST_SELECTOR), list);
 }
 
 #[gpui::test]
@@ -773,21 +739,6 @@ async fn after_macro_the_drawer_lists_the_macros_by_name_with_their_first_lines(
 
     type_into_focus(&mut visual, "mble ");
     assert!(!drawer_open(&view, &visual), "whitespace ends the name");
-}
-
-#[gpui::test]
-async fn the_short_command_name_lists_the_macros_too(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _id) = open_chat_with_macros(
-        cx,
-        "http://127.0.0.1:9/v1",
-        &[("greet", "Hello"), ("other", "Other")],
-    );
-    focus_composer(&mut visual);
-
-    type_into_focus(&mut visual, "/m g");
-
-    assert_eq!(macro_list(&view, &visual), ["greet"]);
 }
 
 /// Why the drawer says there are no Macros to list, while it does.

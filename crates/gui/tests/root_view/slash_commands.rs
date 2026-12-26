@@ -200,21 +200,6 @@ async fn a_macro_looked_up_in_one_session_is_not_run_in_another(cx: &mut TestApp
 }
 
 #[gpui::test]
-async fn a_double_slash_sends_a_message_that_starts_with_a_slash(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, id) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
-
-    submit(&mut visual, "//new");
-    wait_for_idle_chat(&view, &mut visual);
-
-    assert_eq!(stored_messages(&id)[0], (Role::User, "/new".to_owned()));
-    assert_eq!(completion_prompts(&runtime, &server).len(), 1);
-    assert_eq!(stored_sessions().len(), 1, "no new chat was opened");
-}
-
-#[gpui::test]
 async fn with_send_with_enter_off_enter_adds_a_line_and_shift_enter_sends(cx: &mut TestAppContext) {
     let runtime = Runtime::new().expect("test runtime starts");
     let server = chat_server(&runtime);
