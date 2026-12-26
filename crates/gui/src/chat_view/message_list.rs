@@ -46,39 +46,27 @@ pub(super) struct RowKey {
     /// `None` while the message, or the reply streaming in, is not stored.
     node: Option<NodeId>,
     role: Role,
-    /// [`Open::draft_number`] of the reply streaming in, which tells it from the next one. `None`
-    /// for a message.
+    /// [`Open::draft_number`] of a reply that is no message yet, which tells it from the next one.
+    /// `None` for a message.
     draft: Option<usize>,
 }
 
 /// Which message a row shows, to know it by once the rows have moved: the same before it is stored
 /// and after, and another one for every other message its row goes on to show.
-#[derive(Clone)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) struct RowMessage {
+    /// Which of [`MessageList::messages_shown`] it is.
+    id: usize,
     /// How many messages were stored as this one was first shown. A [`NodeId`] is an index into
     /// them, so that of a message stored since is no lower.
-    stored_before: Rc<usize>,
-}
-
-impl PartialEq for RowMessage {
-    fn eq(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.stored_before, &other.stored_before)
-    }
-}
-
-impl RowMessage {
-    pub(super) fn new(stored_before: usize) -> Self {
-        Self {
-            stored_before: Rc::new(stored_before),
-        }
-    }
+    stored_before: usize,
 }
 
 impl Row {
     /// Whether `key` is that of the message it shows, which may have been stored since.
     fn shows(&self, key: &RowKey) -> bool {
         match (self.key.node, key.node) {
-            (None, Some(node)) => self.key.role == key.role && node >= *self.message.stored_before,
+            (None, Some(node)) => self.key.role == key.role && node >= self.message.stored_before,
             _ => self.key == *key,
         }
     }
@@ -168,6 +156,8 @@ pub(super) struct MessageList {
     pub(super) state: ListState,
     /// Counts the frames, so that a row can tell whether the last one drew it.
     frame: usize,
+    /// Counts what the rows have shown in all sessions, for the [`RowMessage`] of each.
+    messages_shown: usize,
     /// The strip under the messages, whose end is that of the chat.
     strip: Painted,
     /// How wide the focus ring around the rows is drawn, in whole device pixels.
@@ -253,6 +243,7 @@ impl MessageList {
         Self {
             state,
             frame: 0,
+            messages_shown: 0,
             strip: Painted::default(),
             ring: theme::FOCUS_RING_WIDTH,
             room: px(0.),
@@ -397,7 +388,7 @@ impl ChatView {
 
     /// The message of row `index`, as last drawn.
     pub(super) fn row_message(&self, index: usize) -> Option<RowMessage> {
-        self.open.rows.get(index).map(|row| row.message.clone())
+        self.open.rows.get(index).map(|row| row.message)
     }
 
     /// The row that shows `message` now, if one does.
@@ -445,7 +436,14 @@ impl ChatView {
             .map(Some)
             .collect();
         let splices = splices(former.len(), kept);
-        let stored = self.shown().map_or(0, |shown| shown.message_count);
+        let stored_before = self.shown().map_or(0, |shown| shown.message_count);
+        let mut new_message = || {
+            self.list.messages_shown += 1;
+            RowMessage {
+                id: self.list.messages_shown,
+                stored_before,
+            }
+        };
         self.open.rows = keys
             .into_iter()
             .zip(kept)
@@ -454,10 +452,10 @@ impl ChatView {
                     Some(row) if row.shows(&key) => Row { key, ..row },
                     Some(row) => Row {
                         key,
-                        message: RowMessage::new(stored),
+                        message: new_message(),
                         ..row
                     },
-                    None => Row::new(key, RowMessage::new(stored), cx),
+                    None => Row::new(key, new_message(), cx),
                 },
             )
             .collect();

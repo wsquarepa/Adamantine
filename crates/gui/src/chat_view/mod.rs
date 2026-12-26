@@ -890,8 +890,8 @@ impl Row {
 struct Open {
     session: Option<ShownSession>,
     turn: TurnState,
-    /// The number of the reply streaming in, or of the next one while none is. No two replies
-    /// begun since it was opened have the same.
+    /// The number of the reply that is no message yet, whether it streams in or has arrived. It
+    /// goes up as a turn begins and as a reply is stored, so that no two replies have the same.
     draft_number: usize,
     /// What the session's turns and condensing it take turns in.
     lane: SessionLane,

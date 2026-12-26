@@ -525,7 +525,7 @@ impl ChatView {
         let mut items: Vec<PopupMenuItem> = actions
             .into_iter()
             .map(|Offered { action, runs }| {
-                let (view, message) = (view.clone(), message.clone());
+                let view = view.clone();
                 PopupMenuItem::new(action.name())
                     .disabled(runs.is_err())
                     .checked(action == MessageAction::Raw && raw_shown)
@@ -561,7 +561,7 @@ impl ChatView {
             items.push(PopupMenuItem::separator());
             items.push(PopupMenuItem::label(ATTACHMENTS_LABEL));
             items.extend(files.into_iter().enumerate().map(|(chip, name)| {
-                let (view, message) = (view.clone(), message.clone());
+                let view = view.clone();
                 PopupMenuItem::new(name).on_click(move |_, window, cx| {
                     // A chat view that is gone has no file left to show.
                     view.update(cx, |view, cx| {

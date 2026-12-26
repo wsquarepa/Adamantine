@@ -107,12 +107,7 @@ impl ChatView {
             [(label, start)] => menu.item(copy_block_item(label, view, message, *start)),
             _ => menu.submenu(COPY_CODE_LABEL, window, cx, move |submenu, _, _| {
                 choices.iter().fold(submenu, |submenu, (label, start)| {
-                    submenu.item(copy_block_item(
-                        label,
-                        view.clone(),
-                        message.clone(),
-                        *start,
-                    ))
+                    submenu.item(copy_block_item(label, view.clone(), message, *start))
                 })
             }),
         }
