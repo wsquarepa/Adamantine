@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-use adamantine_core::config::{Config, ThemeChoice};
+use adamantine_core::config::ThemeChoice;
 use adamantine_core::group_chat::ChatMode;
 use adamantine_core::session::Role;
 use adamantine_gui::app_view::AppView;
@@ -465,13 +465,9 @@ async fn a_reply_that_has_only_thought_is_thinking_over_the_line_its_text_will_t
             phase(&["plan"]),
             phase(&["\n</think>\n\n", "Done."]),
         ]);
-        let config = Config {
-            api_url: Some(stream.api_url.clone()),
-            ..reasoning_config()
-        };
-        adamantine_config::save(&config).expect("config is saved");
         let (startup, _) = startup_with_chosen_roles(&[], Some("Ada Lovelace"), None);
-        let (view, mut visual) = open_visual_app_with_config(cx, config, startup);
+        let (view, mut visual) =
+            open_chatting_configured(cx, reasoning_config(), &stream.api_url, startup);
         resize(&mut visual, window);
         send(&mut visual, "Why?");
         let drawn = |view: &Entity<AppView>, visual: &VisualTestContext| {
