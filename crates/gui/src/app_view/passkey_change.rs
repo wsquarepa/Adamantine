@@ -72,7 +72,8 @@ impl AppView {
     /// starts between the backup and the re-key. A failed backup aborts the change and the form
     /// reports it. The re-key starts only once the counts' database reads have ended. The database
     /// and the keys travel with the work and come back with its result, because the database is
-    /// re-keyed in place and nothing else may use it meanwhile. All of it waits for every write
+    /// re-keyed in place and nothing else may use it meanwhile. When no key opens the database
+    /// afterwards, they do not come back and the error screen says so. All of it waits for every write
     /// asked for so far, which the re-key would otherwise fail under its key, and is dropped when
     /// `form` is gone by then.
     ///
@@ -168,15 +169,20 @@ impl AppView {
                         backup,
                         cleanup_failures,
                     }) => (keys, Ok((backup, cleanup_failures))),
+                    // `open` reaches no database any more.
+                    Err(lost @ PasskeyChangeError::OutcomeUnknown { .. }) => return Err(lost),
                     Err(error) => (keys, Err(error)),
                 };
                 open.keys = Some(keys);
-                (open, changed)
+                Ok((open, changed))
             },
-            |view, (open, changed), window, cx| {
-                view.session.open = Some(open);
-                view.reload_after_loan(window, cx);
-                view.finish_passkey_change(changed, window, cx);
+            |view, returned, window, cx| match returned {
+                Ok((open, changed)) => {
+                    view.session.open = Some(open);
+                    view.reload_after_loan(window, cx);
+                    view.finish_passkey_change(changed, window, cx);
+                }
+                Err(lost) => view.lose_database(error_chain(&lost), window, cx),
             },
             cx,
         );

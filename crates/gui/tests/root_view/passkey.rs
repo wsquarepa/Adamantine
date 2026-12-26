@@ -27,6 +27,7 @@ use adamantine_gui::settings_modal::{
     BACK_UP_NOW_SELECTOR, CLOSE_SELECTOR, OPEN_PASSKEY_DIALOG_SELECTOR, Row, SETTINGS_SELECTOR,
     Section,
 };
+use adamantine_storage::db::migrations::stamp::stamp_newer_schema;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use gpui_component::WindowExt as _;
 use gpui_component::input::{AnyInputState, InputState};
@@ -228,6 +229,38 @@ async fn a_passkey_change_worker_panic_shows_the_fatal_screen_and_releases_the_l
     assert!(!dialog_open(&mut visual));
     assert!(view.read_with(&visual, |view, _| view.settings_modal().is_none()));
     WriterLock::acquire(data_dir.path()).expect("the failed worker released the writer lock");
+}
+
+#[gpui::test]
+async fn a_passkey_change_after_which_no_key_opens_the_database_shows_the_fatal_screen(
+    cx: &mut TestAppContext,
+) {
+    let data_dir = isolated_data_dir();
+    let (view, mut visual) = open_visual_app_with(cx, encrypted_dir_startup());
+    unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
+    // No version of the app opens a database of a newer one, whatever the key.
+    let newer = rusqlite::Connection::open(data_dir.path().join("data.db")).expect("it opens");
+    newer
+        .execute_batch(&derived_keys(PASSKEY).db_key().key_pragma())
+        .and_then(|()| stamp_newer_schema(&newer))
+        .expect("the version is stored");
+    drop(newer);
+
+    fill_passkey_dialog(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
+    click(&mut visual, CHANGE_PASSKEY_SELECTOR);
+    wait_until(&mut visual, |visual| {
+        view.read_with(visual, |view, _| view.data_operations().running().is_none())
+    });
+
+    view.read_with(&visual, |view, cx| {
+        let Screen::Error(screen) = view.screen() else {
+            panic!("the app goes on without a database");
+        };
+        let message = screen.read(cx).message();
+        assert!(message.contains("try the new passkey first"), "{message}");
+    });
+    assert!(!dialog_open(&mut visual));
+    WriterLock::acquire(data_dir.path()).expect("the writer lock is released");
 }
 
 #[gpui::test]

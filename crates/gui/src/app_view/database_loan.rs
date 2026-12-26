@@ -1,8 +1,9 @@
 //! Handing the open database and key set to a worker: a restore or a database replace, which are
 //! lent it to replace the file, and a passkey change, which re-keys it in place.
 //!
-//! A passkey change goes through the session's own connection, which stays open, and its form
-//! covers the window in place of the dialog that names the work. After a loan the database is
+//! A passkey change goes through the session's own connection, which stays open unless no key opens
+//! the database afterwards, and its form covers the window in place of the dialog that names the
+//! work. After a loan the database is
 //! reopened as the unlock opens it (ADR-0002). The file summary the attachment viewer reads or
 //! asks for has a connection of its own and is not waited for.
 
@@ -238,7 +239,12 @@ impl AppView {
 
     /// Shows the error screen, which says `failure`, once the database did not come back. Nothing
     /// that needs it goes on, and another launch can take the directory.
-    fn lose_database(&mut self, failure: String, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn lose_database(
+        &mut self,
+        failure: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         tracing::error!(error = %failure, "app_view.database_loan");
         self.hourly_backup = None;
         self.focus_availability = None;

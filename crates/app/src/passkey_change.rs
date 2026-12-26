@@ -20,7 +20,9 @@
 //!    or leaves the old key in place, so the old passkey opens the directory until it commits,
 //!    and only the new one from then on. If it fails the headers are put back and the error is
 //!    returned. SQLCipher does not report every failure itself; `Database::rekey` confirms the
-//!    new key and, when it cannot, reopens the lent connection with the old one.
+//!    new key and, when it cannot, reopens the lent connection with the key that opens the
+//!    database. When neither does, as when the disk fails at that moment, either passkey may apply:
+//!    the journal stays, and the next backup operation settles the backups under the right one.
 //! 5. Take the new wraps from the headers into the index and remove the journal (the backup
 //!    crate's [`settle_rekey`]). Until that is done, the next backup operation does it.
 //! 6. Delete the remembered device. A kill before this leaves an entry holding the old keys,
@@ -78,6 +80,14 @@ pub enum PasskeyChangeError {
     BackupRewrap(#[source] Box<BackupError>),
     #[error("The database could not be re-keyed, so the old passkey still applies")]
     DatabaseRekey {
+        #[source]
+        source: DbError,
+    },
+    #[error(
+        "The database did not open after the passkey change, so either passkey may apply. Restart \
+         the app and try the new passkey first, then the old one"
+    )]
+    OutcomeUnknown {
         #[source]
         source: DbError,
     },
@@ -144,7 +154,8 @@ fn derive_for_directory(
 /// [`PasskeyChangeError::UnchangedPasskey`], [`PasskeyChangeError::Backup`],
 /// [`PasskeyChangeError::BackupRewrap`] and
 /// [`PasskeyChangeError::DatabaseRekey`]; in each case the old passkey still opens the
-/// directory.
+/// directory. Errors with [`PasskeyChangeError::OutcomeUnknown`] when no key opened the database
+/// after the re-key; `db` then reaches no database and must not be used.
 pub fn change_passkey(
     path: &Path,
     db: &mut Database,
@@ -171,7 +182,12 @@ pub fn change_passkey(
     }
     if let Err(source) = db.rekey(current.db_key(), new_keys.db_key()) {
         undo_rewrap(path, current);
-        return Err(PasskeyChangeError::DatabaseRekey { source });
+        return Err(match source {
+            source @ DbError::RekeyOutcomeUnknown { .. } => {
+                PasskeyChangeError::OutcomeUnknown { source }
+            }
+            source => PasskeyChangeError::DatabaseRekey { source },
+        });
     }
     kill_point::reached("database");
 
@@ -223,6 +239,7 @@ mod tests {
     use crate::operation_progress::OperationProgress;
     use crate::remembered_device::{self, CredentialStore, Gate, InMemoryCredentialStore};
     use adamantine_storage::db::Database;
+    use adamantine_storage::db::migrations::stamp::stamp_newer_schema;
 
     const OLD: &str = "correct horse battery staple";
     const NEW: &str = "a different passkey entirely";
@@ -352,6 +369,25 @@ mod tests {
         // The earlier point and the one taken before the change.
         assert_eq!(backups.checked_count, 2);
         assert!(backups.errors.is_empty(), "{:?}", backups.errors);
+    }
+
+    #[test]
+    fn a_database_that_opens_with_neither_key_afterwards_is_not_said_to_keep_the_old_passkey() {
+        let (dir, mut db, keys) = encrypted_dir();
+        // No version of the app opens a database of a newer one, whatever the key.
+        let newer = rusqlite::Connection::open(dir.path().join("data.db")).unwrap();
+        newer.execute_batch(&keys.db_key().key_pragma()).unwrap();
+        stamp_newer_schema(&newer).unwrap();
+        drop(newer);
+
+        let error = change_passkey(dir.path(), &mut db, &keys, passkey(NEW), &BACKUP, None)
+            .err()
+            .expect("the database opens with neither key");
+
+        assert!(
+            matches!(error, PasskeyChangeError::OutcomeUnknown { .. }),
+            "{error}"
+        );
     }
 
     /// What a kill leaves, after the change it is named for, of a passkey change over two chains
