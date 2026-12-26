@@ -42,17 +42,10 @@ install_file() {
     record_installed "$3"
 }
 
-icon_file() {
-    case "$1" in
-        scalable) echo "$DATA_DIR/icons/hicolor/scalable/apps/$APP_ID.svg" ;;
-        *) echo "$DATA_DIR/icons/hicolor/$1/apps/$APP_ID.png" ;;
-    esac
-}
-
-source_icon() {
-    case "$1" in
-        scalable) echo "$SRC/share/icons/hicolor/scalable/apps/$APP_ID.svg" ;;
-        *) echo "$SRC/share/icons/hicolor/$1/apps/$APP_ID.png" ;;
+icon_path() {
+    case "$2" in
+        scalable) echo "$1/icons/hicolor/scalable/apps/$APP_ID.svg" ;;
+        *) echo "$1/icons/hicolor/$2/apps/$APP_ID.png" ;;
     esac
 }
 
@@ -127,8 +120,8 @@ install_all() {
     mkdir -p "$(dirname "$FONT_LICENSE")"
     install_file 644 "$SRC/NotoSans-OFL.txt" "$FONT_LICENSE"
     for size in $ICON_SIZES; do
-        mkdir -p "$(dirname "$(icon_file "$size")")"
-        install_file 644 "$(source_icon "$size")" "$(icon_file "$size")"
+        mkdir -p "$(dirname "$(icon_path "$DATA_DIR" "$size")")"
+        install_file 644 "$(icon_path "$SRC/share" "$size")" "$(icon_path "$DATA_DIR" "$size")"
     done
     refresh_caches
     echo "Installed admc and adamantine to $BIN_DIR"

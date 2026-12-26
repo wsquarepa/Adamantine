@@ -33,12 +33,9 @@ ICONSET="$STAGE/Adamantine.iconset"
 make_icns() {
     mkdir -p "$ICONSET"
     for size in 16 32 128 256; do
+        double=$((size * 2))
         sips -z "$size" "$size" "$REPO/packaging/icons/$APP_ID-512.png" --out "$ICONSET/icon_${size}x${size}.png" >/dev/null
-    done
-    for pair in 16:32 32:64 128:256 256:512; do
-        base=${pair%%:*}
-        double=${pair##*:}
-        sips -z "$double" "$double" "$REPO/packaging/icons/$APP_ID-512.png" --out "$ICONSET/icon_${base}x${base}@2x.png" >/dev/null
+        sips -z "$double" "$double" "$REPO/packaging/icons/$APP_ID-512.png" --out "$ICONSET/icon_${size}x${size}@2x.png" >/dev/null
     done
     cp "$REPO/packaging/icons/$APP_ID-512.png" "$ICONSET/icon_512x512.png"
     iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Adamantine.icns"
