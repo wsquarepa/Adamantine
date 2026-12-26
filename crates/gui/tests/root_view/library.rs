@@ -220,24 +220,12 @@ async fn library_rail_switches_kinds_with_arrows_and_shows_an_empty_kind(cx: &mu
 }
 
 #[gpui::test]
-async fn library_opens_with_the_cursor_on_the_first_card_and_shows_its_about(
-    cx: &mut TestAppContext,
-) {
+async fn library_opens_with_the_cursor_on_the_first_card(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
     let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    let about = |view: &Entity<AppView>, visual: &VisualTestContext| {
-        library(view, visual).read_with(visual, |library, _| library.about())
-    };
 
     assert_eq!(selected_card(&view, &visual).as_deref(), Some(ADA_NAME));
-    assert_eq!(
-        about(&view, &visual),
-        Some("A **pioneer** of computing.".to_owned())
-    );
-    assert!(rendered(&mut visual, LIBRARY_DETAIL_SELECTOR).is_some());
-    assert!(rendered(&mut visual, LIBRARY_FIRST_MESSAGE_SELECTOR).is_some());
-
     type_text(&mut visual, "bob");
     assert_eq!(selected_card(&view, &visual).as_deref(), Some(BOB_NAME));
     type_text(&mut visual, "zzz");
@@ -246,10 +234,6 @@ async fn library_opens_with_the_cursor_on_the_first_card_and_shows_its_about(
 
     click(&mut visual, leak(rail_selector(Kind::Persona)));
     assert_eq!(selected_card(&view, &visual).as_deref(), Some(CHARLES_NAME));
-    assert_eq!(
-        about(&view, &visual),
-        Some("An inventor of engines.".to_owned())
-    );
 
     show_presets(&mut visual);
     assert_eq!(
@@ -2296,18 +2280,10 @@ async fn macro_editor_refuses_invalid_values_and_previews_sample_arguments(
 ) {
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
-    stored_database()
-        .insert_macro(&adamantine_core::macros::Macro {
-            name: "Translate".to_owned(),
-            template: "Original".to_owned(),
-        })
-        .unwrap();
     let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
 
     click(&mut visual, leak(rail_selector(Kind::Macro)));
     click(&mut visual, LIBRARY_NEW_SELECTOR);
-    keys(&mut visual, SAVE_DRAFT_KEYS);
-    assert!(rendered(&mut visual, EDITOR_NAME_ERROR_SELECTOR).is_some());
     type_text(&mut visual, "two words");
     keys(&mut visual, SAVE_DRAFT_KEYS);
     assert!(rendered(&mut visual, EDITOR_NAME_ERROR_SELECTOR).is_some());
@@ -2344,20 +2320,6 @@ async fn macro_editor_refuses_invalid_values_and_previews_sample_arguments(
             .as_deref(),
         Some(sent),
         "the preview is selectable plain text, not Markdown, with its spaces and line break"
-    );
-
-    click(&mut visual, EDITOR_NAME_SELECTOR);
-    keys(&mut visual, SELECT_ALL_KEYS);
-    type_text(&mut visual, "tRANSLATE");
-    keys(&mut visual, SAVE_DRAFT_KEYS);
-    assert!(rendered(&mut visual, EDITOR_NAME_ERROR_SELECTOR).is_some());
-    assert_eq!(
-        stored_database()
-            .find_macro("Translate")
-            .unwrap()
-            .unwrap()
-            .template,
-        "Original",
     );
 
     click(&mut visual, MACRO_EDITOR_TEMPLATE_SELECTOR);

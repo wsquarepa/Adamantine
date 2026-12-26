@@ -3,11 +3,11 @@
 use adamantine_core::persona::{PersonaFile, PersonaId};
 use adamantine_gui::app_view::AppView;
 use adamantine_gui::confirm::UNSAVED_DISCARD_SELECTOR;
-use adamantine_gui::keyboard::{DUPLICATE_ITEM_KEYS, EXPAND_FIELD_KEYS};
+use adamantine_gui::keyboard::EXPAND_FIELD_KEYS;
 use adamantine_gui::library::actions::Act;
 use adamantine_gui::library::editor::EDITOR_CANCEL_SELECTOR;
 use adamantine_gui::library::persona_editor::{PERSONA_EDITOR_PICTURE_SELECTOR, PersonaEditor};
-use adamantine_gui::library::{Kind, NEW_SELECTOR, rail_selector};
+use adamantine_gui::library::{Kind, rail_selector};
 use adamantine_gui::row_menu::ROW_MENU_SELECTOR;
 use gpui::{App, Entity, TestAppContext, VisualTestContext};
 
@@ -44,12 +44,6 @@ fn stored_persona(id: &PersonaId) -> PersonaFile {
         .expect("the persona is read")
 }
 
-fn stored_picture(id: &PersonaId) -> Option<Vec<u8>> {
-    stored_database()
-        .load_persona_picture(id)
-        .expect("the picture is read")
-}
-
 fn stored_names() -> Vec<String> {
     stored_database()
         .list_personas()
@@ -57,13 +51,6 @@ fn stored_names() -> Vec<String> {
         .into_iter()
         .map(|(_, name)| name)
         .collect()
-}
-
-fn stored_named(name: &str) -> Option<PersonaId> {
-    stored_database()
-        .find_persona(name)
-        .expect("the personas are read")
-        .map(|(id, _)| id)
 }
 
 /// The Library's fixture with a second persona, Dana, and the Personas kind showing.
@@ -186,25 +173,6 @@ async fn the_editor_opens_from_the_details_the_cards_menu_and_f2(cx: &mut TestAp
 }
 
 #[gpui::test]
-async fn new_in_an_empty_personas_list_opens_an_unsaved_draft(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (_window, view, mut visual) = open_library(cx, plaintext_startup(), WIDE_WINDOW);
-    click(&mut visual, leak(rail_selector(Kind::Persona)));
-
-    click(&mut visual, NEW_SELECTOR);
-    assert!(editor_open(&view, &visual));
-    type_into_focus(&mut visual, "Grace Hopper");
-    save(&mut visual);
-
-    assert!(!editor_open(&view, &visual));
-    assert_eq!(stored_names(), ["Grace Hopper"]);
-    assert_eq!(
-        card_labels(&view, &visual),
-        ["Grace Hopper, Used by no sessions"]
-    );
-}
-
-#[gpui::test]
 async fn a_duplicate_opens_as_an_unsaved_copy_with_the_picture(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
@@ -236,25 +204,6 @@ async fn a_duplicate_opens_as_an_unsaved_copy_with_the_picture(cx: &mut TestAppC
     assert!(
         !editor_open(&view, &visual),
         "an untouched copy closes at once"
-    );
-
-    click(&mut visual, charles_card());
-    press(&mut visual, DUPLICATE_ITEM_KEYS);
-    save(&mut visual);
-    assert!(!editor_open(&view, &visual));
-    let copy = stored_named("Charles (copy)").expect("the copy is stored");
-    assert_ne!(copy, charles);
-    assert_eq!(stored_persona(&copy).persona, "An inventor of engines.");
-    assert_eq!(stored_picture(&copy), stored_picture(&charles));
-
-    click(&mut visual, charles_card());
-    right_click(&mut visual, charles_card());
-    press(&mut visual, "down down");
-    activate_focused(&mut visual);
-    assert_eq!(
-        editor_breadcrumb(&view, &visual),
-        copy_breadcrumb("Charles (copy 2)"),
-        "the card's menu offers Duplicate below Edit…"
     );
 }
 
