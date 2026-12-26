@@ -7,7 +7,6 @@ use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehav
 use uuid::Uuid;
 
 use super::named_rows::{named_write_error, require_row, stored_name};
-use super::sessions::HAS_CHARACTER;
 use super::{Database, is_constraint, read_rows, read_uuid};
 use crate::error::{DbError, ObjectKind, Result, query_error};
 
@@ -160,11 +159,11 @@ impl Database {
         }
         transaction
             .execute(
-                &format!(
-                    "UPDATE sessions
-                     SET system_prompt_id = CASE WHEN {HAS_CHARACTER} THEN ?2 ELSE ?3 END
-                     WHERE system_prompt_id = ?1"
-                ),
+                "UPDATE sessions
+                 SET system_prompt_id = CASE WHEN EXISTS (
+                         SELECT 1 FROM session_characters WHERE session_id = sessions.id
+                     ) THEN ?2 ELSE ?3 END
+                 WHERE system_prompt_id = ?1",
                 params![
                     id.to_string(),
                     built_in_for(CharacterPresence::WithCharacter).to_string(),
@@ -191,8 +190,7 @@ mod tests {
     use uuid::Uuid;
 
     use crate::db::Database;
-    use crate::db::sessions::CharacterBinding;
-    use crate::db::test_rows::{character, session_with, store_characters};
+    use crate::db::test_rows::{session_with, store_characters};
     use crate::error::{DbError, ObjectKind};
 
     #[test]
@@ -287,56 +285,6 @@ mod tests {
             db.set_session_system_prompt("nope", muse),
             Err(DbError::SessionNotFound { id }) if id == "nope"
         ));
-    }
-
-    #[test]
-    fn a_character_change_moves_a_built_in_link_to_the_new_types_built_in_and_leaves_others() {
-        let mut db = database();
-        let muse = Uuid::new_v4();
-        db.insert_system_prompt(muse, "Muse", "Be poetic.").unwrap();
-        let ada = CharacterBinding {
-            id: character("ada"),
-            name: "Ada".to_owned(),
-        };
-        for key in ["built-in", "custom"] {
-            db.insert_session(key, &Session::default(), None).unwrap();
-        }
-        db.set_session_system_prompt("custom", muse).unwrap();
-
-        for key in ["built-in", "custom"] {
-            db.set_session_character(key, Some(&ada)).unwrap();
-        }
-        assert_eq!(
-            db.session_system_prompt("built-in").unwrap().id,
-            ROLEPLAY_SYSTEM_PROMPT_ID
-        );
-        assert_eq!(db.session_system_prompt("custom").unwrap().id, muse);
-
-        db.set_session_character("built-in", Some(&ada)).unwrap();
-        assert_eq!(
-            db.session_system_prompt("built-in").unwrap().id,
-            ROLEPLAY_SYSTEM_PROMPT_ID
-        );
-
-        for key in ["built-in", "custom"] {
-            db.set_session_character(key, None).unwrap();
-        }
-        assert_eq!(
-            db.session_system_prompt("built-in").unwrap().id,
-            ASSISTANT_SYSTEM_PROMPT_ID
-        );
-        assert_eq!(db.session_system_prompt("custom").unwrap().id, muse);
-
-        db.set_session_system_prompt("custom", ROLEPLAY_SYSTEM_PROMPT_ID)
-            .unwrap();
-        db.set_session_character("custom", Some(&ada)).unwrap();
-        db.set_session_system_prompt("custom", ASSISTANT_SYSTEM_PROMPT_ID)
-            .unwrap();
-        db.set_session_character("custom", None).unwrap();
-        assert_eq!(
-            db.session_system_prompt("custom").unwrap().id,
-            ASSISTANT_SYSTEM_PROMPT_ID
-        );
     }
 
     fn database() -> Database {

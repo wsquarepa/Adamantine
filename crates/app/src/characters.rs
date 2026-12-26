@@ -8,7 +8,7 @@ use adamantine_core::character::{CharacterCard, CharacterId};
 use adamantine_core::persona::{PersonaFile, PersonaId};
 use adamantine_core::session::{Message, MessageTree, Role, Session};
 use adamantine_core::text::{copy_name, error_chain};
-use adamantine_storage::db::{CharacterBinding, Database, ResolvedCharacter, StoredPicture};
+use adamantine_storage::db::{Database, ResolvedCharacter, StoredPicture};
 use adamantine_storage::{DbError, ObjectKind};
 use uuid::Uuid;
 
@@ -635,17 +635,8 @@ pub fn replace_deleted_character(
             role: ChatRole::Character,
         });
     }
-    bind_character(db, session_id, id)
-}
-
-/// Binds the stored session to the character `id`, whatever it had.
-pub(crate) fn bind_character(
-    db: &mut Database,
-    session_id: &str,
-    id: &CharacterId,
-) -> Result<(), SessionStoreError> {
-    let binding = binding_for(id, &require_character(db, id)?);
-    db.set_session_character(session_id, Some(&binding))?;
+    require_character(db, id)?;
+    db.set_session_character(session_id, id)?;
     Ok(())
 }
 
@@ -659,13 +650,6 @@ pub(crate) fn require_character(
         return Err(SessionStoreError::CharacterNotFound { id: id.clone() });
     }
     Ok(db.load_character(id)?)
-}
-
-pub(crate) fn binding_for(id: &CharacterId, card: &CharacterCard) -> CharacterBinding {
-    CharacterBinding {
-        id: id.clone(),
-        name: card.name.clone(),
-    }
 }
 
 /// Starts the empty `tree` with the card's greetings ([`CharacterCard::greetings`]) as sibling

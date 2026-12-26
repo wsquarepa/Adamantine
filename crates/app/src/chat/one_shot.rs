@@ -1027,14 +1027,8 @@ mod tests {
             app.upsert_message(CONTINUED, &other_answer).unwrap();
             app.set_session_author_note(CONTINUED, &new_note).unwrap();
             app.set_session_worldbook(CONTINUED, book, true).unwrap();
-            app.set_session_character(
-                CONTINUED,
-                Some(&adamantine_storage::db::CharacterBinding {
-                    id: new_character.clone(),
-                    name: "Bob".to_owned(),
-                }),
-            )
-            .unwrap();
+            app.set_session_character(CONTINUED, &new_character)
+                .unwrap();
         })
         .await
         .unwrap();

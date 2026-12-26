@@ -149,8 +149,7 @@ mod tests {
     use adamantine_core::system_prompt::{ASSISTANT_SYSTEM_PROMPT_ID, ROLEPLAY_SYSTEM_PROMPT_ID};
 
     use super::*;
-    use crate::characters::bind_character;
-    use crate::characters::tests::database;
+    use crate::characters::tests::{chat_with, database};
 
     fn card(system_prompt: &str) -> CharacterCard {
         CharacterCard {
@@ -218,17 +217,15 @@ mod tests {
         let ada_id = db.insert_character(&ada).unwrap();
         db.insert_session("plain", &Session::default(), None)
             .unwrap();
-        db.insert_session("solo", &Session::default(), None)
-            .unwrap();
-        bind_character(&mut db, "solo", &ada_id).unwrap();
+        let chat = chat_with(&mut db, &ada_id, None);
         let note = AuthorNote {
             text: "Keep it short.".to_owned(),
             depth: 0,
         };
-        db.set_session_author_note("solo", &note).unwrap();
+        db.set_session_author_note(&chat, &note).unwrap();
 
         let plain = choices_for_session(&db, "plain").unwrap();
-        let solo = choices_for_session(&db, "solo").unwrap();
+        let solo = choices_for_session(&db, &chat).unwrap();
 
         assert_eq!(plain.note.text, "");
         assert_eq!(
@@ -250,9 +247,7 @@ mod tests {
     fn a_card_that_cannot_be_read_degrades_only_the_card_line_and_note() {
         let (dir, mut db) = database();
         let ada_id = db.insert_character(&card("Only Ada.")).unwrap();
-        db.insert_session("solo", &Session::default(), None)
-            .unwrap();
-        bind_character(&mut db, "solo", &ada_id).unwrap();
+        let chat = chat_with(&mut db, &ada_id, None);
         rusqlite::Connection::open(dir.path().join("data.db"))
             .unwrap()
             .execute(
@@ -261,7 +256,7 @@ mod tests {
             )
             .unwrap();
 
-        let solo = choices_for_session(&db, "solo").unwrap();
+        let solo = choices_for_session(&db, &chat).unwrap();
 
         assert_eq!(solo.card, CardSlot::Unreadable);
         assert_eq!(solo.card_note, CardNote::Unreadable);
@@ -277,13 +272,11 @@ mod tests {
         db.insert_system_prompt(muse, "Muse", "Be poetic.").unwrap();
         db.insert_session("plain", &Session::default(), None)
             .unwrap();
-        db.insert_session("solo", &Session::default(), None)
-            .unwrap();
-        bind_character(&mut db, "solo", &ada_id).unwrap();
+        let chat = chat_with(&mut db, &ada_id, None);
         db.set_session_system_prompt("plain", muse).unwrap();
 
         let plain = choices_for_session(&db, "plain").unwrap();
-        let solo = choices_for_session(&db, "solo").unwrap();
+        let solo = choices_for_session(&db, &chat).unwrap();
 
         assert_eq!(plain.linked, muse);
         assert_eq!(plain.built_in, ASSISTANT_SYSTEM_PROMPT_ID);

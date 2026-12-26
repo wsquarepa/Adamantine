@@ -15,7 +15,7 @@ use adamantine_core::group_chat::{
 };
 use adamantine_core::persona::PersonaId;
 use adamantine_core::session::{Message, MessageTree, Node, NodeId, Role, Session, now_iso8601};
-use adamantine_core::system_prompt::{CharacterPresence, built_in_for};
+use adamantine_core::system_prompt::built_in_for;
 use adamantine_core::text::{contains_ignoring_case, error_chain};
 
 type SessionRow = (
@@ -189,11 +189,6 @@ fn insert_session_row(conn: &Connection, id: &str, session: &Session) -> Result<
     .map_err(query_error("failed to insert session row"))?;
     Ok(())
 }
-
-/// An SQL condition on a `sessions` row: whether it has a character, one or a cast.
-pub(super) const HAS_CHARACTER: &str = "EXISTS (
-    SELECT 1 FROM session_characters WHERE session_id = sessions.id
-)";
 
 /// The system prompt a new row for `session` links: its type's built-in (ADR-0028). A stored
 /// session's link changes only through its own operations, never through a turn.
@@ -555,13 +550,6 @@ fn note_depth(session_id: &str, raw: i64) -> u32 {
     })
 }
 
-/// The one character [`Database::set_session_character`] gives a session.
-pub struct CharacterBinding {
-    pub id: CharacterId,
-    /// Shown in session listings until the user names the session.
-    pub name: String,
-}
-
 /// What is changed on a session together with a message appended to it. `None` keeps what is
 /// stored.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -866,52 +854,17 @@ impl Database {
         )
     }
 
-    /// Binds the session to one character, or to none with `None`, in one transaction. The
-    /// messages are not touched, so it is safe while a reply is being stored. A system prompt link
-    /// equal to the old type's built-in moves to the new type's built-in in the same write, and any
-    /// other link stays. Errors with [`DbError::SessionNotFound`] when no such session exists.
-    pub fn set_session_character(
-        &mut self,
-        id: &str,
-        binding: Option<&CharacterBinding>,
-    ) -> Result<()> {
+    /// Gives the session, which has a character, the stored character `character` alone and lists it
+    /// under that one's name. The messages are not touched, so it is safe while a reply is being
+    /// stored. All or nothing. Errors with [`DbError::SessionNotFound`] when no such session exists.
+    pub fn set_session_character(&mut self, id: &str, character: &CharacterId) -> Result<()> {
         adamantine_core::timed_result!(tracing::Level::INFO, "db.session.set_character", session_id = id ; {
             let tx = begin_write(&mut self.conn)?;
-            let (name, presence) = match binding {
-                Some(binding) => (binding.name.as_str(), CharacterPresence::WithCharacter),
-                None => (BLANK_SESSION_NAME, CharacterPresence::WithoutCharacter),
-            };
-            let affected = tx
-                .execute(
-                    &format!(
-                        "UPDATE sessions
-                         SET display_name = ?1,
-                             system_prompt_id = CASE
-                                 WHEN system_prompt_id = CASE WHEN {HAS_CHARACTER} THEN ?3 ELSE ?4 END
-                                 THEN ?5 ELSE system_prompt_id END
-                         WHERE id = ?2"
-                    ),
-                    params![
-                        name,
-                        id,
-                        built_in_for(CharacterPresence::WithCharacter).to_string(),
-                        built_in_for(CharacterPresence::WithoutCharacter).to_string(),
-                        built_in_for(presence).to_string(),
-                    ],
-                )
-                .map_err(query_error("failed to set the session character"))?;
-            if affected == 0 {
-                return Err(DbError::SessionNotFound { id: id.to_owned() });
-            }
-            tx.execute(
-                "DELETE FROM session_characters WHERE session_id = ?1",
-                params![id],
-            )
-            .map_err(query_error("failed to clear session_characters"))?;
-            if let Some(binding) = binding {
-                let attachment = CharacterAttachment::new(binding.id.clone());
-                insert_session_characters(&tx, id, &[attachment])?;
-            }
+            session_name(&tx, id)?;
+            tx.execute("DELETE FROM session_characters WHERE session_id = ?1", [id])
+                .map_err(query_error("failed to clear session_characters"))?;
+            insert_session_characters(&tx, id, &[CharacterAttachment::new(character.clone())])?;
+            store_derived_name(&tx, id)?;
             tx.commit().map_err(query_error("failed to commit session character"))
         })
     }
@@ -2174,8 +2127,7 @@ mod tests {
             .unwrap();
         db.rename_session("sess", "Planning").unwrap();
 
-        db.set_session_character("sess", Some(&binding("ada", "Ada")))
-            .unwrap();
+        db.set_session_character("sess", &character("ada")).unwrap();
 
         let entry = db.list_sessions().unwrap().remove(0);
         assert_eq!(entry.name, "Planning");
@@ -2244,43 +2196,20 @@ mod tests {
         assert!(matches!(error, DbError::SessionNotFound { id } if id == "nope"));
     }
 
-    fn binding(stored: &str, name: &str) -> CharacterBinding {
-        CharacterBinding {
-            id: character(stored),
-            name: name.to_owned(),
-        }
-    }
-
     #[test]
     fn setting_a_character_binds_it_and_leaves_the_messages_alone() {
         let mut db = setup_db();
         db.insert_session("sess", &make_session_with_messages(), None)
             .unwrap();
 
-        db.set_session_character("sess", Some(&binding("ada", "Ada")))
-            .unwrap();
+        db.set_session_character("sess", &character("ada")).unwrap();
 
         let loaded = db.load_session("sess").unwrap();
         assert_eq!(loaded.character(), Some(&character("ada")));
         assert_eq!(loaded.characters[0].talkativeness, DEFAULT_TALKATIVENESS);
         assert_eq!(loaded.tree.node_count(), 2);
         assert_eq!(loaded.tree.node(1).unwrap().message.content, "Hi there!");
-        assert_eq!(db.list_sessions().unwrap()[0].name, "Ada");
-    }
-
-    #[test]
-    fn clearing_the_character_restores_a_blank_session() {
-        let mut db = setup_db();
-        db.insert_session("sess", &Session::default(), None)
-            .unwrap();
-        db.set_session_character("sess", Some(&binding("ada", "Ada")))
-            .unwrap();
-
-        db.set_session_character("sess", None).unwrap();
-
-        let loaded = db.load_session("sess").unwrap();
-        assert!(loaded.characters.is_empty());
-        assert_eq!(db.list_sessions().unwrap()[0].name, "Assistant");
+        assert_eq!(db.list_sessions().unwrap()[0].name, "ada");
     }
 
     #[test]
@@ -2288,7 +2217,7 @@ mod tests {
         let mut db = setup_db();
 
         let error = db
-            .set_session_character("nope", Some(&binding("ada", "Ada")))
+            .set_session_character("nope", &character("ada"))
             .unwrap_err();
 
         assert!(matches!(error, DbError::SessionNotFound { id } if id == "nope"));
