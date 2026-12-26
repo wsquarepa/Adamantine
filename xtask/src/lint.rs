@@ -281,11 +281,23 @@ fn declares_stateful_static(line: &str) -> bool {
     declares && STATE_TYPES.iter().any(|state| line.contains(state))
 }
 
+/// Whether an `expect` attribute in `compact`, source text without whitespace, names the lint
+/// `unsafe_code`. The lints of an attribute end at its closing parenthesis or at the quote that
+/// opens its reason, which the language takes only in last place.
+fn expects_unsafe_code(compact: &str) -> bool {
+    compact.split("expect(").skip(1).any(|arguments| {
+        arguments
+            .split([')', '"'])
+            .next()
+            .is_some_and(|lints| lints.split(',').any(|lint| lint == "unsafe_code"))
+    })
+}
+
 /// Findings for one source file under a crate's `src/`, given its workspace-relative path.
 fn source_findings(rel_path: &str, text: &str) -> Vec<String> {
     let mut findings = Vec::new();
     let compact: String = text.split_whitespace().collect();
-    if compact.contains("expect(unsafe_code") && !rel_path.starts_with(UNSAFE_ALLOWED_DIR) {
+    if expects_unsafe_code(&compact) && !rel_path.starts_with(UNSAFE_ALLOWED_DIR) {
         findings.push(format!(
             "`#[expect(unsafe_code)]` is only sanctioned under {UNSAFE_ALLOWED_DIR}; unsafe code \
              elsewhere is a maintainer decision"
@@ -481,12 +493,18 @@ mod tests {
 
     #[test]
     fn unsafe_code_is_sanctioned_only_in_the_os_reauth_shells() {
-        let attribute = "#[expect(\n    unsafe_code,\n    reason = \"x\"\n)]\nmod shell;";
-        assert!(source_findings("crates/app/src/os_reauth/mod.rs", attribute).is_empty());
-        assert_eq!(
-            source_findings("crates/gui/src/window.rs", attribute).len(),
-            1
-        );
+        for attribute in [
+            "#[expect(\n    unsafe_code,\n    reason = \"x\"\n)]\nmod shell;",
+            "#[expect(non_snake_case, unsafe_code, reason = \"x\")]\nmod shell;",
+            "#[expect(clippy::expect_used)]\n#[expect(dead_code, unsafe_code)]\nmod shell;",
+        ] {
+            assert!(source_findings("crates/app/src/os_reauth/mod.rs", attribute).is_empty());
+            assert_eq!(
+                source_findings("crates/gui/src/window.rs", attribute).len(),
+                1,
+                "{attribute}"
+            );
+        }
     }
 
     #[test]
