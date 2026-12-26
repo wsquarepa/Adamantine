@@ -430,7 +430,9 @@ async fn run_and_write(
     let mut replies = 0;
     while let Some(event) = events.recv().await {
         match event {
-            TurnEvent::Condensing => report_condensing(diagnostics)?,
+            TurnEvent::Condensing => {
+                writeln!(diagnostics, "{CONDENSING_STATUS}").map_err(OneShotError::Diagnostics)?
+            }
             TurnEvent::Condensed(outcome) => report_condensed(&outcome, diagnostics)?,
             TurnEvent::SpeakerStarted { name, .. } => speaking = name,
             TurnEvent::Received(text) if !is_group => writer
@@ -537,10 +539,6 @@ fn group_turn_ended(
         }
     };
     writeln!(diagnostics, "{hint}").map_err(OneShotError::Diagnostics)
-}
-
-fn report_condensing(diagnostics: &mut impl Write) -> Result<(), OneShotError> {
-    writeln!(diagnostics, "{CONDENSING_STATUS}").map_err(OneShotError::Diagnostics)
 }
 
 fn report_condensed(

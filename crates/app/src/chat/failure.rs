@@ -241,7 +241,7 @@ pub(crate) fn kind(error: &ApiError) -> FailureKind {
         }
         ApiError::HttpStatus { status, body } => FailureKind::Refused {
             status: *status,
-            said: refusal_words(body),
+            said: quoted(&refusal_reason(body)),
         },
         ApiError::Completion { message } => FailureKind::ServerError {
             said: quoted(message),
@@ -279,12 +279,6 @@ fn next_cause<'a>(error: &'a (dyn Error + 'static)) -> Option<&'a (dyn Error + '
         Some(wrapped) => Some(wrapped),
         None => error.source(),
     }
-}
-
-/// The reason a server gave in the `body` of a refusal, on one line and cut when long, or empty
-/// when it gave none.
-fn refusal_words(body: &str) -> String {
-    quoted(&refusal_reason(body))
 }
 
 /// The reason in the body of a refusal: in JSON, the first string among the whole body,
@@ -608,7 +602,7 @@ mod tests {
             (r#"{"status":"down"}"#, ""),
             ("Not found", "Not found"),
         ] {
-            assert_eq!(refusal_words(body), said, "{body}");
+            assert_eq!(refusal_reason(body), said, "{body}");
         }
     }
 
