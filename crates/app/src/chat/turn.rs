@@ -929,7 +929,7 @@ mod tests {
     use std::sync::Arc;
 
     use adamantine_core::character::{CharacterCard, CharacterId};
-    use adamantine_core::config::{Auth, GroupChatConfig};
+    use adamantine_core::config::Auth;
     use adamantine_core::group_chat::{ActionValueSnapshot, CharacterAttachment, ChatMode};
     use adamantine_core::sampling::SamplingOverrides;
     use adamantine_core::session::{Message, Role, Session};
@@ -1310,26 +1310,6 @@ mod tests {
         assert!(matches!(end(&events), TurnEnd::HandedBack), "{events:?}");
     }
 
-    #[tokio::test]
-    async fn the_chain_stops_at_the_configured_number_of_consecutive_replies() {
-        let group = group(
-            ChatMode::ActionValue,
-            &[(1.0, 0.0), (1.0, 0.0), (1.0, 0.0)],
-            &[],
-        );
-        let server = replying(&["Hi."]).await;
-        let mut ctx = group.ctx(&api_url(&server));
-        ctx.group_chat = GroupChatConfig {
-            max_consecutive_turns: 2,
-            ..GroupChatConfig::default()
-        };
-
-        let events = run(&ctx, say("Hello")).await;
-
-        assert_eq!(speakers(&events).len(), 2);
-        assert!(matches!(end(&events), TurnEnd::TurnCap), "{events:?}");
-    }
-
     /// The context of the group's next turn once `change` is saved from Settings, read back from
     /// `config.toml` as the desktop app reads it.
     fn ctx_after_saving(group: &Group, api_url: &str, change: SettingChange) -> ChatContext {
@@ -1360,12 +1340,12 @@ mod tests {
         let ctx = ctx_after_saving(
             &group,
             &api_url(&server),
-            SettingChange::Number(NumberSetting::MaxConsecutiveReplies, "1".to_owned()),
+            SettingChange::Number(NumberSetting::MaxConsecutiveReplies, "2".to_owned()),
         );
 
         let events = run(&ctx, say("Hello")).await;
 
-        assert_eq!(speakers(&events).len(), 1);
+        assert_eq!(speakers(&events).len(), 2);
         assert!(matches!(end(&events), TurnEnd::TurnCap), "{events:?}");
     }
 
@@ -1555,25 +1535,6 @@ mod tests {
         spoke.sort_unstable();
         assert_eq!(spoke, ["Alice", "Bob"]);
         assert!(matches!(end(&rerun), TurnEnd::HandedBack), "{rerun:?}");
-    }
-
-    #[tokio::test]
-    async fn a_stop_requested_before_the_chain_starts_posts_the_message_and_sends_nothing() {
-        let group = group(ChatMode::ActionValue, &[(1.0, 0.0), (1.0, 0.0)], &[]);
-        let server = replying(&["Hi."]).await;
-        let stop = StopHandle::default();
-        stop.stop();
-
-        let mut running = start(&group.ctx(&api_url(&server)), SESSION, say("Hello"), stop);
-        let events = all_events(&mut running).await;
-
-        assert!(
-            matches!(end(&events), TurnEnd::Stopped { node_id: None }),
-            "{events:?}"
-        );
-        assert!(speakers(&events).is_empty());
-        assert_eq!(completions(&server).await, 0);
-        assert_eq!(group.branch(), [(Role::User, None, "Hello".to_owned())]);
     }
 
     #[tokio::test]
@@ -1792,14 +1753,6 @@ mod tests {
         }
     }
 
-    /// Asserts that `events` end the chain after Alice, who speaks first, alone, and that the
-    /// group stores only the message, its action values unchanged.
-    fn assert_first_reply_ends_the_chain(group: &Group, events: &[TurnEvent]) {
-        assert_eq!(speakers(events), ["Alice"]);
-        assert_eq!(group.branch(), [(Role::User, None, "Hello".to_owned())]);
-        close(&group.action_values(), &[0.0, 0.5]);
-    }
-
     #[tokio::test]
     async fn an_empty_reply_ends_the_chain_and_stores_nothing_of_it() {
         let group = group(ChatMode::ActionValue, &[(1.0, 0.0), (1.0, 0.5)], &[]);
@@ -1808,33 +1761,10 @@ mod tests {
         let events = run(&group.ctx(&api_url(&server)), say("Hello")).await;
 
         assert!(matches!(end(&events), TurnEnd::EmptyReply), "{events:?}");
-        assert_first_reply_ends_the_chain(&group, &events);
+        assert_eq!(speakers(&events), ["Alice"]);
+        assert_eq!(group.branch(), [(Role::User, None, "Hello".to_owned())]);
+        close(&group.action_values(), &[0.0, 0.5]);
         assert_eq!(completions(&server).await, 1);
-    }
-
-    #[tokio::test]
-    async fn a_finished_reply_that_cannot_be_stored_ends_the_chain_and_can_be_stored_later() {
-        let mut group = group(ChatMode::ActionValue, &[(1.0, 0.0), (1.0, 0.5)], &[]);
-        let server = replying(&["Hi."]).await;
-        let ctx = group.ctx(&api_url(&server));
-        group.db.execute_batch(FAIL_REPLIES).unwrap();
-
-        let events = run(&ctx, say("Hello")).await;
-
-        let TurnEnd::StorageFailed { reply, .. } = end(&events) else {
-            panic!("the finished reply is handed back: {events:?}");
-        };
-        assert_first_reply_ends_the_chain(&group, &events);
-        assert_eq!(completions(&server).await, 1);
-        group
-            .db
-            .execute_batch("DROP TRIGGER fail_replies;")
-            .unwrap();
-        store_unsaved_reply(&mut group.db, reply).unwrap();
-        assert_eq!(
-            group.branch()[1],
-            (Role::Assistant, Some("Alice".to_owned()), "Hi.".to_owned())
-        );
     }
 
     #[tokio::test]

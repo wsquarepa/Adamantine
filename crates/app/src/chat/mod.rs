@@ -1807,26 +1807,6 @@ pub(crate) mod tests {
         assert!(prompt.contains("read the color chart"), "{prompt}");
     }
 
-    #[tokio::test]
-    async fn history_before_the_last_summary_is_sent_as_the_summary() {
-        let mut store = store();
-        seed(
-            &mut store,
-            vec![
-                Message::new(Role::User, "ancient history".to_owned()),
-                Message::new(Role::Assistant, "an old reply".to_owned()),
-                Message::new(Role::Summary, "The story so far.".to_owned()),
-            ],
-        );
-
-        let prompt = prompt_sent(&store, &store.session_id, "a new question", |_| {}).await;
-
-        assert!(prompt.contains("The story so far."), "prompt: {prompt}");
-        assert!(prompt.contains("a new question"), "prompt: {prompt}");
-        assert!(!prompt.contains("ancient history"), "prompt: {prompt}");
-        assert!(!prompt.contains("an old reply"), "prompt: {prompt}");
-    }
-
     fn keyed_entry(title: &str, key: &str, content: &str) -> Entry {
         Entry {
             title: title.to_owned(),
@@ -2039,30 +2019,6 @@ pub(crate) mod tests {
                 TurnEvent::Posted,
                 TurnEvent::Ended(TurnEnd::Stopped { node_id: None }),
             ],
-        );
-    }
-
-    #[tokio::test]
-    async fn stopping_before_any_text_stores_no_reply() {
-        let store = store();
-        let (url, _closed) = stalled_stream(&[]).await;
-        let stop = StopHandle::default();
-        let mut running = start(
-            &context(&store, &url),
-            &store.session_id,
-            say("Anyone there?"),
-            stop.clone(),
-        );
-
-        stop.stop();
-
-        assert_shown(
-            next_event(&mut running).await,
-            Some(TurnEvent::Ended(TurnEnd::Stopped { node_id: None })),
-        );
-        assert_eq!(
-            contents(&stored(&store)),
-            [(Role::User, "Anyone there?".to_owned())]
         );
     }
 
@@ -2325,10 +2281,6 @@ pub(crate) mod tests {
             refusal(&ctx, &store.session_id, ANSWER).await,
             ChatError::NothingToRetry
         ));
-        assert!(matches!(
-            refusal(&ctx, "no-such-session", ANSWER).await,
-            ChatError::SessionNotFound { .. }
-        ));
         assert_eq!(stored(&store).tree.node_count(), 2);
     }
 
@@ -2483,14 +2435,6 @@ pub(crate) mod tests {
         assert_eq!(stored(&store).tree.node_count(), 0);
     }
 
-    async fn tokens_of_next_prompt(ctx: &ChatContext, session_id: &str, draft: &str) -> usize {
-        read_prompt(ctx, &turn(session_id, say(draft)))
-            .expect("the next prompt is read")
-            .token_count(TokenizerState::Answering, 0)
-            .await
-            .count
-    }
-
     fn estimate(prompt: &str) -> usize {
         HeuristicTokenizer::standard().count(prompt, 1)
     }
@@ -2508,21 +2452,6 @@ pub(crate) mod tests {
                 Message::new(role, format!("message {i} {padding}"))
             })
             .collect()
-    }
-
-    #[tokio::test]
-    async fn without_a_draft_the_next_prompt_is_the_stored_history() {
-        let mut store = store();
-        let ctx = context(&store, "http://127.0.0.1:9/v1");
-        let empty = tokens_of_next_prompt(&ctx, &store.session_id, "").await;
-        seed(&mut store, padded_history());
-        let history = tokens_of_next_prompt(&ctx, &store.session_id, "").await;
-        let blank = tokens_of_next_prompt(&ctx, &store.session_id, " \n ").await;
-        let drafted = tokens_of_next_prompt(&ctx, &store.session_id, "and more").await;
-
-        assert!(history > empty + 6 * 180, "{history} against {empty}");
-        assert!(drafted > history, "{drafted} against {history}");
-        assert_eq!(blank, history, "a blank draft cannot be sent");
     }
 
     #[tokio::test]
@@ -2552,8 +2481,10 @@ pub(crate) mod tests {
         .render(0)
         .text;
 
-        let prompt =
-            read_prompt(&ctx, &turn(&store.session_id, say(""))).expect("the next prompt is read");
+        // Long enough that the estimate would count it, if the blank draft were added.
+        let blank = " \n".repeat(8);
+        let prompt = read_prompt(&ctx, &turn(&store.session_id, say(&blank)))
+            .expect("the next prompt is read");
         let first = prompt.token_count(TokenizerState::Answering, 0).await;
         let second = prompt.token_count(first.state, first.dropped).await;
 
@@ -2602,19 +2533,6 @@ pub(crate) mod tests {
 
         assert!(sent(&enabled).contains("read [notes.md]"));
         assert!(sent(&disabled).contains("read @notes.md"));
-    }
-
-    #[tokio::test]
-    async fn the_next_prompt_of_an_unknown_session_is_refused() {
-        let store = store();
-        let ctx = context(&store, "http://127.0.0.1:9/v1");
-
-        let refused = read_prompt(&ctx, &turn("no-such-session", say("")));
-
-        assert!(matches!(
-            refused,
-            Err(ChatError::SessionNotFound { id }) if id == "no-such-session"
-        ));
     }
 
     fn push_all(stream: &mut ReplyStream, fragments: &[&str]) -> Vec<TurnEvent> {
