@@ -2,7 +2,7 @@
 //!
 //! Commands:
 //! - `cargo xtask ci` — the full verification suite (repository lint, fmt, clippy, doc, test),
-//!   teed to a single timestamped log under the temp dir.
+//!   teed to a single log under the temp dir.
 //! - `cargo xtask ci static` — the part of the suite that runs no test: repository lint, fmt,
 //!   clippy, doc.
 //! - `cargo xtask ci test-archive <file.tar.zst>` — the rest of the suite for a machine that only
@@ -11,16 +11,13 @@
 //! - `cargo xtask release X.Y.Z` — bump the workspace version in `Cargo.toml` and `Cargo.lock`.
 
 use std::env;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode, Stdio};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
-
-use chrono::Utc;
-use rand::Rng;
 
 mod lint;
 #[cfg(test)]
@@ -84,11 +81,10 @@ impl Suite {
     }
 }
 
-/// Runs the checks of `suite`, teeing every step to the terminal and to a single timestamped
-/// log so a failed run can be inspected afterward. Stops at the first failing step.
+/// Runs the checks of `suite`, teeing every step to the terminal and to a single log so a failed
+/// run can be inspected afterward. Stops at the first failing step.
 fn ci(suite: Suite) -> Result<(), String> {
-    let log_path = ci_log_path();
-    let file = create_ci_log(&log_path)?;
+    let (file, log_path) = create_ci_log()?;
     let log = Arc::new(Mutex::new(file));
     println!("xtask ci: logging to {}", log_path.display());
 
@@ -173,34 +169,16 @@ fn check_docs(log: &Arc<Mutex<File>>, log_path: &Path) -> Result<(), String> {
     )
 }
 
-/// `<tempdir>/adamantine-ci-YYYYMMDD-HHMMSSmmm-<6 hex>.log`. The millisecond timestamp plus
-/// a random suffix keeps every run's log distinct, so repeated or concurrent runs never
-/// clobber each other.
-fn ci_log_path() -> PathBuf {
-    let mut suffix_bytes = [0u8; 3];
-    rand::rng().fill_bytes(&mut suffix_bytes);
-    let suffix: String = suffix_bytes
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    let stamp = Utc::now().format("%Y%m%d-%H%M%S%3f");
-    env::temp_dir().join(format!("adamantine-ci-{stamp}-{suffix}.log"))
-}
-
-/// Creates the CI log at `path` exclusively (`O_CREAT|O_EXCL`) with owner-only mode
-/// 0600 on Unix, so other local users cannot read run output and an existing path
-/// (including a symlink) cannot be overwritten.
-fn create_ci_log(path: &Path) -> Result<File, String> {
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    options
-        .open(path)
-        .map_err(|err| format!("failed to create {}: {err}", path.display()))
+/// Creates the CI log in the temp dir. `tempfile` creates it exclusively and with mode 0600 on
+/// Unix, so other local users cannot read or pre-create it.
+fn create_ci_log() -> Result<(File, PathBuf), String> {
+    tempfile::Builder::new()
+        .prefix("adamantine-ci-")
+        .suffix(".log")
+        .tempfile()
+        .map_err(|err| format!("failed to create the ci log: {err}"))?
+        .keep()
+        .map_err(|err| format!("failed to keep the ci log: {err}"))
 }
 
 fn cargo_command() -> Command {
@@ -398,10 +376,7 @@ fn replace_workspace_version(contents: &str, version: &str) -> Result<String, St
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        Suite, cargo_command, ci_log_path, create_ci_log, release, replace_workspace_version,
-        validate_version,
-    };
+    use super::{Suite, cargo_command, release, replace_workspace_version, validate_version};
 
     #[test]
     fn a_mistyped_part_of_the_suite_is_refused_instead_of_running_something_else() {
@@ -439,48 +414,6 @@ mod tests {
         for key in ["CARGO_TARGET_DIR", "CARGO_BUILD_JOBS", "RUSTFLAGS"] {
             assert!(!command.get_envs().any(|(name, _)| name == key), "{key}");
         }
-    }
-
-    #[test]
-    fn ci_log_path_is_a_timestamped_temp_log() {
-        let path = ci_log_path();
-        assert!(path.starts_with(std::env::temp_dir()));
-        let name = path.file_name().unwrap().to_str().unwrap();
-        let stem = name
-            .strip_prefix("adamantine-ci-")
-            .and_then(|rest| rest.strip_suffix(".log"))
-            .expect("filename has the `adamantine-ci-<date>-<time>-<rand>.log` shape");
-        let parts: Vec<&str> = stem.split('-').collect();
-        assert_eq!(parts.len(), 3, "expected date-time-suffix, got {stem}");
-        assert_eq!(parts[0].len(), 8, "YYYYMMDD");
-        assert_eq!(parts[1].len(), 9, "HHMMSSmmm");
-        assert_eq!(parts[2].len(), 6, "random hex suffix");
-        assert!(
-            parts
-                .iter()
-                .all(|part| part.bytes().all(|byte| byte.is_ascii_hexdigit()))
-        );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn create_ci_log_mode_is_0600() {
-        use std::os::unix::fs::PermissionsExt;
-
-        let path = ci_log_path();
-        let _file = create_ci_log(&path).expect("create_ci_log should succeed on a fresh path");
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-        let _ = std::fs::remove_file(&path);
-        assert_eq!(mode & 0o777, 0o600, "ci log must be owner read/write only");
-    }
-
-    #[test]
-    fn create_ci_log_rejects_existing_path() {
-        let path = ci_log_path();
-        let _first = create_ci_log(&path).expect("first create should succeed");
-        let err = create_ci_log(&path).expect_err("second create must refuse an existing path");
-        let _ = std::fs::remove_file(&path);
-        assert!(err.contains("failed to create"), "unexpected error: {err}");
     }
 
     #[test]
