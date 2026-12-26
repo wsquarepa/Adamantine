@@ -1466,11 +1466,9 @@ impl ChatView {
         self.listing_received = true;
         let same_session =
             self.open.session.as_ref().map(|s| &s.id) == shown.as_ref().map(|s| &s.id);
-        let in_a_turn = same_session && self.is_generating();
         self.chips.update(cx, |chips, cx| {
-            // What a turn stores says nothing about a change the user asked for meanwhile.
-            if !in_a_turn {
-                chips.forget_refusal(cx);
+            if !same_session {
+                chips.leave_session(shown.as_ref().map(|shown| shown.id.as_str()), cx);
             }
             chips.show_session(
                 shown.is_some(),

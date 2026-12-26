@@ -681,7 +681,7 @@ impl AppView {
                 view.chat
                     .update(cx, |chat, cx| chat.forget_deleted(&id, window, cx));
                 view.composer_chips(cx)
-                    .update(cx, |chips, _| chips.forget_note(&id));
+                    .update(cx, |chips, cx| chips.forget_note(&id, cx));
                 view.forget_refused_note(&id);
                 let opening = match view.current_opening() {
                     Opening::Session(open) if open == id => Opening::MostRecent,

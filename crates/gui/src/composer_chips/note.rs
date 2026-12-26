@@ -7,14 +7,14 @@ use adamantine_core::author_note::{AuthorNote, MAX_NOTE_DEPTH};
 use adamantine_core::character::CharacterId;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Pixels, Role, StatefulInteractiveElement as _,
-    Styled as _, Subscription, WeakEntity, Window, div, px,
+    IntoElement as _, ParentElement as _, Pixels, Role, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity, Window, div, px,
 };
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 
 use super::menu::{SECTION_PADDING, muted_line};
-use super::{ChipEvent, ComposerChips, PendingNote};
+use super::{ChipChange, ChipEvent, ComposerChips, PendingNote};
 use crate::long_text::{LongTextEvent, LongTextField, LongTextSelectors};
 use crate::theme::type_scale::SECONDARY_SIZE;
 
@@ -154,11 +154,12 @@ impl ComposerChips {
         editor.handed = note.clone();
         editor.retry = false;
         let session_id = editor.session_id.clone();
-        self.forget_note(&session_id);
+        self.pending_notes
+            .retain(|pending| pending.session_id != session_id);
         self.pending_notes.push(PendingNote {
             session_id: session_id.clone(),
             note: note.clone(),
-            failed: false,
+            refused: None,
         });
         Some((session_id, note))
     }
@@ -167,21 +168,20 @@ impl ComposerChips {
     /// not be stored and whose menu is gone: no menu may open again to hand it over.
     pub(crate) fn take_notes_to_close(&mut self, cx: &App) -> Vec<(String, AuthorNote)> {
         let typed = self.take_unstored_note(cx);
-        let failed = self
-            .pending_notes
-            .iter_mut()
-            .filter_map(|pending| std::mem::take(&mut pending.failed).then_some(&*pending));
-        failed
+        let refused = (self.pending_notes.iter_mut())
+            .filter_map(|pending| pending.refused.take().map(|_| &*pending));
+        refused
             .map(|pending| (pending.session_id.clone(), pending.note.clone()))
             .chain(typed)
             .collect()
     }
 
-    /// Drops the note handed over for the session `session_id`, which a later one replaces or which
-    /// goes with the session.
-    pub(crate) fn forget_note(&mut self, session_id: &str) {
+    /// Drops the note handed over for the session `session_id`, and why it was refused, as it is
+    /// stored or goes with the session.
+    pub(crate) fn forget_note(&mut self, session_id: &str, cx: &mut Context<Self>) {
         self.pending_notes
             .retain(|pending| pending.session_id != session_id);
+        self.forget_refusal(&ChipChange::AuthorNote(session_id.to_owned()), cx);
     }
 
     /// Takes in that `note`, handed over for the session `session_id`, was stored. The chip's
@@ -206,25 +206,33 @@ impl ComposerChips {
             .is_some_and(|editor| editor.current(cx) != editor.handed)
     }
 
-    /// Records that `note`, handed over for the session `session_id`, was not stored, so that the
-    /// next blur or close of a menu still editing it hands it over again. Returns whether it is
-    /// still wanted: a later note of the session or the session's deletion takes its place.
-    pub fn note_not_stored(&mut self, session_id: &str, note: &AuthorNote) -> bool {
+    /// Records that `note`, handed over for the session `session_id`, was not stored for `reason`,
+    /// which is said, so that the next blur or close of a menu still editing it hands it over again.
+    /// Returns `false`, and says nothing, when it is no longer wanted: a later note of the session
+    /// or the session's deletion takes its place.
+    pub fn note_not_stored(
+        &mut self,
+        session_id: &str,
+        note: &AuthorNote,
+        reason: SharedString,
+        cx: &mut Context<Self>,
+    ) -> bool {
         let pending = self
             .pending_notes
             .iter_mut()
             .find(|pending| pending.session_id == session_id && pending.note == *note);
-        let is_wanted = pending.is_some();
-        if let Some(pending) = pending {
-            pending.failed = true;
-        }
+        let Some(pending) = pending else {
+            return false;
+        };
+        pending.refused = Some(reason.clone());
+        self.fail(ChipChange::AuthorNote(session_id.to_owned()), reason, cx);
         if let Some(editor) = self.menu.as_mut().and_then(|menu| menu.note.as_mut())
             && editor.session_id == session_id
             && editor.handed == *note
         {
             editor.retry = true;
         }
-        is_wanted
+        true
     }
 
     /// Reports the note the fields hold as [`ChipEvent::AuthorNote`] unless the owner was handed

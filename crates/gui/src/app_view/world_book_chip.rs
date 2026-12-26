@@ -11,6 +11,7 @@ use uuid::Uuid;
 use super::sessions::SessionWrite;
 use super::work::Read;
 use super::{AppView, feedback};
+use crate::composer_chips::ChipChange;
 use crate::library::editing::{Arrival, OnSaved};
 
 impl AppView {
@@ -63,11 +64,13 @@ impl AppView {
                 attached,
             },
             move |db| worldbooks::set_attached(db, &session_id, book, attached),
-            |view, (), _, cx| {
-                view.chip_change_stored(cx);
+            move |view, (), _, cx| {
+                view.chip_change_stored(&ChipChange::WorldBook(book), cx);
                 view.publish_world_book_chip(cx);
             },
-            |view, message, _, cx| view.report_chip_failure(message, cx),
+            move |view, message, _, cx| {
+                view.chip_change_refused(ChipChange::WorldBook(book), message, cx);
+            },
             cx,
         );
     }

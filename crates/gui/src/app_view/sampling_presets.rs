@@ -11,7 +11,7 @@ use super::AppView;
 use super::library::{PRESET_EDITOR, say_if_refused};
 use super::sessions::SessionWrite;
 use super::work::Read;
-use crate::composer_chips::{PRESETS_UNLISTED, SamplingChoices};
+use crate::composer_chips::{ChipChange, PRESETS_UNLISTED, SamplingChoices};
 use crate::library::editing::{EditorStart, OnSaved};
 use crate::library::sampling_editor::PresetDraft;
 
@@ -70,10 +70,12 @@ impl AppView {
             },
             move |db| db.set_session_sampling_preset(&session_id, preset_id),
             |view, (), _, cx| {
-                view.chip_change_stored(cx);
+                view.chip_change_stored(&ChipChange::SamplingPreset, cx);
                 view.refresh_open_session(cx);
             },
-            |view, message, _, cx| view.report_chip_failure(message, cx),
+            |view, message, _, cx| {
+                view.chip_change_refused(ChipChange::SamplingPreset, message, cx);
+            },
             cx,
         );
     }

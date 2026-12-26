@@ -13,6 +13,7 @@ use super::AppView;
 use super::library::SYSTEM_PROMPT_EDITOR;
 use super::sessions::SessionWrite;
 use super::work::Read;
+use crate::composer_chips::ChipChange;
 use crate::library::editing::OnSaved;
 use crate::library::system_prompt_editor::SystemPromptEditorStart;
 
@@ -68,10 +69,12 @@ impl AppView {
             },
             move |db| db.set_session_system_prompt(&session_id, prompt_id),
             |view, (), _, cx| {
-                view.chip_change_stored(cx);
+                view.chip_change_stored(&ChipChange::SystemPrompt, cx);
                 view.refresh_open_session(cx);
             },
-            |view, message, _, cx| view.report_chip_failure(message, cx),
+            |view, message, _, cx| {
+                view.chip_change_refused(ChipChange::SystemPrompt, message, cx);
+            },
             cx,
         );
     }
@@ -100,18 +103,18 @@ impl AppView {
                 view.forget_refused_note(&session_id);
                 view.composer_chips(cx)
                     .update(cx, |chips, _| chips.note_stored(&session_id, &note));
-                view.chip_change_stored(cx);
+                view.chip_change_stored(&ChipChange::AuthorNote(session_id), cx);
                 view.publish_prompt_chip(cx);
             },
             move |view, message, _, cx| {
                 let (session_id, note) = unstored;
-                let is_wanted = view
-                    .composer_chips(cx)
-                    .update(cx, |chips, _| chips.note_not_stored(&session_id, &note));
+                let reason = format!("The author's note was not saved: {message}").into();
+                let is_wanted = view.composer_chips(cx).update(cx, |chips, cx| {
+                    chips.note_not_stored(&session_id, &note, reason, cx)
+                });
                 if is_wanted {
                     view.note_refused(session_id, note);
                 }
-                view.report_chip_failure(format!("The author's note was not saved: {message}"), cx);
             },
             cx,
         );

@@ -15,7 +15,7 @@ use gpui::{Context, Entity, Image, Window};
 use super::AppView;
 use super::sessions::SessionWrite;
 use super::work::Read;
-use crate::composer_chips::{ChipEvent, ComposerChips};
+use crate::composer_chips::{ChipChange, ChipEvent, ComposerChips};
 use crate::library::cards::CardSource;
 use crate::library::editing::{Arrival, EditorStart};
 use crate::library::sampling_editor::PresetDraft;
@@ -170,24 +170,29 @@ impl AppView {
             },
             move |db| characters::replace_deleted_character(db, &id, &character),
             |view, (), _, cx| {
-                view.chip_change_stored(cx);
+                view.chip_change_stored(&ChipChange::Character, cx);
                 view.refresh_open_session(cx);
             },
-            |view, message, _, cx| view.report_chip_failure(message, cx),
+            |view, message, _, cx| view.chip_change_refused(ChipChange::Character, message, cx),
             cx,
         );
     }
 
-    /// Takes back what [`Self::report_chip_failure`] said, as a change asked for since is stored.
-    pub(super) fn chip_change_stored(&mut self, cx: &mut Context<Self>) {
+    /// Takes back what [`Self::chip_change_refused`] said of `change`, which is stored now.
+    pub(super) fn chip_change_stored(&mut self, change: &ChipChange, cx: &mut Context<Self>) {
         self.composer_chips(cx)
-            .update(cx, |chips, cx| chips.forget_refusal(cx));
+            .update(cx, |chips, cx| chips.forget_refusal(change, cx));
     }
 
-    /// Shows under the composer chips why a change asked for from one of them failed.
-    pub(super) fn report_chip_failure(&mut self, message: String, cx: &mut Context<Self>) {
+    /// Shows under the composer chips why `change` failed.
+    pub(super) fn chip_change_refused(
+        &mut self,
+        change: ChipChange,
+        message: String,
+        cx: &mut Context<Self>,
+    ) {
         self.composer_chips(cx)
-            .update(cx, |chips, cx| chips.fail(message, cx));
+            .update(cx, |chips, cx| chips.fail(change, message, cx));
     }
 
     pub(super) fn composer_chips(&self, cx: &Context<Self>) -> Entity<ComposerChips> {

@@ -205,6 +205,18 @@ pub enum ChipEvent {
     },
 }
 
+/// A change asked for from a chip that may be refused, which one of the same kind replaces.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum ChipChange {
+    Character,
+    SamplingPreset,
+    SystemPrompt,
+    /// Attaching the book, or detaching it.
+    WorldBook(Uuid),
+    /// The author's note of the session with this id.
+    AuthorNote(String),
+}
+
 /// The stored characters that may replace a deleted one, and their pictures. One without a
 /// picture draws a monogram.
 struct Replacements {
@@ -272,8 +284,9 @@ struct SessionPrompt {
 struct PendingNote {
     session_id: String,
     note: AuthorNote,
-    /// Whether storing it failed, so that the menu, or closing the window, hands it over again.
-    failed: bool,
+    /// Why storing it failed, if it did, so that the menu, or closing the window, hands it over
+    /// again.
+    refused: Option<SharedString>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -312,9 +325,10 @@ pub struct ComposerChips {
     prompt: Loadable<SessionPrompt>,
     /// The last note handed over for each session, in the order of handing over.
     pending_notes: Vec<PendingNote>,
-    /// Why the last change asked for from a chip was refused, until [`Self::forget_refusal`] or a
-    /// reading that fails.
-    refused: Option<SharedString>,
+    /// Why changes asked for from a chip were refused, the last one last.
+    refusals: Vec<(ChipChange, SharedString)>,
+    /// Whether a reading failed after the last refusal, which is then said first.
+    unread_since_refusal: bool,
     menu: Option<OpenMenu>,
     /// Where each chip was last drawn, in the order of [`ChipKind::ALL`]. A menu is no taller
     /// than the room above its chip.
@@ -340,7 +354,8 @@ impl ComposerChips {
             active: Vec::new(),
             prompt: Loadable::Loading { failed: None },
             pending_notes: Vec::new(),
-            refused: None,
+            refusals: Vec::new(),
+            unread_since_refusal: false,
             menu: None,
             chip_tops: Default::default(),
         }
@@ -374,29 +389,30 @@ impl ComposerChips {
         self.world_books.loaded().map(Vec::as_slice)
     }
 
-    /// What is said under the chips: why the last change was refused, else why the first chip that
-    /// could not read its choices could not.
+    /// What is said under the chips: why the last change that is still refused was, or why the first
+    /// chip that could not read its choices could not, whichever came last.
     pub fn error(&self) -> Option<&str> {
         self.titled_error().map(|(_, error)| error.as_ref())
     }
 
     /// [`Self::error`] after the title of its Details window.
     fn titled_error(&self) -> Option<(&'static str, &SharedString)> {
-        let refused = self.refused.as_ref();
-        refused
-            .map(|refused| ("Session not changed", refused))
-            .or_else(|| {
-                (self.replacements.failure())
-                    .or(self.sampling.as_ref().err())
-                    .or(self.world_books.failure())
-                    .or(self.prompt.failure())
-                    .map(|unread| ("Choices not read", unread))
-            })
+        let refused = (self.refusals.last()).map(|(_, reason)| ("Session not changed", reason));
+        let unread = (self.replacements.failure())
+            .or(self.sampling.as_ref().err())
+            .or(self.world_books.failure())
+            .or(self.prompt.failure())
+            .map(|unread| ("Choices not read", unread));
+        if self.unread_since_refusal {
+            unread.or(refused)
+        } else {
+            refused.or(unread)
+        }
     }
 
-    /// The message of a failed reading, which takes the place of a refused change's.
+    /// The message of a failed reading, which is said before a refused change's.
     fn reading_failed(&mut self, error: &anyhow::Error) -> SharedString {
-        self.refused = None;
+        self.unread_since_refusal = true;
         format!("{error:#}").into()
     }
 
@@ -491,9 +507,12 @@ impl ComposerChips {
     ) {
         self.prompt = match listed {
             Ok(choices) => {
-                self.pending_notes.retain(|pending| {
-                    pending.session_id != session_id || pending.note != choices.note
-                });
+                let is_stored = |pending: &PendingNote| {
+                    pending.session_id == session_id && pending.note == choices.note
+                };
+                if self.pending_notes.iter().any(is_stored) {
+                    self.forget_note(&session_id, cx);
+                }
                 Loadable::Loaded(SessionPrompt {
                     session_id,
                     choices,
@@ -529,7 +548,13 @@ impl ComposerChips {
         cx: &mut Context<Self>,
     ) {
         self.world_books = match listed {
-            Ok(books) => Loadable::Loaded(books),
+            Ok(books) => {
+                self.refusals.retain(|(change, _)| match change {
+                    ChipChange::WorldBook(id) => books.iter().any(|book| book.id == *id),
+                    _ => true,
+                });
+                Loadable::Loaded(books)
+            }
             Err(error) => Loadable::Failed(self.reading_failed(&error)),
         };
         self.close_disabled_menu(cx);
@@ -550,6 +575,7 @@ impl ComposerChips {
         self.character_deleted = deleted;
         if !deleted {
             self.replacements = Loadable::Loading { failed: None };
+            self.forget_refusal(&ChipChange::Character, cx);
         }
         self.close_disabled_menu(cx);
         cx.notify();
@@ -573,20 +599,42 @@ impl ComposerChips {
     /// Shows why the characters that may replace the deleted one could not be listed.
     pub fn show_unavailable(&mut self, message: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.replacements = Loadable::Failed(message.into());
-        self.refused = None;
+        self.unread_since_refusal = true;
         self.close_disabled_menu(cx);
         cx.notify();
     }
 
-    /// Shows why the last change was refused.
-    pub fn fail(&mut self, message: impl Into<SharedString>, cx: &mut Context<Self>) {
-        self.refused = Some(message.into());
+    /// Shows why `change` was refused, until [`Self::forget_refusal`] or
+    /// [`Self::leave_session`].
+    pub(crate) fn fail(
+        &mut self,
+        change: ChipChange,
+        reason: impl Into<SharedString>,
+        cx: &mut Context<Self>,
+    ) {
+        self.forget_refusal(&change, cx);
+        self.refusals.push((change, reason.into()));
+        self.unread_since_refusal = false;
+    }
+
+    /// Drops why `change` was refused, once it is stored or no longer wanted.
+    pub(crate) fn forget_refusal(&mut self, change: &ChipChange, cx: &mut Context<Self>) {
+        self.refusals.retain(|(refused, _)| refused != change);
         cx.notify();
     }
 
-    /// Drops why the last change was refused, once one is stored or the session is shown anew.
-    pub(crate) fn forget_refusal(&mut self, cx: &mut Context<Self>) {
-        self.refused = None;
+    /// Drops why changes were refused as the session with the id `next`, or none, takes the place
+    /// of the one shown: a refused choice is gone from its chip. Only an author's note is kept to
+    /// be stored, so one of `next` is said again.
+    pub(crate) fn leave_session(&mut self, next: Option<&str>, cx: &mut Context<Self>) {
+        self.refusals = (self.pending_notes.iter())
+            .filter(|pending| Some(pending.session_id.as_str()) == next)
+            .filter_map(|pending| {
+                let change = ChipChange::AuthorNote(pending.session_id.clone());
+                Some((change, pending.refused.clone()?))
+            })
+            .collect();
+        self.unread_since_refusal = false;
         cx.notify();
     }
 
@@ -607,7 +655,7 @@ impl ComposerChips {
                     .find(|pending| pending.session_id == prompt.session_id);
                 let note = pending.map_or(&prompt.choices.note, |pending| &pending.note);
                 let mut editor = NoteEditor::new(prompt.session_id.clone(), note, window, cx);
-                editor.retry = pending.is_some_and(|pending| pending.failed);
+                editor.retry = pending.is_some_and(|pending| pending.refused.is_some());
                 editor
             });
         OpenMenu {
@@ -1630,7 +1678,7 @@ mod tests {
         }
         let chips = cx.new(|cx| ComposerChips::new(cx.focus_handle(), cx));
         let visual = cx.add_empty_window();
-        let steps: [(&str, Step, Option<&str>); 9] = [
+        let steps: [(&str, Step, Option<&str>); 12] = [
             (
                 "the World books fail",
                 |chips, _, cx| chips.show_world_books(unreadable("books"), cx),
@@ -1658,24 +1706,42 @@ mod tests {
             ),
             (
                 "a change is refused",
-                |chips, _, cx| chips.fail("refused", cx),
+                |chips, _, cx| chips.fail(ChipChange::SystemPrompt, "refused", cx),
                 Some("refused"),
             ),
             (
-                "a change is stored",
-                |chips, _, cx| chips.forget_refusal(cx),
+                "another change is stored",
+                |chips, _, cx| chips.forget_refusal(&ChipChange::SamplingPreset, cx),
+                Some("refused"),
+            ),
+            (
+                "the refused change is stored",
+                |chips, _, cx| chips.forget_refusal(&ChipChange::SystemPrompt, cx),
                 Some("books"),
             ),
             (
                 "a change is refused and a reading fails after it",
                 |chips, _, cx| {
-                    chips.fail("refused", cx);
+                    chips.fail(ChipChange::WorldBook(uuid(1)), "refused", cx);
                     chips.show_world_books(unreadable("books"), cx);
                 },
                 Some("books"),
             ),
             (
-                "the World books land",
+                "the presets fail and land",
+                |chips, _, cx| {
+                    chips.show_sampling(unreadable("presets"), cx);
+                    show_presets(chips, cx);
+                },
+                Some("books"),
+            ),
+            (
+                "the World books land with the refused one",
+                |chips, _, cx| show_books(chips, cx),
+                Some("refused"),
+            ),
+            (
+                "they land without it",
                 |chips, _, cx| chips.show_world_books(Ok(Vec::new()), cx),
                 None,
             ),

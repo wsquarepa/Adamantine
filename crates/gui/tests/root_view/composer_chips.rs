@@ -1566,6 +1566,87 @@ async fn why_a_change_was_refused_during_a_round_is_said_until_one_is_stored(
 }
 
 #[gpui::test]
+async fn why_a_change_was_refused_is_said_until_that_change_is_stored(cx: &mut TestAppContext) {
+    const NOTE: &str = "The author's note was not saved: ";
+    const SAMPLING: &str = "refused sampling";
+    for window in [NARROWEST, WIDE] {
+        let _data_dir = isolated_data_dir();
+        let (startup, _, muse) = startup_with_prompts();
+        let db = stored_database();
+        let creative = store_preset(&db, "Creative", 1.3);
+        let (view, mut visual) = open_visual_app_with(cx, startup);
+        db.execute_batch(REFUSE_NOTES).expect("the trigger is made");
+        db.execute_batch(&format!(
+            "CREATE TRIGGER refuse_sampling BEFORE UPDATE OF sampling_preset_id ON sessions
+             BEGIN SELECT RAISE(ABORT, '{SAMPLING}'); END;"
+        ))
+        .expect("the trigger is made");
+        let assert_says = |visual: &mut VisualTestContext, reason: Option<&str>, after: &str| {
+            settle_stored_work(visual);
+            let said = roles_error(&view, visual);
+            let drawn = rendered(visual, "composer-chips-error").is_some();
+            assert_eq!(drawn, reason.is_some(), "{window:?}, {after}: {said:?}");
+            assert!(
+                said.unwrap_or_default()
+                    .contains(reason.unwrap_or_default()),
+                "{window:?}, {after}"
+            );
+        };
+
+        click(&mut visual, PROMPT_CHIP_SELECTOR);
+        write_note(&mut visual, NOTE_TEXT);
+        press(&mut visual, "escape");
+        resize(&mut visual, window);
+        assert_says(&mut visual, Some(NOTE), "the note is refused");
+        pick(&mut visual, PROMPT_CHIP_SELECTOR, prompt_option(muse));
+        settle_stored_work(&mut visual);
+        assert_eq!(chip_label(&view, &visual, ChipKind::Prompt), "Muse");
+        assert_says(&mut visual, Some(NOTE), "the prompt is stored");
+        click(&mut visual, SAMPLING_CHIP_SELECTOR);
+        click(&mut visual, sampling_option(creative));
+        assert_says(&mut visual, Some(SAMPLING), "the preset is refused too");
+
+        db.execute_batch("DROP TRIGGER refuse_sampling")
+            .expect("the trigger is dropped");
+        click(&mut visual, SAMPLING_CHIP_SELECTOR);
+        click(&mut visual, sampling_option(creative));
+        assert_says(&mut visual, Some(NOTE), "the preset is stored");
+
+        db.execute_batch("DROP TRIGGER refuse_note")
+            .expect("the trigger is dropped");
+        click(&mut visual, PROMPT_CHIP_SELECTOR);
+        press(&mut visual, "escape");
+        assert_says(&mut visual, None, "the note is stored");
+    }
+}
+
+#[gpui::test]
+async fn another_session_says_nothing_of_a_refused_change_and_a_kept_note_is_said_again(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
+    let (startup, ids) = two_chats();
+    let (view, mut visual) = open_visual_app_with(cx, startup);
+    stored_database()
+        .execute_batch(REFUSE_NOTES)
+        .expect("the trigger is created");
+    click(&mut visual, PROMPT_CHIP_SELECTOR);
+    write_note(&mut visual, NOTE_TEXT);
+    press(&mut visual, "escape");
+    settle_stored_work(&mut visual);
+    let refused = roles_error(&view, &visual);
+    assert!(refused.is_some());
+
+    click_row(&mut visual, &ids[0]);
+    settle_stored_work(&mut visual);
+    assert_eq!(roles_error(&view, &visual), None);
+    click_row(&mut visual, &ids[1]);
+    settle_stored_work(&mut visual);
+
+    assert_eq!(roles_error(&view, &visual), refused, "the text is kept");
+}
+
+#[gpui::test]
 async fn the_prompt_chip_names_no_prompt_while_another_sessions_prompts_load(
     cx: &mut TestAppContext,
 ) {
