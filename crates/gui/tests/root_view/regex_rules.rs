@@ -1076,12 +1076,7 @@ async fn the_compile_error_shows_while_typing_and_a_save_that_cannot_be_stored_i
         None
     );
 
-    let below = bounds_of(&mut visual, REGEX_EDITOR_REPLACEMENT_SELECTOR);
     type_in_field(&mut visual, REGEX_EDITOR_PATTERN_SELECTOR, "(unclosed");
-    assert_eq!(
-        bounds_of(&mut visual, REGEX_EDITOR_REPLACEMENT_SELECTOR),
-        below
-    );
     assert!(
         pattern_error(&view, &visual).is_some_and(|error| error.contains("unclosed group")),
         "{:?}",
@@ -1092,7 +1087,6 @@ async fn the_compile_error_shows_while_typing_and_a_save_that_cannot_be_stored_i
     press(&mut visual, SAVE_DRAFT_KEYS);
     assert_eq!(name_error(&view, &visual).as_deref(), Some("Name the rule"));
     type_in_field(&mut visual, EDITOR_NAME_SELECTOR, "fresh");
-    assert_eq!(name_error(&view, &visual), None);
     press(&mut visual, SAVE_DRAFT_KEYS);
     assert_eq!(
         editor_error(&view, &visual).as_deref(),

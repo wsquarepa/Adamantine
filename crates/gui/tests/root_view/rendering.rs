@@ -952,7 +952,6 @@ async fn reasoning_streams_into_a_collapsed_section_above_the_reply(cx: &mut Tes
         "collapsed by default"
     );
     click(&mut visual, DRAFT_REASONING_TOGGLE_SELECTOR);
-    assert!(rendered(&mut visual, DRAFT_REASONING_BODY_SELECTOR).is_some());
     let reply = rendered(&mut visual, DRAFT_BODY_SELECTOR).expect("the draft text");
     let expanded = rendered(&mut visual, DRAFT_REASONING_BODY_SELECTOR).expect("the reasoning");
     assert!(toggle.origin.y < expanded.origin.y && expanded.origin.y < reply.origin.y);

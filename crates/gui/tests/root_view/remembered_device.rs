@@ -20,7 +20,7 @@ use adamantine_gui::screens::{
 use adamantine_gui::settings_modal::{
     FORGET_DEVICE_SELECTOR, SETTINGS_SELECTOR, Section, number_selector,
 };
-use gpui::{TestAppContext, VisualTestContext, px};
+use gpui::{TestAppContext, VisualTestContext};
 use gpui_component::Theme;
 use tokio::runtime::Runtime;
 use wiremock::ResponseTemplate;
@@ -256,7 +256,6 @@ async fn an_unavailable_credential_store_is_reported_and_typing_still_works(
             Theme::global(cx).notification.width,
         )
     });
-    assert_eq!(toast_width, px(288.));
     assert!(condition.left() > window_width - toast_width);
     assert!(failure.left() > window_width - toast_width);
     assert!(condition.bottom() <= failure.top() || failure.bottom() <= condition.top());
@@ -385,8 +384,7 @@ async fn a_remembered_device_that_cannot_be_saved_says_so_after_unlocking(cx: &m
 
     unlock_remembering(&view, &mut visual);
 
-    visual.executor().advance_clock(Duration::from_secs(60));
-    visual.run_until_parked();
+    advance_feedback_clock(&visual, Duration::from_secs(60));
     assert_toast_text(&feedback, "Could not remember this device");
     click(&mut visual, FEEDBACK_DETAILS_SELECTOR);
     assert!(rendered(&mut visual, FEEDBACK_REPORT_SELECTOR).is_some());

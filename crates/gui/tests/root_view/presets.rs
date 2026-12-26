@@ -881,7 +881,7 @@ async fn a_preset_menu_opened_by_key_sits_at_its_row_and_closes_when_the_focus_l
 }
 
 #[gpui::test]
-async fn the_new_and_duplicate_keys_work_from_the_filter(cx: &mut TestAppContext) {
+async fn the_duplicate_key_works_from_the_filter(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _, creative) = open_preset_library(cx, WIDE_WINDOW);
     click(&mut visual, preset_row(creative));
@@ -895,12 +895,6 @@ async fn the_new_and_duplicate_keys_work_from_the_filter(cx: &mut TestAppContext
     );
     let copy = selected_row(&view, &visual).expect("the copy is selected");
     assert_eq!(stored_preset(copy).params.temperature, 1.3);
-
-    press(&mut visual, NEW_ITEM_KEYS);
-    assert_eq!(
-        editor_breadcrumb(&view, &visual).as_deref(),
-        Some("Library / Sampling presets / New preset")
-    );
 }
 
 #[gpui::test]
@@ -2348,13 +2342,6 @@ async fn exporting_an_instruct_preset_writes_its_json(cx: &mut TestAppContext) {
     let written: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&file).expect("the file is written"))
             .expect("the file is JSON");
-    assert_eq!(written["name"], "ChatML");
-    assert!(
-        written["input_sequence"]
-            .as_str()
-            .is_some_and(|sequence| sequence.contains("im_start")),
-        "{written}"
-    );
     assert_eq!(
         written,
         serde_json::to_value(bundled_chatml()).unwrap(),

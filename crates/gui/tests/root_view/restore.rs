@@ -234,7 +234,7 @@ async fn a_restore_by_keyboard_brings_the_point_back_and_keeps_the_open_session_
 ) {
     let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
-    let (startup, point, kept, later) = directory_with_a_session_after_its_backup();
+    let (startup, point, kept, _) = directory_with_a_session_after_its_backup();
     let (view, mut visual) = open_visual_app_with(cx, startup);
     click_row(&mut visual, &kept);
     type_message(&mut visual, "an unsent thought");
@@ -278,7 +278,6 @@ async fn a_restore_by_keyboard_brings_the_point_back_and_keeps_the_open_session_
 
     let stored: Vec<String> = stored_sessions().into_iter().map(|s| s.id).collect();
     assert_eq!(stored, std::slice::from_ref(&kept));
-    assert!(!stored.contains(&later));
     assert_eq!(
         sidebar_session_ids(&view, &visual),
         std::slice::from_ref(&kept)
