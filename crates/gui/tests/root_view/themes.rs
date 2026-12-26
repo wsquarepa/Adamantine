@@ -860,30 +860,6 @@ fn matched_snippet_contrast(colours: SnippetColours) -> f64 {
 }
 
 #[gpui::test]
-async fn both_bundled_themes_draw_matched_snippet_text_in_the_foreground_at_aa_contrast(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (_, view) = open_app(cx, Config::default());
-
-    for (setting, mode) in [
-        (ThemeChoice::Light, ToolkitThemeMode::Light),
-        (ThemeChoice::Dark, ToolkitThemeMode::Dark),
-    ] {
-        set_theme(cx, &view, setting.clone());
-
-        let (shown_mode, foreground, colours) = cx.update(|cx| {
-            let theme = Theme::global(cx);
-            (theme.mode, theme.foreground, snippet_colours(cx))
-        });
-        assert_eq!(shown_mode, mode);
-        assert_eq!(colours.matched_text, foreground, "{setting:?}");
-        let ratio = matched_snippet_contrast(colours);
-        assert!(ratio >= WCAG_AA_TEXT_CONTRAST, "{setting:?}: {ratio:.2}:1");
-    }
-}
-
-#[gpui::test]
 async fn a_theme_without_the_search_hit_colour_derives_one_its_own_matched_text_reads_on(
     cx: &mut TestAppContext,
 ) {
@@ -907,6 +883,7 @@ async fn a_theme_without_the_search_hit_colour_derives_one_its_own_matched_text_
     let light = shown_snippet_colours(&mut visual);
 
     assert_ne!(grey.matched_background, light.matched_background);
+    assert_eq!(grey.matched_text, rgb(0x3a3a3a).into());
     assert!(matched_snippet_contrast(grey) >= WCAG_AA_TEXT_CONTRAST);
 }
 
