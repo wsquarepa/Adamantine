@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use adamantine_core::crypto::{DerivedKey, with_suffix};
 use adamantine_core::text::error_chain;
-use rusqlite::{Connection, OpenFlags, config::DbConfig};
+use rusqlite::{Connection, ErrorCode, OpenFlags, config::DbConfig};
 
 use super::migrations::{BASE_VERSION, CURRENT_VERSION, schema_version};
 use super::{apply_key, file_uri};
@@ -33,11 +33,21 @@ pub(super) fn refuse_unsupported(found: Option<i64>, path: &Path) -> Result<()> 
 /// behind. Call it before every ordinary open, which creates the files of the write-ahead log, also
 /// when it only reads.
 ///
-/// A database whose version cannot be read this way is not refused: it is missing, or the open that
-/// follows meets the same error, or another process has it open and its log with it.
+/// Errors as well when `key` does not open the database or the database is damaged: the open that
+/// follows would meet the same error, and closing it would move the log into the file. A database
+/// whose version cannot be read for another reason is not refused: it is missing, or another
+/// process has it open and its log with it.
 pub(super) fn refuse_before_opening(path: &Path, key: Option<&DerivedKey>) -> Result<()> {
     match connect_without_a_trace(path, key).and_then(|conn| schema_version(&conn)) {
         Ok(found) => refuse_unsupported(found, path),
+        Err(DbError::Query { context, source })
+            if matches!(
+                source.sqlite_error_code(),
+                Some(ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt)
+            ) =>
+        {
+            Err(DbError::Query { context, source })
+        }
         Err(error) => {
             tracing::debug!(error = %error_chain(&error), "db.version_unread");
             Ok(())

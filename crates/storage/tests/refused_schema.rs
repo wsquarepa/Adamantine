@@ -16,7 +16,7 @@ use adamantine_storage::db::export::{ExportCancel, export_database};
 use adamantine_storage::db::migrations::rewind::{stamp_newer_schema, stamp_older_schema};
 use adamantine_storage::db::{CURRENT_VERSION, Database};
 use adamantine_storage::error::{DbError, Result};
-use rusqlite::Connection;
+use rusqlite::{Connection, ErrorCode};
 
 type Opener = fn(&Path, Option<&DerivedKey>) -> Result<()>;
 type Stamp = fn(&Connection) -> rusqlite::Result<()>;
@@ -168,6 +168,47 @@ fn a_database_with_tables_and_no_version_is_refused_as_older() {
         |connection| connection.execute_batch("DROP TABLE schema_version"),
         made_before_4_0_0,
     );
+}
+
+#[test]
+fn a_database_that_cannot_be_read_is_left_as_it_was() {
+    let [key, wrong_key] =
+        ["a passkey", "a typo"].map(|passkey| derive_key(passkey, &[3; SALT_LEN]).unwrap());
+    for (opener, open) in OPENERS {
+        for (reason, key, tried, damaged, code) in [
+            (
+                "wrong key",
+                Some(&key),
+                Some(&wrong_key),
+                0..0,
+                ErrorCode::NotADatabase,
+            ),
+            ("damaged header", None, None, 0..16, ErrorCode::NotADatabase),
+            (
+                "damaged schema",
+                None,
+                None,
+                100..4096,
+                ErrorCode::DatabaseCorrupt,
+            ),
+        ] {
+            let case = format!("{opener}, {reason}");
+            let dir = tempfile::tempdir().unwrap();
+            let path = killed(dir.path(), key, stamp_older_schema);
+            let mut bytes = fs::read(&path).unwrap();
+            bytes[damaged].fill(0);
+            fs::write(&path, bytes).unwrap();
+            let before = files(dir.path());
+
+            let error = open(&path, tried).expect_err(&case);
+
+            let DbError::Query { source, .. } = &error else {
+                panic!("{case}: {error:?}");
+            };
+            assert_eq!(source.sqlite_error_code(), Some(code), "{case}");
+            assert!(files(dir.path()) == before, "{case}: a file was changed");
+        }
+    }
 }
 
 #[test]
