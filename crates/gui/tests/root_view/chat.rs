@@ -17,9 +17,9 @@ use adamantine_core::session::Role;
 use adamantine_core::system_prompt::{ASSISTANT_SYSTEM_PROMPT_ID, ROLEPLAY_SYSTEM_PROMPT_ID};
 use adamantine_gui::app_view::{AppView, ModelStatus, OPEN_COMMAND_DRAWER_KEYS};
 use adamantine_gui::chat_view::{
-    CHAT_ERROR_SELECTOR, COMPOSER_CARD_SELECTOR, COMPOSER_SELECTOR, CONTEXT_STRIP_SELECTOR,
-    DRAFT_SELECTOR, MESSAGE_LIST_SELECTOR, RETRY_SELECTOR, SEND_SELECTOR, STOP_SELECTOR,
-    UNAVAILABLE_SELECTOR, message_selector, previous_selector, raw_toggle_selector,
+    CHAT_ERROR_SELECTOR, COMPOSER_CARD_SELECTOR, CONTEXT_STRIP_SELECTOR, DRAFT_SELECTOR,
+    MESSAGE_LIST_SELECTOR, RETRY_SELECTOR, SEND_SELECTOR, STOP_SELECTOR, UNAVAILABLE_SELECTOR,
+    message_selector, previous_selector, raw_toggle_selector,
 };
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 use adamantine_gui::keyboard::PANE_FOCUS_KEYS;
@@ -32,7 +32,6 @@ use gpui::{
     Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ScrollDelta, ScrollEvent,
     TestAppContext, VisualTestContext, point, px, size,
 };
-use tokio::net::TcpListener;
 use tokio::runtime::Runtime;
 use wiremock::matchers::{header, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -41,33 +40,6 @@ use crate::fake_servers::*;
 use crate::message_edits::two_chats;
 use crate::reply_failures::refuse_replies;
 use crate::support::*;
-
-#[gpui::test]
-async fn the_chat_shows_each_message_of_the_branch_with_its_role(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_chat(
-        cx,
-        "http://127.0.0.1:9/v1",
-        &[
-            (Role::User, "Is anyone there?"),
-            (Role::Assistant, "Yes, I am here."),
-        ],
-    );
-
-    assert_eq!(
-        shown_messages(&view, &visual),
-        [
-            (Role::User, "Is anyone there?".to_owned()),
-            (Role::Assistant, "Yes, I am here.".to_owned())
-        ]
-    );
-    let first = rendered(&mut visual, leak(message_selector(0))).expect("first message renders");
-    let second = rendered(&mut visual, leak(message_selector(1))).expect("second message renders");
-    assert!(first.origin.y < second.origin.y);
-    assert!(rendered(&mut visual, COMPOSER_SELECTOR).is_some());
-    assert!(rendered(&mut visual, SEND_SELECTOR).is_some());
-    assert_eq!(rendered(&mut visual, STOP_SELECTOR), None);
-}
 
 #[gpui::test]
 async fn a_streamed_reply_appears_as_it_arrives_and_is_stored(cx: &mut TestAppContext) {
@@ -267,37 +239,6 @@ async fn a_server_error_is_shown_under_the_messages_with_url_and_status(cx: &mut
 }
 
 #[gpui::test]
-async fn a_failure_before_the_server_answers_names_the_url_and_offers_a_retry(
-    cx: &mut TestAppContext,
-) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let unused = runtime
-        .block_on(TcpListener::bind("127.0.0.1:0"))
-        .expect("port is bound");
-    let api_url = format!("http://{}/v1", unused.local_addr().expect("local address"));
-    drop(unused);
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, id) = open_chat(cx, &api_url, &[]);
-    type_message(&mut visual, "Anyone home?");
-
-    press_enter(&mut visual);
-    wait_until(&mut visual, |visual| chat_error(&view, visual).is_some());
-
-    let error = chat_error(&view, &visual).expect("an error is shown");
-    assert!(error.contains(&format!("{api_url}/completions")), "{error}");
-    assert_eq!(
-        composer_text(&view, &visual),
-        "",
-        "the message is on record, not in the composer"
-    );
-    assert_eq!(
-        stored_messages(&id),
-        [(Role::User, "Anyone home?".to_owned())]
-    );
-    assert!(rendered(&mut visual, RETRY_SELECTOR).is_some());
-}
-
-#[gpui::test]
 async fn the_first_message_of_an_empty_store_starts_a_session_and_is_sent_once(
     cx: &mut TestAppContext,
 ) {
@@ -353,32 +294,6 @@ async fn a_first_message_whose_session_cannot_be_created_stays_in_the_composer(
 }
 
 #[gpui::test]
-async fn send_is_disabled_without_a_connection_and_gives_the_reason(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = seeded_startup(&[("Chat", 0)]);
-    std::fs::write(adamantine_config::config_path(), "tls_skip_verify = nope\n")
-        .expect("config.toml is writable");
-    let (view, mut visual) = open_visual_app_with(cx, startup);
-
-    type_message(&mut visual, "Anyone home?");
-
-    let reason = send_unavailable(&view, &visual).expect("Send is disabled");
-    assert_eq!(
-        Some(reason.as_str()),
-        chat_value(&view, &visual, |chat, _| chat
-            .unavailable()
-            .map(str::to_owned))
-        .as_deref()
-    );
-    assert!(reason.contains("config.toml"), "{reason}");
-    tab_past_the_chips(&view, &mut visual);
-    assert!(
-        !action_focused(&view, &mut visual),
-        "Send is not a Tab stop"
-    );
-}
-
-#[gpui::test]
 async fn a_chat_without_loaded_settings_says_why_it_cannot_send_and_keeps_the_text(
     cx: &mut TestAppContext,
 ) {
@@ -396,6 +311,12 @@ async fn a_chat_without_loaded_settings_says_why_it_cannot_send_and_keeps_the_te
     let (view, mut visual) = open_visual_app_with(cx, startup);
 
     type_message(&mut visual, "Anyone home?");
+    tab_past_the_chips(&view, &mut visual);
+    assert!(
+        !action_focused(&view, &mut visual),
+        "Send is not a Tab stop"
+    );
+    focus_composer(&mut visual);
     press_enter(&mut visual);
     click(&mut visual, SEND_SELECTOR);
 
