@@ -246,11 +246,6 @@ impl DraftHead {
             ))
     }
 
-    /// Scrolls the page of the form to its end, once it is next drawn.
-    pub(super) fn scroll_to_end(&self) {
-        self.page.scroll_to_bottom();
-    }
-
     /// The form's `fields` as one page.
     pub(super) fn form(&self, fields: Div) -> Div {
         page(
@@ -442,7 +437,7 @@ impl<E: LibraryEditor> EditorForm for Entity<E> {
                 }
                 // Where the Library is wide the list ends the page, and elsewhere it is in view.
                 Refusal::Listed(_) if Layout::of(window, cx) == Layout::Wide => {
-                    form.head().scroll_to_end();
+                    form.head().page.scroll_to_bottom();
                 }
                 Refusal::Listed(_) | Refusal::Form(_) => {}
             }

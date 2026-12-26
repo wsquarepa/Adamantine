@@ -46,12 +46,6 @@ impl ContextEditor {
         }
     }
 
-    /// What the three kinds of preset editor share: the head of the form and the preview.
-    pub fn form(&self) -> &PresetForm<ContextPreset> {
-        &self.form
-    }
-
-    /// The text the story string field holds.
     pub fn story_string(&self, cx: &App) -> String {
         self.story.read(cx).value(cx)
     }

@@ -140,7 +140,6 @@ impl CardGrid {
         self.cursor = cursor;
     }
 
-    /// Whether the grid lists no cards.
     pub(crate) fn is_empty(&self) -> bool {
         self.filtered.is_empty()
     }

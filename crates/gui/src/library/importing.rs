@@ -67,7 +67,6 @@ impl Kind {
 }
 
 impl Library {
-    /// The Import view, while the Library shows it.
     pub fn import_view(&self) -> Option<&Entity<ImportView>> {
         self.import.as_ref().map(|open| &open.view)
     }

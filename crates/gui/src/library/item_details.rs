@@ -123,7 +123,6 @@ impl Library {
         cx.notify();
     }
 
-    /// The details of `item`.
     pub(super) fn item_details(
         &self,
         item: &Item,

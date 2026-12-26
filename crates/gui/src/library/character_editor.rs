@@ -280,7 +280,6 @@ impl CharacterEditor {
         editor
     }
 
-    /// The text `field` holds.
     pub fn value(&self, field: CharacterField, cx: &App) -> String {
         self.field(field).read(cx).value(cx)
     }
@@ -545,7 +544,7 @@ impl CharacterEditor {
     /// Puts the focus in the depth field, the last of the page.
     fn show_depth(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         LibraryEditor::collapse(self, window, cx);
-        self.head.scroll_to_end();
+        self.head.page.scroll_to_bottom();
         self.depth.update(cx, |depth, cx| depth.focus(window, cx));
     }
 

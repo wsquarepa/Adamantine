@@ -44,11 +44,6 @@ impl ReasoningEditor {
         }
     }
 
-    /// What the three kinds of preset editor share: the head of the form and the preview.
-    pub fn form(&self) -> &PresetForm<ReasoningPreset> {
-        &self.form
-    }
-
     /// The text the prefix field holds.
     pub fn prefix(&self, cx: &App) -> String {
         self.prefix.read(cx).value().to_string()

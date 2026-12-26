@@ -234,7 +234,6 @@ impl InstructEditor {
         &self.form
     }
 
-    /// The text `field` holds.
     pub fn value(&self, field: InstructField, cx: &App) -> String {
         self.fields[field.index()].read(cx).value().to_string()
     }
