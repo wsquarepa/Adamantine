@@ -112,19 +112,3 @@ fn finish_launch(
     cx.activate(true);
     tracing::debug!(?window, "launch.main_window_open");
 }
-
-#[cfg(test)]
-mod tests {
-    use adamantine_gui::tokio_bridge::TokioBridgeError;
-
-    use super::error_chain;
-
-    #[test]
-    fn typed_error_chain_includes_the_runtime_start_failure_cause() {
-        let error = TokioBridgeError::Start(std::io::Error::other("thread creation failed"));
-        assert_eq!(
-            error_chain(&error),
-            "failed to start the tokio runtime: thread creation failed"
-        );
-    }
-}

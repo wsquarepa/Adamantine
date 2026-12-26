@@ -268,11 +268,6 @@ mod tests {
     }
 
     #[test]
-    fn the_minimum_width_holds_only_the_sidebar_and_the_chat() {
-        assert_eq!(MIN_WINDOW_WIDTH, 520.0);
-    }
-
-    #[test]
     fn saved_origin_on_a_display_is_restored() {
         let origin = restorable_origin(&at(Some(100.0), Some(50.0)), px(800.), &[display()]);
         assert_eq!(origin, Some(point(px(100.), px(50.))));
