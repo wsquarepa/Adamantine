@@ -7,8 +7,8 @@
 //!
 //! `rusqlite` offers no safe call of `sqlite3_complete`, so this module follows its rules: a
 //! statement ends with its `;`, and a trigger with the `;` after the `END` that closes its body. It
-//! departs from them for a byte order mark before a token, which SQLite skips when it prepares the
-//! SQL and `sqlite3_complete` takes for part of a word.
+//! departs from them for a byte order mark and a vertical tab before a token, which SQLite skips
+//! when it prepares the SQL and `sqlite3_complete` takes for part of the statement.
 
 use adamantine_storage::DbError;
 
@@ -47,7 +47,7 @@ impl Place {
 /// is a token up to the end.
 fn next_token(mut sql: &str) -> Option<(&str, &str)> {
     loop {
-        sql = sql.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '\u{feff}');
+        sql = sql.trim_start_matches(['\t', '\n', '\u{b}', '\u{c}', '\r', ' ', '\u{feff}']);
         if let Some(comment) = sql.strip_prefix("--") {
             sql = comment.split_once('\n').map_or("", |(_, rest)| rest);
         } else if let Some((_, rest)) = sql
@@ -134,6 +134,7 @@ mod tests {
                 "\u{feff}CREATE TRIGGER t DELETE ON a BEGIN SELECT 1;",
                 false,
             ),
+            ("\u{b}CREATE TRIGGER t DELETE ON a BEGIN SELECT 1;", false),
             (
                 "create temp trigger t DELETE ON a BEGIN SELECT 1; END",
                 false,
