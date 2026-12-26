@@ -46,7 +46,7 @@ use tokio::sync::{mpsc, watch};
 use uuid::Uuid;
 
 use crate::attachments::Attachment;
-use crate::characters::DeletedCast;
+use crate::characters::DeletedCharacter;
 use crate::chat::failure::{FrontEnd, ReplyFailure};
 use crate::chat::group_turn::{GroupTurnSettings, group_reply, load_group_turn};
 use crate::chat::turn::{Turn, TurnEnd, TurnEvent};
@@ -268,10 +268,10 @@ pub enum ChatError {
         node_id: NodeId,
         direction: Direction,
     },
-    /// Every character of the session is a deleted character, so no reply can be asked for
+    /// The character of the session is a deleted character, so no reply can be asked for
     /// until another character is chosen for it.
     #[error("{0}")]
-    CharacterDeleted(DeletedCast),
+    CharacterDeleted(DeletedCharacter),
     /// A speaker was named for a chat that is not a group.
     #[error("session {id} is not a group chat, so it has no members to choose a speaker from")]
     NotAGroup { id: String },
@@ -1519,7 +1519,7 @@ pub(crate) mod tests {
         let refused = refusal(&ctx, &session_id, say("Hello?")).await;
 
         assert!(
-            matches!(&refused, ChatError::CharacterDeleted(cast) if cast.names == ["Ada Lovelace"]),
+            matches!(&refused, ChatError::CharacterDeleted(character) if character.name == "Ada Lovelace"),
             "{refused:?}"
         );
         assert_eq!(

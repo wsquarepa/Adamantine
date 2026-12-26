@@ -31,7 +31,7 @@ use crate::portrait::PortraitId;
 
 /// Reads the stored session `id` and renders its visible branch as the chat shows it. A card or
 /// persona that exists but cannot be read leaves the messages' macros as stored and gives the
-/// chat the reason to show above the composer, as do characters whose deletion cannot be read;
+/// chat the reason to show above the composer, as does a character whose deletion cannot be read;
 /// a send then fails with that reason.
 fn load_open_session(
     db: &Database,
@@ -52,10 +52,10 @@ fn load_open_session(
             )
         }
     };
-    let deleted = match characters::deleted_cast(&session, db) {
-        Ok(cast) => cast.is_some(),
+    let deleted = match characters::deleted_character(&session, db) {
+        Ok(character) => character.is_some(),
         Err(error) => {
-            tracing::error!(session_id = %id, error = %error_chain(&error), "app_view.session_deleted_cast");
+            tracing::error!(session_id = %id, error = %error_chain(&error), "app_view.session_deleted_character");
             role_problem.get_or_insert_with(|| {
                 format!(
                     "The characters of this session could not be read: {}",

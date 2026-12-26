@@ -67,7 +67,7 @@ Something the user creates or imports in the Library: a character card, persona,
 _Avoid_: slug (as an identity)
 
 **Deleted character**:
-A character card whose content was deleted but whose UUID and name remain, so the sessions and messages that used it still name it. It appears in no list or picker, and a session left with only deleted characters cannot send.
+A character card whose content was deleted but whose UUID and name remain, so the sessions and messages that used it still name it. It appears in no list or picker, and a one-character session whose character is deleted cannot send.
 
 **Alternate greeting**:
 An extra opening message on a character card. A new one-character session stores the first message and each alternate greeting as sibling branches of its first reply.

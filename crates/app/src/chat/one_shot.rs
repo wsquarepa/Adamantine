@@ -24,7 +24,8 @@ use crate::attachments::{
     Attachment, AttachmentError, AttachmentLimits, read_attachment, read_stdin_attachment,
 };
 use crate::characters::{
-    CharacterImportError, DeletedCast, deleted_cast, import_character, start_with_greetings,
+    CharacterImportError, DeletedCharacter, deleted_character, import_character,
+    start_with_greetings,
 };
 use crate::chat::failure::{FrontEnd, ReplyFailure};
 use crate::chat::group_turn::cast_member;
@@ -94,14 +95,14 @@ pub enum OneShotError {
     ContinueWithoutDatabase { id: String },
     #[error("character not found: {name}")]
     CharacterNotFound { name: String },
-    /// The continued session's every character is a deleted character, and the run names no
+    /// The continued session's character is a deleted character, and the run names no
     /// other.
     #[error(
         "{}; pass another card with -c/--character and -p/--persona to continue it as a new \
          session",
         .0.deletion()
     )]
-    CharacterDeleted(DeletedCast),
+    CharacterDeleted(DeletedCharacter),
     /// The run's `-c` or `-p` names a role other than the one the continued session has.
     #[error(
         "session {id} keeps its {role}, {kept}: its character and persona are chosen when it is \
@@ -210,12 +211,12 @@ pub enum OneShotError {
 /// with a save mode that stores nothing, one in memory that holds the sampling preset and regex
 /// rules to use.
 ///
-/// A continued session whose every character is a deleted character is refused with
+/// A continued session whose character is a deleted character is refused with
 /// [`OneShotError::CharacterDeleted`] unless the run attaches characters of its own, which then
 /// start a new session. It keeps the character and persona it was created with: `-c` and `-p` are
 /// accepted when they name those (by name, in any case, and they change nothing), and refused with
 /// [`OneShotError::RoleLocked`] when they name anything else, or a session that has none. The one
-/// exception is the characters of a session whose characters were all deleted. A session that is
+/// exception is the character of a session whose character was deleted. A session that is
 /// empty and has no persona takes the config's default one.
 ///
 /// While `[files] enabled` is on, piped stdin and every `@<path>` token in the message are read
@@ -280,9 +281,9 @@ pub async fn send_one_shot(
         (None, _) => Session::default(),
     };
     if overrides.characters.is_empty()
-        && let Some(cast) = deleted_cast(&session, db)?
+        && let Some(character) = deleted_character(&session, db)?
     {
-        return Err(OneShotError::CharacterDeleted(cast));
+        return Err(OneShotError::CharacterDeleted(character));
     }
     if let Some(id) = continue_session {
         keep_continued_roles(id, &session, db, &mut overrides)?;
@@ -595,16 +596,16 @@ fn total_bytes(attachments: &[Attachment]) -> usize {
 
 /// Checks the run's `-c` and `-p` against the roles of the continued session `id`. A flag that
 /// names the session's own role is dropped from `overrides`, since there is nothing to change,
-/// and one that names another is refused. The characters of a session whose characters were all
-/// deleted are the exception: new ones start a new session, and so does a persona given with
-/// them. Errors with [`OneShotError::PersonaNotFound`] when the persona is not stored.
+/// and one that names another is refused. The character of a session whose character was deleted
+/// is the exception: new ones start a new session, and so does a persona given with them. Errors
+/// with [`OneShotError::PersonaNotFound`] when the persona is not stored.
 fn keep_continued_roles(
     id: &str,
     session: &Session,
     db: &Database,
     overrides: &mut CliOverrides,
 ) -> Result<(), OneShotError> {
-    if !overrides.characters.is_empty() && deleted_cast(session, db)?.is_some() {
+    if !overrides.characters.is_empty() && deleted_character(session, db)?.is_some() {
         return Ok(());
     }
     if !overrides.characters.is_empty() {

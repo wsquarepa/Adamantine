@@ -8,7 +8,7 @@ use adamantine_core::character::{CharacterCard, CharacterId};
 use adamantine_core::persona::{PersonaFile, PersonaId};
 use adamantine_core::session::{Message, MessageTree, Role, Session};
 use adamantine_core::text::{copy_name, error_chain};
-use adamantine_storage::db::{CharacterBinding, Database, StoredPicture};
+use adamantine_storage::db::{CharacterBinding, Database, ResolvedCharacter, StoredPicture};
 use adamantine_storage::{DbError, ObjectKind};
 use uuid::Uuid;
 
@@ -431,29 +431,22 @@ pub fn list_personas(db: &Database) -> Result<Vec<PersonaEntry>, SessionStoreErr
         .collect())
 }
 
-/// The names of a session's characters when every one of them is a deleted character, which
-/// leaves the session nobody to answer as: sending in it is refused until another character is
-/// chosen for it.
+/// The character of a one-character session once it is a deleted character, which leaves the
+/// session nobody to answer as: sending in it is refused until another character is chosen for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DeletedCast {
-    /// The deleted characters' names, in attaching order.
-    pub names: Vec<String>,
+pub struct DeletedCharacter {
+    pub name: String,
 }
 
-impl DeletedCast {
-    /// The sentence naming the deleted characters, without a remedy, which differs between
+impl DeletedCharacter {
+    /// The sentence naming the deleted character, without a remedy, which differs between
     /// the desktop app and `admc`.
     pub fn deletion(&self) -> String {
-        let quoted: Vec<String> = self.names.iter().map(|name| format!("{name:?}")).collect();
-        let (noun, verb) = match quoted.len() {
-            1 => ("character", "was"),
-            _ => ("characters", "were"),
-        };
-        format!("this session's {noun} {} {verb} deleted", quoted.join(", "))
+        format!("this session's character {:?} was deleted", self.name)
     }
 }
 
-impl std::fmt::Display for DeletedCast {
+impl std::fmt::Display for DeletedCharacter {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
@@ -463,21 +456,18 @@ impl std::fmt::Display for DeletedCast {
     }
 }
 
-/// The session's characters when every one of them is a deleted character, or `None` when it
-/// has a live one or none at all. Errors when a character cannot be read.
-pub fn deleted_cast(session: &Session, db: &Database) -> Result<Option<DeletedCast>, DbError> {
-    if session.characters.is_empty() {
+/// The character of the one-character `session` when it is a deleted character. `None` for a live
+/// one, without a character, and for a group, whose cast never holds a deleted character (see
+/// [`delete_character`]). Errors when the character cannot be read.
+pub fn deleted_character(
+    session: &Session,
+    db: &Database,
+) -> Result<Option<DeletedCharacter>, DbError> {
+    let Some(id) = session.character() else {
         return Ok(None);
-    }
-    let mut names = Vec::with_capacity(session.characters.len());
-    for attached in &session.characters {
-        let resolved = db.resolve_character(&attached.id)?;
-        if !resolved.deleted {
-            return Ok(None);
-        }
-        names.push(resolved.name);
-    }
-    Ok(Some(DeletedCast { names }))
+    };
+    let ResolvedCharacter { name, deleted } = db.resolve_character(id)?;
+    Ok(deleted.then_some(DeletedCharacter { name }))
 }
 
 /// A live card as a confirmation of its deletion names it.
@@ -508,7 +498,7 @@ pub fn character_usage(
 /// and its UUID and name stay so that the chats that used it keep their messages, named. It
 /// leaves every list, picker and name lookup, and its name is free for another card. It leaves
 /// every group cast, and a group left with one member becomes that member's one-character chat;
-/// a one-character chat keeps it and refuses to send (see [`deleted_cast`]) until another card
+/// a one-character chat keeps it and refuses to send (see [`deleted_character`]) until another card
 /// is chosen. Returns how many chats used it.
 ///
 /// Errors with [`SessionStoreError::CharacterNotFound`] for an unknown or deleted card, and
@@ -621,12 +611,11 @@ fn clear_default_persona(config_path: &Path, id: &PersonaId) -> Result<bool, Per
     Ok(true)
 }
 
-/// Gives the stored session the live card `id` in place of its deleted characters. A chat's
+/// Gives the stored session the live card `id` in place of its deleted character. A chat's
 /// character is chosen when it is created and cannot be changed while it exists, because every
 /// turn is built from the character's current card and the history carries no speaker names, so
 /// a switch would relabel every past reply. The session's listed name follows the card; its
-/// messages are left as they are. A group whose members are all deleted characters becomes a
-/// one-character session.
+/// messages are left as they are.
 ///
 /// A chat created without a character has none to replace and so stays without one.
 ///
@@ -640,7 +629,7 @@ pub fn replace_deleted_character(
     id: &CharacterId,
 ) -> Result<(), SessionStoreError> {
     let session = open_session(db, session_id)?;
-    if deleted_cast(&session, db)?.is_none() {
+    if deleted_character(&session, db)?.is_none() {
         return Err(SessionStoreError::RoleLocked {
             id: session_id.to_owned(),
             role: ChatRole::Character,
@@ -1163,7 +1152,11 @@ pub(crate) mod tests {
         );
         assert_eq!(db.load_character_name(&ada).expect("named"), "Ada");
         assert_eq!(listed_name(&db, &trio), "Bob, Cy");
-        assert!(deleted_cast(&trio_session, &db).expect("read").is_none());
+        assert!(
+            deleted_character(&trio_session, &db)
+                .expect("read")
+                .is_none()
+        );
 
         let pair_session = open_session(&db, &pair).expect("opens");
         assert!(!pair_session.is_group());
@@ -1178,19 +1171,23 @@ pub(crate) mod tests {
             "the one member left is what a new one-character session stores"
         );
         assert_eq!(listed_name(&db, &pair), "Bob");
-        assert!(deleted_cast(&pair_session, &db).expect("read").is_none());
+        assert!(
+            deleted_character(&pair_session, &db)
+                .expect("read")
+                .is_none()
+        );
 
         let solo_session = open_session(&db, &solo).expect("opens");
         assert_eq!(solo_session.character(), Some(&ada));
         assert_eq!(listed_name(&db, &solo), "Ada");
         assert_eq!(
-            deleted_cast(&solo_session, &db).expect("read"),
-            Some(DeletedCast {
-                names: vec!["Ada".to_owned()]
+            deleted_character(&solo_session, &db).expect("read"),
+            Some(DeletedCharacter {
+                name: "Ada".to_owned()
             })
         );
         assert!(
-            deleted_cast(&Session::default(), &db)
+            deleted_character(&Session::default(), &db)
                 .expect("read")
                 .is_none(),
             "a session without a character is never refused"
@@ -1513,49 +1510,6 @@ pub(crate) mod tests {
             open_session(&db, &chat).expect("opens").character(),
             Some(&ada)
         );
-    }
-
-    #[test]
-    fn a_group_with_only_deleted_members_refuses_to_send_and_takes_a_new_character() {
-        let (dir, mut db) = database();
-        let [ada, bob, cy] = ["Ada", "Bob", "Cy"].map(|name| import_card(&db, name, "", ""));
-        let lost = store_group(
-            &mut db,
-            [ada.clone(), bob.clone()]
-                .map(CharacterAttachment::new)
-                .into(),
-        );
-        // Only the upgrade leaves a group with no live member, so it is made by hand.
-        rusqlite::Connection::open(dir.path().join("data.db"))
-            .expect("connection opens")
-            .execute(
-                "UPDATE characters SET deleted_at = 'then' WHERE id IN (?1, ?2)",
-                [ada.to_string(), bob.to_string()],
-            )
-            .expect("both members are deleted");
-        let session = open_session(&db, &lost).expect("opens");
-
-        assert_eq!(
-            deleted_cast(&session, &db).expect("read"),
-            Some(DeletedCast {
-                names: vec!["Ada".to_owned(), "Bob".to_owned()]
-            })
-        );
-        assert_eq!(
-            DeletedCast {
-                names: vec!["Ada".to_owned(), "Bob".to_owned()]
-            }
-            .to_string(),
-            "this session's characters \"Ada\", \"Bob\" were deleted; choose another character to \
-             continue it"
-        );
-
-        replace_deleted_character(&mut db, &lost, &cy).expect("a live card is chosen");
-
-        let session = open_session(&db, &lost).expect("opens");
-        assert_eq!(session.character(), Some(&cy));
-        assert!(deleted_cast(&session, &db).expect("read").is_none());
-        assert_eq!(speakers(&session), [Some(ada), Some(bob)]);
     }
 
     #[test]

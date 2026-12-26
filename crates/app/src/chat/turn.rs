@@ -29,7 +29,7 @@ use tokio::sync::{OwnedMutexGuard, mpsc};
 
 use crate::attachments::Attachment;
 use crate::branches::{self, UserEdit};
-use crate::characters::deleted_cast;
+use crate::characters::deleted_character;
 use crate::chat::failure::ReplyFailure;
 use crate::chat::{
     ChatContext, ChatError, GroupReply, NextPrompt, Outcome, ReplyStorage, ReplyStream,
@@ -425,11 +425,11 @@ fn recorded_speaker(session: &Session, reply: &Message) -> Option<CharacterId> {
 }
 
 /// Refuses a reply of `speaker` in `session`, or of the chat's own choice without one, that
-/// nobody is there to write: with [`ChatError::CharacterDeleted`] when every character of the
-/// chat is deleted, [`ChatError::SpeakerDeleted`] when a reply is to be written again and the
-/// card of the member who wrote it was deleted (it keeps only its name, so the turn would be
-/// written as an empty card), [`ChatError::NotAGroup`] for a speaker in a chat that is not a
-/// group, and [`ChatError::SpeakerNotInCast`] for one the cast does not hold. Errors with
+/// nobody is there to write: with [`ChatError::CharacterDeleted`] when the character of a
+/// one-character chat is deleted, [`ChatError::SpeakerDeleted`] when a reply is to be written
+/// again and the card of the member who wrote it was deleted (it keeps only its name, so the turn
+/// would be written as an empty card), [`ChatError::NotAGroup`] for a speaker in a chat that is
+/// not a group, and [`ChatError::SpeakerNotInCast`] for one the cast does not hold. Errors with
 /// [`ChatError::Storage`] when a card cannot be read.
 fn refuse_unavailable(
     db: &Database,
@@ -439,8 +439,8 @@ fn refuse_unavailable(
     placement: &Placement,
 ) -> Result<(), ChatError> {
     let Some(speaker) = speaker else {
-        return match deleted_cast(session, db)? {
-            Some(cast) => Err(ChatError::CharacterDeleted(cast)),
+        return match deleted_character(session, db)? {
+            Some(character) => Err(ChatError::CharacterDeleted(character)),
             None => Ok(()),
         };
     };

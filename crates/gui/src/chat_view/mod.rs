@@ -1691,7 +1691,7 @@ impl ChatView {
         self.open.session.as_ref()?.speaker_mode
     }
 
-    /// Whether every character of the open session is a deleted character, which leaves it
+    /// Whether the character of the open session is a deleted character, which leaves it
     /// unable to ask for a reply until another character is chosen.
     pub(super) fn character_deleted(&self, cx: &App) -> bool {
         self.chips.read(cx).character_deleted()

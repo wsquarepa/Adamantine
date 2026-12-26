@@ -178,7 +178,7 @@ impl ChatView {
         )
     }
 
-    /// The banner of a session whose every character was deleted, which cannot send until
+    /// The banner of a session whose character was deleted, which cannot send until
     /// another character is chosen. It cannot be dismissed.
     fn deleted_character_banner(&self, window: &Window, cx: &mut Context<Self>) -> Option<Div> {
         if !self.character_deleted(cx) {

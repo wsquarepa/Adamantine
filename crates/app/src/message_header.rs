@@ -69,9 +69,6 @@ pub struct MessageAuthors {
     /// A group's members in cast order, each with its stored name; empty for a session that is
     /// not a group.
     cast: Vec<Member<CharacterId>>,
-    /// The members of `cast` that are deleted characters, which only a group stored before a
-    /// deletion left every cast can hold.
-    deleted_cast: BTreeSet<CharacterId>,
 }
 
 impl MessageAuthors {
@@ -129,19 +126,15 @@ impl MessageAuthors {
             }
         }
         let mut cast = Vec::new();
-        let mut deleted_cast = BTreeSet::new();
         if session.is_group() {
             for member in &session.characters {
-                let resolved = match speakers.get(&member.id) {
-                    Some(speaker) => speaker.clone(),
-                    None => db.resolve_character(&member.id)?,
+                let name = match speakers.get(&member.id) {
+                    Some(speaker) => speaker.name.clone(),
+                    None => db.load_character_name(&member.id)?,
                 };
-                if resolved.deleted {
-                    deleted_cast.insert(member.id.clone());
-                }
                 cast.push(Member {
                     id: member.id.clone(),
-                    name: resolved.name,
+                    name,
                 });
             }
         }
@@ -152,7 +145,6 @@ impl MessageAuthors {
             character_deleted,
             speakers,
             cast,
-            deleted_cast,
         })
     }
 
@@ -186,22 +178,12 @@ impl MessageAuthors {
         persona.chain(characters.into_iter().map(PortraitOf::Character))
     }
 
-    /// A group's members in cast order, each with the name stored for it, live or deleted. Empty
-    /// for a session that is not a group.
+    /// A group's members in cast order, each with its stored name. Empty for a session that is
+    /// not a group.
     pub fn cast_members(&self) -> Vec<(&CharacterId, &str)> {
         self.cast
             .iter()
             .map(|member| (&member.id, member.name.as_str()))
-            .collect()
-    }
-
-    /// The names of a group's live members in cast order, leaving out any deleted one. Empty for
-    /// a session that is not a group.
-    pub fn live_cast_names(&self) -> Vec<String> {
-        self.cast
-            .iter()
-            .filter(|member| !self.deleted_cast.contains(&member.id))
-            .map(|member| member.name.clone())
             .collect()
     }
 
@@ -247,7 +229,6 @@ impl MessageAuthors {
                 .map(|speaker| speaker.name.as_str()),
             None => self
                 .unrecorded_speaker(role)
-                .filter(|member| !self.deleted_cast.contains(&member.id))
                 .map(|member| member.name.as_str()),
         };
         Some(match live_name {
@@ -561,33 +542,5 @@ mod tests {
         let mut portraits = authors.portraits();
         assert_eq!(portraits.next(), Some(PortraitOf::Persona(&user)));
         assert!(portraits.eq(expected.map(PortraitOf::Character)));
-    }
-
-    #[test]
-    fn a_deleted_member_at_position_0_labels_a_speakerless_reply_and_leaves_char_raw() {
-        let (_dir, mut db) = crate::characters::tests::database();
-        let ada = import_card(&db, "Ada", "", "");
-        let bob = import_card(&db, "Bob", "", "");
-        let session = group_of(&[&bob, &ada]);
-        db.delete_character(&bob).unwrap();
-        let authors = MessageAuthors::of(&session, &db).unwrap();
-
-        assert_eq!(authors.author(Role::Assistant, None).name, "Bob");
-        let names = authors.role_names(Role::Assistant, None).unwrap();
-        assert_eq!(names.fill("I am {{char}}"), "I am {{char}}");
-    }
-
-    #[test]
-    fn the_live_cast_names_leave_out_a_deleted_member_still_held_in_memory() {
-        let (_dir, mut db) = crate::characters::tests::database();
-        let ada = import_card(&db, "Ada", "", "");
-        let bob = import_card(&db, "Bob", "", "");
-        let eve = import_card(&db, "Eve", "", "");
-        let session = group_of(&[&ada, &bob, &eve]);
-        db.delete_character(&bob).unwrap();
-
-        let authors = MessageAuthors::of(&session, &db).unwrap();
-
-        assert_eq!(authors.live_cast_names(), ["Ada", "Eve"]);
     }
 }

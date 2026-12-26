@@ -125,7 +125,11 @@ pub fn export_conversation(
         .collect();
     let worldbooks = worldbook_names(db, config, &session)?;
     let presets = PresetLibrary::load(db)?;
-    let cast = authors.live_cast_names();
+    let cast: Vec<String> = authors
+        .cast_members()
+        .into_iter()
+        .map(|(_, name)| name.to_owned())
+        .collect();
     let exported_at = now_iso8601();
     let description = ExportDescription {
         meta: ExportMeta {

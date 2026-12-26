@@ -99,7 +99,7 @@ fn conversation(messages: &[ExportMessage]) -> impl Iterator<Item = &ExportMessa
 /// falls back to "Assistant" and "User" where the title or the JSONL header needs a name.
 pub struct ExportMeta<'a> {
     pub character: Option<&'a str>,
-    /// The live names of a group chat's cast, in cast order. Non-empty replaces `character` in
+    /// The names of a group chat's cast, in cast order. Non-empty replaces `character` in
     /// the title, the metadata and the JSONL header; empty for a session that is not a group.
     pub cast: &'a [String],
     pub persona: Option<&'a str>,
@@ -199,7 +199,6 @@ fn export_fields(meta: &ExportMeta, messages: &[ExportMessage]) -> Vec<(&'static
     match (meta.cast, meta.character) {
         ([], Some(character)) => fields.push(("Character", character.to_owned())),
         ([], None) => {}
-        ([member], _) => fields.push(("Character", member.clone())),
         (cast, _) => fields.push(("Characters", cast.join(", "))),
     }
     if let Some(persona) = meta.persona {
