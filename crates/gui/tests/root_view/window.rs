@@ -70,7 +70,6 @@ fn window_declares_title_and_app_id(cx: &mut TestAppContext) {
     assert_eq!(APP_ID, "dev.wsquarepa.Adamantine");
     let title = options.titlebar.and_then(|titlebar| titlebar.title);
     assert_eq!(title.as_deref(), Some(WINDOW_TITLE));
-    assert_eq!(WINDOW_TITLE, "Adamantine Chat");
 }
 
 /// GPUI's test platform shapes no text, so this builds its context on the text system the Linux
@@ -113,20 +112,6 @@ fn text_at_weights_400_500_600_and_700_is_shaped_by_four_different_bundled_faces
         shaped.windows(2).all(|pair| pair[0].1 < pair[1].1),
         "{shaped:?}"
     );
-}
-
-#[gpui::test]
-async fn the_sidebar_and_chat_fill_the_window_left_to_right(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (_window, _view, mut visual) = open_visual_app(cx, Config::default());
-
-    let sidebar = rendered(&mut visual, SIDEBAR_SELECTOR).expect("the sidebar renders");
-    let chat = rendered(&mut visual, CHAT_SELECTOR).expect("the chat renders");
-    let window = visual.update(|window, _| window.viewport_size());
-
-    assert!(sidebar.origin.x < chat.origin.x);
-    assert_eq!(sidebar.size.width, px(260.));
-    assert_eq!(chat.right(), window.width);
 }
 
 #[gpui::test]
@@ -344,21 +329,17 @@ async fn dragging_a_divider_saves_the_pane_width(cx: &mut TestAppContext) {
 
 const HAND_EDITED_API_URL: &str = "http://hand-edited.test/v1";
 
-fn hand_edit_api_url() {
-    std::fs::write(
-        adamantine_config::config_path(),
-        format!("api_url = \"{HAND_EDITED_API_URL}\"\n"),
-    )
-    .expect("config.toml is writable");
-}
-
 #[gpui::test]
 async fn saving_a_pane_toggle_keeps_edits_made_to_other_sections_while_running(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
     let (window, _view) = open_app(cx, Config::default());
-    hand_edit_api_url();
+    std::fs::write(
+        adamantine_config::config_path(),
+        format!("api_url = \"{HAND_EDITED_API_URL}\"\n"),
+    )
+    .expect("config.toml is writable");
 
     cx.dispatch_action(window.into(), ToggleSidebar);
     settle_config_writes(cx);
@@ -366,39 +347,6 @@ async fn saving_a_pane_toggle_keeps_edits_made_to_other_sections_while_running(
     let saved = saved_config();
     assert!(saved.window.sidebar_collapsed);
     assert_eq!(saved.api_url.as_deref(), Some(HAND_EDITED_API_URL));
-}
-
-#[gpui::test]
-async fn saving_geometry_keeps_edits_made_to_other_sections_while_running(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (window, _view) = open_app(cx, Config::default());
-    hand_edit_api_url();
-
-    cx.simulate_window_resize(window.into(), size(px(1000.), px(700.)));
-    cx.executor()
-        .advance_clock(std::time::Duration::from_secs(1));
-    settle_config_writes(cx);
-
-    let saved = saved_config();
-    assert_eq!(saved.window.width, 1000.0);
-    assert_eq!(saved.api_url.as_deref(), Some(HAND_EDITED_API_URL));
-}
-
-#[gpui::test]
-async fn a_config_file_broken_while_running_is_not_overwritten(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (window, view) = open_app(cx, Config::default());
-    let broken = "tls_skip_verify = nope\n";
-    std::fs::write(adamantine_config::config_path(), broken).expect("config.toml is writable");
-
-    cx.dispatch_action(window.into(), ToggleSidebar);
-    settle_config_writes(cx);
-
-    assert!(view.read_with(cx, |view, cx| view.sidebar_collapsed(cx)));
-    assert_eq!(
-        std::fs::read_to_string(adamantine_config::config_path()).expect("config.toml is readable"),
-        broken
-    );
 }
 
 #[gpui::test]

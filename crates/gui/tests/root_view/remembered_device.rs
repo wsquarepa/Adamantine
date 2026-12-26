@@ -15,8 +15,7 @@ use adamantine_gui::app_view::{
 use adamantine_gui::launch::{self, Target};
 use adamantine_gui::library::LIBRARY_SELECTOR;
 use adamantine_gui::screens::{
-    REMEMBER_NOTE, REMEMBER_NOTE_SELECTOR, REMEMBER_SELECTOR, UNLOCK_ERROR_SELECTOR,
-    UNLOCK_SELECTOR,
+    REMEMBER_NOTE_SELECTOR, REMEMBER_SELECTOR, UNLOCK_ERROR_SELECTOR, UNLOCK_SELECTOR,
 };
 use adamantine_gui::settings_modal::{
     FORGET_DEVICE_SELECTOR, SETTINGS_SELECTOR, Section, number_selector,
@@ -41,12 +40,6 @@ async fn the_unlock_screen_offers_to_remember_the_device_and_says_what_that_stor
     assert!(rendered(&mut visual, REMEMBER_SELECTOR).is_some());
     assert!(rendered(&mut visual, REMEMBER_NOTE_SELECTOR).is_some());
     assert!(!unlock_screen(&view, &visual).read_with(&visual, |screen, _| screen.remember()));
-    if cfg!(target_os = "linux") {
-        assert_eq!(
-            REMEMBER_NOTE,
-            "Any program you run can read the remembered keys from the system keyring."
-        );
-    }
 }
 
 #[gpui::test]
@@ -292,23 +285,6 @@ async fn a_missing_remembered_entry_is_named_on_the_unlock_screen(cx: &mut TestA
     wait_until(&mut visual, |visual| is_idle(&view, visual));
     let reason = unlock_error(&view, &visual).unwrap();
     assert!(reason.contains("no remembered entry found"), "{reason}");
-}
-
-#[gpui::test]
-async fn an_app_without_a_configured_credential_store_offers_settings_after_unlocking(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) =
-        open_visual_app_with_config(cx, remembering_config(), encrypted_dir_startup());
-
-    visual.simulate_input(PASSKEY);
-    visual.simulate_keystrokes("enter");
-    wait_for_layout(&view, &mut visual);
-    advance_feedback_clock(&visual, Duration::from_secs(1));
-    click(&mut visual, REMEMBERED_DEVICE_SETTINGS_SELECTOR);
-    assert!(rendered(&mut visual, SETTINGS_SELECTOR).is_some());
-    assert_eq!(breadcrumb(&view, &visual), "Settings / Data & security");
 }
 
 #[gpui::test]

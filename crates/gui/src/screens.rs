@@ -35,7 +35,7 @@ pub const TYPE_PASSKEY_SELECTOR: &str = "type-passkey-instead";
 
 pub const REMEMBER_LABEL: &str = "Remember on this device";
 /// Where the remembered keys go and who can read them, which differs by platform.
-pub const REMEMBER_NOTE: &str = if cfg!(target_os = "linux") {
+const REMEMBER_NOTE: &str = if cfg!(target_os = "linux") {
     "Any program you run can read the remembered keys from the system keyring."
 } else if cfg!(target_os = "macos") {
     "The keys are stored in Keychain."
