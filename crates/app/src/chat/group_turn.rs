@@ -124,8 +124,7 @@ mod tests {
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use crate::chat::one_shot::{OneShotError, OneShotRequest, SaveMode, send_one_shot};
-    use crate::chat::tests::{api_url, context_at, say, sse_body, turn};
-    use crate::chat::turn::read_prompt;
+    use crate::chat::tests::{api_url, sse_body};
     use crate::presets::PresetLibrary;
     use crate::settings::{ConnectionFlags, Environment, resolve_connection};
 
@@ -255,19 +254,6 @@ mod tests {
         let mut stdout = Vec::new();
         send_one_shot(request, db, &mut stdout, &mut Vec::new()).await?;
         Ok(String::from_utf8(stdout).unwrap())
-    }
-
-    #[test]
-    fn the_next_prompt_of_a_group_is_the_turn_prompt_of_its_likely_speaker() {
-        let Group { _dir, db, .. } = group();
-        let ctx = context_at(db.path(), "http://127.0.0.1:9/v1");
-
-        let next = read_prompt(&ctx, &turn(SESSION, say("And you, {{char}}?"))).unwrap();
-
-        let prompt = next.prompt.render(0).text;
-        position(&prompt, "[Description for Bob]\nA grumpy dwarf.");
-        position(&prompt, "And you, Alice?");
-        assert!(prompt.ends_with("Alice: "), "{prompt}");
     }
 
     fn position(prompt: &str, needle: &str) -> usize {

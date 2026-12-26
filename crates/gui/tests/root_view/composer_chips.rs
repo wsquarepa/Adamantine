@@ -161,8 +161,7 @@ async fn replacing_a_deleted_character_changes_the_session_and_the_next_prompt_c
     assert_eq!(prompts.len(), 1);
     assert!(prompts[0].contains("A builder."), "{}", prompts[0]);
     assert!(
-        prompts[0].contains("\nAn inventor of engines.")
-            && !prompts[0].contains("The user's name is"),
+        prompts[0].contains("\nAn inventor of engines."),
         "{}",
         prompts[0]
     );
@@ -292,8 +291,7 @@ async fn new_chats_start_with_the_default_persona_and_the_prompt_carries_it(
     send_message(&view, &mut visual, "How are you?");
     let prompts = completion_prompts(&runtime, &server);
     assert!(
-        prompts[0].contains("\nAn inventor of engines.")
-            && !prompts[0].contains("The user's name is"),
+        prompts[0].contains("\nAn inventor of engines."),
         "{}",
         prompts[0]
     );

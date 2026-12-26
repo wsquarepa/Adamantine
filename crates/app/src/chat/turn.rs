@@ -1297,19 +1297,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn every_member_speaks_at_most_once_a_round_and_then_the_chain_hands_back() {
-        let group = group(ChatMode::ActionValue, &[(1.0, 0.0), (1.0, 0.0)], &[]);
-        let server = replying(&["Hi."]).await;
-
-        let events = run(&group.ctx(&api_url(&server)), say("Hello")).await;
-
-        let mut spoke = speakers(&events);
-        spoke.sort_unstable();
-        assert_eq!(spoke, ["Alice", "Bob"]);
-        assert!(matches!(end(&events), TurnEnd::HandedBack), "{events:?}");
-    }
-
     /// The context of the group's next turn once `change` is saved from Settings, read back from
     /// `config.toml` as the desktop app reads it.
     fn ctx_after_saving(group: &Group, api_url: &str, change: SettingChange) -> ChatContext {

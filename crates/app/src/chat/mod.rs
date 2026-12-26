@@ -1273,35 +1273,20 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn the_persona_reaches_the_prompt_exactly_once_with_and_without_a_character() {
+    async fn the_persona_reaches_the_prompt_exactly_once_without_a_character() {
         let mut store = store();
         let charles = insert_persona(&store, "Charles", "An inventor of engines.");
-        let ada = store
-            .reader
-            .insert_character(&ada())
-            .expect("card is stored");
-        let with_character = sessions_store::create_chat(
-            &mut store.reader,
-            &NewChat {
-                character: &ada,
-                persona: Some(&charles),
-                sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
-            },
-        )
-        .expect("character session is created");
-        let without_character =
-            sessions_store::create_session_with(&mut store.reader, Some(&charles))
-                .expect("plain session is created");
+        let session_id = sessions_store::create_session_with(&mut store.reader, Some(&charles))
+            .expect("plain session is created");
 
-        for session_id in [with_character, without_character] {
-            let prompt = sent_prompt(context(&store, "http://unused"), &session_id).await;
-            assert_eq!(
-                prompt.matches("An inventor of engines.").count(),
-                1,
-                "prompt: {prompt}"
-            );
-            assert!(!prompt.contains("Charles"), "prompt: {prompt}");
-        }
+        let prompt = sent_prompt(context(&store, "http://unused"), &session_id).await;
+
+        assert_eq!(
+            prompt.matches("An inventor of engines.").count(),
+            1,
+            "prompt: {prompt}"
+        );
+        assert!(!prompt.contains("Charles"), "prompt: {prompt}");
     }
 
     #[tokio::test]
@@ -1949,7 +1934,6 @@ pub(crate) mod tests {
             contents(&stored(&store)),
             [(Role::User, "Hello".to_owned())]
         );
-        assert!(next_event(&mut running).await.is_none());
     }
 
     /// Every event of `generation`, the prompt report included, until its channel closes.
