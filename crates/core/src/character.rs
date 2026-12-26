@@ -213,8 +213,6 @@ struct RawCardExtensions {
 struct RawDepthPrompt {
     prompt: Option<String>,
     depth: Option<u32>,
-    #[serde(rename = "role")]
-    _role: Option<String>,
 }
 
 /// A parsed card and the recognised fields it held that the card does not keep.
@@ -581,24 +579,18 @@ mod tests {
     }
 
     #[test]
-    fn unknown_role_value_is_accepted_and_ignored() {
-        let json = r#"{
-            "data": {
-                "name": "Aria",
-                "description": "x",
-                "extensions": {
-                    "depth_prompt": {
-                        "prompt": "p",
-                        "depth": 2,
-                        "role": "user"
-                    }
-                }
-            }
-        }"#;
-        let card = parse_card(json).unwrap().card;
-        let note = card.author_note.expect("author_note should be Some");
-        assert_eq!(note.text, "p");
-        assert_eq!(note.depth, 2);
+    fn the_role_of_a_depth_prompt_is_ignored_whatever_it_holds() {
+        for role in [r#""user""#, "0", "null"] {
+            let card = parse_card(&format!(
+                r#"{{"data":{{"name":"Ada","extensions":{{"depth_prompt":{{"prompt":"p","depth":2,"role":{role}}}}}}}}}"#,
+            ))
+            .map(|parsed| parsed.card.author_note);
+            let expected = AuthorNote {
+                text: "p".to_owned(),
+                depth: 2,
+            };
+            assert_eq!(card.ok(), Some(Some(expected)), "role {role}");
+        }
     }
 
     /// A PNG of tEXt chunks, each holding `(keyword, text)` verbatim.
