@@ -27,5 +27,5 @@ jobs:
             gh release delete "$BRANCH" --repo "${{ github.repository }}" --yes --cleanup-tag
             echo "Deleted release for branch: $BRANCH"
           else
-            echo "No prerelease found for branch: $BRANCH"
+            echo "Nothing deleted for branch $BRANCH: it has no prerelease, or gh could not read it (see above)"
           fi

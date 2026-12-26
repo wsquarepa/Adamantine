@@ -114,7 +114,7 @@ mod tests {
     use super::read_checkout;
 
     /// Makes `root` a repository with one commit of everything in it. The cleared environment keeps
-    /// the user's git configuration, and the repository of a git hook that runs the tests, out.
+    /// the user's git configuration out.
     fn commit_all(root: &Path) {
         for args in [&["init", "-q"][..], &["add", "."], &["commit", "-qm", "x"]] {
             let status = Command::new("git")
