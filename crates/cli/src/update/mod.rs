@@ -180,8 +180,6 @@ mod tests {
         anyhow::Error::new(UpdateCheckError::HttpStatus {
             url: "https://api.github.com/repos/x/y/releases".to_owned(),
             status,
-            body_excerpt: String::new(),
-            source: None,
         })
     }
 

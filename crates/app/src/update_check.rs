@@ -19,7 +19,6 @@ pub const DEFAULT_API_BASE: &str = "https://api.github.com";
 
 const USER_AGENT: &str = "admc-updater";
 const RELEASES_PER_PAGE: u32 = 100;
-const ERROR_BODY_EXCERPT_BYTES: usize = 512;
 const STABLE_CHANNEL: &str = "stable";
 const MIN_COMMIT_HASH_LEN: usize = 7;
 const FULL_SHA_MIN_LEN: usize = 40;
@@ -180,34 +179,19 @@ pub async fn fetch_releases(client: &reqwest::Client, api_base: &str) -> Result<
 }
 
 async fn fetch_json<T: DeserializeOwned>(client: &reqwest::Client, url: &str) -> Result<T> {
-    let mut response =
-        client
-            .get(url)
-            .send()
-            .await
-            .map_err(|source| UpdateCheckError::Request {
-                url: shown_url(url),
-                source: source.without_url(),
-            })?;
+    let response = client
+        .get(url)
+        .send()
+        .await
+        .map_err(|source| UpdateCheckError::Request {
+            url: shown_url(url),
+            source: source.without_url(),
+        })?;
     let status = response.status();
     if !status.is_success() {
-        let mut excerpt = Vec::new();
-        let source = loop {
-            let remaining = ERROR_BODY_EXCERPT_BYTES - excerpt.len();
-            if remaining == 0 {
-                break None;
-            }
-            match response.chunk().await {
-                Ok(Some(chunk)) => excerpt.extend_from_slice(&chunk[..chunk.len().min(remaining)]),
-                Ok(None) => break None,
-                Err(source) => break Some(source.without_url()),
-            }
-        };
         return Err(UpdateCheckError::HttpStatus {
             url: shown_url(url),
             status,
-            body_excerpt: String::from_utf8_lossy(&excerpt).into_owned(),
-            source,
         });
     }
     response
@@ -280,15 +264,9 @@ pub enum UpdateCheckError {
         #[source]
         source: reqwest::Error,
     },
+    /// The answer's text is left out, because a server can echo credentials.
     #[error("GitHub releases request to {url} returned {status}")]
-    HttpStatus {
-        url: String,
-        status: StatusCode,
-        /// Response text is kept out of the error message because servers can echo credentials.
-        body_excerpt: String,
-        #[source]
-        source: Option<reqwest::Error>,
-    },
+    HttpStatus { url: String, status: StatusCode },
     #[error("failed to decode GitHub releases at {url} (HTTP {status})")]
     Decode {
         url: String,
@@ -649,27 +627,20 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_error_response_returns_the_request_url_status_and_body_excerpt() {
+    async fn an_error_response_returns_the_request_url_and_status() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .respond_with(ResponseTemplate::new(500).set_body_string("boom"))
+            .respond_with(ResponseTemplate::new(500))
             .mount(&server)
             .await;
 
         let result = check_for_update(&check(&server, "stable", "4.0.0", "abc1234")).await;
 
-        let Err(UpdateCheckError::HttpStatus {
-            url,
-            status,
-            body_excerpt,
-            ..
-        }) = result
-        else {
+        let Err(UpdateCheckError::HttpStatus { url, status }) = result else {
             panic!("expected an HTTP status error, got {result:?}");
         };
         assert_eq!(url, format!("{}/repos/{REPO}/releases", server.uri()));
         assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(body_excerpt, "boom");
     }
 
     #[tokio::test]
