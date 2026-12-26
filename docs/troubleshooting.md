@@ -96,11 +96,20 @@ admc --debug ./adamantine-debug.log --log-filter info,adamantine_storage::db=deb
 
 `--log-filter` can also come from `ADAMANTINE_LOG`, which `admc` ignores without `--debug`. `admc --cleanup` removes the temporary logs.
 
-The desktop app writes its log to stderr, so start it from a terminal to see it. It logs only warnings and errors unless `ADAMANTINE_LOG` sets a filter, and refuses to start when that is not a valid one:
+The desktop app writes its log to stderr. It logs only warnings and errors unless `ADAMANTINE_LOG` sets a filter, and refuses to start when that is not a valid one. On Linux and macOS, start it from a terminal to see the log:
 
 ```sh
 ADAMANTINE_LOG=debug adamantine
 ```
+
+On Windows the app shows nothing in a terminal, not even why it could not start. Send the log to a file instead, in PowerShell in the folder of `adamantine.exe`:
+
+```powershell
+$env:ADAMANTINE_LOG = "debug"
+Start-Process .\adamantine.exe -RedirectStandardError adamantine.log
+```
+
+Each start this way replaces the file.
 
 ## Dev Build Requires `--data`
 

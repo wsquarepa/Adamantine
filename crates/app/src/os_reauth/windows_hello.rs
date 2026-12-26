@@ -131,14 +131,18 @@ fn interop() -> Result<IUserConsentVerifierInterop, WindowsHelloError> {
 /// runs in. The release gates check that this owns the prompt in both Windows Terminal and a
 /// classic console.
 fn terminal_window() -> Option<HWND> {
+    console_window().or_else(|| {
+        // SAFETY: `GetForegroundWindow` takes no arguments and returns null when no window is in
+        // the foreground.
+        let foreground = unsafe { GetForegroundWindow() };
+        (!foreground.is_invalid()).then_some(foreground)
+    })
+}
+
+/// The window of the console this process is attached to, `None` when it has no console.
+pub(crate) fn console_window() -> Option<HWND> {
     // SAFETY: `GetConsoleWindow` takes no arguments and returns null when the process has no
     // console.
     let console = unsafe { GetConsoleWindow() };
-    if !console.is_invalid() {
-        return Some(console);
-    }
-    // SAFETY: `GetForegroundWindow` takes no arguments and returns null when no window is in the
-    // foreground.
-    let foreground = unsafe { GetForegroundWindow() };
-    (!foreground.is_invalid()).then_some(foreground)
+    (!console.is_invalid()).then_some(console)
 }
