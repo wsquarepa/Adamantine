@@ -20,7 +20,9 @@ use adamantine_app::data_operation::DataOperation;
 use adamantine_app::display::DisplaySettings;
 use adamantine_app::import::CollisionChoice;
 use adamantine_app::os_reauth::policy_install::PolicyInstaller;
-use adamantine_app::os_reauth::{AppWindowSlot, OsAuthenticator, UnsupportedOsAuthenticator};
+use adamantine_app::os_reauth::{
+    AppWindowSlot, OsAuthenticator, OsReauthError, ScriptedAuthenticator,
+};
 use adamantine_app::regex_rules;
 use adamantine_app::remembered_device::{
     self, CredentialStore, CredentialStoreError, InMemoryCredentialStore,
@@ -260,10 +262,11 @@ pub(crate) struct TestClock(pub(crate) Clock);
 
 impl Global for TestClock {}
 
-/// An OS authenticator that never prompts: the check is unavailable, as on a platform without
-/// one.
+/// An OS authenticator that never prompts: the check is unavailable.
 pub(crate) fn no_os_check() -> Arc<dyn OsAuthenticator> {
-    Arc::new(UnsupportedOsAuthenticator)
+    Arc::new(ScriptedAuthenticator::failing(OsReauthError::Unavailable {
+        reason: "no OS sign-in is set up".to_owned(),
+    }))
 }
 
 /// The update check and the process inputs a test supplies.

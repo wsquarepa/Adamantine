@@ -102,9 +102,8 @@ impl AppWindowSlot {
     }
 }
 
-/// The check of this platform: polkit on Linux, LocalAuthentication on macOS, Windows Hello with
-/// its prompt owned by `owner` on Windows, and [`UnsupportedOsAuthenticator`] on a platform this
-/// build has no check for.
+/// The check of this platform: polkit on Linux, LocalAuthentication on macOS, and Windows Hello
+/// with its prompt owned by `owner` on Windows. No other platform is built for.
 pub fn for_this_platform(
     #[cfg_attr(
         not(windows),
@@ -121,34 +120,7 @@ pub fn for_this_platform(
     let authenticator = local_authentication::LocalAuthenticationAuthenticator;
     #[cfg(windows)]
     let authenticator = windows_hello::WindowsHelloAuthenticator::new(owner);
-    #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-    let authenticator = UnsupportedOsAuthenticator;
     Arc::new(authenticator)
-}
-
-const UNSUPPORTED_REASON: &str = "this build has no OS sign-in for this platform";
-
-/// The authenticator of a build with no check for its platform: always unavailable, so a gated
-/// entry falls through to the next key source.
-#[derive(Debug, Default)]
-pub struct UnsupportedOsAuthenticator;
-
-impl OsAuthenticator for UnsupportedOsAuthenticator {
-    fn mechanism(&self) -> &'static str {
-        "unsupported"
-    }
-
-    fn availability(&self) -> Availability {
-        Availability::Unavailable {
-            reason: UNSUPPORTED_REASON.to_owned(),
-        }
-    }
-
-    fn authenticate(&self) -> Result<(), OsReauthError> {
-        Err(OsReauthError::Unavailable {
-            reason: UNSUPPORTED_REASON.to_owned(),
-        })
-    }
 }
 
 /// An authenticator that gives one scripted answer instead of prompting, for tests. It counts
