@@ -306,7 +306,7 @@ pub fn render_html(description: &ExportDescription) -> String {
         };
         let faint = if idx < *condensed { " condensed" } else { "" };
         turns.push_str(&format!(
-            "      <li class=\"turn {class}{faint}\" style=\"--i: {idx};\">\n\
+            "      <li class=\"turn {class}{faint}\">\n\
              \x20       <div class=\"speaker\">{}</div>\n\
              \x20       <div class=\"utterance\">\n\
              {body}{attached}\
@@ -476,18 +476,6 @@ pub fn render_html(description: &ExportDescription) -> String {
       display: grid;
       grid-template-columns: 9rem 1fr;
       gap: 2.25rem;
-      opacity: 0;
-      transform: translateY(10px);
-      animation: settle 700ms cubic-bezier(0.2, 0.75, 0.2, 1) forwards;
-      animation-delay: calc(var(--i, 0) * 55ms);
-    }}
-
-    @keyframes settle {{
-      to {{ opacity: 1; transform: none; }}
-    }}
-
-    @media (prefers-reduced-motion: reduce) {{
-      .turn {{ animation: none; opacity: 1; transform: none; }}
     }}
 
     .speaker {{
@@ -1292,12 +1280,11 @@ mod tests {
     }
 
     #[test]
-    fn html_uses_stagger_index_per_turn() {
-        let msgs = test_messages();
-        let meta = meta_with("Alice", "Bob");
-        let result = render_html(&described(meta, &msgs, None));
-        assert!(result.contains("style=\"--i: 0;\""));
-        assert!(result.contains("style=\"--i: 1;\""));
+    fn html_hides_no_message_while_the_page_opens() {
+        let result = render_html(&described(meta_blank(), &test_messages(), None));
+        for hiding in ["animation", "opacity"] {
+            assert!(!result.contains(hiding), "{hiding}");
+        }
     }
 
     #[test]
