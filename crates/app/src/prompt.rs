@@ -27,7 +27,7 @@ use adamantine_storage::error::optional;
 use uuid::Uuid;
 
 use crate::message_header::role_name;
-use crate::sessions::{load_active_card_author_note, load_active_persona};
+use crate::sessions::load_active_persona;
 
 /// The card of the session's single character, live or deleted: a deleted character's card
 /// carries its name and no content. `None` for a session without a single character. Errors when
@@ -89,25 +89,6 @@ impl RoleNames {
         // Filling `{{char}}` with itself leaves it as typed: the fill never rescans what it wrote.
         let character = self.character.as_deref().unwrap_or(CHAR_PLACEHOLDER);
         apply_template_vars(text, character, &self.user)
-    }
-}
-
-/// The name that fills `{{char}}` for the session's single character: the name on `card`, the
-/// card the turn renders, else the name stored for the character. `None` for a session without a
-/// single character, or one whose character is a deleted character. Errors when the stored name
-/// cannot be read.
-fn solo_character_name(
-    session: &Session,
-    db: &Database,
-    card: Option<&CharacterCard>,
-) -> Result<Option<String>, DbError> {
-    match (session.character(), card) {
-        (None, _) => Ok(None),
-        (Some(_), Some(card)) => Ok(Some(card.name.clone())),
-        (Some(character), None) => {
-            let character = db.resolve_character(character)?;
-            Ok((!character.deleted).then_some(character.name))
-        }
     }
 }
 
@@ -349,16 +330,16 @@ impl TurnPrompt {
     /// book UUID that names no book is skipped, and [`Self::fitted`] warns about it.
     /// The system block is rendered from `presets.context` and `system`, whose `persona` is
     /// replaced by the session's Persona, and its `{{char}}` and `{{user}}` are filled like the
-    /// messages'. Errors when a card, persona or World book the prompt names exists but cannot be
-    /// read.
+    /// messages'. `system.card` is the session's own card, as [`session_card`] reads it: its name
+    /// fills `{{char}}` and its author's note applies. Errors when a card, persona or World book
+    /// the prompt names exists but cannot be read.
     ///
     /// When `system.group` is set the prompt is a group turn's, spoken by `system.card`:
     /// `{{char}}` is the speaker's name except in the cast's descriptions, personalities and
-    /// examples, where it is the described member's. The speaker's card author's note applies,
-    /// each reply on the branch that records its speaker is sent after that speaker's name and
-    /// `: `, and the prompt ends with the speaker's name and `: `, which opens the reply. Outside a
-    /// group only the replies of the members who left one are sent after their names: any other
-    /// reply is the session's character's.
+    /// examples, where it is the described member's. Each reply on the branch that records its
+    /// speaker is sent after that speaker's name and `: `, and the prompt ends with the speaker's
+    /// name and `: `, which opens the reply. Outside a group only the replies of the members who
+    /// left one are sent after their names: any other reply is the session's character's.
     pub fn load(
         session: &Session,
         db: &Database,
@@ -371,26 +352,15 @@ impl TurnPrompt {
         let user = user_name(persona.as_ref());
         let applying = crate::worldbooks::applying_ids(global_worldbooks, &session.worldbooks);
         let worldbooks = load_runtime_worldbooks(&applying, db)?;
-        let read = match system.group {
-            Some(_) => TurnReads {
-                names: system.card.map(|card| RoleNames::new(&card.name, user)),
-                card_note: system.card.and_then(|card| card.author_note.clone()),
-                named_speakers: reply_speakers(session, db)?,
-                persona,
-                worldbooks,
-            },
-            None => TurnReads {
-                names: solo_character_name(session, db, system.card)?
-                    .map(|character| RoleNames::new(character, user)),
-                card_note: load_active_card_author_note(session, db)?,
-                named_speakers: {
-                    let mut left = reply_speakers(session, db)?;
-                    left.retain(|id, _| Some(id) != session.character());
-                    left
-                },
-                persona,
-                worldbooks,
-            },
+        let mut named_speakers = reply_speakers(session, db)?;
+        // A group has no single character, so all of its replies are named.
+        named_speakers.retain(|id, _| Some(id) != session.character());
+        let read = TurnReads {
+            names: system.card.map(|card| RoleNames::new(&card.name, user)),
+            card_note: system.card.and_then(|card| card.author_note.clone()),
+            named_speakers,
+            persona,
+            worldbooks,
         };
         Ok(Self::assemble(session, read, regex, presets, system))
     }
@@ -978,10 +948,6 @@ mod tests {
             crate::message_header::MessageAuthors::of(&session, &db)
                 .expect("the authors are read")
                 .role_names(Role::Assistant, None),
-            None
-        );
-        assert_eq!(
-            solo_character_name(&session, &db, None).expect("the name is read"),
             None
         );
     }

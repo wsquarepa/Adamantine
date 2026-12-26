@@ -62,15 +62,3 @@ pub fn load_active_persona(
         None => Ok(None),
     }
 }
-
-/// The author's note of the session's character card, or `None` when the session has no character
-/// or the card has no note. Errors when the card cannot be read.
-pub fn load_active_card_author_note(
-    session: &Session,
-    db: &Database,
-) -> Result<Option<adamantine_core::author_note::AuthorNote>, DbError> {
-    let Some(character) = session.character() else {
-        return Ok(None);
-    };
-    Ok(db.load_character(character)?.author_note)
-}
