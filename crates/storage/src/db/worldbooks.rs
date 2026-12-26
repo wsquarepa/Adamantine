@@ -7,7 +7,7 @@ use rusqlite::types::Type;
 use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
-use super::named_rows::{NamedTable, named_write_error, require_row, stored_name};
+use super::named_rows::{ListedText, NamedTable, named_write_error, require_row, stored_name};
 use super::{Database, read_uuid};
 use crate::error::{DbError, ObjectKind, Result, query_error};
 
@@ -99,16 +99,20 @@ impl Database {
     }
 
     /// Every World book in the order [`Self::list_worldbooks`] gives, with its entry, enabled
-    /// entry and attaching session counts, read in one query without decoding any entries.
+    /// entry and attaching session counts, read in one query without decoding any entries. Entries
+    /// that are not JSON count as none, so that one damaged book does not hide the others.
     pub fn list_worldbook_counts(&self) -> Result<Vec<WorldBookCounts>> {
         let query = || {
             self.conn
                 .prepare(
                     "SELECT w.id, w.name, json_array_length(w.entries),
                          (SELECT COUNT(*) FROM json_each(w.entries)
-                          WHERE json_extract(value, '$.enabled')),
+                          WHERE CASE type WHEN 'object' THEN json_extract(value, '$.enabled') END),
                          (SELECT COUNT(*) FROM session_worldbooks s WHERE s.worldbook_id = w.id)
-                     FROM worldbooks w ORDER BY w.name_key, w.name",
+                     FROM (SELECT id, name, name_key,
+                               CASE WHEN json_valid(entries) THEN entries ELSE '[]' END AS entries
+                           FROM worldbooks) w
+                     ORDER BY w.name_key, w.name",
                 )?
                 .query_map([], |row| {
                     let count = |column: usize| {
@@ -121,9 +125,10 @@ impl Database {
                             )
                         })
                     };
+                    let ListedText(name) = row.get(1)?;
                     Ok(WorldBookCounts {
                         id: read_uuid(row, 0)?,
-                        name: row.get(1)?,
+                        name,
                         entries: count(2)?,
                         enabled: count(3)?,
                         sessions: count(4)?,
@@ -272,6 +277,34 @@ mod tests {
                 counts(lore, "lore", 3, 2, 2)
             ]
         );
+    }
+
+    #[test]
+    fn a_damaged_book_is_listed_with_the_others_and_counts_no_entry_it_cannot_read() {
+        let (_dir, db) = database();
+        let damaged = db.insert_worldbook(&book("Ada")).unwrap();
+        db.insert_worldbook(&book("Bea")).unwrap();
+
+        for (damage, name, entries) in [
+            ("name = CAST(X'FF' AS TEXT)", "\u{fffd}", 1),
+            ("name = 'Ada', entries = '[{'", "Ada", 0),
+            ("entries = '[\"no entry\"]'", "Ada", 1),
+        ] {
+            db.execute_batch(&format!(
+                "UPDATE worldbooks SET {damage} WHERE id = '{damaged}'"
+            ))
+            .unwrap();
+
+            let listed: Vec<_> = db
+                .list_worldbook_counts()
+                .unwrap()
+                .into_iter()
+                .map(|book| (book.name, book.entries))
+                .collect();
+
+            let expected = [(name.to_owned(), entries), ("Bea".to_owned(), 1)];
+            assert_eq!(listed, expected, "{damage}");
+        }
     }
 
     #[test]
