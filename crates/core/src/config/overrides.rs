@@ -11,7 +11,7 @@ pub struct CliOverrides {
     pub characters: Vec<String>,
     pub chat_mode: Option<crate::group_chat::ChatMode>,
     pub scenario: Option<String>,
-    pub talkativeness: std::collections::HashMap<String, f32>,
+    pub talkativeness: Option<std::collections::HashMap<String, f32>>,
     pub author_note: Option<String>,
     pub author_note_depth: Option<u32>,
     pub no_summarize: bool,

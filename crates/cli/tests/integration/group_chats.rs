@@ -251,6 +251,7 @@ async fn a_setting_of_a_group_exits_2_in_a_chat_that_is_none_and_nothing_is_sent
         for [flag, value] in [
             ["--chat-mode", "directed"],
             ["--talkativeness", "alice=0.5"],
+            ["--talkativeness", ""],
         ] {
             let args = [chat, &[flag, value, "-m", "hello"]].concat();
             let output = run(ws.path(), &server, &args).await;

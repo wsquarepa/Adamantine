@@ -570,7 +570,7 @@ impl Args {
             characters: self.character.clone(),
             chat_mode: self.chat_mode.map(Into::into),
             scenario: self.scenario.clone(),
-            talkativeness: self.talkativeness.clone().unwrap_or_default(),
+            talkativeness: self.talkativeness.clone(),
             author_note: self.note.clone(),
             author_note_depth: if self.note_top {
                 Some(0)

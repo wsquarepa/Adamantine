@@ -678,7 +678,7 @@ fn cast_setting_flag(overrides: &CliOverrides) -> Option<(&'static str, &'static
     [
         (overrides.chat_mode.is_some(), "speaker mode", "--chat-mode"),
         (
-            !overrides.talkativeness.is_empty(),
+            overrides.talkativeness.is_some(),
             "talkativeness",
             "--talkativeness",
         ),
@@ -786,7 +786,8 @@ fn apply_characters(
         return Ok(());
     }
     let members: Vec<CharacterId> = cards.into_iter().map(|(id, _)| id).collect();
-    session.characters = validate_cast(db, &members, &overrides.talkativeness)?;
+    let talkativeness = overrides.talkativeness.clone().unwrap_or_default();
+    session.characters = validate_cast(db, &members, &talkativeness)?;
     session.chat_mode = overrides.chat_mode.unwrap_or_default();
     Ok(())
 }
