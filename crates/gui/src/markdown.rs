@@ -1,5 +1,6 @@
 //! Read-only Markdown shared by the chat, Library, and new-chat wizard.
 
+use std::collections::HashMap;
 use std::ops::{Range, RangeInclusive};
 use std::sync::LazyLock;
 
@@ -251,12 +252,14 @@ fn collect_tab_stops(
                 _ => in_pieces,
             };
             let children = children_of(node);
+            // The toolkit draws each HTML block on its own, so tags in two of them make no link.
+            let link_ends = match in_pieces {
+                Some(_) => closing_tags(children, |tag| tag.opens_link()),
+                None => vec![None; children.len()],
+            };
             let mut index = 0;
             while let Some(child) = children.get(index) {
-                // The toolkit draws each HTML block on its own, so tags in two of them make no link.
-                if in_pieces.is_some()
-                    && let Some(close) = link_close(children, index)
-                {
+                if let Some(close) = link_ends[index] {
                     stops.push(TabStops {
                         source: source_of(child)
                             .zip(source_of(&children[close]))
@@ -427,42 +430,43 @@ fn collect_inline_html(node: &Node, spans: &mut Vec<Range<usize>>) {
 /// toolkit pairs with its closing tag among the same siblings is drawn as formatting, so its two
 /// tags are left alone; one it cannot pair is drawn as written, as one item that cannot wrap.
 fn collect_sibling_html(siblings: &[Node], spans: &mut Vec<Range<usize>>) {
-    let mut index = 0;
-    while index < siblings.len() {
-        if let Some(close) = paired_mark_close(siblings, index) {
-            collect_sibling_html(&siblings[index + 1..close], spans);
-            index = close + 1;
+    let closing = closing_tags(siblings, |tag| tag.opens_formatting());
+    // Where the marks around the current sibling close, the innermost last.
+    let mut ends = Vec::new();
+    for (index, sibling) in siblings.iter().enumerate() {
+        let end = ends.last().copied().unwrap_or(siblings.len());
+        if index == end {
+            ends.pop();
+        } else if let Some(close) = closing[index].filter(|close| *close < end) {
+            ends.push(close);
+        } else {
+            collect_inline_html(sibling, spans);
+        }
+    }
+}
+
+/// For each of `siblings` the position of the tag among them that closes it, paired as gpui-base
+/// 1.1 pairs it: the first closing tag of the same name not taken by a nested one. `None` for one
+/// that nothing closes, or that is no tag for which `opens` is true.
+///
+/// Within a pair the toolkit looks no further than its closing tag, so there a position past it
+/// counts as `None`.
+fn closing_tags(siblings: &[Node], opens: fn(&ToolkitTag<'_>) -> bool) -> Vec<Option<usize>> {
+    let mut closing = vec![None; siblings.len()];
+    let mut unclosed: HashMap<String, Vec<(usize, bool)>> = HashMap::new();
+    for (index, sibling) in siblings.iter().enumerate() {
+        let Some(tag) = toolkit_tag(sibling) else {
             continue;
-        }
-        collect_inline_html(&siblings[index], spans);
-        index += 1;
-    }
-}
-
-/// The position of the tag among `siblings` that closes the formatting mark opened at `open`,
-/// paired as gpui-base 1.1 pairs it: the first closing tag of the same name not taken by a
-/// nested one. `None` when `open` opens no formatting mark or nothing closes it.
-fn paired_mark_close(siblings: &[Node], open: usize) -> Option<usize> {
-    let opening = toolkit_tag(&siblings[open]).filter(ToolkitTag::opens_formatting)?;
-    let mut depth = 0usize;
-    for (index, sibling) in siblings.iter().enumerate().skip(open + 1) {
-        match toolkit_tag(sibling) {
-            Some(tag) if tag.name == opening.name && !tag.closing => depth += 1,
-            Some(tag) if tag.name == opening.name => match depth.checked_sub(1) {
-                Some(outer) => depth = outer,
-                None => return Some(index),
-            },
-            _ => {}
+        };
+        let is_wanted = opens(&tag);
+        let same_name = unclosed.entry(tag.name).or_default();
+        if !tag.closing {
+            same_name.push((index, is_wanted));
+        } else if let Some((open, true)) = same_name.pop() {
+            closing[open] = Some(index);
         }
     }
-    None
-}
-
-/// The position of the tag among `siblings` that closes the link opened by the `a` tag at `open`.
-/// `None` when no link is.
-fn link_close(siblings: &[Node], open: usize) -> Option<usize> {
-    toolkit_tag(&siblings[open]).filter(ToolkitTag::opens_link)?;
-    paired_mark_close(siblings, open)
+    closing
 }
 
 /// Reads `node` as gpui-base 1.1's `inline_html_tag` does, but for a name with a hyphen, which that
@@ -694,6 +698,10 @@ mod tests {
                 ],
             ),
             (
+                "<a href=\"u\">a <a href=\"v\">b <b>c</a> d</b>",
+                vec![(Some("<a href=\"v\">b <b>c</a>"), 1..=MANY)],
+            ),
+            (
                 "<a href=\"u\">\n\nb\n\n[c](v)\n\n```\nd\n```\n\n</a>",
                 vec![
                     (None, 0..=MANY),
@@ -730,6 +738,19 @@ mod tests {
             ("a <!-- note --> b", "a <!-- note --> b"),
             ("a <b>b <i>c</b> d", "a <b>b \\<i\\>c</b> d"),
             ("<b><b>x</b></b> </b>", "<b><b>x</b></b> \\<\\/b\\>"),
+            ("<b>a <i>b</b> c</i>", "<b>a \\<i\\>b</b> c\\<\\/i\\>"),
+            (
+                "<sub>a <SUB>b <sup>c</sub> d",
+                "\\<sub\\>a <SUB>b \\<sup\\>c</sub> d",
+            ),
+            (
+                "<i>a <a href=\"u\">b</a> <kbd>c</kbd></i>",
+                "<i>a <a href=\"u\">b</a> <kbd>c</kbd></i>",
+            ),
+            (
+                "<a href=\"u\">a <a>b</a> c",
+                "\\<a href\\=\\\"u\\\"\\>a \\<a\\>b\\<\\/a\\> c",
+            ),
             ("> quoted <x\n> y=1> b", "> quoted \\<x  \n> y\\=1\\> b"),
             ("<div>\n<x>\n</div>", "<div>\n<x>\n</div>"),
         ] {
