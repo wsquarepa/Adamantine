@@ -2426,17 +2426,9 @@ pub(crate) fn highlighted_command(
     })
 }
 
-pub(crate) const SELECT_ALL_KEYS: &str = if cfg!(target_os = "macos") {
-    "cmd-a"
-} else {
-    "ctrl-a"
-};
+pub(crate) const SELECT_ALL_KEYS: &str = "secondary-a";
 
-pub(crate) const COPY_KEYS: &str = if cfg!(target_os = "macos") {
-    "cmd-c"
-} else {
-    "ctrl-c"
-};
+pub(crate) const COPY_KEYS: &str = "secondary-c";
 
 /// Empties the composer.
 pub(crate) fn select_all_and_clear(visual: &mut VisualTestContext) {
@@ -2494,6 +2486,7 @@ pub(crate) fn new_blank_chat(view: &Entity<AppView>, visual: &mut VisualTestCont
     settle_stored_work(visual);
 }
 
+/// Written out per platform, as `Keystroke::parse`, which some tests give it to, refuses `secondary-`.
 pub(crate) const PASTE_KEYS: &str = if cfg!(target_os = "macos") {
     "cmd-v"
 } else {
@@ -2785,11 +2778,7 @@ pub(crate) fn type_text(visual: &mut VisualTestContext, text: &str) {
 }
 
 pub(crate) fn primary_enter() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "cmd-enter"
-    } else {
-        "ctrl-enter"
-    }
+    "secondary-enter"
 }
 
 /// Narrows Settings to the rows whose title contains `query`.
@@ -2800,11 +2789,7 @@ pub(crate) fn find_setting(visual: &mut VisualTestContext, query: &str) {
 }
 
 pub(crate) fn filter_shortcut() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "cmd-f"
-    } else {
-        "ctrl-f"
-    }
+    "secondary-f"
 }
 
 /// How many different places Tab visits before it comes round again. A control that can be

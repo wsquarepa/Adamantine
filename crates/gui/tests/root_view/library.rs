@@ -19,7 +19,9 @@ use adamantine_gui::app_view::{
     observe_path_reveals,
 };
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
-use adamantine_gui::keyboard::{DUPLICATE_ITEM_KEYS, NEW_ITEM_KEYS, SAVE_DRAFT_KEYS};
+use adamantine_gui::keyboard::{
+    DUPLICATE_ITEM_KEYS, EXPAND_FIELD_KEYS, NEW_ITEM_KEYS, SAVE_DRAFT_KEYS,
+};
 use adamantine_gui::launch::Startup;
 use adamantine_gui::library::actions::Act;
 use adamantine_gui::library::editing::{BREADCRUMB_SELECTOR, EDITOR_BACK_SELECTOR};
@@ -1894,14 +1896,7 @@ async fn system_prompt_keyboard_drafts_and_expanded_body_preserve_the_unsaved_gu
     assert!(rendered(&mut visual, SYSTEM_PROMPT_USAGE_SELECTOR).is_none());
     click(&mut visual, "system-prompt-editor-body");
     type_text(&mut visual, "Keep this draft.");
-    press(
-        &mut visual,
-        if cfg!(target_os = "macos") {
-            "cmd-shift-e"
-        } else {
-            "ctrl-shift-e"
-        },
-    );
+    press(&mut visual, EXPAND_FIELD_KEYS);
     assert!(rendered(&mut visual, EDITOR_NAME_SELECTOR).is_none());
     press(&mut visual, "escape");
     assert!(rendered(&mut visual, EDITOR_NAME_SELECTOR).is_some());
@@ -2271,14 +2266,7 @@ async fn macro_editor_refuses_invalid_values_and_previews_sample_arguments(
     );
 
     click(&mut visual, MACRO_EDITOR_TEMPLATE_SELECTOR);
-    press(
-        &mut visual,
-        if cfg!(target_os = "macos") {
-            "cmd-shift-e"
-        } else {
-            "ctrl-shift-e"
-        },
-    );
+    press(&mut visual, EXPAND_FIELD_KEYS);
     assert!(rendered(&mut visual, MACRO_EDITOR_ARGUMENTS_SELECTOR).is_none());
     press(&mut visual, "escape");
     assert!(rendered(&mut visual, MACRO_EDITOR_ARGUMENTS_SELECTOR).is_some());

@@ -743,14 +743,7 @@ async fn a_draft_keeps_its_files_focus_and_undo_when_a_character_is_chosen(
     assert!(composer_focused(&view, &mut visual));
     assert_eq!(composer_text(&view, &visual), "Before choosing");
     assert_eq!(thumbnails(&view, &visual), files);
-    press(
-        &mut visual,
-        if cfg!(target_os = "macos") {
-            "cmd-z"
-        } else {
-            "ctrl-z"
-        },
-    );
+    press(&mut visual, "secondary-z");
     assert_eq!(composer_text(&view, &visual), "");
 }
 
