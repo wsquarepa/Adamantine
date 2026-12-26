@@ -550,7 +550,7 @@ impl AppView {
                         contents,
                         mode: WriteMode::Shared,
                     };
-                    view.save_export(export, THEME_EXPORT_FAILED, None, window, cx);
+                    view.save_export(export, THEME_EXPORT_FAILED, window, cx);
                 }
                 Err(error) => report_export_failure(THEME_EXPORT_FAILED, &error, window, cx),
             },

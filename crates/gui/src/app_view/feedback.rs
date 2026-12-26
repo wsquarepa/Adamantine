@@ -512,13 +512,8 @@ impl Toast {
     }
 
     /// A finished file output: `message`, which names the full `path`, and Show in folder.
-    /// `level` is [`Level::Warning`] when the message says what is wrong with the written file.
-    pub(super) fn file_written(
-        level: Level,
-        message: impl Into<SharedString>,
-        path: PathBuf,
-    ) -> Self {
-        Self::new(level, message).action(ToastAction::show_in_folder(path))
+    pub(super) fn file_written(message: impl Into<SharedString>, path: PathBuf) -> Self {
+        Self::new(Level::Success, message).action(ToastAction::show_in_folder(path))
     }
 }
 

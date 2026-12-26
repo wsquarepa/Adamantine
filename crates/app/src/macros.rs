@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 
-use adamantine_core::macros::{MacroError, expand, validate};
+use adamantine_core::macros::{MacroError, expand};
 use adamantine_core::text::{first_free_name, folded_name};
 use adamantine_storage::DbError;
 use adamantine_storage::db::Database;
@@ -34,33 +34,19 @@ pub enum MacroExportError {
     Serialize(#[from] serde_json::Error),
 }
 
-/// A Macro as the Library exports it.
-#[derive(Debug)]
-pub struct MacroExport {
-    pub file: ExportFile,
-    /// Why the template is not valid, when it is not. The file is written as stored, but
-    /// importing it is refused until its template is fixed.
-    pub template_error: Option<MacroError>,
-}
-
-/// The Macro named `name` (ignoring case) as the file the Library exports it as, with the error
-/// of a template that is not valid, such as one the migration of 3.x macros kept as written.
-/// Returns `MacroNotFound` when there is none.
-pub fn export(db: &Database, name: &str) -> std::result::Result<MacroExport, MacroExportError> {
+/// The Macro named `name` (ignoring case) as the file the Library exports it as. Returns
+/// `MacroNotFound` when there is none.
+pub fn export(db: &Database, name: &str) -> std::result::Result<ExportFile, MacroExportError> {
     let stored = db.find_macro(name)?.ok_or_else(|| DbError::MacroNotFound {
         name: name.to_owned(),
     })?;
-    let template_error = validate(&stored.template).err();
     let file = MacroFile {
         kind: FILE_KIND.to_owned(),
         name: stored.name,
         template: stored.template,
     };
     let json = serde_json::to_string_pretty(&file)?;
-    Ok(MacroExport {
-        file: ExportFile::new(file.name, json, FALLBACK_EXPORT_STEM),
-        template_error,
-    })
+    Ok(ExportFile::new(file.name, json, FALLBACK_EXPORT_STEM))
 }
 
 /// Why a typed Macro invocation sends nothing. Its message is the composer's note.
@@ -149,12 +135,8 @@ mod tests {
         let (_dir, db) = database();
         db.insert_macro(&stored("Greet", "Hi {{1}}\nbye")).unwrap();
 
-        let MacroExport {
-            file: exported,
-            template_error,
-        } = export(&db, "gREET").unwrap();
+        let exported = export(&db, "gREET").unwrap();
 
-        assert_eq!(template_error, None);
         assert_eq!(exported.name, "Greet");
         assert_eq!(exported.file_name, "Greet.json");
         let written: serde_json::Value = serde_json::from_slice(&exported.contents).unwrap();
@@ -162,23 +144,6 @@ mod tests {
             written,
             serde_json::json!({"kind": "macro", "name": "Greet", "template": "Hi {{1}}\nbye"})
         );
-    }
-
-    #[test]
-    fn a_macro_with_an_invalid_template_is_exported_as_stored_with_the_template_error() {
-        let (_dir, db) = database();
-        db.insert_macro(&stored("broken", "{{0}}")).unwrap();
-
-        let exported = export(&db, "broken").unwrap();
-
-        assert_eq!(
-            exported.template_error,
-            Some(MacroError::ZeroIndex {
-                placeholder: "{{0}}".to_owned()
-            })
-        );
-        let written: serde_json::Value = serde_json::from_slice(&exported.file.contents).unwrap();
-        assert_eq!(written["template"], "{{0}}");
     }
 
     #[test]

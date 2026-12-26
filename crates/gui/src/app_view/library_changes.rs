@@ -42,9 +42,6 @@ use crate::library::world_book_draft::WorldBookDraft;
 use crate::library::{Kind, Library};
 use crate::portrait::PortraitId;
 
-const INVALID_TEMPLATE_EXPORTED: &str =
-    "Its template is not valid, so importing the file is refused until the template is fixed";
-
 /// What was stored, and what the one who asked for it is answered with.
 enum Outcome {
     Saved {
@@ -344,22 +341,14 @@ fn save_global<T: GlobalPreset>(
     })
 }
 
-/// The file `request` is written to, and what the user must know about it.
-fn read_export(
-    db: &Database,
-    request: &ExportRequest,
-) -> anyhow::Result<(ExportFile, Option<&'static str>)> {
+/// What `request` names, as the file it is exported as.
+fn read_export(db: &Database, request: &ExportRequest) -> anyhow::Result<ExportFile> {
     Ok(match request {
-        ExportRequest::WorldBook(id) => (worldbooks::export(db, *id)?, None),
+        ExportRequest::WorldBook(id) => worldbooks::export(db, *id)?,
         ExportRequest::GlobalPreset(kind, id) => {
-            let file = with_preset_kind!(kind, T => preset_store::export::<T>(db, *id))?;
-            (file, None)
+            with_preset_kind!(kind, T => preset_store::export::<T>(db, *id))?
         }
-        ExportRequest::Macro(name) => {
-            let export = macros::export(db, name)?;
-            let caveat = export.template_error.map(|_| INVALID_TEMPLATE_EXPORTED);
-            (export.file, caveat)
-        }
+        ExportRequest::Macro(name) => macros::export(db, name)?,
     })
 }
 
@@ -838,7 +827,7 @@ impl AppView {
             Read::Export(Exported::FromLibrary(request.clone())),
             move |db| read_export(db, &request),
             move |view, exported, window, cx| match exported {
-                Ok((file, caveat)) => view.save_export(file, failed, caveat, window, cx),
+                Ok(file) => view.save_export(file, failed, window, cx),
                 Err(error) => report_export_failure(failed, &error, window, cx),
             },
             cx,

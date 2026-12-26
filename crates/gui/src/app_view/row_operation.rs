@@ -72,7 +72,7 @@ impl RowReport {
                 report,
             } => feedback::Toast::reported(level, title, report).show(window, cx),
             Self::Written { message, path } => {
-                feedback::Toast::file_written(Level::Success, message, path).show(window, cx);
+                feedback::Toast::file_written(message, path).show(window, cx);
             }
             Self::Failed { title, reason } => feedback::failure(title, reason, window, cx),
         }

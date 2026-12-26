@@ -8,7 +8,6 @@ use adamantine_app::conversation_export::{ExportFormat, RangeEnd, export_convers
 use adamantine_app::export_file::{ExportFile, write_export};
 use adamantine_core::text::error_chain;
 use gpui::{App, Context, Window};
-use gpui_component::notification::NotificationType;
 
 use super::backend::ModelStatus;
 use super::work::{Exported, Read, run_blocking};
@@ -64,9 +63,7 @@ impl AppView {
             Read::Export(Exported::Conversation(id.clone())),
             move |db| export_conversation(db, &config, &id, end, format, loaded_model.as_deref()),
             |view, rendered, window, cx| match rendered {
-                Ok(export) => {
-                    view.save_export(export, CONVERSATION_EXPORT_FAILED, None, window, cx)
-                }
+                Ok(export) => view.save_export(export, CONVERSATION_EXPORT_FAILED, window, cx),
                 Err(error) => report_export_failure(CONVERSATION_EXPORT_FAILED, &error, window, cx),
             },
             cx,
@@ -74,13 +71,11 @@ impl AppView {
     }
 
     /// Asks where to save `export` with the platform's dialog, writes it there and toasts the
-    /// path, followed by `caveat` as a warning when there is one. A cancelled dialog does nothing,
-    /// and a failure is reported under `failure_title`.
+    /// path. A cancelled dialog does nothing, and a failure is reported under `failure_title`.
     pub(super) fn save_export(
         &mut self,
         export: ExportFile,
         failure_title: &'static str,
-        caveat: Option<&'static str>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -106,13 +101,7 @@ impl AppView {
                         Ok(()) => {
                             view.exported_to(&path);
                             let exported = format!("Exported \"{name}\" to {}", path.display());
-                            let (level, message) = match caveat {
-                                Some(caveat) => {
-                                    (NotificationType::Warning, format!("{exported}. {caveat}"))
-                                }
-                                None => (NotificationType::Success, exported),
-                            };
-                            feedback::Toast::file_written(level, message, path).show(window, cx);
+                            feedback::Toast::file_written(exported, path).show(window, cx);
                         }
                         Err(error) => report_export_failure(failure_title, &error, window, cx),
                     })
