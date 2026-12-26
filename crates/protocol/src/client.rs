@@ -424,7 +424,9 @@ impl ApiClient {
             "repeat_last_n": sampling.repeat_last_n,
             "repeat_penalty": sampling.repeat_penalty,
             "stop": stop_tokens,
-            "samplers": ["top_k", "top_p", "min_p", "temperature"],
+            // llama.cpp runs only the samplers named here, in this order. "penalties" is the one
+            // that applies the two repeat values, and stands first as in the server's own default.
+            "samplers": ["penalties", "top_k", "top_p", "min_p", "temperature"],
         });
         tracing::info!(
             operation,
@@ -713,6 +715,26 @@ mod tests {
                 "{body}"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn the_repeat_penalty_is_the_first_sampler_of_a_request() {
+        let server = MockServer::start().await;
+        let base = format!("{}/v1", server.uri());
+        let client = ApiClient::new(&base, false, adamantine_core::config::Auth::None);
+        let sampling = SamplingParams {
+            repeat_penalty: 1.3,
+            repeat_last_n: 128,
+            ..SamplingParams::default()
+        };
+
+        client.complete("hello", &[], &sampling).await.unwrap_err();
+
+        let requests = server.received_requests().await.unwrap();
+        let body: serde_json::Value = requests[0].body_json().unwrap();
+        assert_eq!(body["repeat_penalty"], 1.3);
+        assert_eq!(body["repeat_last_n"], 128);
+        assert_eq!(body["samplers"][0], "penalties", "{body}");
     }
 
     #[tokio::test]
