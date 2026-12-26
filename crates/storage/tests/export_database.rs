@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use adamantine_core::crypto::{DerivedKey, derive_key};
+use adamantine_core::crypto::{DerivedKey, derive_key, with_suffix};
 use adamantine_core::persona::PersonaFile;
 use adamantine_storage::DbError;
 use adamantine_storage::db::Database;
@@ -351,6 +351,52 @@ fn the_absent_log_files_of_a_closed_source_are_refused_and_nothing_is_written() 
         assert_eq!(refused_as_source(&source, &destination), destination);
     }
     assert_eq!(entries(source_dir.path()), listed);
+}
+
+/// Leaves at `destination` an earlier copy whose writer was killed after `change` in `journal_mode`,
+/// with the log `suffix` that has yet to be moved into it or undone.
+fn killed_copy(destination: &Path, journal_mode: &str, suffix: &str, change: &str) {
+    let running_dir = TempDir::new().unwrap();
+    let running = seeded_source(running_dir.path(), None);
+    let writer = open_raw(&running, None);
+    writer
+        .execute_batch(&format!("PRAGMA journal_mode = {journal_mode}; {change}"))
+        .unwrap();
+    writer.cache_flush().unwrap();
+    for suffix in ["", suffix] {
+        std::fs::copy(
+            with_suffix(&running, suffix),
+            with_suffix(destination, suffix),
+        )
+        .unwrap();
+    }
+}
+
+#[test]
+fn an_export_over_a_copy_whose_writer_was_killed_does_not_take_in_its_log() {
+    let change = "CREATE TABLE bulk (payload); INSERT INTO bulk VALUES (zeroblob(100000));
+                  UPDATE personas SET persona = 'changed'";
+    for (journal_mode, suffix, change) in [
+        ("WAL", "-wal", change.to_owned()),
+        ("DELETE", "-journal", format!("BEGIN; {change}")),
+    ] {
+        let source_dir = TempDir::new().unwrap();
+        let source = seeded_source(source_dir.path(), None);
+        let destination_dir = TempDir::new().unwrap();
+        let destination = destination_dir.path().join("copy.db");
+        killed_copy(&destination, journal_mode, suffix, &change);
+
+        export_database(&source, None, &destination, &ExportCancel::default()).unwrap();
+
+        let copy = open_raw(&destination, None);
+        let checked = copy.query_row("PRAGMA integrity_check", [], |row| row.get::<_, String>(0));
+        assert_eq!(checked.as_deref(), Ok("ok"), "{suffix}");
+        assert_eq!(
+            contents(&copy),
+            contents(&open_raw(&source, None)),
+            "{suffix}"
+        );
+    }
 }
 
 /// Linux file systems tell names apart by case, so a name differing from the database's only

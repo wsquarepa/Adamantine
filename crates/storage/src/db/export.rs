@@ -72,8 +72,11 @@ impl ExportCancel {
 /// `sqlcipher_export` inside one read transaction, so a write another connection commits meanwhile
 /// is copied wholly or not at all. It takes no writer lock.
 ///
-/// On any error or cancel, the run leaves neither its temporary file nor its copy, and a file
-/// already at `destination` is left as it was. Errors:
+/// The log files of an earlier copy at `destination` are removed just before the rename, because
+/// SQLite would take them for those of the new one. On any error or cancel, the run leaves neither
+/// its temporary file nor its copy, and a file already at `destination` is left as it was, except
+/// that it may have lost its log files when one of them could not be removed or the rename failed.
+/// Errors:
 /// - [`DbError::ExportOntoSource`] when `destination` is `source` or one of its log files
 ///   ([`refuse_source_as_destination`]), before anything is written;
 /// - [`DbError::ExportCancelled`] when `cancel` was cancelled;
@@ -83,7 +86,7 @@ impl ExportCancel {
 ///   is copied;
 /// - [`DbError::Query`] when the source cannot be attached (missing file, wrong key) or read, or
 ///   the copy cannot be written;
-/// - [`DbError::Io`] when a file cannot be inspected, created, restricted or renamed.
+/// - [`DbError::Io`] when a file cannot be inspected, created, restricted, removed or renamed.
 pub fn export_database(
     source: &Path,
     key: Option<&DerivedKey>,
@@ -128,6 +131,7 @@ fn replace_with_copy(
             if cancel.is_cancelled() {
                 return Err(DbError::ExportCancelled);
             }
+            remove_logs(destination)?;
             rename_into_place(&temp, destination)
         });
     if copied.is_err() {
@@ -296,6 +300,26 @@ fn export_in_one_read(conn: &mut Connection, source: &Path) -> Result<()> {
     transaction
         .commit()
         .map_err(query_error("failed to commit the exported copy"))
+}
+
+/// Removes the log files beside the name `destination`, also when that is a symlink: the rename
+/// replaces the link itself.
+fn remove_logs(destination: &Path) -> Result<()> {
+    for log in sqlite_sidecars(destination) {
+        match std::fs::remove_file(&log) {
+            Err(source) if source.kind() != std::io::ErrorKind::NotFound => {
+                return Err(DbError::Io {
+                    context: format!(
+                        "failed to remove {}, which belongs to an earlier copy",
+                        log.display()
+                    ),
+                    source,
+                });
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 fn rename_into_place(temp: &Path, destination: &Path) -> Result<()> {
