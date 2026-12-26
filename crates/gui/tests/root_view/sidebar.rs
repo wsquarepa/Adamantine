@@ -56,16 +56,12 @@ fn first_preview(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<S
     })
 }
 
-fn double_click_row(visual: &mut VisualTestContext, id: &str) {
-    double_click(visual, leak(row_selector(id)));
-}
-
 fn is_renaming(view: &Entity<AppView>, visual: &VisualTestContext) -> bool {
     view.read_with(visual, |view, cx| view.sidebar().read(cx).is_renaming())
 }
 
 fn begin_rename_by_double_click(view: &Entity<AppView>, visual: &mut VisualTestContext, id: &str) {
-    double_click_row(visual, id);
+    double_click(visual, leak(row_selector(id)));
     assert!(is_renaming(view, visual), "double-click starts a rename");
     assert!(rendered(visual, RENAME_INPUT_SELECTOR).is_some());
 }

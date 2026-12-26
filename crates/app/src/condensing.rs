@@ -1066,11 +1066,6 @@ mod tests {
         assert!(matches!(next, Ok(Condensed::Stored { .. })), "{next:?}");
     }
 
-    /// A context for the edits and plans that ask no server anything.
-    fn offline_context(store: &Store) -> ChatContext {
-        context(store, "http://127.0.0.1:9/v1")
-    }
-
     #[test]
     fn an_edit_of_a_summary_is_refused_when_blank_not_a_summary_or_changed_meanwhile() {
         let mut store = store();
@@ -1112,7 +1107,7 @@ mod tests {
     async fn regenerating_is_refused_for_a_message_that_is_not_a_summary() {
         let mut store = store();
         let ids = store_branch(&mut store, vec![long(Role::User, "apple")]);
-        let ctx = offline_context(&store);
+        let ctx = context(&store, "http://127.0.0.1:9/v1");
 
         let not_summary = plan_regeneration(&ctx, &store.session_id, ids[0]).await;
 

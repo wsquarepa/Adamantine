@@ -2039,7 +2039,9 @@ async fn an_exported_file_dropped_on_the_window_is_detected_as_a_world_book_and_
     answer_save_dialog(&mut visual, Some(file.clone()));
     wait_until(&mut visual, |visual| toast_count(visual) > 0);
     press(&mut visual, "escape");
-    delete_stored_book(atlas);
+    stored_database()
+        .delete_worldbook(atlas)
+        .expect("the book is deleted");
 
     let position = somewhere_in_the_window(&mut visual);
     drop_files(&mut visual, position, &[file]);
@@ -2057,13 +2059,6 @@ async fn an_exported_file_dropped_on_the_window_is_detected_as_a_world_book_and_
     let restored = stored_book_named("Atlas").expect("the book is imported");
     assert_eq!(restored.entries, original.entries);
     assert_eq!(restored.name, original.name);
-}
-
-/// Deletes the book `id` straight from the database, with the attachments it had.
-fn delete_stored_book(id: Uuid) {
-    stored_database()
-        .delete_worldbook(id)
-        .expect("the book is deleted");
 }
 
 fn option(book: Uuid) -> &'static str {
