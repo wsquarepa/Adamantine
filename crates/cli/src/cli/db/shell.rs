@@ -143,17 +143,13 @@ fn handle_dot_command(state: &mut ShellState, line: &str) -> Result<DotCommandOu
     let arg = parts.next().map(str::trim);
 
     match cmd {
-        ".help" => {
-            print_help();
-            Ok(DotCommandOutcome::Continue)
-        }
-        ".quit" | ".exit" => Ok(DotCommandOutcome::Quit),
+        ".help" => print_help(),
+        ".quit" | ".exit" => return Ok(DotCommandOutcome::Quit),
         ".tables" => {
             let rows = state
                 .db
                 .execute_query("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")?;
             print_rows(state, &rows)?;
-            Ok(DotCommandOutcome::Continue)
         }
         ".schema" => {
             let rows = match arg {
@@ -169,7 +165,6 @@ fn handle_dot_command(state: &mut ShellState, line: &str) -> Result<DotCommandOu
                 )?,
             };
             print_rows(state, &rows)?;
-            Ok(DotCommandOutcome::Continue)
         }
         ".read" => {
             let path = arg.context(".read requires a file path")?;
@@ -177,52 +172,35 @@ fn handle_dot_command(state: &mut ShellState, line: &str) -> Result<DotCommandOu
                 std::fs::read_to_string(path).with_context(|| format!("failed to read {path}"))?;
             // Text that spans lines is stored with the line breaks the app itself writes.
             run_statements(state, &contents.replace("\r\n", "\n"))?;
-            Ok(DotCommandOutcome::Continue)
         }
         ".write" => {
-            let value = arg.unwrap_or("");
-            match value {
-                "on" => {
-                    if !state.write_allowed {
-                        anyhow::bail!(
-                            "shell launched without --write; restart with --write to enable mutations"
-                        );
-                    }
-                    state.db.execute_batch("PRAGMA query_only = OFF;")?;
-                    Ok(DotCommandOutcome::Continue)
-                }
-                "off" => {
-                    state.db.execute_batch("PRAGMA query_only = ON;")?;
-                    Ok(DotCommandOutcome::Continue)
-                }
-                _ => anyhow::bail!(".write expects 'on' or 'off'"),
+            if !on_or_off(cmd, arg)? {
+                state.db.execute_batch("PRAGMA query_only = ON;")?;
+            } else if state.write_allowed {
+                state.db.execute_batch("PRAGMA query_only = OFF;")?;
+            } else {
+                anyhow::bail!(
+                    "shell launched without --write; restart with --write to enable mutations"
+                );
             }
         }
         ".mode" => {
             let value = arg.context(".mode requires a format name")?;
             state.format = Format::from_str(value, false)
                 .map_err(|_| anyhow!("unknown mode: {value} (expected: table, pipe, csv, json)"))?;
-            Ok(DotCommandOutcome::Continue)
         }
-        ".headers" => {
-            let value = arg.context(".headers expects 'on' or 'off'")?;
-            state.show_headers = match value {
-                "on" => true,
-                "off" => false,
-                _ => anyhow::bail!(".headers expects 'on' or 'off'"),
-            };
-            Ok(DotCommandOutcome::Continue)
-        }
-        ".timer" => {
-            let value = arg.context(".timer expects 'on' or 'off'")?;
-            state.timer = match value {
-                "on" => true,
-                "off" => false,
-                _ => anyhow::bail!(".timer expects 'on' or 'off'"),
-            };
-            Ok(DotCommandOutcome::Continue)
-        }
+        ".headers" => state.show_headers = on_or_off(cmd, arg)?,
+        ".timer" => state.timer = on_or_off(cmd, arg)?,
         other => anyhow::bail!("unknown dot-command: {other}"),
+    }
+    Ok(DotCommandOutcome::Continue)
+}
+
+fn on_or_off(command: &str, arg: Option<&str>) -> Result<bool> {
+    match arg {
+        Some("on") => Ok(true),
+        Some("off") => Ok(false),
+        _ => anyhow::bail!("{command} expects 'on' or 'off'"),
     }
 }
 
