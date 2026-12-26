@@ -266,7 +266,6 @@ pub fn theme_in_use_selector(name: &str) -> String {
     format!("library-theme-in-use-{name}")
 }
 
-/// Names the row of the theme file called `file_name` that is not a valid theme.
 pub fn invalid_theme_selector(file_name: &str) -> String {
     format!("library-theme-invalid-{file_name}")
 }

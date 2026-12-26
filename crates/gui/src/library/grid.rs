@@ -286,7 +286,6 @@ pub(crate) trait CardGridHost: Render {
     /// The entries the grid draws from, or why they cannot be read.
     fn stored_cards(&self) -> Result<&[LibraryEntry<Self::Id>], &str>;
 
-    /// Names an object's card so headless tests can find it.
     fn card_element_selector(&self, kind: CardKind, id: &Self::Id) -> String;
 
     /// What assistive technology reads for a card.

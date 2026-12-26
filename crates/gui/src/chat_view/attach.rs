@@ -44,7 +44,6 @@ const THUMBNAIL_MAX_WIDTH: Pixels = px(280.);
 const REMOVE_LABEL: &str = "Remove attachment";
 const DISMISS_LABEL: &str = "Dismiss";
 
-/// Names thumbnail `index` of the composer's attachment area.
 pub fn thumbnail_selector(index: usize) -> String {
     format!("chat-attachment-{index}")
 }
@@ -55,7 +54,6 @@ pub(super) fn docked_files_height() -> Pixels {
     THUMBNAIL_HEIGHT * 3. + AREA_GAP * 2.
 }
 
-/// Names the token count on thumbnail `index`.
 fn thumbnail_count_selector(index: usize) -> String {
     format!("{}-count", thumbnail_selector(index))
 }

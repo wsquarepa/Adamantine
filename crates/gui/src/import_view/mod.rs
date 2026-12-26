@@ -104,7 +104,6 @@ fn collision_choices(id: ItemId, offers_replace: bool) -> Vec<Choice<CollisionCh
         .collect()
 }
 
-/// Names the row of the `item`th item of the `file`th file.
 pub fn row_selector(file: usize, item: usize) -> String {
     format!("import-row-{file}-{item}")
 }
@@ -114,17 +113,14 @@ pub fn kind_select_selector(file: usize) -> String {
     format!("import-kind-{file}")
 }
 
-/// Names `kind` in the open kind select of the `file`th file.
 pub fn kind_option_selector(file: usize, kind: ImportKind) -> String {
     format!("import-kind-{file}-{}", kind_key(kind))
 }
 
-/// Names the collision select of the `item`th item of the `file`th file.
 pub fn collision_select_selector(file: usize, item: usize) -> String {
     format!("import-collision-{file}-{item}")
 }
 
-/// Names `choice` in the open collision select of the `item`th item of the `file`th file.
 pub fn collision_option_selector(file: usize, item: usize, choice: CollisionChoice) -> String {
     format!("import-collision-{file}-{item}-{}", collision_key(choice))
 }
@@ -297,7 +293,6 @@ impl Unreadable {
     }
 }
 
-/// Where a row stands.
 enum State {
     Reading,
     /// The file, or this item of it, cannot be stored. It takes no name and is never committed.
@@ -470,12 +465,10 @@ impl ImportView {
         self.phase == Phase::Committing
     }
 
-    /// The rows, one per item of each file in order, or one for a file that was not read.
     pub fn rows(&self) -> Vec<ImportRow> {
         self.rows.iter().map(|row| self.shown(row)).collect()
     }
 
-    /// `row` as the user sees it.
     fn shown(&self, row: &Row) -> ImportRow {
         let file = &self.files[row.id.file];
         let (name, collision) = match row.pending() {
@@ -969,7 +962,6 @@ impl ImportView {
         stored
     }
 
-    /// Shows how storing one item went.
     pub(crate) fn item_committed(
         &mut self,
         id: ItemId,

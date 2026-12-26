@@ -74,7 +74,6 @@ pub fn backup_point_selector(id: &str) -> String {
     format!("settings-backup-point-{id}")
 }
 
-/// Names the Restore… button of a backup point's row.
 pub fn restore_selector(id: &str) -> String {
     format!("settings-restore-{id}")
 }
@@ -89,7 +88,6 @@ pub fn backup_point_status_selector(id: &str) -> String {
     format!("settings-backup-point-status-{id}")
 }
 
-/// Names the date and time in a backup point's row.
 pub fn backup_point_date_selector(id: &str) -> String {
     format!("settings-backup-point-date-{id}")
 }
@@ -128,7 +126,6 @@ impl PointAction {
     }
 }
 
-/// The actions `point` offers, in the order [`PointAction::ALL`] gives.
 fn point_actions(point: &BackupPoint) -> impl Iterator<Item = PointAction> + use<'_> {
     PointAction::ALL
         .into_iter()
@@ -193,7 +190,6 @@ impl Backups {
             .map(|_| INDEX_UNAVAILABLE_NOTE.to_owned())
     }
 
-    /// The data operation that runs, if any.
     pub(super) fn running(&self) -> Option<DataOperation> {
         self.operations.running()
     }

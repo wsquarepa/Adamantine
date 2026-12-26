@@ -87,7 +87,6 @@ pub enum Row {
     SendWithEnter,
     ShowThinking,
     DefaultPersona,
-    /// The theme the window shows.
     Theme,
     /// How much of the chat pane the messages and the composer take.
     ChatWidth,

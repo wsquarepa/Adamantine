@@ -45,7 +45,6 @@ const PATTERN_HELP: &str = "Uses the Rust regex syntax. Start the pattern with (
     case, (?m) to let ^ and $ match at each line, or (?s) to let . match a new line. In the \
     replacement, $1 or ${name} inserts a captured group. Shift+Enter adds a line.";
 
-/// Names a scope's checkbox so headless tests can click it.
 pub fn regex_scope_selector(scope: Scope) -> &'static str {
     match scope {
         Scope::Display => "regex-editor-scope-display",
@@ -55,7 +54,6 @@ pub fn regex_scope_selector(scope: Scope) -> &'static str {
     }
 }
 
-/// Names a target's checkbox so headless tests can click it.
 pub fn regex_target_selector(target: Target) -> &'static str {
     match target {
         Target::User => "regex-editor-target-user",
@@ -108,8 +106,6 @@ impl From<StoredRegexRule> for RegexDraft {
 }
 
 pub struct RegexEditor {
-    /// The draft as it started or was last stored, which the form is compared with to tell whether
-    /// it changed.
     original: RegexDraft,
     head: DraftHead,
     pattern: Entity<TextareaState>,

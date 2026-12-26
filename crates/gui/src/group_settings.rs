@@ -58,12 +58,10 @@ const VALUE_WIDTH: Pixels = px(40.);
 const SHARE_WIDTH: Pixels = px(72.);
 const DISABLED_OPACITY: f32 = 0.5;
 
-/// Names the slider of the member at `position` in the cast so headless tests can click it.
 pub fn talkativeness_slider_selector(position: usize) -> String {
     format!("group-talkativeness-{position}")
 }
 
-/// Names the talkativeness row's name of the member at `position` in the cast.
 pub fn talkativeness_name_selector(position: usize) -> String {
     format!("group-talkativeness-{position}-name")
 }
@@ -71,7 +69,6 @@ pub fn talkativeness_name_selector(position: usize) -> String {
 /// Names the line that says why the sliders are off.
 pub const TALKATIVENESS_OFF_SELECTOR: &str = "group-talkativeness-off";
 
-/// Names a speaker mode's radio button so headless tests can click it.
 pub fn speaker_mode_selector(mode: ChatMode) -> &'static str {
     match mode {
         ChatMode::ActionValue => "group-mode-action-value",
@@ -247,7 +244,6 @@ impl GroupSettings {
         }
     }
 
-    /// What is shown chosen.
     pub(crate) fn choices(&self, cx: &App) -> GroupChoices {
         let members = self.members.iter().map(|member| member.id.clone());
         GroupChoices {

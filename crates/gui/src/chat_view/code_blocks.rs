@@ -30,7 +30,6 @@ pub(super) enum Copied {
     Block { start: usize },
 }
 
-/// The Copy of a row that last copied.
 pub(super) struct CopyFeedback {
     message: RowMessage,
     copied: Copied,

@@ -43,7 +43,6 @@ enum Rebuilt {
 pub(super) struct PendingRebuild {
     rebuilt: RebuiltIndex,
     operation: DataOperationGuard,
-    /// The dialog that asks.
     question: DialogId,
 }
 

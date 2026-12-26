@@ -4,7 +4,6 @@ use adamantine_app::chat::failure::UrlSetting;
 use adamantine_app::settings::{Connection, Environment, EnvironmentSetting, SettingChange};
 use adamantine_core::config::{Auth, AuthKind};
 
-/// A text setting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field {
     ApiUrl,
@@ -113,7 +112,6 @@ impl Field {
     }
 }
 
-/// What a field currently shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FieldView {
     pub value: String,

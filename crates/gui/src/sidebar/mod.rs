@@ -77,38 +77,30 @@ pub const RENAME_INPUT_SELECTOR: &str = "rename-input";
 /// The line in place of a row's preview saying why the name typed is not taken.
 pub const RENAME_ERROR_SELECTOR: &str = "rename-error";
 
-/// Names a session row's root element so headless tests can find where it was laid out.
 pub fn row_selector(id: &str) -> String {
     format!("session-row-{id}")
 }
 
-/// Names a session row's portrait so headless tests can find it.
 pub fn portrait_selector(id: &str) -> String {
     format!("session-portrait-{id}")
 }
 
-/// Names the portrait of the cast member at `position` in a group's row so headless tests can
-/// find it.
 pub fn member_portrait_selector(id: &str, position: usize) -> String {
     format!("session-member-portrait-{id}-{position}")
 }
 
-/// Names the title in a session row so headless tests can find it.
 pub fn title_selector(id: &str) -> String {
     format!("session-title-{id}")
 }
 
-/// Names the age in a session row so headless tests can find it.
 pub fn age_selector(id: &str) -> String {
     format!("session-age-{id}")
 }
 
-/// Names the row of the message search hit at `index` so headless tests can find it.
 pub fn hit_row_selector(index: usize) -> String {
     format!("message-hit-{index}")
 }
 
-/// Names the last message's line in a session row so headless tests can find it.
 pub fn preview_selector(id: &str) -> String {
     format!("session-preview-{id}")
 }

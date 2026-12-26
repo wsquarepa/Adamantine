@@ -28,17 +28,14 @@ const EACH_SPEAKER_NOTE: &str = "Each speaker's card may override this";
 const UNREADABLE_CARD_LINE: &str = "The character's card cannot be read, so it may change this";
 const SECTION_GAP: Pixels = px(6.);
 
-/// Names a system prompt's menu entry so headless tests can click it.
 pub fn prompt_option_selector(id: Uuid) -> String {
     format!("prompt-option-{id}")
 }
 
-/// Names a system prompt's Edit action in the menu.
 pub fn prompt_edit_selector(id: Uuid) -> String {
     format!("prompt-edit-{id}")
 }
 
-/// Names a system prompt's Duplicate action in the menu.
 pub fn prompt_duplicate_selector(id: Uuid) -> String {
     format!("prompt-duplicate-{id}")
 }

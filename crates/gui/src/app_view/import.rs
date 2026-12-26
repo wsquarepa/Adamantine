@@ -76,7 +76,6 @@ fn stored_theme_name(themes: &ThemeStore, name: String) -> anyhow::Result<String
         })
 }
 
-/// How a commit ended.
 enum CommitEnd {
     /// Every row was tried, after the backup taken before them, if any.
     Finished(Option<Snapshot>),

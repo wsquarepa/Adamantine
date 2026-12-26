@@ -146,8 +146,6 @@ struct EntryForm {
 }
 
 pub struct WorldBookEditor {
-    /// The draft as it started or was last stored, which the form is compared with to tell whether
-    /// it changed.
     original: WorldBookDraft,
     head: DraftHead,
     filter: Entity<InputState>,

@@ -9,7 +9,6 @@ use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt a
 use crate::portrait::{Face, PORTRAIT_ASPECT, face_tile};
 use crate::theme::type_scale::{SUPPORTING_LINE_HEIGHT, SUPPORTING_SIZE};
 
-/// Names the badge on a picked card so headless tests can find it.
 pub const PICKED_BADGE_SELECTOR: &str = "portrait-card-picked-badge";
 
 const PICTURE_WIDTH: Pixels = px(72.);

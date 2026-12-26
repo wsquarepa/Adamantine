@@ -18,7 +18,6 @@ use super::{ChipChange, ChipEvent, ComposerChips, PendingNote};
 use crate::long_text::{LongTextEvent, LongTextField, LongTextSelectors};
 use crate::theme::type_scale::SECONDARY_SIZE;
 
-/// Names the note's text field.
 pub const PROMPT_NOTE_SELECTOR: &str = "prompt-note";
 pub const PROMPT_NOTE_EXPAND_SELECTOR: &str = "prompt-note-expand";
 pub const PROMPT_DEPTH_SELECTOR: &str = "prompt-note-depth";

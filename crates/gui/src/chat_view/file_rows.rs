@@ -36,12 +36,10 @@ pub(crate) fn token_count(tokens: usize) -> String {
     format!("{} tokens", thousands_separated(tokens))
 }
 
-/// Names chip `chip` of message row `index`.
 pub fn attachment_chip_selector(index: usize, chip: usize) -> String {
     format!("chat-message-{index}-file-{chip}")
 }
 
-/// Names the size on chip `chip` of message row `index`.
 pub fn attachment_chip_size_selector(index: usize, chip: usize) -> String {
     format!("chat-message-{index}-file-{chip}-size")
 }

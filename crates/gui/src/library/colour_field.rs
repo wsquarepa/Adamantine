@@ -19,12 +19,10 @@ use crate::theme::check_colour;
 
 const LABEL_WIDTH: Pixels = px(200.);
 
-/// Names a colour's input so headless tests can type into it.
 pub fn colour_field_selector(key: &str) -> String {
     format!("theme-colour-{key}")
 }
 
-/// Names the line saying why a colour's input cannot be read.
 pub fn colour_error_selector(key: &str) -> String {
     format!("theme-colour-{key}-error")
 }

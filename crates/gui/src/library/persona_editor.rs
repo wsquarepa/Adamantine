@@ -31,8 +31,6 @@ pub(crate) type PersonaSave = RoleSave<PersonaId>;
 
 pub struct PersonaEditor {
     id: Option<PersonaId>,
-    /// The persona as it started or was last stored, which the form is compared with to tell
-    /// whether it changed.
     original: PersonaFile,
     picture: DraftPicture,
     head: DraftHead,
@@ -43,7 +41,6 @@ pub struct PersonaEditor {
 impl EventEmitter<EditorEvent> for PersonaEditor {}
 
 impl PersonaEditor {
-    /// A form that starts as `draft` and is unchanged until the user changes it.
     pub(super) fn new(
         draft: RoleStart<PersonaId>,
         window: &mut Window,

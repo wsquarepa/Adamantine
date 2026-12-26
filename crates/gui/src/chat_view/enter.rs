@@ -21,7 +21,6 @@ use super::row_edit::Editing;
 use super::{Asked, ChatView, ChatViewEvent, EDIT_IS_OPEN, TurnState};
 use crate::keyboard::MODIFIER_ENTER_LABEL;
 
-/// What Enter does.
 pub(super) enum Does {
     /// Sends this text as a message, or as the new version of the message open in the composer.
     Send(String),

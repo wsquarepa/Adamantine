@@ -74,8 +74,6 @@ impl Act {
     }
 }
 
-/// Names the button of `act` under the details of an object of `kind` so headless tests can find
-/// it.
 pub fn action_selector(kind: Kind, act: Act) -> String {
     format!("library-{}-{}", kind.key(), act.key())
 }
@@ -164,7 +162,6 @@ impl Action {
 }
 
 impl Library {
-    /// What can be done with the object at the cursor.
     fn actions(&self) -> Vec<Action> {
         match self.browser.kind.cards() {
             Some(_) => self.cursor_card().map(|card| card_actions(&card.id)),

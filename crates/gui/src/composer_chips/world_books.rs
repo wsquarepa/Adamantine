@@ -25,7 +25,6 @@ use crate::library::world_book_draft::entry_name;
 use crate::theme::type_scale::SECONDARY_SIZE;
 
 pub const WORLD_BOOK_NEW_SELECTOR: &str = "world-book-new";
-/// Names the "Active in last turn" section of the menu.
 pub const ACTIVE_ENTRIES_SELECTOR: &str = "world-book-active-entries";
 const ACTIVE_HEADING: &str = "Active in last turn";
 const ACTIVE_ROW_HEIGHT_PX: f32 = 44.;
@@ -34,17 +33,14 @@ const ACTIVE_ROW_HEIGHT: Pixels = px(ACTIVE_ROW_HEIGHT_PX);
 const ACTIVE_VISIBLE_ROWS: f32 = 3.;
 const ACTIVE_LIST_MAX_HEIGHT: Pixels = px(ACTIVE_VISIBLE_ROWS * ACTIVE_ROW_HEIGHT_PX);
 
-/// Names a World book's menu entry so headless tests can click it.
 pub fn world_book_option_selector(id: Uuid) -> String {
     format!("world-book-option-{id}")
 }
 
-/// Names a World book's Edit action in the menu.
 pub fn world_book_edit_selector(id: Uuid) -> String {
     format!("world-book-edit-{id}")
 }
 
-/// Names the Open action of the Active entry at `position` in the menu's section.
 pub fn active_entry_open_selector(position: usize) -> String {
     format!("world-book-active-open-{position}")
 }

@@ -66,7 +66,6 @@ pub const SAMPLING_CHIP_SELECTOR: &str = "sampling-chip";
 const ERROR_SELECTOR: &str = "composer-chips-error";
 pub const PROMPT_CHIP_SELECTOR: &str = "prompt-chip";
 pub const WORLD_BOOKS_CHIP_SELECTOR: &str = "world-books-chip";
-/// Names the open menu's surface.
 pub const CHIP_MENU_SELECTOR: &str = "chip-menu";
 /// Names the check of the checked row of the open menu.
 pub const CHECKED_CHOICE_SELECTOR: &str = "chip-menu-checked-choice";
@@ -294,7 +293,6 @@ enum MenuTarget {
     ReplaceCharacter,
 }
 
-/// The menu on screen.
 struct OpenMenu {
     target: MenuTarget,
     state: MenuState,
@@ -364,7 +362,6 @@ impl ComposerChips {
         self.focus(kind).is_focused(window)
     }
 
-    /// The chip whose menu is open.
     pub fn open_menu_kind(&self) -> Option<ChipKind> {
         match self.menu.as_ref()?.target {
             MenuTarget::Chip(kind) => Some(kind),

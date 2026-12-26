@@ -31,7 +31,6 @@ pub const PROMPT_PREVIEW_SELECTOR: &str = "chat-prompt-preview";
 /// Names the line of the preview that says how many prompts a tick stands for.
 pub const PROMPT_GROUP_SELECTOR: &str = "chat-prompt-group";
 
-/// Names the tick of the prompt that is message `message`, so headless tests can find it.
 pub fn prompt_tick_selector(message: usize) -> String {
     format!("chat-prompt-tick-{message}")
 }

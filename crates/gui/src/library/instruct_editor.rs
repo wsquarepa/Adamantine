@@ -108,7 +108,6 @@ impl InstructField {
     }
 }
 
-/// Names a field so headless tests can type into it.
 pub fn instruct_field_selector(field: InstructField) -> &'static str {
     match field {
         InstructField::InputSequence => "instruct-editor-input-sequence",
@@ -180,7 +179,6 @@ pub struct InstructEditor {
 impl EventEmitter<EditorEvent> for InstructEditor {}
 
 impl InstructEditor {
-    /// A form that starts as `original` and is unchanged until the user changes it.
     pub(super) fn new(
         original: GlobalDraft<InstructPreset>,
         window: &mut Window,
@@ -228,7 +226,6 @@ impl InstructEditor {
         });
     }
 
-    /// What the three kinds of preset editor share: the head of the form and the preview.
     pub fn form(&self) -> &PresetForm<InstructPreset> {
         &self.form
     }

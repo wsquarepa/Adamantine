@@ -145,11 +145,9 @@ pub const DRAFT_SELECTOR: &str = "chat-draft";
 /// The start screen headline.
 pub const NO_SESSION_SELECTOR: &str = "chat-no-session";
 pub const START_CHARACTER_SELECTOR: &str = "start-choose-character";
-/// Names the empty composer's text.
 pub const PLACEHOLDER_SELECTOR: &str = "composer-placeholder";
 pub const COMPOSER_SELECTOR: &str = "chat-composer";
 pub const DOCKED_BANNER_SELECTOR: &str = "docked-banner";
-/// Names the close button of the docked banner.
 pub const BANNER_DISMISS_SELECTOR: &str = "docked-banner-dismiss";
 pub const CONDENSE_RETRY_SELECTOR: &str = "condense-retry";
 pub const CONDENSE_DETAILS_SELECTOR: &str = "condense-details";
@@ -174,7 +172,6 @@ pub const CONTEXT_STRIP_SELECTOR: &str = "chat-context-strip";
 pub const SEND_HINT_SELECTOR: &str = "chat-send-hint";
 /// Names the card that holds the composer's text and its footer.
 pub const COMPOSER_CARD_SELECTOR: &str = "chat-composer-card";
-/// Names the paperclip that attaches files to the draft.
 pub const ATTACH_SELECTOR: &str = "chat-attach";
 /// Names the area of the composer card that holds the thumbnails and, in a session, the
 /// refusals.
@@ -209,12 +206,10 @@ pub const COMPOSER_EDIT_CANCEL_SELECTOR: &str = "chat-composer-edit-cancel";
 /// The note a slash command leaves, floating over the composer.
 pub const COMMAND_NOTE_SELECTOR: &str = "chat-command-note";
 
-/// Names a message row's root element so headless tests can find where it was laid out.
 pub fn message_selector(index: usize) -> String {
     format!("chat-message-{index}")
 }
 
-/// Names the rendered markdown of a message row.
 pub fn body_selector(index: usize) -> String {
     format!("chat-message-{index}-body")
 }
@@ -238,7 +233,6 @@ pub fn reasoning_body_selector(index: usize) -> String {
     format!("chat-message-{index}-reasoning-body")
 }
 
-/// Names the brain icon in the toggle over the reasoning of row `index`.
 pub fn thought_brain_selector(index: usize) -> String {
     format!("chat-message-{index}-thought-brain")
 }
@@ -278,7 +272,6 @@ pub fn header_portrait_selector(index: usize) -> String {
     format!("chat-message-{index}-portrait")
 }
 
-/// Names the author's name in a message row's header.
 pub fn author_selector(index: usize) -> String {
     format!("chat-message-{index}-author")
 }
@@ -305,7 +298,6 @@ pub fn timestamp_selector(index: usize) -> String {
     format!("chat-message-{index}-timestamp")
 }
 
-/// Names the display rule badge in the header of message row `index`.
 pub fn display_rules_badge_selector(index: usize) -> String {
     format!("chat-message-{index}-display-rules")
 }
@@ -951,7 +943,6 @@ struct MessageLook {
 
 pub struct ChatView {
     display: Arc<DisplaySettings>,
-    /// The open session.
     open: Open,
     /// The status line's text as it was last drawn.
     drawn_status: Option<String>,
@@ -1160,7 +1151,6 @@ impl ChatView {
         }
     }
 
-    /// The chips of the composer footer.
     pub fn chips(&self) -> &Entity<ComposerChips> {
         &self.chips
     }

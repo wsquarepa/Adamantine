@@ -281,7 +281,6 @@ impl UnlockScreen {
         self.error.as_deref()
     }
 
-    /// Whether "Remember on this device" is checked.
     pub fn remember(&self) -> bool {
         self.can_remember && self.remember
     }
@@ -466,7 +465,6 @@ impl FirstRunScreen {
         self.error.as_deref()
     }
 
-    /// Whether "Remember on this device" is checked.
     pub fn remember(&self) -> bool {
         self.can_remember && self.remember
     }

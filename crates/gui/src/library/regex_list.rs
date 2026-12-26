@@ -22,7 +22,6 @@ use crate::theme;
 
 pub const REGEX_ERROR_SELECTOR: &str = "library-regex-error";
 
-/// Names a rule's enabled switch so headless tests can find it.
 pub fn regex_rule_switch_selector(id: Uuid) -> String {
     format!("library-regex-switch-{id}")
 }

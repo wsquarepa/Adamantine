@@ -469,7 +469,6 @@ pub(super) fn editor_error(
     })
 }
 
-/// Names the diagnostic at `position` in the open editor's list so headless tests can find it.
 pub fn editor_diagnostic_selector(position: usize) -> String {
     format!("library-editor-diagnostic-{position}")
 }

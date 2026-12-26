@@ -38,7 +38,6 @@ pub const THEME_FILE_KEEP_EDITING_SELECTOR: &str = "theme-editor-file-keep-editi
 /// The one row of the notice where the window is narrow.
 const THEME_FILE_LINE_SELECTOR: &str = "theme-editor-file-line";
 
-/// Names the Mode option for `mode`.
 pub fn theme_mode_selector(mode: Mode) -> &'static str {
     match mode {
         Mode::Light => "theme-editor-mode-light",

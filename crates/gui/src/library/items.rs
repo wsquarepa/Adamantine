@@ -24,7 +24,6 @@ use super::theme_list::{
 };
 use super::{Kind, Library, LibraryEvent, object_selector};
 
-/// Names the row of the macro called `name` so headless tests can find it.
 pub fn macro_row_selector(name: &str) -> String {
     format!("library-macro-row-{name}")
 }
@@ -140,7 +139,6 @@ impl Item {
         }
     }
 
-    /// Names the row of an object of `kind` so headless tests can find it.
     pub(super) fn selector(&self, kind: Kind) -> String {
         match self.id() {
             RowId::Object(id) => object_selector(kind, id),

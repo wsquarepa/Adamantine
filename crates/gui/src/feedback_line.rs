@@ -29,7 +29,6 @@ pub(crate) enum Tone {
     Failed,
 }
 
-/// Names the Details button of the line named `selector`.
 pub fn details_selector(selector: &str) -> String {
     format!("{selector}-details")
 }

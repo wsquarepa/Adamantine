@@ -67,7 +67,6 @@ pub(super) enum Accept {
     NewMacro,
 }
 
-/// One row of the drawer.
 #[derive(Clone)]
 pub struct Row {
     pub(super) icon: IconName,
@@ -102,7 +101,6 @@ pub(super) enum Beneath {
     Draft,
 }
 
-/// The open drawer.
 pub struct Drawer {
     /// What assistive technology calls the drawer.
     pub(super) title: &'static str,

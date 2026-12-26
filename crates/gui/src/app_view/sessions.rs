@@ -71,7 +71,6 @@ fn load_open_session(
 pub(super) enum Opening {
     /// This one, or none when it is no longer listed.
     Session(String),
-    /// None.
     Nothing,
     /// The remembered one if it is still listed, otherwise the most recent, otherwise none.
     Remembered(Option<String>),

@@ -335,7 +335,6 @@ pub(super) fn editor_preview<E: EventEmitter<EditorEvent>>(
     (pane, relay)
 }
 
-/// Names the option of the source select that chooses `kind`.
 pub fn source_option_selector(kind: PreviewSourceKind) -> &'static str {
     match kind {
         PreviewSourceKind::CurrentChat => "turn-prompt-preview-source-current-chat",

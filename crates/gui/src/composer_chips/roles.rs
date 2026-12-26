@@ -10,12 +10,10 @@ use super::{ChipEvent, Replacements};
 
 pub const CHARACTER_NEW_SELECTOR: &str = "character-chip-new";
 
-/// Names a character's menu entry so headless tests can click it.
 pub fn character_option_selector(id: Uuid) -> String {
     format!("character-option-{id}")
 }
 
-/// Names a character's Edit action in the menu.
 pub fn character_edit_selector(id: Uuid) -> String {
     format!("character-chip-edit-{id}")
 }

@@ -62,7 +62,6 @@ pub(super) const ROW_PADDING_X: Pixels = px(8.);
 pub(super) const ROW_CONTENT_GAP: Pixels = px(8.);
 const HEADING_PADDING_Y: Pixels = px(6.);
 const HEADING_LINE_HEIGHT: Pixels = px(15.);
-/// The size of the icons in a menu.
 pub(super) const ICON_SIZE: Pixels = px(14.);
 /// The inset of a section a menu puts below its rows, and the gap inside one.
 pub(super) const SECTION_PADDING: Pixels = px(8.);

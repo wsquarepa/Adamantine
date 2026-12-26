@@ -292,17 +292,14 @@ impl CardKind {
     }
 }
 
-/// Names an object's card or row so headless tests can find it.
 pub fn object_selector(kind: Kind, id: Uuid) -> String {
     format!("library-{}-{id}", kind.key())
 }
 
-/// Names a kind's rail entry so headless tests can find it.
 pub fn rail_selector(kind: Kind) -> String {
     format!("library-rail-{}", kind.key())
 }
 
-/// Names a kind's count in the rail so headless tests can find it.
 pub fn rail_count_selector(kind: Kind) -> String {
     format!("library-rail-count-{}", kind.key())
 }

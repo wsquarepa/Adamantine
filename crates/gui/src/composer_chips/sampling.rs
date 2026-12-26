@@ -10,17 +10,14 @@ use super::menu::{Check, Footer, Menu, NewRow, Row, RowAction};
 
 pub const SAMPLING_NEW_SELECTOR: &str = "sampling-new";
 
-/// Names a sampling preset's menu entry so headless tests can click it.
 pub fn sampling_option_selector(id: Uuid) -> String {
     format!("sampling-option-{id}")
 }
 
-/// Names a preset's Edit action in the menu.
 pub fn sampling_edit_selector(id: Uuid) -> String {
     format!("sampling-edit-{id}")
 }
 
-/// Names a preset's Duplicate action in the menu.
 pub fn sampling_duplicate_selector(id: Uuid) -> String {
     format!("sampling-duplicate-{id}")
 }

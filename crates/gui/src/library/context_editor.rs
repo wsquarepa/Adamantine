@@ -30,7 +30,6 @@ pub struct ContextEditor {
 impl EventEmitter<EditorEvent> for ContextEditor {}
 
 impl ContextEditor {
-    /// A form that starts as `original` and is unchanged until the user changes it.
     pub(super) fn new(
         original: GlobalDraft<ContextPreset>,
         window: &mut Window,

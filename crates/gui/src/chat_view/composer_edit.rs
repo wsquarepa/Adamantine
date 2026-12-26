@@ -47,7 +47,6 @@ impl ChatView {
         changed.then_some(text)
     }
 
-    /// The message the composer is editing, if any.
     pub(super) fn composer_edit_node(&self) -> Option<NodeId> {
         self.composer_edit.as_ref().map(|edit| edit.node_id)
     }

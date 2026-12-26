@@ -80,7 +80,6 @@ pub(super) struct OpenModal {
 }
 
 impl AppView {
-    /// The Library, while it is open.
     pub fn library(&self) -> Option<&Entity<Library>> {
         self.modals.iter().find_map(|open| match &open.modal {
             Modal::Library(view) => Some(view),
@@ -88,7 +87,6 @@ impl AppView {
         })
     }
 
-    /// Settings, while it is open.
     pub fn settings_modal(&self) -> Option<&Entity<SettingsModal>> {
         self.modals.iter().find_map(|open| match &open.modal {
             Modal::Settings(view) => Some(view),
@@ -96,7 +94,6 @@ impl AppView {
         })
     }
 
-    /// The new-chat wizard, while it is open.
     pub fn new_chat_wizard(&self) -> Option<&Entity<NewChatWizard>> {
         self.modals.iter().find_map(|open| match &open.modal {
             Modal::NewChat(view) => Some(view),

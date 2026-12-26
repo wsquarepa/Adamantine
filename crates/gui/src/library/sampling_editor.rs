@@ -40,7 +40,6 @@ pub fn parameter_selector(parameter: Parameter) -> &'static str {
     }
 }
 
-/// Names a parameter's slider so headless tests can click it.
 pub fn slider_selector(parameter: Parameter) -> String {
     format!("{}-slider", parameter_selector(parameter))
 }
@@ -71,8 +70,6 @@ struct ParameterRow {
 }
 
 pub struct SamplingEditor {
-    /// The draft as it started or was last stored, which the form is compared with to tell whether
-    /// it changed.
     original: PresetDraft,
     head: DraftHead,
     rows: [ParameterRow; Parameter::COUNT],
@@ -82,7 +79,6 @@ pub struct SamplingEditor {
 impl EventEmitter<EditorEvent> for SamplingEditor {}
 
 impl SamplingEditor {
-    /// A form that starts as `original` and is unchanged until the user changes it.
     pub(super) fn new(original: PresetDraft, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let head = DraftHead::new(&original.name, NEW_PRESET_TITLE, window, cx);
         let mut subscriptions = Vec::new();

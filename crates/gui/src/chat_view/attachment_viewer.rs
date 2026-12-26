@@ -36,15 +36,11 @@ use crate::open_dialogs::open_dialog;
 use crate::theme::type_scale::SECONDARY_SIZE;
 use crate::tokio_bridge;
 
-/// Names the viewer's content.
 pub const ATTACHMENT_VIEWER_SELECTOR: &str = "attachment-viewer";
 /// Names the dialog's title, which is the file's name.
 pub const ATTACHMENT_VIEWER_NAME_SELECTOR: &str = "attachment-viewer-name";
-/// Names the extracted text view.
 pub const ATTACHMENT_VIEWER_TEXT_SELECTOR: &str = "attachment-viewer-text";
-/// Names the button that copies the extracted text.
 pub const ATTACHMENT_VIEWER_COPY_SELECTOR: &str = "attachment-viewer-copy";
-/// Names the file summary section.
 pub const ATTACHMENT_VIEWER_SUMMARY_SELECTOR: &str = "attachment-viewer-summary";
 /// Names the Summarize now or Regenerate button.
 pub const ATTACHMENT_VIEWER_SUMMARIZE_SELECTOR: &str = "attachment-viewer-summarize";
@@ -63,7 +59,6 @@ const FOOTER_GAP: Pixels = px(8.);
 const TOKENS_SELECTOR: &str = "attachment-viewer-tokens";
 const TOKENS_TITLE: &str = "Token count";
 
-/// What the viewer says of the token count while it has none.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum TokenCount {
     Counting,

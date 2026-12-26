@@ -47,7 +47,6 @@ pub fn drawer_row_selector(name: &str) -> String {
     format!("composer-drawer-row-{name}")
 }
 
-/// Names the name in the drawer row called `name`.
 pub fn drawer_name_selector(name: &str) -> String {
     format!("composer-drawer-name-{name}")
 }

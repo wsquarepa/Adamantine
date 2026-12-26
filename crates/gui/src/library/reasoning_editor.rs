@@ -28,7 +28,6 @@ pub struct ReasoningEditor {
 impl EventEmitter<EditorEvent> for ReasoningEditor {}
 
 impl ReasoningEditor {
-    /// A form that starts as `original` and is unchanged until the user changes it.
     pub(super) fn new(
         original: GlobalDraft<ReasoningPreset>,
         window: &mut Window,

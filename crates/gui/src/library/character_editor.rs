@@ -40,20 +40,14 @@ const DEPTH_LABEL: &str = "Insert at depth";
 const NEW_CHARACTER_TITLE: &str = "New character";
 const GREETING_LABEL: &str = "Alternate greeting";
 
-/// Names the field of the alternate greeting at `position`, counting from 0, so headless tests
-/// can find it.
 pub fn alternate_greeting_selector(position: usize) -> String {
     format!("character-editor-alternate-greeting-{position}")
 }
 
-/// Names the Remove of the alternate greeting at `position`, counting from 0, so headless tests
-/// can find it.
 pub fn remove_greeting_selector(position: usize) -> String {
     format!("character-editor-remove-greeting-{position}")
 }
 
-/// Names the text of the alternate greeting at `position`, counting from 0, so headless tests can
-/// find it.
 pub fn alternate_greeting_text_selector(position: usize) -> String {
     format!("character-editor-alternate-greeting-{position}-text")
 }
@@ -210,7 +204,6 @@ pub struct CharacterEditor {
 impl EventEmitter<EditorEvent> for CharacterEditor {}
 
 impl CharacterEditor {
-    /// A form that starts as `draft` and is unchanged until the user changes it.
     pub(super) fn new(
         draft: RoleStart<CharacterId>,
         window: &mut Window,

@@ -139,10 +139,8 @@ pub fn auth_mode_selector(kind: AuthKind) -> &'static str {
 /// shown.
 pub const THEME_SELECT_EDIT_SELECTOR: &str = "settings-theme-edit";
 
-/// Names the chat width select.
 pub const CHAT_WIDTH_SELECTOR: &str = "settings-chat-width";
 
-/// Names a width's option in the open chat width select.
 pub fn chat_width_option_selector(width: ChatWidth) -> &'static str {
     match width {
         ChatWidth::Thin => "settings-chat-width-option-thin",
@@ -151,7 +149,6 @@ pub fn chat_width_option_selector(width: ChatWidth) -> &'static str {
     }
 }
 
-/// Names a theme's option in the open theme select.
 pub fn theme_option_selector(choice: &ThemeChoice) -> String {
     match choice {
         ThemeChoice::Default => format!("{THEME_SELECTOR}-option-default"),
@@ -161,7 +158,6 @@ pub fn theme_option_selector(choice: &ThemeChoice) -> String {
     }
 }
 
-/// Names the select of a default preset.
 pub fn preset_select_selector(kind: PresetKind) -> &'static str {
     match kind {
         PresetKind::Instruct => "settings-instruct-preset",
@@ -170,7 +166,6 @@ pub fn preset_select_selector(kind: PresetKind) -> &'static str {
     }
 }
 
-/// Names Edit… beside the select of a default preset.
 pub fn preset_edit_selector(kind: PresetKind) -> String {
     format!("{}-edit", preset_select_selector(kind))
 }
@@ -181,14 +176,11 @@ fn unresolved_warning(used: &str) -> String {
     format!("The chosen preset no longer exists; using \"{used}\"")
 }
 
-/// Names a preset's option in an open select.
 pub fn preset_option_selector(id: Uuid) -> String {
     format!("settings-preset-option-{id}")
 }
 
-/// Names the select of the default persona.
 pub const DEFAULT_PERSONA_SELECTOR: &str = "settings-default-persona";
-/// Names Edit… beside the select of the default persona.
 pub const DEFAULT_PERSONA_EDIT_SELECTOR: &str = "settings-default-persona-edit";
 /// Names the error marker of the default persona select, drawn while the persona the config
 /// names is not stored.
@@ -228,17 +220,14 @@ pub fn prompt_selector(kind: PromptKind) -> &'static str {
     }
 }
 
-/// Names the button that expands or collapses a prompt.
 pub fn prompt_expand_selector(kind: PromptKind) -> String {
     format!("{}-expand", prompt_selector(kind))
 }
 
-/// Names the button that restores the default of a prompt.
 pub fn prompt_reset_selector(kind: PromptKind) -> String {
     format!("{}-reset", prompt_selector(kind))
 }
 
-/// Names a match behaviour's option in the open select of the server template row.
 pub fn server_template_match_option_selector(mode: ServerTemplateMatch) -> &'static str {
     match mode {
         ServerTemplateMatch::Ask => "settings-server-template-match-ask",
@@ -276,7 +265,6 @@ pub fn section_selector(section: Section) -> &'static str {
     }
 }
 
-/// Names a row while it is on screen.
 pub fn settings_row_selector(row: Row) -> String {
     format!("settings-row-{}", row.key())
 }
@@ -296,7 +284,6 @@ pub fn settings_status_selector(row: Row) -> String {
     format!("settings-status-{}", row.key())
 }
 
-/// Names the Details button of [`settings_status_selector`]'s line.
 pub fn settings_status_details_selector(row: Row) -> String {
     feedback_line::details_selector(&settings_status_selector(row))
 }

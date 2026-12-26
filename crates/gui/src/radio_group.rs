@@ -16,12 +16,10 @@ const RADIO_LABEL_GAP: Pixels = px(8.);
 const RADIO_SIZE: Pixels = px(16.);
 const RADIO_DOT_SIZE: Pixels = px(6.);
 
-/// One option of a radio group.
 pub(crate) struct RadioOption {
     /// Unique within the group.
     pub(crate) id: &'static str,
     pub(crate) label: &'static str,
-    /// Names the option's button so headless tests can click it.
     pub(crate) selector: &'static str,
     /// What the option does, where its label does not say.
     pub(crate) tooltip: Option<&'static str>,
