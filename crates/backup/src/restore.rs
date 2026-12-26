@@ -5,7 +5,9 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-use adamantine_core::crypto::{DerivedKey, KeySet, sqlite_sidecars, sync_dir, with_suffix};
+use adamantine_core::crypto::{
+    DerivedKey, KeySet, holds_database, sqlite_sidecars, sync_dir, with_suffix,
+};
 use adamantine_core::text::error_chain;
 use chrono::{DateTime, Utc};
 use rusqlite::{ErrorCode, OpenFlags};
@@ -267,7 +269,8 @@ impl ReplayedPoint {
 }
 
 /// A kill or a power cut leaves the old live database, whole and with its latest changes, or the
-/// restored one.
+/// restored one. An empty live database replaces no earlier safety copy, and is copied only with a
+/// log that still holds something.
 fn write_live_database(
     data_dir: &Path,
     plaintext: &[u8],
@@ -277,13 +280,29 @@ fn write_live_database(
     let db_path = data_dir.join("data.db");
     let replacement = build_replacement(data_dir, plaintext, keys)?;
     kill_point::reached("replacement");
-    let earlier = if db_path.exists() {
+    let has_database = holds_database(&db_path).map_err(BackupError::io(
+        "the database could not be looked for",
+        &db_path,
+    ))?;
+    let earlier = if has_database || is_emptied_beside_a_log(&db_path) {
         make_safety_copy(&data_dir.join("pre_restore"), &db_path, time)?
     } else {
         Vec::new()
     };
     replace_live_database(data_dir, keys, replacement)?;
-    remove_safety_files(earlier)
+    if has_database {
+        remove_safety_files(earlier)?;
+    }
+    Ok(())
+}
+
+/// Whether an empty file is at `db_path`, with a log beside it that is not empty or cannot be looked
+/// at.
+fn is_emptied_beside_a_log(db_path: &Path) -> bool {
+    db_path.exists()
+        && LOG_SUFFIXES
+            .iter()
+            .any(|suffix| !matches!(holds_database(&with_suffix(db_path, suffix)), Ok(false)))
 }
 
 /// Moves the database at `replacement` over the live one of `data_dir`, which `keys` open. The
@@ -1269,6 +1288,39 @@ mod tests {
         restore_to_point(dir.path(), point, None, None).unwrap();
         assert_eq!(safety_copies(dir.path()).len(), 1);
         assert!(!earlier.exists());
+    }
+
+    #[test]
+    fn a_restore_over_an_emptied_database_keeps_the_earlier_safety_copy() {
+        for leftover_log in [false, true] {
+            let dir = tempfile::TempDir::new().unwrap();
+            let db_path = setup_test_db(dir.path(), None);
+            crate::snapshot::create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
+            let index = load_index(&dir.path().join("backups/index.json")).unwrap();
+            let point = &index.entries[0].id;
+            add_row(&db_path, "in no backup");
+            restore_to_point(dir.path(), point, None, None).unwrap();
+            let earlier = safety_copies(dir.path()).remove(0);
+            std::fs::write(&db_path, "").unwrap();
+            if leftover_log {
+                std::fs::write(with_suffix(&db_path, "-wal"), "the latest changes").unwrap();
+            }
+
+            restore_to_point(dir.path(), point, None, None).unwrap();
+
+            assert_eq!(live_rows(dir.path(), None).unwrap(), RESTORED);
+            assert_eq!(
+                rows_of(&earlier, None).unwrap(),
+                ["initial", "in no backup"]
+            );
+            let logs: Vec<_> = safety_copies(dir.path())
+                .iter()
+                .filter(|copy| **copy != earlier)
+                .map(|copy| std::fs::read_to_string(with_suffix(copy, "-wal")).unwrap())
+                .collect();
+            assert_eq!(logs.len(), usize::from(leftover_log), "no empty copy");
+            assert!(logs.iter().all(|log| log == "the latest changes"));
+        }
     }
 
     #[test]
