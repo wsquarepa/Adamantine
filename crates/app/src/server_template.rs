@@ -40,16 +40,12 @@ impl MatchSchedule {
 /// The template-match probe: the chat template the server reports for its loaded model. Under
 /// [`ServerTemplateMatch::Never`] the server is not asked. `None` when it was not asked, or
 /// reports no template (a missing props endpoint, an absent or empty `chat_template`, or a body
-/// the client refuses), which is logged at debug level and shown nowhere.
+/// the client refuses).
 pub async fn probe(client: &ApiClient, mode: ServerTemplateMatch) -> Option<String> {
     if mode == ServerTemplateMatch::Never {
         return None;
     }
-    let template = client.fetch_server_chat_template().await;
-    if template.is_none() {
-        tracing::debug!(result = "no_template", "server_template.probe");
-    }
-    template
+    client.fetch_server_chat_template().await
 }
 
 /// What the docked banner offers about the Server template.
@@ -139,9 +135,7 @@ pub fn decide(db: &Database, config: &Config, server_template: &str) -> Result<T
 /// `score`, from 0 to 1, as a whole percentage rounded down, so a best guess never reads as the
 /// 98% a confident match needs.
 fn similarity_percent(score: f64) -> u8 {
-    let percent = (score.clamp(0.0, 1.0) * 100.0).floor();
-    // The clamp keeps it within 0..=100, which a u8 holds.
-    percent as u8
+    (score * 100.0).floor() as u8
 }
 
 /// Remembers the template `suggestion` is about, so it is not offered again.
