@@ -228,8 +228,8 @@ struct TurnReads {
     names: Option<RoleNames>,
     worldbooks: RuntimeWorldBooks,
     card_note: Option<AuthorNote>,
-    /// The name of each character who recorded a reply on the branch, for a group turn.
-    reply_speakers: Option<HashMap<CharacterId, String>>,
+    /// The name of each character whose replies on the branch are sent after it.
+    named_speakers: HashMap<CharacterId, String>,
 }
 
 /// The World books `ids`, in order, ready to scan, and the UUIDs among them that name no book.
@@ -347,6 +347,9 @@ pub struct TurnPrompt {
     /// The speaking character's post-history instructions with `{{char}}` and `{{user}}` filled,
     /// sent after the branch path and before the reply prefix. `None` when they are blank.
     post_history: Option<String>,
+    /// The name of each character whose replies are sent after it: every one who recorded a reply
+    /// in a group turn, and outside a group each but the session's character.
+    named_speakers: HashMap<CharacterId, String>,
     /// What a group turn adds. `None` outside a group.
     group: Option<GroupVoices>,
     rules: Vec<CompiledRule>,
@@ -371,7 +374,9 @@ impl TurnPrompt {
     /// `{{char}}` is the speaker's name except in the cast's descriptions, personalities and
     /// examples, where it is the described member's. The speaker's card author's note applies,
     /// each reply on the branch that records its speaker is sent after that speaker's name and
-    /// `: `, and the prompt ends with the speaker's name and `: `, which opens the reply.
+    /// `: `, and the prompt ends with the speaker's name and `: `, which opens the reply. Outside a
+    /// group only the replies of the members who left one are sent after their names: any other
+    /// reply is the session's character's.
     pub fn load(
         session: &Session,
         db: &Database,
@@ -389,7 +394,7 @@ impl TurnPrompt {
             Some(_) => TurnReads {
                 names: system.card.map(|card| RoleNames::new(&card.name, user)),
                 card_note: system.card.and_then(|card| card.author_note.clone()),
-                reply_speakers: Some(reply_speakers(session, db)?),
+                named_speakers: reply_speakers(session, db)?,
                 persona,
                 worldbooks,
             },
@@ -397,7 +402,11 @@ impl TurnPrompt {
                 names: solo_character_name(session, db, system.card)?
                     .map(|character| RoleNames::new(character, user)),
                 card_note: load_active_card_author_note(session, db)?,
-                reply_speakers: None,
+                named_speakers: {
+                    let mut left = reply_speakers(session, db)?;
+                    left.retain(|id, _| Some(id) != session.character());
+                    left
+                },
                 persona,
                 worldbooks,
             },
@@ -420,7 +429,7 @@ impl TurnPrompt {
                 missing: Vec::new(),
             },
             card_note: None,
-            reply_speakers: None,
+            named_speakers: HashMap::new(),
         };
         let system = SystemBlockInputs {
             linked_prompt: SAMPLE_SYSTEM_PROMPT,
@@ -459,9 +468,9 @@ impl TurnPrompt {
             Some(names) => block.map(|block| block.map_text(|text| names.fill(text))),
             None => block,
         };
-        let group = read
-            .reply_speakers
-            .map(|reply_speakers| GroupVoices::new(reply_speakers, system, &user));
+        let group = system
+            .group
+            .map(|group| GroupVoices::new(group.members, system.card, &user));
         Self {
             messages: context
                 .summary_aware_path(&branch)
@@ -477,6 +486,7 @@ impl TurnPrompt {
             post_history: system
                 .card
                 .and_then(|card| post_history_instructions(card, &user)),
+            named_speakers: read.named_speakers,
             group,
             rules: crate::regex_rules::compile(regex),
             instruct_preset: presets.instruct.clone(),
@@ -646,11 +656,7 @@ impl TurnPrompt {
                     Role::User => attachments.next().unwrap_or_default(),
                     _ => Vec::new(),
                 };
-                let sent = self.outgoing(message, &attached);
-                match &self.group {
-                    Some(group) => group.named_reply(sent),
-                    None => sent,
-                }
+                self.named_reply(self.outgoing(message, &attached))
             })
             .collect();
         let outgoing_refs: Vec<&Message> = outgoing.iter().collect();
@@ -710,13 +716,27 @@ impl TurnPrompt {
         };
         Message { content, ..message }
     }
+
+    /// `message` as the prompt's history sends it: a reply of one of the named speakers after the
+    /// speaker's name and `: `, which the stored reply leaves out.
+    fn named_reply(&self, message: Message) -> Message {
+        match message
+            .speaker
+            .as_ref()
+            .and_then(|id| self.named_speakers.get(id))
+        {
+            Some(name) if message.role == Role::Assistant => Message {
+                content: format!("{name}: {}", message.content),
+                ..message
+            },
+            _ => message,
+        }
+    }
 }
 
-/// What a group turn's prompt adds to a solo turn's: who each reply on the branch is from, the
-/// nudge, the reply prefix, and the names that end the reply.
+/// What a group turn's prompt adds to a solo turn's: the nudge, the reply prefix, and the names
+/// that end the reply.
 struct GroupVoices {
-    /// The name of each character who recorded a reply on the branch, by card UUID.
-    reply_speakers: HashMap<CharacterId, String>,
     /// The filled nudge, `None` when it is blank.
     nudge: Option<String>,
     /// The speaker's name and `: `.
@@ -726,17 +746,11 @@ struct GroupVoices {
 }
 
 impl GroupVoices {
-    /// The voices of a group turn spoken by `system.card` to `user`. The speaker is told from
-    /// the other members by name, which the cast keeps unique.
-    fn new(
-        reply_speakers: HashMap<CharacterId, String>,
-        system: &SystemBlockInputs<'_>,
-        user: &str,
-    ) -> Self {
-        let speaker = system.card.map_or("", |card| card.name.as_str());
-        let members = system.group.map_or(&[][..], |group| group.members);
+    /// The voices of a group turn of the cast `members` spoken by `speaker` to `user`. The speaker
+    /// is told from the other members by name, which the cast keeps unique.
+    fn new(members: &[CharacterCard], speaker: Option<&CharacterCard>, user: &str) -> Self {
+        let speaker = speaker.map_or("", |card| card.name.as_str());
         Self {
-            reply_speakers,
             nudge: None,
             reply_prefix: format!("{speaker}: "),
             stop_names: members
@@ -745,22 +759,6 @@ impl GroupVoices {
                 .filter(|name| name != speaker)
                 .chain([user.to_owned()])
                 .collect(),
-        }
-    }
-
-    /// `message` as the prompt's history sends it: a reply that records its speaker after the
-    /// speaker's name and `: `, which the stored reply leaves out.
-    fn named_reply(&self, message: Message) -> Message {
-        match message
-            .speaker
-            .as_ref()
-            .and_then(|id| self.reply_speakers.get(id))
-        {
-            Some(name) if message.role == Role::Assistant => Message {
-                content: format!("{name}: {}", message.content),
-                ..message
-            },
-            _ => message,
         }
     }
 }
@@ -1429,6 +1427,27 @@ mod tests {
             text,
             "<U>hello</U><S>Stay in character as Ada, talking to User.</S><A><think>"
         );
+    }
+
+    #[test]
+    fn a_group_shrunk_to_one_member_names_the_replies_of_those_who_left() {
+        let (_dir, mut db) = database();
+        let ada = store_card(&db, &named_card("Ada"));
+        let bob = store_card(&db, &named_card("Bob"));
+        let mut session = solo_session(&ada);
+        for (speaker, text) in [(&ada, "Hers."), (&bob, "His.")] {
+            let reply = Message {
+                speaker: Some(speaker.clone()),
+                ..Message::new(Role::Assistant, text.to_owned())
+            };
+            session.tree.push(session.tree.head(), reply);
+        }
+        db.delete_character(&bob).expect("the card is deleted");
+        let card = session_card(&session, &db).expect("card is read");
+
+        let text = turn_prompt(&session, &db, card.as_ref()).render(0).text;
+
+        assert_eq!(text, "<U>hello</U><A>Hers.</A><A>Bob: His.</A><A><think>");
     }
 
     #[test]
