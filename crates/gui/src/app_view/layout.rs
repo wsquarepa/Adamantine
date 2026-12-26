@@ -127,14 +127,9 @@ impl AppView {
     /// Focuses the sidebar's search field, bringing a collapsed sidebar back, unless a modal is
     /// open.
     pub(super) fn search_chats(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !matches!(self.screen, Screen::Main) || window.has_active_dialog(cx) {
-            return;
+        if !window.has_active_dialog(cx) {
+            self.focus_pane(Pane::Sidebar, window, cx);
         }
-        if self.sidebar_collapsed(cx) {
-            self.toggle_sidebar(window, cx);
-        }
-        self.sidebar
-            .update(cx, |sidebar, cx| sidebar.focus_search(window, cx));
     }
 
     /// Collapses or expands the sidebar. A keyboard focus inside a sidebar that collapses moves

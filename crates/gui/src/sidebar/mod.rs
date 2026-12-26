@@ -256,7 +256,7 @@ impl Sidebar {
     }
 
     /// Puts the keyboard in the search field.
-    pub(crate) fn focus_search(&self, window: &mut Window, cx: &mut Context<Self>) {
+    fn focus_search(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.search
             .update(cx, |search, cx| search.focus(window, cx));
     }
