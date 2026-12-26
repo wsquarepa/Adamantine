@@ -329,7 +329,8 @@ pub fn rebuild_index(
 /// worked on is always finished first, so stopping leaves every file whole.
 ///
 /// For both unencrypted and encrypted data dirs, the rebuilt index carries accurate
-/// `plaintext_hash` and `plaintext_size` values when the payload can be recovered.
+/// `plaintext_hash` and `plaintext_size` values when the payload can be recovered. A file whose content
+/// is not what the old index recorded keeps the old values, because it is damaged.
 /// In an encrypted data dir, what becomes of a base and of the diffs that name it depends on the key
 /// in the base's header (see [`crate::format`]):
 ///
@@ -692,8 +693,12 @@ impl Rebuild<'_> {
 
     /// The entry of `file`, which holds `stored`, without what only a base or a diff has.
     /// `plaintext` is the database it restores to, or `None` for one that cannot be read.
+    ///
+    /// An unencrypted file can be damaged and still unpack. No id ever names two contents, so when
+    /// the old index has another content for this one, its hashes and sizes are kept: every check
+    /// then names the file as damaged, and takes a good copy that is put back.
     fn entry(&self, file: &BackupFile, stored: &[u8], plaintext: Option<&[u8]>) -> BackupEntry {
-        BackupEntry {
+        let entry = BackupEntry {
             id: file.id.clone(),
             entry_type: file.kind.backup_type(),
             filename: file.name.clone(),
@@ -707,6 +712,23 @@ impl Rebuild<'_> {
             wrapped_dek: None,
             kek_fingerprint: None,
             found_damaged: None,
+        };
+        match self.old_index.find_entry(&file.id) {
+            Some(old)
+                if plaintext.is_some()
+                    && !old.plaintext_hash.is_empty()
+                    && old.plaintext_hash != entry.plaintext_hash =>
+            {
+                tracing::warn!(filename = %file.name, "backup.rebuild_index.content_changed");
+                BackupEntry {
+                    plaintext_hash: old.plaintext_hash.clone(),
+                    file_hash: old.file_hash.clone(),
+                    plaintext_size: old.plaintext_size,
+                    stored_size: old.stored_size,
+                    ..entry
+                }
+            }
+            _ => entry,
         }
     }
 }
@@ -914,17 +936,22 @@ mod tests {
         }
     }
 
+    /// Damages the file of `base`, an unencrypted full backup of the directory `dir`, so that it still
+    /// unpacks.
+    fn change_content(dir: &std::path::Path, base: &BackupEntry) {
+        let file = dir.join("backups").join(&base.filename);
+        let mut content = crate::diff::decompress(&std::fs::read(&file).unwrap()).unwrap();
+        *content.last_mut().unwrap() ^= 1;
+        std::fs::write(&file, crate::diff::compress(&content).unwrap()).unwrap();
+    }
+
     #[test]
     fn a_plaintext_base_that_unpacks_to_other_content_is_unreadable() {
         let dir = tempfile::TempDir::new().unwrap();
         let database = setup_test_db(dir.path());
         let back_up = || create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
         back_up();
-        let base = load_test_index(dir.path()).entries[0].clone();
-        let base_file = dir.path().join("backups").join(&base.filename);
-        let mut content = crate::diff::decompress(&std::fs::read(&base_file).unwrap()).unwrap();
-        *content.last_mut().unwrap() ^= 1;
-        std::fs::write(&base_file, crate::diff::compress(&content).unwrap()).unwrap();
+        change_content(dir.path(), &load_test_index(dir.path()).entries[0]);
         modify_test_db(&database);
 
         let taken = back_up();
@@ -1188,6 +1215,34 @@ mod tests {
         );
         assert_eq!(files(), before);
         assert!(!backups_dir.join("index.json").exists());
+    }
+
+    #[test]
+    fn a_rebuild_does_not_take_a_damaged_base_that_unpacks_for_a_good_one() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let database = setup_test_db(dir.path());
+        create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
+        modify_test_db(&database);
+        create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
+        let index = load_test_index(dir.path());
+        let backups_dir = dir.path().join("backups");
+        let base_file = backups_dir.join(&index.entries[0].filename);
+        let good = std::fs::read(&base_file).unwrap();
+        change_content(dir.path(), &index.entries[0]);
+        let errors = || {
+            crate::verify::verify_chain(dir.path(), None, None, true)
+                .unwrap()
+                .errors
+        };
+        let damage = errors();
+        assert_eq!(damage.len(), 1, "{damage:?}");
+
+        let (rebuilt, _) = rebuild_index(&backups_dir, None).unwrap();
+        index::save_index(&backups_dir.join("index.json"), &rebuilt).unwrap();
+
+        assert_eq!(errors(), damage);
+        std::fs::write(&base_file, good).unwrap();
+        assert_eq!(errors(), Vec::<String>::new());
     }
 
     #[test]
