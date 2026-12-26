@@ -213,7 +213,7 @@ async fn with_no_session_open_there_are_no_chips_and_the_footer_keeps_its_size(
 
 /// Opens the chat of a session whose character is Ada, sends a message and leaves the reply
 /// streaming.
-fn start_a_reply_from_ada(
+pub(crate) fn start_a_reply_from_ada(
     cx: &mut TestAppContext,
     stream: &ScriptedStream,
 ) -> (Entity<AppView>, VisualTestContext) {
