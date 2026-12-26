@@ -1084,13 +1084,7 @@ async fn continuing_a_session_uses_its_preset_with_per_run_flags() {
     let sampling: Vec<_> = requests
         .iter()
         .filter(|request| request.url.path() == "/completions")
-        .map(|request| {
-            let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
-            (
-                body["temperature"].as_f64().unwrap(),
-                body["top_k"].as_i64().unwrap(),
-            )
-        })
+        .map(|request| temperature_and_top_k(&serde_json::from_slice(&request.body).unwrap()))
         .collect();
     assert_eq!(sampling, [(0.21, 19), (0.52, 19), (0.8, 28)]);
 

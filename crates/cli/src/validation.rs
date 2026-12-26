@@ -498,11 +498,7 @@ mod tests {
         }
     }
 
-    fn remembered_directory(store: &InMemoryCredentialStore) -> (tempfile::TempDir, KeySet) {
-        remembered_directory_with(store, Gate::Ungated)
-    }
-
-    fn remembered_directory_with(
+    fn remembered_directory(
         store: &InMemoryCredentialStore,
         gate: Gate,
     ) -> (tempfile::TempDir, KeySet) {
@@ -517,7 +513,7 @@ mod tests {
         store: &InMemoryCredentialStore,
         gate: Gate,
     ) -> (tempfile::TempDir, KeySet) {
-        let (dir, keys) = remembered_directory_with(store, gate);
+        let (dir, keys) = remembered_directory(store, gate);
         std::fs::write(
             dir.path().join("config.toml"),
             "[unlock]\nremember_device = true\n",
@@ -612,7 +608,7 @@ mod tests {
     fn a_config_that_does_not_load_skips_the_remembered_device_instead_of_failing() {
         let store = InMemoryCredentialStore::new();
         let authenticator = ScriptedAuthenticator::passing();
-        let (dir, _keys) = remembered_directory(&store);
+        let (dir, _keys) = remembered_directory(&store, Gate::Ungated);
         std::fs::write(dir.path().join("config.toml"), "not = = toml").unwrap();
 
         assert!(
@@ -630,7 +626,7 @@ mod tests {
     fn a_directory_that_never_opted_in_does_not_consult_the_store() {
         let store = InMemoryCredentialStore::new();
         let authenticator = ScriptedAuthenticator::passing();
-        let (dir, _keys) = remembered_directory(&store);
+        let (dir, _keys) = remembered_directory(&store, Gate::Ungated);
 
         assert!(
             remembered_keys(
