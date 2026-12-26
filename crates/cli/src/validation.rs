@@ -192,12 +192,12 @@ pub(crate) struct ResolvedDatabaseKey {
 
 enum KeySource {
     Passkey(Zeroizing<String>),
-    Remembered(ResolvedKeys),
+    Remembered(Box<ResolvedKeys>),
 }
 
 /// What the remembered device gave for a directory.
 enum Remembered {
-    Keys(ResolvedKeys),
+    Keys(Box<ResolvedKeys>),
     /// The directory never opted in, so the credential store was not consulted.
     NotConsulted,
     /// The remembered device was consulted and not used. Holds the stderr line saying why, which
@@ -212,7 +212,7 @@ fn remembered_keys(
     sources: UnlockSources<'_>,
     data_dir: &Path,
     key_use: KeyUse,
-) -> Result<Option<ResolvedKeys>> {
+) -> Result<Option<Box<ResolvedKeys>>> {
     match consult_remembered(sources, data_dir, key_use)? {
         Remembered::Keys(resolved) => Ok(Some(resolved)),
         Remembered::NotConsulted => Ok(None),
@@ -245,10 +245,10 @@ fn consult_remembered(
     }
     if matches!(key_use, KeyUse::WriteDatabase) {
         return match remembered_device::unlock(sources.store, sources.os_check(), data_dir) {
-            Ok((database, keys)) => Ok(Remembered::Keys(ResolvedKeys {
+            Ok((database, keys)) => Ok(Remembered::Keys(Box::new(ResolvedKeys {
                 keys,
                 database: Some(database),
-            })),
+            }))),
             Err(RememberedDeviceError::Unlock(error))
                 if made_by_newer_version(&error) || made_before_4_0_0(&error).is_some() =>
             {
@@ -294,7 +294,7 @@ fn consult_remembered(
         },
     };
     match database {
-        Ok(database) => Ok(Remembered::Keys(ResolvedKeys { keys, database })),
+        Ok(database) => Ok(Remembered::Keys(Box::new(ResolvedKeys { keys, database }))),
         Err(
             error @ (DbError::SchemaOutdated { .. }
             | DbError::OlderDatabase(_)
@@ -329,7 +329,7 @@ pub(crate) fn automatic_keys(
     key_use: KeyUse,
 ) -> Result<Option<ResolvedKeys>> {
     if let Some(resolved) = remembered_keys(sources, data_dir, key_use)? {
-        return Ok(Some(resolved));
+        return Ok(Some(*resolved));
     }
     if sources.askpass_program.is_none() {
         return Ok(None);
@@ -377,9 +377,9 @@ pub(crate) fn resolve_database_key(
                 key: derive_database_key(data_dir, passkey)?,
                 database: None,
             },
-            KeySource::Remembered(ResolvedKeys { keys, database }) => ResolvedDatabaseKey {
-                key: keys.db_key().clone(),
-                database,
+            KeySource::Remembered(resolved) => ResolvedDatabaseKey {
+                key: resolved.keys.db_key().clone(),
+                database: resolved.database,
             },
         },
     )

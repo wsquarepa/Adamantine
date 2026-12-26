@@ -71,6 +71,13 @@ pub enum DbError {
     #[error(transparent)]
     Sqlite(#[from] rusqlite::Error),
 
+    /// SQL tried to switch off the read-only mode of
+    /// [`Database::lock_query_only`](crate::db::Database::lock_query_only).
+    #[error(
+        "PRAGMA query_only cannot be modified in read-only mode; run the command with --write to enable writes"
+    )]
+    QueryOnlyLocked,
+
     /// The requested session was not found.
     #[error("session not found: {id}")]
     SessionNotFound { id: String },

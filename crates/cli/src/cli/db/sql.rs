@@ -6,23 +6,17 @@ use anyhow::{Context, Result};
 
 use super::DbContext;
 use super::format::Format;
-use super::parser::{single_statement, touches_query_only_pragma};
+use super::parser::single_statement;
 
 pub fn run(ctx: &mut DbContext, write: bool, format: &str, query: &str) -> Result<()> {
     single_statement(query)?;
-    if !write && touches_query_only_pragma(query) {
-        anyhow::bail!(
-            "PRAGMA query_only cannot be modified in read-only mode; \
-             use --write to enable writes"
-        );
-    }
 
     let format = Format::parse(format)
         .with_context(|| format!("unknown format: {format} (expected: table, pipe, csv, json)"))?;
 
     let db = ctx.open_database(write)?;
     if !write {
-        db.execute_batch("PRAGMA query_only = ON;")
+        db.lock_query_only()
             .context("failed to engage query_only mode")?;
     }
 

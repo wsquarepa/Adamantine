@@ -3,7 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-use rusqlite::{Connection, OpenFlags, Row, types::Type};
+use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
+use rusqlite::{Connection, ErrorCode, OpenFlags, Row, types::Type};
 use uuid::Uuid;
 
 use crate::error::{DbError, Result, query_error};
@@ -204,6 +205,31 @@ fn enable_foreign_keys(conn: &Connection) -> Result<()> {
         .map_err(query_error("failed to enable foreign keys"))
 }
 
+/// Lets SQL do everything but switch off `PRAGMA query_only`. SQLite asks with the name it
+/// understood, however the statement spells it.
+fn keep_query_only(context: AuthContext<'_>) -> Authorization {
+    match context.action {
+        AuthAction::Pragma {
+            pragma_name,
+            pragma_value: Some(value),
+        } if pragma_name.eq_ignore_ascii_case("query_only")
+            && !value.eq_ignore_ascii_case("on") =>
+        {
+            Authorization::Deny
+        }
+        _ => Authorization::Allow,
+    }
+}
+
+/// Maps the failure to prepare a statement given to [`Database::execute_query`].
+fn prepare_error(source: rusqlite::Error) -> DbError {
+    if source.sqlite_error_code() == Some(ErrorCode::AuthorizationForStatementDenied) {
+        DbError::QueryOnlyLocked
+    } else {
+        query_error("failed to prepare query")(source)
+    }
+}
+
 /// What a statement run by `Database::execute_query` gave. Without result columns, as for a plain
 /// `INSERT` or `PRAGMA name = value`, `headers` is empty.
 pub struct QueryRows {
@@ -399,6 +425,16 @@ impl Database {
         })
     }
 
+    /// Makes every later statement on this connection fail that would write to a database, this one
+    /// or one it attaches, and refuses with [`DbError::QueryOnlyLocked`] the SQL that would lift
+    /// that. Errors when the mode cannot be set.
+    pub fn lock_query_only(&self) -> Result<()> {
+        self.execute_batch("PRAGMA query_only = ON;")?;
+        self.conn
+            .authorizer(Some(keep_query_only))
+            .map_err(query_error("failed to lock the read-only mode"))
+    }
+
     /// Execute a single SQL statement.
     /// Errors propagate the underlying rusqlite error verbatim, including
     /// `attempt to write a readonly database` when called on a connection
@@ -407,10 +443,7 @@ impl Database {
     /// Routing every statement through here handles `INSERT ... RETURNING`, bare `VALUES`, and
     /// comment-leading SQL uniformly, so callers must not reintroduce a leading-keyword heuristic.
     pub fn execute_query(&self, sql: &str) -> Result<QueryRows> {
-        let mut stmt = self
-            .conn
-            .prepare(sql)
-            .map_err(query_error("failed to prepare query"))?;
+        let mut stmt = self.conn.prepare(sql).map_err(prepare_error)?;
         let changes_before = self.conn.total_changes();
         let headers: Vec<String> = stmt.column_names().into_iter().map(str::to_owned).collect();
         let column_count = headers.len();

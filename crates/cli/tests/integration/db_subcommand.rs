@@ -1028,39 +1028,44 @@ fn the_schema_lists_only_what_has_a_definition() {
 }
 
 #[test]
-fn shell_rejects_query_only_pragma_in_read_only_mode() {
+fn no_spelling_makes_a_read_only_shell_writable() {
     let dir = common::temp_dir();
-    let data_dir = dir.path();
-    common::seed_persona_db(&data_dir.join("data.db"));
+    common::seed_persona_db(&dir.path().join("data.db"));
+    let unlocks = [
+        "PRAGMA query_only = OFF;",
+        "pragma QUERY_ONLY(0);",
+        "PRAGMA main.query_only = false;",
+        "-- c\nPRAGMA/**/query_only = OFF;",
+        "; PRAGMA query_only = OFF;",
+        "PRAGMA \"query_only\" = OFF;",
+        "PRAGMA [query_only] = OFF;",
+        "PRAGMA `query_only` = OFF;",
+        "EXPLAIN PRAGMA query_only = OFF;",
+    ];
+    let input: String = unlocks
+        .iter()
+        .map(|unlock| format!("{unlock}\nSELECT * FROM pragma_query_only;\n"))
+        .collect();
 
-    let mut child = Command::new(client_bin())
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "--no-encrypt",
-            "db",
-            "shell",
-            "--private",
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn shell");
-    {
-        let stdin = child.stdin.as_mut().expect("stdin");
-        writeln!(stdin, "PRAGMA query_only = OFF;").unwrap();
-        writeln!(stdin, ".quit").unwrap();
-    }
-    let output = child.wait_with_output().expect("wait");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("query_only") && stderr.contains("read-only"),
-        "expected query_only rejection message, got: {stderr}"
+    let output = run_shell(
+        dir.path(),
+        None,
+        &["--private"],
+        &format!(".mode csv\n.headers off\n.write off\n{input}"),
     );
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "1\n".repeat(unlocks.len()),
+        "{stderr}"
+    );
+    assert_eq!(stderr.lines().count(), unlocks.len(), "{stderr}");
     assert!(
-        stderr.contains("--write") && !stderr.contains(".write on"),
-        "the shell must name the way that works: {stderr}"
+        stderr
+            .lines()
+            .all(|line| line.contains("read-only") && line.contains("--write")),
+        "{stderr}"
     );
 }
 

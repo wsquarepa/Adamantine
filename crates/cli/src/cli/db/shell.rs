@@ -21,7 +21,7 @@ use rustyline::error::ReadlineError;
 
 use super::DbContext;
 use super::format::Format;
-use super::parser::{is_statement_complete, touches_query_only_pragma};
+use super::parser::is_statement_complete;
 
 const HISTORY_FILE: &str = ".db_shell_history";
 const PROMPT_PRIMARY: &str = "admc> ";
@@ -42,8 +42,12 @@ enum DotCommandOutcome {
 
 pub fn run(ctx: &mut DbContext, write: bool, private: bool) -> Result<()> {
     let db = ctx.open_database(write)?;
-    db.execute_batch("PRAGMA query_only = ON;")
-        .context("failed to engage query_only mode")?;
+    if write {
+        db.execute_batch("PRAGMA query_only = ON;")
+    } else {
+        db.lock_query_only()
+    }
+    .context("failed to engage query_only mode")?;
 
     let mut state = ShellState {
         db,
@@ -240,12 +244,6 @@ fn print_help() {
 }
 
 fn run_statement(state: &ShellState, sql: &str) -> Result<()> {
-    if !state.write_allowed && touches_query_only_pragma(sql) {
-        anyhow::bail!(
-            "PRAGMA query_only cannot be modified in read-only mode; \
-             restart the shell with --write to enable writes"
-        );
-    }
     let started = std::time::Instant::now();
     let rows = state.db.execute_query(sql)?;
     if rows.headers.is_empty() {

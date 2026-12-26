@@ -169,17 +169,6 @@ fn skip_blank(buf: &str) -> &str {
     ""
 }
 
-/// True iff `buf` reads or sets the `query_only` pragma, with or without a schema name, in any
-/// case and behind any comment. Keeps raw SQL from lifting the read-only mode that `--write` and
-/// `.write on` govern.
-pub fn touches_query_only_pragma(buf: &str) -> bool {
-    let statement = skip_blank(buf).to_ascii_lowercase();
-    statement.strip_prefix("pragma").is_some_and(|name| {
-        let name = skip_blank(name);
-        skip_blank(name.split_once('.').map_or(name, |(_, name)| name)).starts_with("query_only")
-    })
-}
-
 /// Accepts `buf` when it holds one statement, with or without its `;`, and nothing after it but
 /// whitespace and comments.
 pub fn single_statement(buf: &str) -> Result<(), NotOneStatement> {
@@ -235,22 +224,6 @@ mod tests {
             (" ; ", Err(NotOneStatement::Blank)),
         ] {
             assert_eq!(single_statement(sql), accepted, "{sql:?}");
-        }
-    }
-
-    #[test]
-    fn the_query_only_pragma_is_found_in_every_form() {
-        for (sql, found) in [
-            ("PRAGMA query_only = OFF;", true),
-            ("pragma QUERY_ONLY = off;", true),
-            ("PRAGMA main.query_only = OFF;", true),
-            ("PRAGMA query_only;", true),
-            ("/* c */ PRAGMA query_only = OFF", true),
-            ("-- c\nPRAGMA/**/query_only = OFF", true),
-            ("PRAGMA journal_mode = WAL;", false),
-            ("SELECT * FROM query_only;", false),
-        ] {
-            assert_eq!(touches_query_only_pragma(sql), found, "{sql:?}");
         }
     }
 }
