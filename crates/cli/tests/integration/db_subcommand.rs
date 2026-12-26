@@ -419,6 +419,34 @@ fn an_import_that_does_not_fit_on_the_disk_says_that_the_database_was_not_replac
     assert!(std::fs::read(&live).unwrap() == before);
 }
 
+/// A limit of fewer bytes than a `.salt` has stands in for the full disk.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_salt_that_does_not_fit_on_the_disk_leaves_a_directory_that_can_be_set_up_again() {
+    let dir = common::temp_dir();
+    let data_dir = dir.path().join("data");
+    let persona = dir.path().join("bob.txt");
+    std::fs::write(&persona, "wise").unwrap();
+    let import = |program: &str, arguments: &[&str]| {
+        Command::new(program)
+            .args(arguments)
+            .args(["-d", data_dir.to_str().unwrap(), "--passkey", "pw"])
+            .args(["import", "--type", "persona", persona.to_str().unwrap()])
+            .output()
+            .expect("spawn client")
+    };
+    let client = client_bin();
+    let client = client.to_str().unwrap();
+    let limited = "trap '' XFSZ; exec prlimit --fsize=15 \"$0\" \"$@\"";
+
+    let full = import("sh", &["-c", limited, client]);
+
+    let stderr = String::from_utf8_lossy(&full.stderr);
+    assert!(stderr.contains("failed to write salt file"), "{stderr}");
+    assert!(!data_dir.join(".salt").exists());
+    assert_success(&import(client, &[]));
+}
+
 #[test]
 fn writer_lock_refuses_writers_with_pid_but_allows_readers() {
     let dir = common::temp_dir();

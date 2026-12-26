@@ -9,7 +9,10 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 #[derive(Debug, thiserror::Error)]
 pub enum CryptoError {
-    #[error("invalid salt file length for {path}: expected {expected} bytes, got {actual}")]
+    #[error(
+        "invalid salt file length for {path}: expected {expected} bytes, got {actual}; put it back \
+         from a copy, or move it away if the directory has no data.db and no backups"
+    )]
     InvalidSaltLength {
         path: PathBuf,
         expected: usize,
@@ -99,10 +102,23 @@ const OWNER_ONLY_MODE: u32 = 0o600;
 /// The mode a user's own tools ask for a new file, which the kernel narrows by the umask.
 const UMASK_MODE: u32 = 0o666;
 
+/// Creates the file `path` with `data`. When writing fails, as on a full disk, the file this call
+/// created is removed again; a file that was there before is an error and stays as it is.
 fn create_with_mode(path: &Path, data: &[u8], mode: u32) -> std::io::Result<()> {
-    let mut file = create_new_file(path, mode)?;
+    let file = create_new_file(path, mode)?;
+    write_and_close(file, data).inspect_err(|_| remove_unfinished(path))
+}
+
+/// Windows removes a file only once it is closed.
+fn write_and_close(mut file: std::fs::File, data: &[u8]) -> std::io::Result<()> {
     file.write_all(data)?;
     file.sync_all()
+}
+
+fn remove_unfinished(path: &Path) {
+    if let Err(error) = std::fs::remove_file(path) {
+        tracing::warn!(path = %path.display(), error = %error_chain(&error), "crypto.remove_unfinished");
+    }
 }
 
 /// Opens `path` exclusively for writing with owner-only mode 0600 on Unix.
@@ -477,7 +493,7 @@ fn write_atomic_with_mode(path: &Path, data: &[u8], mode: u32) -> Result<(), Cry
     let temp_path = temp_write_path(path)?;
 
     let path_str = path.display().to_string();
-    let write_result = crate::timed_result!(
+    crate::timed_result!(
         tracing::Level::INFO,
         "crypto.write_atomic",
         path = path_str.as_str(),
@@ -488,25 +504,15 @@ fn write_atomic_with_mode(path: &Path, data: &[u8], mode: u32) -> Result<(), Cry
                 source,
             })?;
 
-            std::fs::rename(&temp_path, path).map_err(|source| CryptoError::AtomicRename {
-                path: path.to_path_buf(),
-                source,
+            std::fs::rename(&temp_path, path).map_err(|source| {
+                remove_unfinished(&temp_path);
+                CryptoError::AtomicRename {
+                    path: path.to_path_buf(),
+                    source,
+                }
             })
         }
-    );
-
-    if write_result.is_err() {
-        let cleanup = std::fs::remove_file(&temp_path);
-        let cleanup_result = if cleanup.is_ok() { "ok" } else { "error" };
-        tracing::info!(
-            phase = "cleanup",
-            result = cleanup_result,
-            path = %temp_path.display(),
-            "crypto.write_atomic",
-        );
-    }
-
-    write_result
+    )
 }
 
 #[cfg(test)]

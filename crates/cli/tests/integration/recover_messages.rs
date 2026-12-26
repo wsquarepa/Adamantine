@@ -715,6 +715,31 @@ fn a_default_directory_with_no_backup_files_takes_an_import() {
     assert!(output.status.success(), "{output:?}");
 }
 
+/// A kill as the first `.salt` is written leaves it empty.
+#[cfg(target_os = "linux")]
+#[test]
+fn an_import_beside_an_unfinished_salt_names_the_way_on() {
+    let base = common::temp_dir();
+    let data_dir = base.path().join(adamantine_config::DATA_DIR_NAME);
+    std::fs::create_dir(&data_dir).unwrap();
+    std::fs::write(data_dir.join(".salt"), "").unwrap();
+    let copy = base.path().join("copy.db");
+    drop(Database::open(&copy, None).unwrap());
+
+    let output = admc_in_the_default_directory(
+        base.path(),
+        "a-passkey",
+        &["db", "import", "--yes", copy.to_str().unwrap()],
+    );
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success()
+            && stderr.contains("move it away if the directory has no data.db and no backups"),
+        "{stderr}"
+    );
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn the_messages_lead_back_in_the_default_directory() {
