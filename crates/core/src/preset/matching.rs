@@ -92,11 +92,12 @@ pub enum RenderTemplateError {
 // repeated string (`{{ 'A' * N }}`) before it builds what the fuel cannot pay for. This allows
 // about 1 MiB of text; the template fixtures of the tests take under 50 fuel.
 //
-// Two things are not paid for ahead of time. Python's `str.format` never checks the fuel, however
+// Three things are not paid for ahead of time. Python's `str.format` never checks the fuel, however
 // wide the field it is asked for, so `call_python_method` leaves it out. The text of a list is
 // charged for only once it is built, so a small template that nests lists or fills one with a long
-// string can still use up the memory. minijinja 3.1 offers no bound for that; closing it needs one,
-// or rendering in a process that can be stopped.
+// string can still use up the memory. Joining lists with `+` costs no more than any instruction,
+// however long they get, so asking for the length of one can take minutes. minijinja 3.1 offers no
+// bound for the last two; closing them needs one, or rendering in a process that can be stopped.
 const RENDER_FUEL: u64 = 1024 * 1024 / 64;
 
 // Reject oversized untrusted template source before parse/render. Real chat templates
@@ -124,7 +125,8 @@ const RENDER_STACK_BYTES: usize = 64 * 1024 * 1024;
 /// A template whose work and data need more than `RENDER_FUEL` is refused.
 /// Source is rejected before parse when its size exceeds `MAX_TEMPLATE_SOURCE_BYTES` or its
 /// operators exceed `MAX_TEMPLATE_OPERATORS`. The rest runs on a thread of its own, whose stack is
-/// large enough for every template that is let through.
+/// large enough for the longest chain of operators and the deepest list that are let through, but
+/// not for printing a `namespace` that holds itself: that still ends the process.
 fn render_jinja(template: &str) -> Result<String, RenderTemplateError> {
     if template.len() > MAX_TEMPLATE_SOURCE_BYTES {
         return Err(RenderTemplateError::SourceTooLarge {
