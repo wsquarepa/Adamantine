@@ -15,8 +15,8 @@ use adamantine_core::config::Config;
 use adamantine_core::preset::{
     ContextPreset, DEEPSEEK_REASONING_PRESET_ID, DEFAULT_CONTEXT_PRESET_ID,
     DEFAULT_INSTRUCT_PRESET_ID, Diagnostic, InstructPreset, NamedPreset, OFF_REASONING_PRESET_ID,
-    PresetKind, RAW_INSTRUCT_PRESET_ID, ReasoningPreset, StopSequence, blocks_save,
-    builtin_context_presets, builtin_instruct_presets, builtin_reasoning_presets,
+    PresetKind, RAW_INSTRUCT_PRESET_ID, ReasoningPreset, StopSequence, Stored, blocks_save,
+    builtin_context_presets, builtin_instruct_presets, builtin_reasoning_presets, find_by_name,
 };
 use adamantine_storage::db::Database;
 use adamantine_storage::{DbError, ObjectKind};
@@ -87,7 +87,7 @@ fn named(name: &str) -> InstructPreset {
     }
 }
 
-/// Every field set to a distinct value, the overrides 3.x dropped included.
+/// Every field set to a distinct value.
 fn full_preset(name: &str) -> InstructPreset {
     InstructPreset {
         name: name.to_owned(),
@@ -659,12 +659,10 @@ fn a_reasoning_preset_with_one_of_prefix_and_suffix_warns_that_nothing_will_be_r
 
 const TAKEN_MESSAGE: &str = "A preset named ChatML already exists; rename it first.";
 
-fn bundled_chatml() -> InstructPreset {
-    builtin_instruct_presets()
-        .into_iter()
-        .find(|built_in| built_in.id == CHATML_ID)
+fn built_in(name: &str) -> Stored<InstructPreset> {
+    find_by_name(&builtin_instruct_presets(), name)
         .unwrap()
-        .preset
+        .clone()
 }
 
 #[test]
@@ -676,7 +674,7 @@ fn restoring_an_edited_built_in_resets_its_name_and_content() {
     preset_store::restore::<InstructPreset>(&data.db, CHATML_ID).unwrap();
 
     let restored = data.entry(CHATML_ID);
-    assert_eq!(restored.preset, bundled_chatml());
+    assert_eq!(restored.preset, built_in("ChatML").preset);
     assert_eq!(restored.origin, Origin::BuiltIn);
 }
 
@@ -734,10 +732,7 @@ fn restoring_is_refused_while_another_preset_holds_the_built_ins_name_in_any_cas
 fn restoring_deleted_built_ins_restores_the_free_ones_and_reports_each_clash() {
     let mut data = DataDir::new();
     delete(&mut data, CHATML_ID).unwrap();
-    let alpaca = builtin_instruct_presets()
-        .into_iter()
-        .find(|built_in| built_in.preset.name == "Alpaca")
-        .unwrap();
+    let alpaca = built_in("Alpaca");
     delete(&mut data, alpaca.id).unwrap();
     let squatter = data.create("chatml");
 
@@ -805,11 +800,7 @@ fn context_and_reasoning_built_ins_restore_like_instruct_ones() {
 #[test]
 fn a_failed_restore_of_deleted_built_ins_restores_none_of_them() {
     let mut data = DataDir::new();
-    let alpaca = builtin_instruct_presets()
-        .into_iter()
-        .find(|built_in| built_in.preset.name == "Alpaca")
-        .unwrap()
-        .id;
+    let alpaca = built_in("Alpaca").id;
     delete(&mut data, CHATML_ID).unwrap();
     delete(&mut data, alpaca).unwrap();
     let last_restored = builtin_instruct_presets()
