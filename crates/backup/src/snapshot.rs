@@ -327,7 +327,8 @@ pub fn rebuild_index(
 /// When `keys` is `None`, all encrypted entries are skipped with a warning.
 ///
 /// A pending passkey change is settled first (see [`crate::rekey::settle_rekey`]), and its errors
-/// stop the rebuild, except those of reading the index, which is about to be replaced.
+/// stop the rebuild, except those of reading the index, which is about to be replaced. An index of
+/// another version stops it too, because the version that wrote it still reads it.
 pub fn rebuild_index_stepwise<B>(
     backups_dir: &Path,
     keys: Option<&KeySet>,

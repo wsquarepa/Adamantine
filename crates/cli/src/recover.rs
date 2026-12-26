@@ -361,7 +361,7 @@ impl Recovery<'_> {
         })
     }
 
-    /// The backup points, newest first, after the maintenance only a writing open does.
+    /// The backup points, newest first, once a pending passkey change is settled.
     fn points(&self) -> Result<Vec<BackupPoint>> {
         Ok(self.newest_first(&self.open_for_writing()?))
     }

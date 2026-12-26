@@ -63,7 +63,7 @@ The desktop app and `admc` refuse a database that a version before 4.0.0 made, a
 the database /path/to/data/data.db was made by a version before 4.0.0 and cannot be opened
 ```
 
-Nothing converts such a database. Read it with the version that made it, and start with this version in another, empty data directory. A backup or a copy of such a database is refused in the same way.
+Nothing converts such a database. Read it with the version that made it, and start with this version in another, empty data directory. A backup or a copy of such a database, and a backup index from such a version, are refused in the same way.
 
 ## Database Needs An Upgrade First
 

@@ -50,7 +50,7 @@ ADAMANTINE_AUTH_HEADER_VALUE=secret admc --auth-type header --auth-header-name X
 | `0` | Success, also when you leave a picker or a menu without choosing |
 | `1` | Any other failure, such as a missing database or one written by a newer version |
 | `2` | The request is not valid, such as a value that cannot be read or an unknown name or ID of stored data, or you answered no to a question. An empty answer and the end of the input give the default, which is no for these questions |
-| `3` | The database, the file given to `db import` or the backup given to `recover restore` was made by a version before 4.0.0, or the schema of the file given to `db import` does not match |
+| `3` | The database, the backup index, the file given to `db import` or the backup given to `recover restore` was made by a version before 4.0.0, or the schema of the file given to `db import` does not match |
 | `4` | [Another process is writing](#writer-lock) to the data directory |
 | `5` | A read-only command found a database that is empty or that needs an upgrade; run a writing command or open the desktop app once |
 
@@ -134,12 +134,11 @@ Without a subcommand, `recover` opens an interactive menu on a terminal. It come
 
 No encrypted backup opens without the directory's `.salt` file, whatever the passkey. When it is missing, the commands that need a key say so and create no new one, and `rebuild-index` does not offer to replace the index: put the file back from a copy of the data directory. When `data.db` is missing or empty too, the desktop app and the commands that open the database refuse the directory in the same way. Backups that are not encrypted still open: `recover list` and `recover restore`, with `--no-encrypt`, bring one back. Without a copy of the file you can start fresh in another, empty data directory, or after moving the `backups` folder out of this one.
 
-`list` and `verify` do not take the writer lock, so they run while the desktop app is open. They write nothing, and create neither a missing directory nor a `.salt`, so they cannot do the maintenance the backup index sometimes needs:
+`list` and `verify` do not take the writer lock, so they run while the desktop app is open. They write nothing, and create neither a missing directory nor a `.salt`.
 
-- When the index format is older than this build, both say that the backup index needs maintenance and exit non-zero.
-- When a passkey change is unfinished or still running, `verify` does the same. `list` shows the points and warns on stderr, because `restore` needs an id from it.
+When a passkey change is unfinished or still running, `verify` says that the backup index needs maintenance and exits non-zero. `list` shows the points and warns on stderr, because `restore` needs an id from it. The desktop app finishes the change when it unlocks the directory. So do `restore`, `rebuild-index` and the interactive menu.
 
-The desktop app does the maintenance when it unlocks the directory. So do `restore`, `rebuild-index` and the interactive menu. When an index of an older format cannot be updated, `restore` and `db import` say to check the passkey and name `rebuild-index`, which leaves out the files that stop the update.
+A backup index made by a version before 4.0.0 or written by a newer version of the app is refused by every `recover` subcommand and by `db import`, which leave it as it is. For a newer one, update. `rebuild-index` does not replace it either, because the version that wrote it still reads it. To take backups with this version in that directory, move the `backups` folder out of it first.
 
 When there are backup files but the index is missing, unreadable or empty, `list`, `verify` and `restore` name `rebuild-index` and exit non-zero. After a rebuild that could use none of the files and that you let replace the index, they treat the directory as one without backups. A warning on stderr then says when another rebuild can help: with another passkey, or after you put a good copy of a file back.
 

@@ -8,7 +8,7 @@ Judgment calls that `cargo xtask ci` cannot check. A rule here that becomes chec
 - `adamantine-config`: the process boundary for configuration: data-directory resolution and `config.toml`. A change to the file goes through `adamantine_config::edit_at`, which holds the write lock from read to write, never `load` then `save`.
 - `adamantine-storage`: SQLCipher access, SQL migrations, repositories, search.
 - `adamantine-protocol`: the llama.cpp HTTP client, tokenizer, summarization.
-- `adamantine-backup`: snapshots, diff chains, retention, rekey, and its own index-format migrations.
+- `adamantine-backup`: snapshots, diff chains, retention, rekey, and the backup index.
 - `adamantine-diagnostics`: tracing setup, log files, the `--timings` report, startup sysinfo.
 - `adamantine-app`: every operation both front ends share: prompt assembly, sessions, probes, imports, backups. When `admc` and the desktop app would both need it, it lives here.
 - `adamantine-cli` and `adamantine-gui`: argument parsing and terminal I/O, or views that render app state and turn input into app calls. No business logic.

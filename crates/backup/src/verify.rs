@@ -175,8 +175,8 @@ pub fn key_opens_chain(backups_dir: &Path, root: &BackupEntry, kek: &[u8; 32]) -
 /// directory in one call. Test support only: callers outside tests open the index themselves
 /// and call [`verify_chain_with_index`].
 ///
-/// The caller must hold the writer lock for `data_dir`. Index loading and maintenance
-/// failures return an error. See [`verify_chain_with_index`] for the verification result.
+/// The caller must hold the writer lock for `data_dir`. Errors as [`crate::index::open_index`] and
+/// [`verify_chain_with_index`] do.
 #[cfg(any(test, feature = "test-support"))]
 pub fn verify_chain(
     data_dir: &Path,

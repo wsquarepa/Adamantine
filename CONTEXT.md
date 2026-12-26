@@ -197,7 +197,7 @@ The single copy of the live database a restore keeps before replacing it, overwr
 The check that every backup point's file exists and matches its recorded hash. A full check also replays every chain not archived against its recorded content hash, and reports each archived chain as not replayed. The desktop app labels it "Check backups".
 
 **Rebuild index**:
-Reconstructing the backup index from the backup files, after copying the old index aside. A rebuild that finds fewer points than the old index is saved only once confirmed.
+Reconstructing the backup index from the backup files, after copying the old index aside. A rebuild that finds fewer points than the old index is saved only once confirmed, and an index of another version is refused instead.
 
 **Data operation**:
 Work that needs what the data directory holds to stay as it is, or that rewrites it: a backup, a restore, a database replace, a passkey change, Rebuild index, an import commit, Verify, Export database, or a backup index read. The desktop app runs one at a time; scheduled backups skip while one runs.
