@@ -171,7 +171,8 @@ fn insert_session_row(conn: &Connection, id: &str, session: &Session) -> Result<
         params![
             id,
             name,
-            default_system_prompt(session).to_string(),
+            // A new session links its type's built-in (ADR-0028).
+            built_in_for(session.character_presence()).to_string(),
             session.persona.as_ref().map(PersonaId::to_string),
             head_id,
             session.chat_mode.as_db_str(),
@@ -186,12 +187,6 @@ fn insert_session_row(conn: &Connection, id: &str, session: &Session) -> Result<
     Ok(())
 }
 
-/// The system prompt a new row for `session` links: its type's built-in (ADR-0028). A stored
-/// session's link changes only through its own operations, never through a turn.
-fn default_system_prompt(session: &Session) -> Uuid {
-    built_in_for(session.character_presence())
-}
-
 fn insert_messages(conn: &Connection, id: &str, tree: &MessageTree) -> Result<()> {
     for node in tree.nodes() {
         let preferred_child = tree.preferred_child_map().get(&node.id).copied();
@@ -201,21 +196,13 @@ fn insert_messages(conn: &Connection, id: &str, tree: &MessageTree) -> Result<()
 }
 
 fn insert_session_worldbooks(conn: &Connection, id: &str, worldbooks: &[Uuid]) -> Result<()> {
-    // A book deleted while this copy of the session was open has had its attachment removed
-    // with it, so an id with no book is not written back.
     for worldbook_id in worldbooks {
-        let inserted = conn
-            .execute(
-                "INSERT INTO session_worldbooks (session_id, worldbook_id)
-                 SELECT ?1, id FROM worldbooks WHERE id = ?2",
-                params![id, worldbook_id.to_string()],
-            )
-            .map_err(query_error("failed to insert session_worldbooks row"))?;
-        if inserted == 0 {
-            tracing::debug!(session = %id, worldbook = %worldbook_id, "db.session.worldbook_link_dropped");
-        }
+        conn.execute(
+            "INSERT INTO session_worldbooks (session_id, worldbook_id) VALUES (?1, ?2)",
+            params![id, worldbook_id.to_string()],
+        )
+        .map_err(query_error("failed to insert session_worldbooks row"))?;
     }
-
     Ok(())
 }
 

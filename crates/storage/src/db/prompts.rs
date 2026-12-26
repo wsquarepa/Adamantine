@@ -169,10 +169,9 @@ impl Database {
             .map_err(query_error(format_args!(
                 "failed to relink sessions using system prompt {id}"
             )))?;
-        let changed = transaction
+        transaction
             .execute("DELETE FROM system_prompts WHERE id = ?1", [id.to_string()])
             .map_err(deletion_error)?;
-        require_row(changed, KIND, id)?;
         transaction.commit().map_err(deletion_error)
     }
 }
