@@ -1804,11 +1804,18 @@ mod tests {
         let question = message_at(Role::User, "Hello", "2026-01-01T00:00:00Z");
         let root = tree.push(None, question);
         let first = message_at(Role::Assistant, "Response A", "2026-01-01T00:00:01Z");
-        tree.push(Some(root), first);
+        let first = tree.push(Some(root), first);
         let second = message_at(Role::Assistant, "Response B", "2026-01-01T00:00:02Z");
         let second = tree.push(Some(root), second);
         let follow_up = message_at(Role::User, "Follow up", "2026-01-01T00:00:03Z");
-        tree.push(Some(second), follow_up);
+        let follow_up = tree.push(Some(second), follow_up);
+        // A fork off the branch of the head, where the later reply is the one chosen: loading can
+        // tell this choice from nothing else.
+        let earlier = message_at(Role::User, "Earlier", "2026-01-01T00:00:04Z");
+        tree.push(Some(first), earlier);
+        let chosen = message_at(Role::User, "Chosen", "2026-01-01T00:00:05Z");
+        tree.push(Some(first), chosen);
+        tree.set_head(Some(follow_up));
         let session = Session {
             tree,
             ..Session::default()
@@ -1818,7 +1825,7 @@ mod tests {
         let loaded = db.load_session("branching").unwrap();
 
         assert_eq!(loaded.tree.head(), Some(3));
-        assert_eq!(loaded.tree.node_count(), 4);
+        assert_eq!(loaded.tree.node_count(), 6);
 
         let root = loaded.tree.node(0).unwrap();
         assert_eq!(root.children.len(), 2);
@@ -1830,6 +1837,7 @@ mod tests {
         assert_eq!(node2.parent, Some(0));
 
         assert_eq!(loaded.tree.preferred_child_map().get(&0), Some(&2),);
+        assert_eq!(loaded.tree.preferred_child_map().get(&1), Some(&5));
     }
 
     #[test]
