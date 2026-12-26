@@ -12,6 +12,7 @@ use gpui_component::text::TextViewState;
 use gpui_component::{ActiveTheme as _, Disableable as _, h_flex};
 use gpui_kit_assets::IconName;
 
+use super::grid::CardGridHost as _;
 use super::{
     CHANGE_PICTURE_SELECTOR, CardKind, FIRST_MESSAGE_SELECTOR, Library, PICTURE_ERROR_SELECTOR,
     usage_label,
@@ -106,7 +107,7 @@ impl Library {
 
     /// The card at the cursor, with its kind.
     pub(super) fn described(&self) -> Option<(CardKind, &LibraryEntry<PortraitId>)> {
-        self.browser.kind.cards().zip(self.selected())
+        self.browser.kind.cards().zip(self.cursor_card())
     }
 
     /// The Copy over the code blocks of the detail panel.

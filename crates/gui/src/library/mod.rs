@@ -566,7 +566,7 @@ impl Library {
     /// stays where it is scrolled to, with the cursor on the same card. When that card is no longer
     /// listed, the one that took its place is scrolled into view.
     fn load(&mut self, entries: anyhow::Result<LibraryEntries>, cx: &mut Context<Self>) {
-        let selected = self.selected_target();
+        let selected = self.selected_portrait().cloned();
         self.entries = entries
             .map(PortraitEntries::of)
             .map_err(|error| format!("{error:#}"));
@@ -628,7 +628,7 @@ impl Library {
     }
 
     pub fn selected_portrait(&self) -> Option<&PortraitId> {
-        self.selected().map(|entry| &entry.id)
+        self.cursor_card().map(|entry| &entry.id)
     }
 
     /// The picture shown for the object, once it has arrived.
@@ -638,10 +638,10 @@ impl Library {
 
     /// Why the last picture change of the selected object failed.
     pub fn picture_error(&self) -> Option<&str> {
-        let selected = self.selected_target()?;
+        let selected = self.selected_portrait()?;
         self.picture_failure
             .as_ref()
-            .filter(|failure| failure.target == selected)
+            .filter(|failure| failure.target == *selected)
             .map(|failure| failure.message.as_ref())
     }
 
@@ -676,7 +676,7 @@ impl Library {
     }
 
     fn change_picture(&mut self, cx: &mut Context<Self>) {
-        let Some(target) = self.selected_target() else {
+        let Some(target) = self.selected_portrait().cloned() else {
             return;
         };
         self.changing_picture = true;
@@ -685,20 +685,9 @@ impl Library {
         cx.notify();
     }
 
-    fn selected(&self) -> Option<&LibraryEntry<PortraitId>> {
-        self.cursor_card()
-    }
-
     /// Whether there is a card or a row at the cursor.
     fn has_selection(&self) -> bool {
-        self.selected().is_some() || self.browser.selected().is_some()
-    }
-
-    fn selected_target(&self) -> Option<PortraitId> {
-        self.browser
-            .kind
-            .cards()
-            .and(self.selected_portrait().cloned())
+        self.cursor_card().is_some() || self.browser.selected().is_some()
     }
 
     /// Makes a new object of the kind on show, as the New button and its key ask.
@@ -726,9 +715,9 @@ impl Library {
 
     /// Moves the cursor, or removes it.
     fn set_cursor(&mut self, cursor: Option<usize>, cx: &mut Context<Self>) {
-        let left = self.selected_target();
+        let left = self.selected_portrait().cloned();
         self.grid.place_cursor(cursor);
-        if left != self.selected_target() {
+        if left.as_ref() != self.selected_portrait() {
             self.describe_selection(left.as_ref(), cx);
             cx.notify();
         }
@@ -973,7 +962,7 @@ impl Library {
             .rounded_br(inner_corner(cx));
         let kind = self.browser.kind;
         let described = match kind.cards() {
-            Some(cards) => self.selected().map(|entry| {
+            Some(cards) => self.cursor_card().map(|entry| {
                 let selector = object_selector(kind, entry.id.uuid());
                 (selector, self.card_details(cards, entry, window, cx))
             }),
@@ -1063,7 +1052,9 @@ impl CardGridHost for Library {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_card_menu(position, at, window, cx);
+        self.set_cursor(Some(position), cx);
+        let items = self.menu_items(cx);
+        self.browser.open_menu(None, at, items, window, cx);
     }
 
     fn load_card_pictures(&mut self, requests: Vec<PictureRequest>, cx: &mut Context<Self>) {
@@ -1076,7 +1067,7 @@ impl Render for Library {
         let layout = Layout::of(window, cx);
         self.adapt_layout(layout, window, cx);
         // The details can show a card that the grid does not draw.
-        let selected = self.selected().and_then(picture_request);
+        let selected = self.cursor_card().and_then(picture_request);
         request_pictures(self, selected.into_iter().collect(), cx);
 
         let overlay = self.drop_overlay(window, cx);

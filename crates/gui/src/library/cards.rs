@@ -1,9 +1,9 @@
-//! What character and persona cards share: the card's menu, opening the editor on a stored card, a
-//! copy or a new one, and the picture chosen for a draft.
+//! What character and persona cards share: what can be done with one, opening the editor on a
+//! stored card, a copy or a new one, and the picture chosen for a draft.
 
 use adamantine_core::character::{CharacterCard, CharacterId};
 use adamantine_core::persona::{PersonaFile, PersonaId};
-use gpui::{Context, EntityId, Pixels, Point, Window};
+use gpui::{Context, EntityId, Window};
 
 use super::actions::{Act, Action};
 use super::character_editor::CharacterEditor;
@@ -100,20 +100,6 @@ impl Library {
         {
             form.update(cx, |form, cx| form.picture_chosen(chosen, cx));
         }
-    }
-
-    /// Opens the menu of the card at `position` among the listed ones, at `at` in window
-    /// coordinates, with the cursor moved onto it.
-    pub(super) fn open_card_menu(
-        &mut self,
-        position: usize,
-        at: Point<Pixels>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.set_cursor(Some(position), cx);
-        let items = self.menu_items(cx);
-        self.browser.open_menu(None, at, items, window, cx);
     }
 
     /// Moves the cursor onto the card of `target` and scrolls it into view, when the filter lists
