@@ -1280,14 +1280,9 @@ pub(crate) mod tests {
         let config_path = dir.path().join("config.toml");
         let ada = import_card(&db, "Ada", "", "");
         let [me, other] = ["Me", "Other"].map(|name| import_persona(&db, name, ""));
-        adamantine_config::save_at(
-            &config_path,
-            &adamantine_core::config::Config {
-                default_persona: Some(me.clone()),
-                ..adamantine_core::config::Config::default()
-            },
-        )
-        .expect("config is saved");
+        let mut config = adamantine_config::edit_at(&config_path).expect("config is read");
+        config.default_persona = Some(me.clone());
+        config.save().expect("config is saved");
         let chats: Vec<String> = [&me, &me, &other]
             .into_iter()
             .map(|persona| chat_with(&mut db, &ada, Some(persona)))
@@ -1359,14 +1354,9 @@ pub(crate) mod tests {
         let config_dir = tempfile::tempdir().expect("config directory");
         let config_path = config_dir.path().join("config.toml");
         let me = import_persona(&db, "Me", "");
-        adamantine_config::save_at(
-            &config_path,
-            &adamantine_core::config::Config {
-                default_persona: Some(me.clone()),
-                ..adamantine_core::config::Config::default()
-            },
-        )
-        .expect("config is saved");
+        let mut config = adamantine_config::edit_at(&config_path).expect("config is read");
+        config.default_persona = Some(me.clone());
+        config.save().expect("config is saved");
         let read_only = std::fs::Permissions::from_mode(0o500);
         std::fs::set_permissions(config_dir.path(), read_only).expect("directory is read-only");
 

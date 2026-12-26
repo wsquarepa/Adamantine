@@ -210,9 +210,8 @@ fn write_lock() -> MutexGuard<'static, ()> {
 
 /// A config read for a change, holding this process's config write lock until it is saved or
 /// dropped. Dropping it unsaved writes nothing. Every other config write in the process,
-/// [`save`], [`save_at`], [`replace_string_at`] and another edit, waits for it, so a write made
-/// in between cannot be lost; never call one of them on the thread that holds an edit, or it
-/// waits forever.
+/// [`replace_string_at`] and another edit, waits for it, so a write made in between cannot be
+/// lost; never call one of them on the thread that holds an edit, or it waits forever.
 pub struct ConfigEdit {
     path: PathBuf,
     config: Config,
@@ -220,8 +219,9 @@ pub struct ConfigEdit {
 }
 
 impl ConfigEdit {
-    /// Saves the edited config with [`save_at`]'s comment-keeping merge and errors, then
-    /// releases the lock.
+    /// Serializes and atomically writes the edited config, keeping the file's comments and the keys
+    /// it does not know, then releases the lock. Errors when the file cannot be read, parsed or
+    /// written.
     pub fn save(self) -> Result<(), ConfigError> {
         save_unlocked(&self.path, &self.config)
     }
@@ -253,17 +253,12 @@ pub fn edit_at(path: &Path) -> Result<ConfigEdit, ConfigError> {
     })
 }
 
-/// Serializes and atomically writes the config to `config.toml` in the data directory. A
-/// change to the file's current settings goes through [`edit_at`] instead, which covers the read.
+/// Writes a whole config to `config.toml` in the data directory, as a test's set-up. The
+/// application changes the file through [`edit_at`], which covers the read.
+#[cfg(feature = "test-support")]
 pub fn save(cfg: &Config) -> Result<(), ConfigError> {
-    save_at(&config_path(), cfg)
-}
-
-/// Serializes and atomically writes the config to `path`, with the same comment-keeping merge
-/// and errors as [`save`]. Waits for any [`ConfigEdit`] in the process.
-pub fn save_at(path: &Path, cfg: &Config) -> Result<(), ConfigError> {
     let _lock = write_lock();
-    save_unlocked(path, cfg)
+    save_unlocked(&config_path(), cfg)
 }
 
 fn save_unlocked(path: &Path, cfg: &Config) -> Result<(), ConfigError> {
@@ -440,7 +435,7 @@ mod tests {
         config.default_persona = None;
         config.backup.keep_all_days = 9;
 
-        save_at(&path, &config).unwrap();
+        save_unlocked(&path, &config).unwrap();
 
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
@@ -460,7 +455,7 @@ mod tests {
         const EDITS_EACH: u32 = 20;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
-        save_at(&path, &Config::default()).unwrap();
+        save_unlocked(&path, &Config::default()).unwrap();
         let start = load_at(&path).unwrap().backup.keep_all_days;
 
         std::thread::scope(|scope| {
@@ -488,7 +483,7 @@ mod tests {
         let original = "# user settings\ntls_skip_verify = nope\n";
         std::fs::write(&path, original).unwrap();
 
-        let error = save_at(&path, &Config::default()).unwrap_err();
+        let error = save_unlocked(&path, &Config::default()).unwrap_err();
 
         assert!(
             matches!(error, ConfigError::RewriteParse { line: 2, .. }),

@@ -43,11 +43,9 @@ impl DataDir {
     }
 
     fn choose_instruct(&self, id: Uuid) {
-        let config = Config {
-            instruct_preset: Some(id.to_string()),
-            ..Config::default()
-        };
-        adamantine_config::save_at(&self.config_path(), &config).unwrap();
+        let mut config = adamantine_config::edit_at(&self.config_path()).unwrap();
+        config.instruct_preset = Some(id.to_string());
+        config.save().unwrap();
     }
 
     fn config(&self) -> Config {
@@ -436,20 +434,14 @@ fn kept_error<T: std::fmt::Debug>(result: Result<T, PresetDeleteError>) -> (Pres
     }
 }
 
-fn config_with(context: Option<Uuid>, reasoning: Option<Uuid>) -> Config {
-    Config {
-        template_preset: context.map(|id| id.to_string()),
-        reasoning_preset: reasoning.map(|id| id.to_string()),
-        ..Config::default()
-    }
-}
-
 #[test]
 fn the_context_default_cannot_be_deleted_and_deleting_the_chosen_one_restores_it_in_the_config() {
     let mut data = DataDir::new();
     let mine = preset_store::create(&data.db, &story("Mine", "")).unwrap();
-    adamantine_config::save_at(&data.config_path(), &config_with(Some(mine), None)).unwrap();
     let path = data.config_path();
+    let mut config = adamantine_config::edit_at(&path).unwrap();
+    config.template_preset = Some(mine.to_string());
+    config.save().unwrap();
 
     assert_eq!(
         kept_error(preset_store::delete::<ContextPreset>(
@@ -544,11 +536,9 @@ fn off_is_locked_and_the_reasoning_default_while_deepseek_can_be_edited_and_dele
         &thinking("DeepSeek", "<think>", "</think>"),
     )
     .unwrap();
-    adamantine_config::save_at(
-        &data.config_path(),
-        &config_with(None, Some(DEEPSEEK_REASONING_PRESET_ID)),
-    )
-    .unwrap();
+    let mut config = adamantine_config::edit_at(&path).unwrap();
+    config.reasoning_preset = Some(DEEPSEEK_REASONING_PRESET_ID.to_string());
+    config.save().unwrap();
     preset_store::delete::<ReasoningPreset>(&mut data.db, &path, DEEPSEEK_REASONING_PRESET_ID)
         .unwrap();
     assert_eq!(
