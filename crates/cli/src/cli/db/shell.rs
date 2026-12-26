@@ -147,13 +147,13 @@ fn handle_dot_command(state: &mut ShellState, line: &str) -> Result<DotCommandOu
             let rows = match arg {
                 Some(name) if !name.is_empty() => {
                     let sql = format!(
-                        "SELECT sql FROM sqlite_master WHERE type IN ('table','index') AND name = '{}'",
+                        "SELECT sql FROM sqlite_master WHERE type IN ('table','index') AND sql IS NOT NULL AND name = '{}'",
                         name.replace('\'', "''")
                     );
                     state.db.execute_query(&sql)?
                 }
                 _ => state.db.execute_query(
-                    "SELECT sql FROM sqlite_master WHERE type IN ('table','index')",
+                    "SELECT sql FROM sqlite_master WHERE type IN ('table','index') AND sql IS NOT NULL",
                 )?,
             };
             print_rows(state, &rows)?;

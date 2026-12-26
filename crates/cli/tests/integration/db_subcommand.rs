@@ -1011,6 +1011,23 @@ COMMIT;
 }
 
 #[test]
+fn the_schema_lists_only_what_has_a_definition() {
+    let dir = common::temp_dir();
+    common::seed_persona_db(&dir.path().join("data.db"));
+
+    let output = run_shell(
+        dir.path(),
+        None,
+        &["--private"],
+        ".mode csv\n.headers off\n.schema\n.schema sqlite_autoindex_personas_1\n",
+    );
+
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("CREATE TABLE personas"), "{stdout}");
+    assert!(!stdout.lines().any(|line| line == "NULL"), "{stdout}");
+}
+
+#[test]
 fn shell_rejects_query_only_pragma_in_read_only_mode() {
     let dir = common::temp_dir();
     let data_dir = dir.path();
