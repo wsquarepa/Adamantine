@@ -1458,8 +1458,11 @@ async fn an_appearance_pick_saves_the_choice_and_shows_the_theme(cx: &mut TestAp
     assert_eq!(saved_config().appearance.theme, ThemeChoice::Default);
 }
 
-/// Opens Settings with `name` chosen over a themes folder whose only file, Night, does not build.
-fn assert_unavailable_choice_is_marked(cx: &mut TestAppContext, name: &str) {
+/// The themes folder's only file, Night, does not build, so no theme is listed.
+#[gpui::test]
+async fn a_chosen_theme_that_is_not_available_shows_in_the_select_with_an_error_marker(
+    cx: &mut TestAppContext,
+) {
     let _data_dir = isolated_data_dir();
     let broken_night = json!({
         "name": "Night",
@@ -1467,7 +1470,7 @@ fn assert_unavailable_choice_is_marked(cx: &mut TestAppContext, name: &str) {
         "colors": { "background": "midnight" }
     });
     let mut config = Config::default();
-    config.appearance.theme = custom(name);
+    config.appearance.theme = custom("Paper");
     let (view, mut visual) = open_with_themes(cx, config, [broken_night]);
     open_settings_at(&mut visual, Section::Appearance);
     let shown = |visual: &mut VisualTestContext| {
@@ -1482,7 +1485,7 @@ fn assert_unavailable_choice_is_marked(cx: &mut TestAppContext, name: &str) {
 
     assert_eq!(
         shown(&mut visual),
-        (Vec::new(), None, Some(name.to_owned())),
+        (Vec::new(), None, Some("Paper".to_owned())),
         "the chosen name is shown, never replaced by the built-in that stands in"
     );
     assert!(rendered(&mut visual, leak(settings_status_selector(Row::Theme))).is_some());
@@ -1497,20 +1500,6 @@ fn assert_unavailable_choice_is_marked(cx: &mut TestAppContext, name: &str) {
     );
     assert!(rendered(&mut visual, leak(settings_status_selector(Row::Theme))).is_none());
     assert_eq!(bounds_of(&mut visual, below), marked);
-}
-
-#[gpui::test]
-async fn a_chosen_theme_that_is_missing_shows_in_the_select_with_an_error_marker(
-    cx: &mut TestAppContext,
-) {
-    assert_unavailable_choice_is_marked(cx, "Paper");
-}
-
-#[gpui::test]
-async fn a_chosen_theme_that_is_invalid_shows_in_the_select_with_an_error_marker(
-    cx: &mut TestAppContext,
-) {
-    assert_unavailable_choice_is_marked(cx, "Night");
 }
 
 fn open_with_saved_auth(

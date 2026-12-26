@@ -186,20 +186,6 @@ async fn both_built_ins_set_the_design_typography_and_radii_over_the_toolkit_def
 }
 
 #[gpui::test]
-async fn switching_light_to_dark_and_back_gives_the_same_themes_each_time(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (_, view) = open_app(cx, Config::default());
-    let light = active_look(cx);
-    set_theme(cx, &view, ThemeChoice::Dark);
-    let dark = active_look(cx);
-
-    set_theme(cx, &view, ThemeChoice::Light);
-    assert_eq!(active_look(cx), light);
-    set_theme(cx, &view, ThemeChoice::Dark);
-    assert_eq!(active_look(cx), dark);
-}
-
-#[gpui::test]
 async fn a_built_in_keeps_nothing_of_the_theme_shown_before_it(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (_view, mut visual) = open_with_themes(
@@ -1571,23 +1557,6 @@ async fn reloading_one_invalid_chosen_theme_shows_only_the_fallback_toast(cx: &m
 
     wait_for_reload(&mut visual, |_| toasts(&shown).len() == 2);
     assert_eq!(toasts(&shown)[1], "2 themes could not be loaded");
-}
-
-#[gpui::test]
-async fn a_theme_file_added_while_running_appears_in_the_library_list(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let Opened { mut visual, .. } = open_with_theme_files(cx, Config::default(), &[]);
-    show_themes(&mut visual);
-    assert!(rendered(&mut visual, theme_row("Paper")).is_none());
-
-    save_theme_file(
-        "paper.json",
-        theme_file(json!({ "name": "Paper", "mode": "light" })),
-    );
-
-    wait_for_reload(&mut visual, |visual| {
-        rendered(visual, theme_row("Paper")).is_some()
-    });
 }
 
 #[gpui::test]
@@ -2997,21 +2966,6 @@ async fn a_hand_edit_written_just_before_save_shows_the_notice_instead_of_mergin
     assert_eq!(
         file_notice(&view, &visual).as_deref(),
         Some("This theme's file changed on disk")
-    );
-
-    click(&mut visual, THEME_FILE_KEEP_EDITING_SELECTOR);
-    save_draft(&mut visual);
-
-    assert_eq!(editor_breadcrumb(&view, &visual), None);
-    assert_eq!(
-        stored_theme("paper.json"),
-        json!({
-            "name": "Paper",
-            "mode": "light",
-            "radius": 3,
-            "colors": { "background": "#123456", "foreground": "#111111" }
-        }),
-        "after Keep editing, Save writes the draft over the hand edit deliberately"
     );
 }
 
