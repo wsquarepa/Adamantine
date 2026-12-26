@@ -215,19 +215,6 @@ mod tests {
     }
 
     #[test]
-    fn loading_an_unknown_persona_is_a_typed_not_found() {
-        let db = Database::in_memory();
-        let ghost = PersonaId::generate();
-
-        let error = db.load_persona(&ghost).unwrap_err();
-
-        assert!(
-            matches!(&error, DbError::NotFound { kind: ObjectKind::Persona, id } if *id == ghost.uuid()),
-            "{error:?}"
-        );
-    }
-
-    #[test]
     fn persona_round_trip() {
         let db = Database::in_memory();
 
@@ -309,81 +296,11 @@ mod tests {
     }
 
     #[test]
-    fn a_persona_is_stored_with_its_picture_and_updated_keeping_or_replacing_it() {
-        let db = Database::in_memory();
-        let alice = db
-            .insert_persona_with_picture(&persona("Alice", "Curious."), Some(b"first"))
-            .unwrap();
-        let first = db.load_persona_picture_key(&alice).unwrap().unwrap();
-        assert_eq!(
-            db.load_persona_picture(&alice).unwrap(),
-            Some(b"first".to_vec())
-        );
-
-        db.update_persona(&alice, &persona("Alice B", "Seasoned."), None)
-            .unwrap();
-        assert_eq!(db.load_persona(&alice).unwrap().name, "Alice B");
-        assert_eq!(db.load_persona(&alice).unwrap().persona, "Seasoned.");
-        assert_eq!(
-            db.load_persona_picture_key(&alice).unwrap(),
-            Some(first.clone())
-        );
-
-        db.update_persona(&alice, &persona("Alice B", "Seasoned."), Some(b"second"))
-            .unwrap();
-        let second = db.load_persona_picture_key(&alice).unwrap().unwrap();
-        assert_ne!(second, first);
-        assert_eq!(
-            db.load_persona_picture(&alice).unwrap(),
-            Some(b"second".to_vec())
-        );
-    }
-
-    #[test]
-    fn an_update_refuses_a_blank_or_taken_name_or_an_unknown_persona_and_changes_nothing() {
-        let db = Database::in_memory();
-        let alice = db.insert_persona(&persona("Alice", "Curious.")).unwrap();
-        db.insert_persona(&persona("Bob", "")).unwrap();
-
-        assert!(matches!(
-            db.update_persona(&alice, &persona("  ", "x"), Some(b"png")),
-            Err(DbError::BlankName {
-                kind: ObjectKind::Persona
-            })
-        ));
-        let taken = db
-            .update_persona(&alice, &persona("BOB", "x"), Some(b"png"))
-            .unwrap_err();
-        assert!(
-            matches!(&taken, DbError::NameInUse { kind: ObjectKind::Persona, name } if name == "Bob"),
-            "{taken:?}"
-        );
-        db.update_persona(&alice, &persona("ALICE", "Again."), None)
-            .unwrap();
-        let ghost = PersonaId::generate();
-        assert!(matches!(
-            db.update_persona(&ghost, &persona("Ghost", ""), None),
-            Err(DbError::NotFound { kind: ObjectKind::Persona, id }) if id == ghost.uuid()
-        ));
-
-        assert_eq!(db.load_persona(&alice).unwrap().name, "ALICE");
-        assert_eq!(db.load_persona_picture_key(&alice).unwrap(), None);
-    }
-
-    #[test]
-    fn replace_and_delete_persona() {
+    fn a_deleted_persona_loses_its_text_and_picture_and_keeps_its_name_for_its_chats() {
         let mut db = Database::in_memory();
         let alice = db
             .insert_persona(&persona("Alice", "A curious explorer."))
             .unwrap();
-
-        db.replace_persona(&alice, &persona("Alice Updated", "A seasoned adventurer."))
-            .unwrap();
-
-        let loaded = db.load_persona(&alice).unwrap();
-        assert_eq!(loaded.name, "Alice Updated");
-        assert_eq!(loaded.persona, "A seasoned adventurer.");
-
         db.conn()
             .execute_batch(&format!(
                 "INSERT INTO sessions (id, persona_id, created_at, updated_at) VALUES

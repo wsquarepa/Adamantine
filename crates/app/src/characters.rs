@@ -1233,6 +1233,11 @@ pub(crate) mod tests {
         assert_eq!(saved.id, ada);
         assert!(saved.picture.is_none());
         assert_eq!(name_of::<Id>(ada.load(&db).expect("read")), "ADA");
+        assert_eq!(
+            (probe.picture_key)(&db, &ada),
+            Some(StoredPicture::new(original.clone()).key),
+            "a save without a picture keeps the stored key"
+        );
         assert_eq!(ada.load_picture(&db).expect("read"), Some(original));
 
         let replacement = encode_picture(&png_of(3, 2)).expect("a PNG is a picture");
