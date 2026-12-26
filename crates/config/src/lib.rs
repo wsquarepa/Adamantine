@@ -210,7 +210,7 @@ fn write_lock() -> MutexGuard<'static, ()> {
 
 /// A config read for a change, holding this process's config write lock until it is saved or
 /// dropped. Dropping it unsaved writes nothing. Every other config write in the process,
-/// [`save`], [`save_at`], [`rewrite_config`] and another edit, waits for it, so a write made
+/// [`save`], [`save_at`], [`replace_string_at`] and another edit, waits for it, so a write made
 /// in between cannot be lost; never call one of them on the thread that holds an edit, or it
 /// waits forever.
 pub struct ConfigEdit {
@@ -377,17 +377,22 @@ fn merge_config(
     }
 }
 
-/// Edits an existing config document and atomically replaces it if `edit` returns true.
-/// Missing files are left absent. Read, parse and write failures include the config path.
-/// Holds the config write lock from the read to the write, as [`ConfigEdit`] does.
-pub fn rewrite_config(
+/// Replaces the string under `key` of the config at `path` with what `replacement` returns for it,
+/// keeping the comments around the value, and returns whether it did. A missing file, a missing
+/// key, a value that is not a string, and a `None` from `replacement` all leave the file as it is.
+/// Unlike [`edit_at`], it needs no other setting in the file to be valid.
+///
+/// Read, parse and write failures include the config path. Holds the config write lock from the
+/// read to the write, as [`ConfigEdit`] does.
+pub fn replace_string_at(
     path: &Path,
-    edit: impl FnOnce(&mut DocumentMut) -> bool,
-) -> Result<(), ConfigError> {
+    key: &str,
+    replacement: impl FnOnce(&str) -> Option<String>,
+) -> Result<bool, ConfigError> {
     let _lock = write_lock();
     let contents = match std::fs::read_to_string(path) {
         Ok(contents) => contents,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
         Err(source) => {
             return Err(ConfigError::Read {
                 path: path.to_path_buf(),
@@ -396,35 +401,22 @@ pub fn rewrite_config(
         }
     };
     let mut document = parse_document(path, &contents)?;
-    if edit(&mut document) {
-        adamantine_core::crypto::write_atomic(path, document.to_string().as_bytes()).map_err(
-            |source| ConfigError::Write {
-                path: path.to_path_buf(),
-                source,
-            },
-        )?;
-    }
-    Ok(())
-}
-
-/// Replaces the string under `key` with what `replacement` returns for it, keeping the comments
-/// around the value. Returns whether it changed. A missing key, a value that is not a string, and
-/// a `None` from `replacement` all leave the document as it is.
-pub fn replace_string(
-    document: &mut DocumentMut,
-    key: &str,
-    replacement: impl FnOnce(&str) -> Option<String>,
-) -> bool {
     let Some(value) = document.get_mut(key).and_then(Item::as_value_mut) else {
-        return false;
+        return Ok(false);
     };
     let Some(new) = value.as_str().and_then(replacement) else {
-        return false;
+        return Ok(false);
     };
     let decor = value.decor().clone();
     *value = Value::from(new);
     *value.decor_mut() = decor;
-    true
+    adamantine_core::crypto::write_atomic(path, document.to_string().as_bytes()).map_err(
+        |source| ConfigError::Write {
+            path: path.to_path_buf(),
+            source,
+        },
+    )?;
+    Ok(true)
 }
 
 #[cfg(test)]
