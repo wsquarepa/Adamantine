@@ -29,6 +29,7 @@ use adamantine_gui::app_view::{
     MACROS_MIGRATED_SELECTOR, Screen, observe_path_reveals,
 };
 use adamantine_gui::launch::{self, Args, Failure, Startup, Target};
+use adamantine_gui::library::NEW_SELECTOR;
 use adamantine_gui::panes::CHAT_SELECTOR;
 use adamantine_gui::screens::{
     ERROR_SELECTOR, ERROR_TITLE_SELECTOR, FIRST_RUN_ERROR_SELECTOR, FIRST_RUN_FORM_SELECTOR,
@@ -1421,6 +1422,10 @@ async fn a_macro_table_added_after_the_import_is_named_in_a_sticky_toast_that_op
             .is_some_and(|library| library.read(cx).filter_label() == "Filter macros")
     }));
     assert_toast_stays(&mut visual);
+
+    click(&mut visual, NEW_SELECTOR);
+    click(&mut visual, MACROS_MIGRATED_SELECTOR);
+    assert_toast_text(&feedback, "Could not open Macros");
 }
 
 #[gpui::test]

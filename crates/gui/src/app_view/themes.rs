@@ -24,7 +24,7 @@ use crate::library::editing::Arrival;
 use crate::library::editor::{EditorId, Refusal};
 use crate::library::theme_editor::{StoredThemeDraft, ThemeDraft, ThemeEditor};
 use crate::library::theme_list::{ThemeEditorStart, ThemeRequest};
-use crate::library::{Kind, Library, ThemeDraftRequest};
+use crate::library::{Library, ThemeDraftRequest};
 use crate::settings_modal::Section;
 use crate::theme::{self, FallbackCause, ThemeSource};
 
@@ -85,22 +85,6 @@ enum ThemeChangeError {
 }
 
 impl AppView {
-    pub(super) fn open_themes(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        self.open_library(
-            |library, window, cx| {
-                if !library.browse(Kind::Theme, window, cx) {
-                    feedback::failure(
-                        "Could not open Themes",
-                        "The Library has an editor or an import open. Close it to open Themes.",
-                        window,
-                        cx,
-                    );
-                }
-            },
-            cx,
-        );
-    }
-
     /// Reads the themes folder again off the foreground and shows it each time `changes`
     /// reports a change, so a theme file added, edited or removed outside the app shows without
     /// a restart. A read that a newer one replaced loses nothing, since the newer began after the

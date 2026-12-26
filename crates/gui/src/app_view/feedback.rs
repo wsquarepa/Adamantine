@@ -222,14 +222,18 @@ impl ToastAction {
         }
     }
 
-    /// [`Self::opens`] for the Library's list of `kind`.
+    /// [`Self::opens`] for the Library's list of `kind`. `refused` is what is said when that cannot
+    /// open.
     fn opens_list(
         view: WeakEntity<AppView>,
         selector: &'static str,
         label: &'static str,
         kind: Kind,
-        act: impl Fn(&mut AppView, &mut Window, &mut Context<AppView>) + 'static,
+        refused: &'static str,
     ) -> Self {
+        let act = move |view: &mut AppView, _: &mut Window, cx: &mut Context<AppView>| {
+            view.open_list(kind, refused, cx);
+        };
         Self::opens(view, selector, label, act, move |view, cx| {
             view.library().is_some_and(|library| {
                 let library = library.read(cx);
@@ -244,7 +248,7 @@ impl ToastAction {
             selector,
             "Open Themes",
             Kind::Theme,
-            AppView::open_themes,
+            "Could not open Themes",
         )
     }
 
@@ -677,7 +681,7 @@ pub(super) fn macros_migrated(report: &MacroMigrationReport, view: WeakEntity<Ap
                 MACROS_MIGRATED_SELECTOR,
                 "Open Macros",
                 Kind::Macro,
-                AppView::open_macros,
+                "Could not open Macros",
             )
             .keeps_toast(),
         )
@@ -694,7 +698,7 @@ pub(super) fn regex_rules_skipped(count: usize, view: WeakEntity<AppView>) -> To
         REGEX_RULES_SKIPPED_SELECTOR,
         "Open Regex rules",
         Kind::RegexRule,
-        AppView::open_regex_rules,
+        "Could not open Regex rules",
     ))
 }
 

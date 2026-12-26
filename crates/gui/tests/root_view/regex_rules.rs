@@ -1466,6 +1466,25 @@ async fn startup_skips_enabled_invalid_rules_with_a_toast_that_opens_the_rules(
 }
 
 #[gpui::test]
+async fn the_rules_a_toast_leads_to_do_not_open_behind_an_editor(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let feedback = capture_feedback(cx);
+    let broken = rule("broken", "(unclosed", "", &[Scope::Display], true);
+    let (view, mut visual) = open_chat_with_rules(cx, &[broken]);
+    advance_feedback_clock(&visual, Duration::from_secs(1));
+    press_library_button(&mut visual);
+    click(&mut visual, leak(rail_selector(Kind::Macro)));
+    click(&mut visual, NEW_SELECTOR);
+
+    click(&mut visual, REGEX_RULES_SKIPPED_SELECTOR);
+
+    assert_toast_text(&feedback, "Could not open Regex rules");
+    click(&mut visual, EDITOR_CANCEL_SELECTOR);
+    let kind = library(&view, &visual).read_with(&visual, |library, _| library.kind());
+    assert_eq!(kind, Kind::Macro);
+}
+
+#[gpui::test]
 async fn startup_says_nothing_when_every_enabled_rule_compiles(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let feedback = capture_feedback(cx);

@@ -4,11 +4,10 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use adamantine_app::macros;
-use gpui::{Context, Window};
+use gpui::Context;
 
 use super::work::Read;
 use super::{AppView, Screen};
-use crate::library::Kind;
 use crate::library::editing::Arrival;
 
 /// What a Macro submission's lookup waits on before it reads: it goes on once the paired
@@ -22,15 +21,6 @@ pub struct MacroLookupHold {
 }
 
 impl AppView {
-    pub(super) fn open_macros(&mut self, _: &mut Window, cx: &mut Context<Self>) {
-        self.open_library(
-            |library, window, cx| {
-                library.browse(Kind::Macro, window, cx);
-            },
-            cx,
-        );
-    }
-
     /// Expands a named invocation and gives its outcome back to the composer that submitted it.
     pub(super) fn run_macro(&mut self, invocation: &str, cx: &mut Context<Self>) {
         let invocation = invocation.to_owned();

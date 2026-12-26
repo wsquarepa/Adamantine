@@ -289,10 +289,19 @@ impl AppView {
         );
     }
 
-    /// Opens the Library on its Regex rules.
-    pub(super) fn open_regex_rules(&mut self, _: &mut Window, cx: &mut Context<Self>) {
+    /// Opens the Library at its list of `kind`, or says `refused` and why while an editor or an
+    /// import is open in it.
+    pub(super) fn open_list(&mut self, kind: Kind, refused: &'static str, cx: &mut Context<Self>) {
         self.open_library(
-            |library, window, cx| library.switch_kind(Kind::RegexRule, window, cx),
+            move |library, window, cx| {
+                if !library.browse(kind, window, cx) {
+                    let section = kind.label();
+                    let why = format!(
+                        "The Library has an editor or an import open. Close it to open {section}."
+                    );
+                    feedback::failure(refused, why, window, cx);
+                }
+            },
             cx,
         );
     }

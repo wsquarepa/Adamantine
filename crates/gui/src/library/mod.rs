@@ -173,7 +173,7 @@ pub(crate) enum CardKind {
 }
 
 impl Kind {
-    fn label(self) -> &'static str {
+    pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Character => "Characters",
             Self::Persona => "Personas",
