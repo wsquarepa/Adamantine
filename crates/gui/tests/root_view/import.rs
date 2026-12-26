@@ -1546,6 +1546,22 @@ async fn an_import_is_chosen_and_committed_by_keyboard_alone(cx: &mut TestAppCon
     );
 }
 
+#[gpui::test]
+async fn the_filter_keys_leave_the_focus_in_an_open_import(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (startup, _) = library_startup();
+    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (_files, paths) = files_to_import(&[("grace.json", DROPPED_CARD)]);
+    let place = in_the_library(&mut visual);
+    drop_files(&mut visual, place, &paths);
+    import_rows(&view, &mut visual);
+    press_until_focused(&mut visual, "tab", "Import 1");
+
+    press(&mut visual, filter_shortcut());
+
+    assert_eq!(focused_name(&mut visual).as_deref(), Some("Import 1"));
+}
+
 /// The library start-up with a third chat of Ada's, so Replace has "Used by 3 sessions" to name.
 fn library_startup_with_ada_in_three_chats() -> Startup {
     let (startup, _) = library_startup();
