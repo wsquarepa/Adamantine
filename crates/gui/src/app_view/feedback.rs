@@ -215,9 +215,8 @@ impl ToastAction {
         }
     }
 
-    /// Runs `act` on `view` once the unsaved-changes guard has asked about a change in Edit
-    /// group…. `act` opens a modal, so while none can open the button says what to wait for
-    /// instead. The modal may open later, once a read is over or a question about a draft is
+    /// Runs `act`, which opens a modal, on `view`; while none can open the button says what to wait
+    /// for instead. The modal may open later, once a read is over or a question about a draft is
     /// answered, or not at all: `shown` says whether it shows what the button leads to.
     fn opens(
         view: WeakEntity<AppView>,

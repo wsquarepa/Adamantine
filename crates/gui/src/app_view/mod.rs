@@ -1,4 +1,4 @@
-//! The root view: the screens that open the data directory, then the three-pane layout, its
+//! The root view: the screens that open the data directory, then the two panes, their
 //! persisted state, and the connection to the application crate's backend probes.
 
 mod age_redraw;

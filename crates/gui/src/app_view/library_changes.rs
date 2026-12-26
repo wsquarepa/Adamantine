@@ -610,7 +610,6 @@ impl AppView {
             self.library_list_changed(listing, window, cx);
         }
         if let Some(presets) = presets {
-            // A reading still under way may predate the change.
             self.work.forget_read(&Read::Presets);
             self.presets_read(presets.map_err(Into::into), window, cx);
         }

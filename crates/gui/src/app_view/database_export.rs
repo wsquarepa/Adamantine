@@ -1,13 +1,4 @@
 //! Export database of Settings › Data & security (ADR-0020).
-//!
-//! The platform's save dialog chooses the destination, opening in the folder every export
-//! shares. A destination that is the live database or one of its files is refused before
-//! anything is asked. For an encrypted data directory a danger confirmation then names the
-//! destination and says the copy is not encrypted; a plaintext directory's copy is no more exposed than its data,
-//! so it is not asked about. The copy runs as the database export data operation through
-//! [`AppView::run_row_operation`], with "Exporting…" and Cancel in its row. Success is a toast
-//! naming the file; a cancel or failure shows in the row while Settings is open, and as a toast
-//! once it has closed.
 
 use std::path::{Path, PathBuf};
 
@@ -59,8 +50,8 @@ impl AppView {
 
     /// Refuses a `destination` that is the live database, checked off the foreground, then asks
     /// an encrypted directory's user to confirm a plaintext copy there, with the focus on
-    /// Cancel. A plaintext directory's copy starts at once, and the run refuses the live
-    /// database itself.
+    /// Cancel. A plaintext directory's copy is no more exposed than its data, so it starts at once,
+    /// and the run refuses the live database itself.
     fn confirm_database_export(
         &mut self,
         destination: PathBuf,

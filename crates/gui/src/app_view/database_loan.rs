@@ -1,18 +1,10 @@
 //! Handing the open database and key set to a worker: a restore or a database replace, which are
 //! lent it to replace the file, and a passkey change, which re-keys it in place.
 //!
-//! While the database is lent the window takes no input: a dialog that cannot be dismissed covers
-//! it and names the work, or the passkey form does. Before the work runs, the worker waits until
-//! every [`AppView::read`] and the work of the chat have closed their connections. The one thing it
-//! does not wait for is the file summary the attachment viewer reads or asks for, which has a
-//! connection of its own.
-//!
-//! A passkey change re-keys the database through the session's own connection, which stays open.
-//! For a restore or a replace the worker closes that one too before the file is replaced, and then
-//! reopens the database through the same path the unlock takes, running any migrations (ADR-0002).
-//! The foreground puts the database and keys back on the session, reloads what shows stored data,
-//! and ends the data operation in one update, so nothing that needs the keys (a waiting close
-//! backup, an hourly tick) can start in between.
+//! A passkey change goes through the session's own connection, which stays open, and its form
+//! covers the window in place of the dialog that names the work. After a loan the database is
+//! reopened as the unlock opens it (ADR-0002). The file summary the attachment viewer reads or
+//! asks for has a connection of its own and is not waited for.
 
 use std::path::Path;
 

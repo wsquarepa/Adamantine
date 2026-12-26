@@ -1,5 +1,4 @@
-//! The three-pane layout: the resizable sidebar, its collapsed column, and moving the focus
-//! between panes.
+//! The two panes: the resizable sidebar, the chat, and moving the focus between them.
 
 use std::ops::Range;
 

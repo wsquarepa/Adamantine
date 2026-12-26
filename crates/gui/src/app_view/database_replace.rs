@@ -1,12 +1,5 @@
-//! Replace database of Settings › Data & security (ADR-0003, ADR-0024).
-//!
-//! The platform's open dialog chooses a plaintext copy, as Export database or `admc db dump` writes
-//! it. Its schema version and that of the backup index are checked off the foreground: when either
-//! is of another version, Settings says so and nothing else happens. A danger confirmation then
-//! names the file. Once it is confirmed, the replace runs as the database replace data operation
-//! with the database lent to its worker (see [`AppView::lend_database`]), which takes the mandatory
-//! backup and replaces the database only when the backup succeeded. Until then, closing the file
-//! dialog or answering Cancel leaves everything as it was.
+//! Replace database of Settings › Data & security (ADR-0003, ADR-0024) with a plaintext copy, as
+//! Export database or `admc db dump` writes it.
 
 use std::path::{Path, PathBuf};
 

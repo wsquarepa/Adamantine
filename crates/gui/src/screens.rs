@@ -1,4 +1,4 @@
-//! The screens shown before the three-pane layout: first-run set-up, unlock, and start-up errors.
+//! The screens shown before the two panes: first-run set-up, unlock, and start-up errors.
 //!
 //! A screen owns its inputs and what it displays, and reports what the user asked for as a
 //! [`ScreenEvent`]. [`AppView`](crate::app_view::AppView) owns the data directory and does the
