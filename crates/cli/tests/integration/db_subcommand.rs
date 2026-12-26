@@ -222,8 +222,8 @@ fn import_refuses_an_older_copy_as_an_older_database() {
         let files = || [dir.path(), older.path()].map(common::files_below);
         let before = files();
 
-        let older = copy.to_str().unwrap();
-        let output = plaintext_output(dir.path(), &["db", "import", "--yes", older]);
+        let copy_path = copy.to_str().unwrap();
+        let output = plaintext_output(dir.path(), &["db", "import", "--yes", copy_path]);
 
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(stderr, made_before_4_0_0(&copy));

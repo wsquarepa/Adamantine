@@ -54,7 +54,7 @@ Add a dependency only when it replaces non-trivial code; check its license, main
 
 ## Tests
 
-- Test at the boundary being protected: unit tests beside private logic, `tests/` for public API, subprocess tests through `common::client_bin()` for the CLI contract (exit codes, stdout/stderr split, environment), golden tests for parsers, migrations, importers and exporters.
+- Test at the boundary being protected: unit tests beside private logic, `tests/` for public API, subprocess tests through `common::plaintext_run()`, or `common::client_bin()` where the start-up itself is under test, for the CLI contract (exit codes, stdout/stderr split, environment), golden tests for parsers, migrations, importers and exporters.
 - Use temporary directories: `adamantine_config::data_dir()` falls back to the user's real one, also in test builds.
 - `wiremock` for HTTP, never the network. Name a test after the behavior it proves.
 

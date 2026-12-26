@@ -765,7 +765,7 @@ fn search_full_prints_the_whole_message_where_the_default_prints_a_snippet() {
             .output()
             .expect("client search did not run");
 
-        assert!(output.status.success(), "{extra:?}");
+        common::assert_success(&output);
         let stdout = String::from_utf8(output.stdout).unwrap();
         assert!(stdout.contains("**redact**"), "{extra:?}: {stdout}");
         assert_eq!(stdout.contains("lastword"), whole, "{extra:?}: {stdout}");
@@ -1135,6 +1135,7 @@ const LOCKED_PRESET_NOTICE: &str =
 
 /// Sets `dir` up encrypted under the passkey `test-passkey` and returns its keys.
 #[cfg(unix)]
+#[track_caller]
 fn encrypted_directory(dir: &std::path::Path) -> KeySet {
     let passkey = zeroize::Zeroizing::new("test-passkey".to_owned());
     adamantine_app::data_dir::set_up_passkey(dir, passkey)

@@ -262,7 +262,7 @@ fn a_wrong_archived_passkey_is_named_and_the_one_it_names_restores() {
     let index = dir.path().join("backups/index.json");
     std::fs::remove_file(&index).unwrap();
     let recover = |arguments: &[&str]| recover(dir.path(), &["--passkey", "old"], arguments);
-    assert!(recover(&["rebuild-index"]).status.success());
+    assert_success(&recover(&["rebuild-index"]));
     let point = first_point(dir.path());
     let restore =
         |archived: &str| recover(&["restore", &point, "--yes", "--archived-passkey", archived]);

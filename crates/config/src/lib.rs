@@ -1,7 +1,8 @@
 //! Process-boundary config state: data-directory resolution and config file load/save.
 //! Separated from `adamantine-core` so that the
 //! `test-support` feature (thread-local vs. `OnceLock` toggle) can be activated
-//! by consumers' dev-dependencies without affecting the pure domain crate.
+//! by consumers' dev-dependencies without affecting the pure domain crate. That feature also
+//! gives the `test_support` helpers that several crates' tests share.
 
 #![deny(clippy::print_stdout, clippy::print_stderr)]
 

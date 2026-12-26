@@ -106,6 +106,7 @@ fn refused(output: Output) -> String {
     text(&output.stderr)
 }
 
+#[track_caller]
 fn listed_names(dir: &Path, kind: &Kind) -> Vec<String> {
     succeeds(preset(dir, "list", kind, &[]))
         .lines()
@@ -113,6 +114,7 @@ fn listed_names(dir: &Path, kind: &Kind) -> Vec<String> {
         .collect()
 }
 
+#[track_caller]
 fn shown(dir: &Path, kind: &Kind, name: &str) -> serde_json::Value {
     serde_json::from_str(&succeeds(preset(dir, "show", kind, &[name]))).unwrap()
 }

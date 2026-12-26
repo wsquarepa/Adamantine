@@ -117,7 +117,9 @@ impl Fixture {
             let server = server(1).await;
             let outcome = self.send(&server, message, stdin).await;
             assert_eq!(outcome.code, Some(0), "{caller}: {}", outcome.stderr);
-            completion_prompts(&server).await.remove(0)
+            let mut prompts = completion_prompts(&server).await;
+            assert!(!prompts.is_empty(), "{caller}: no prompt was sent");
+            prompts.remove(0)
         }
     }
 }
