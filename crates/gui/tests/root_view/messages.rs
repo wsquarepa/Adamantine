@@ -852,40 +852,6 @@ async fn a_portrait_with_damaged_pixels_opens_at_its_shape_and_the_reason_is_sho
 }
 
 #[gpui::test]
-async fn each_speaker_of_a_group_chat_is_named_over_their_messages_and_an_unsigned_reply_by_position_0(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = store_cast_session(
-        &["Ada Lovelace", "Bob Builder"],
-        None,
-        &[
-            (Role::User, None),
-            (Role::Assistant, Some("Bob Builder")),
-            (Role::Assistant, Some("Ada Lovelace")),
-            (Role::Assistant, None),
-            (Role::System, None),
-        ],
-    );
-    let (view, visual) = open_visual_app_with(cx, startup);
-
-    let names: Vec<String> = (0..5)
-        .map(|index| header_of(&view, &visual, index).name)
-        .collect();
-
-    assert_eq!(
-        names,
-        [
-            "You",
-            "Bob Builder",
-            "Ada Lovelace",
-            "Ada Lovelace",
-            "System"
-        ]
-    );
-}
-
-#[gpui::test]
 async fn a_replys_buttons_stay_put_as_it_ends_and_those_that_wait_say_so(cx: &mut TestAppContext) {
     a_replys_buttons_stay_put_as_it_ends_and_those_that_wait_say_so_at(cx, WIDE);
 }

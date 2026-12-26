@@ -633,56 +633,6 @@ async fn the_raw_view_follows_the_message_to_its_new_row_when_the_branch_changes
     );
 }
 
-#[gpui::test]
-async fn a_stored_reasoning_is_collapsed_above_the_reply_and_expands(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_chat_showing(
-        cx,
-        &server,
-        reasoning_config(),
-        &[(Role::User, "Why?"), (Role::Assistant, THINKING_REPLY)],
-    );
-    visual.run_until_parked();
-
-    let message = chat_value(&view, &visual, |chat, _| chat.messages()[1].clone());
-    assert_eq!(message.reasoning.as_deref(), Some("plan the answer"));
-    assert_eq!(message.text, "The **answer**.");
-    assert_eq!(message.stored_text, THINKING_REPLY);
-    assert!(!reasoning_open(&view, &visual, 1), "collapsed by default");
-    let toggle = rendered(&mut visual, leak(reasoning_toggle_selector(1)))
-        .expect("the reasoning is offered");
-    let reply = rendered(&mut visual, leak(body_selector(1))).expect("the reply renders");
-    assert!(
-        toggle.origin.y < reply.origin.y,
-        "the reasoning sits above the reply"
-    );
-    assert_eq!(
-        rendered(&mut visual, leak(reasoning_body_selector(1))),
-        None,
-        "its text is hidden"
-    );
-    assert_eq!(
-        rendered(&mut visual, leak(reasoning_toggle_selector(0))),
-        None,
-        "a message without reasoning offers none"
-    );
-
-    click(&mut visual, leak(reasoning_toggle_selector(1)));
-
-    assert!(reasoning_open(&view, &visual, 1));
-    assert!(rendered(&mut visual, leak(reasoning_body_selector(1))).is_some());
-
-    click(&mut visual, leak(reasoning_toggle_selector(1)));
-
-    assert!(!reasoning_open(&view, &visual, 1));
-    assert_eq!(
-        rendered(&mut visual, leak(reasoning_body_selector(1))),
-        None
-    );
-}
-
 /// Whether the toggle over the reasoning of row `index` is drawn with the chevron that points up
 /// and with the one that points down.
 fn thought_chevrons(visual: &mut VisualTestContext, index: usize) -> (bool, bool) {
@@ -698,13 +648,22 @@ async fn the_thought_toggle_sits_under_the_name_and_opens_onto_ruled_thinking(
     let runtime = Runtime::new().expect("test runtime starts");
     let server = chat_server(&runtime);
     let _data_dir = isolated_data_dir();
-    let (_view, mut visual, _) = open_chat_showing(
+    let (view, mut visual, _) = open_chat_showing(
         cx,
         &server,
         reasoning_config(),
         &[(Role::User, "Why?"), (Role::Assistant, THINKING_REPLY)],
     );
     visual.run_until_parked();
+    let message = chat_value(&view, &visual, |chat, _| chat.messages()[1].clone());
+    assert_eq!(message.reasoning.as_deref(), Some("plan the answer"));
+    assert_eq!(message.text, "The **answer**.");
+    assert_eq!(message.stored_text, THINKING_REPLY);
+    assert_eq!(
+        rendered(&mut visual, leak(reasoning_toggle_selector(0))),
+        None,
+        "a message without reasoning offers none"
+    );
     let column = bounds_of(&mut visual, MESSAGE_COLUMN_SELECTOR);
     let [_, name, _] = header_bounds(&mut visual, 1);
     let toggle = bounds_of(&mut visual, leak(reasoning_toggle_selector(1)));
