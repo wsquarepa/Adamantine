@@ -45,6 +45,15 @@ check_tarball_contents() {
     [ -x "$PKG/install.sh" ] || fail "install.sh is not executable"
 }
 
+check_readme_links() {
+    grep -o ']([^)]*)' "$PKG/README.md" | sed 's/^](\([^)#]*\).*/\1/' | while IFS= read -r link; do
+        case "$link" in
+            https://*) ;;
+            *) assert_file "$PKG/$link" ;;
+        esac
+    done
+}
+
 check_installed_tree() {
     data=$1
     bin=$2
@@ -149,6 +158,7 @@ check_missing_home_is_an_error() {
 
 stage_tarball
 check_tarball_contents
+check_readme_links
 check_desktop_entry_valid
 check_default_home_install
 check_uninstall_keeps_files_it_did_not_install
