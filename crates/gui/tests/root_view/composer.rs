@@ -81,7 +81,6 @@ async fn send_is_disabled_while_the_draft_is_empty_or_only_whitespace(cx: &mut T
     assert!(action_focused(&view, &mut visual), "Send follows the chips");
     activate_focused(&mut visual);
     wait_for_idle_chat(&view, &mut visual);
-    wait_until(&mut visual, |_| stored_messages(&id).len() == 2);
     assert_eq!(stored_messages(&id)[0], (Role::User, "hi".to_owned()));
     tab_past_the_chips(&view, &mut visual);
     assert!(

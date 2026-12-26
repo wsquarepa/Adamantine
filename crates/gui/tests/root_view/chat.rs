@@ -355,7 +355,6 @@ async fn a_bearer_token_set_in_settings_is_sent_with_the_next_chat_request(
     click(&mut visual, CLOSE_SELECTOR);
     click(&mut visual, RETRY_SELECTOR);
     wait_for_idle_chat(&view, &mut visual);
-    wait_until(&mut visual, |_| stored_messages(&id).len() == 2);
 
     assert_eq!(
         stored_messages(&id),
@@ -693,7 +692,6 @@ async fn shift_enter_adds_a_line_and_enter_sends_every_line(cx: &mut TestAppCont
 
     press_enter(&mut visual);
     wait_for_idle_chat(&view, &mut visual);
-    wait_until(&mut visual, |_| stored_messages(&id).len() == 2);
 
     assert_eq!(
         stored_messages(&id)[0],

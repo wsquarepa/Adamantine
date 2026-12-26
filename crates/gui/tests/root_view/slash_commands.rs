@@ -196,7 +196,6 @@ async fn with_send_with_enter_off_enter_adds_a_line_and_shift_enter_sends(cx: &m
 
     press_shift_enter(&mut visual);
     wait_for_idle_chat(&view, &mut visual);
-    wait_until(&mut visual, |_| stored_messages(&id).len() == 2);
 
     assert_eq!(
         stored_messages(&id)[0],

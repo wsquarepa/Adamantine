@@ -867,7 +867,6 @@ async fn reasoning_streams_into_a_collapsed_section_above_the_reply(cx: &mut Tes
     });
     stream.release();
     wait_for_idle_chat(&view, &mut visual);
-    wait_until(&mut visual, |_| stored_messages(&id).len() == 2);
     assert!(
         reasoning_open(&view, &visual, 1),
         "it stays open once the reply is stored"
@@ -1361,7 +1360,6 @@ async fn a_streaming_reply_is_shown_the_way_it_will_be_once_stored(cx: &mut Test
     assert_eq!(raw_text(&view, &visual, 1), None, "nothing is stored yet");
     stream.release();
     wait_for_idle_chat(&view, &mut visual);
-    wait_until(&mut visual, |_| stored_messages(&id).len() == 2);
 
     let settled = chat_value(&view, &visual, |chat, _| chat.messages()[1].clone());
     assert!(rendered(&mut visual, badge).is_some());
