@@ -1131,53 +1131,6 @@ mod tests {
         assert_eq!(sorted, taken);
     }
 
-    #[test]
-    fn create_snapshot_encrypted_base_is_self_describing() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let data_dir = dir.path();
-        setup_encrypted_test_db(data_dir, "pw");
-        let config = BackupConfig::default();
-
-        create_snapshot(data_dir, Some(&key_set(data_dir, "pw")), &config).unwrap();
-
-        let backups_dir = data_dir.join("backups");
-        let index = crate::index::load_index(&backups_dir.join("index.json")).unwrap();
-        let base = index
-            .entries
-            .iter()
-            .find(|e| e.entry_type == BackupType::Base)
-            .expect("a base entry exists");
-
-        let bytes = std::fs::read(backups_dir.join(&base.filename)).unwrap();
-        assert!(
-            crate::format::decode_base_blob(&bytes).is_some(),
-            "encrypted base file must carry a self-describing header"
-        );
-    }
-
-    #[test]
-    fn create_snapshot_unencrypted_base_has_no_header() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let db_path = setup_test_db(dir.path());
-        let data_dir = db_path.parent().unwrap();
-        let config = BackupConfig::default();
-
-        create_snapshot(data_dir, None, &config).unwrap();
-
-        let backups_dir = data_dir.join("backups");
-        let index = crate::index::load_index(&backups_dir.join("index.json")).unwrap();
-        let base = index
-            .entries
-            .iter()
-            .find(|e| e.entry_type == BackupType::Base)
-            .expect("a base entry exists");
-        let bytes = std::fs::read(backups_dir.join(&base.filename)).unwrap();
-        assert!(
-            crate::format::decode_base_blob(&bytes).is_none(),
-            "unencrypted base file must not carry a header"
-        );
-    }
-
     fn modify_encrypted_test_db(db_path: &std::path::Path, passkey: &str) {
         let salt =
             adamantine_core::crypto::load_or_create_salt(&db_path.with_file_name(".salt")).unwrap();

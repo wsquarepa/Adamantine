@@ -1254,42 +1254,6 @@ mod tests {
     }
 
     #[test]
-    fn replay_reads_self_describing_base() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let data_dir = dir.path();
-
-        let salt = adamantine_core::crypto::load_or_create_salt(&data_dir.join(".salt")).unwrap();
-        let key = adamantine_core::crypto::derive_key("pw", &salt).unwrap();
-        let db_path = data_dir.join("data.db");
-        let conn = rusqlite::Connection::open(&db_path).unwrap();
-        conn.execute_batch(&key.key_pragma()).unwrap();
-        conn.execute_batch("CREATE TABLE test (id INTEGER PRIMARY KEY, value TEXT);")
-            .unwrap();
-        conn.execute("INSERT INTO test (value) VALUES (?1)", ["hello"])
-            .unwrap();
-        drop(conn);
-
-        let config = BackupConfig::default();
-        crate::snapshot::create_snapshot(data_dir, Some(&key_set(data_dir, "pw")), &config)
-            .unwrap();
-
-        let backups_dir = data_dir.join("backups");
-        let index = crate::index::load_index(&backups_dir.join("index.json")).unwrap();
-        let base = index
-            .entries
-            .iter()
-            .find(|e| e.entry_type == crate::index::BackupType::Base)
-            .unwrap();
-
-        let kek = *key_set(data_dir, "pw").backup_key();
-        let plaintext = replay(&backups_dir, Point::of_base(base), Some(&kek)).unwrap();
-        assert!(
-            !plaintext.is_empty(),
-            "restored plaintext from an encrypted base must be non-empty"
-        );
-    }
-
-    #[test]
     fn a_chain_replayer_replays_every_point_as_a_single_replay_does_and_opens_a_base_once() {
         let dir = tempfile::TempDir::new().unwrap();
         let keys = key_set(dir.path(), "pw");

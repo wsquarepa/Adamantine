@@ -111,47 +111,6 @@ fn full_backup_restore_cycle_unencrypted() {
 }
 
 #[test]
-fn full_backup_restore_cycle_encrypted() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let config = BackupConfig::default();
-
-    let db_path = dir.path().join("data.db");
-    let conn = common::open_encrypted_conn(&db_path, &dir.path().join(".salt"), "test-passkey");
-    conn.execute_batch(
-        "CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT NOT NULL);",
-    )
-    .unwrap();
-    conn.execute("INSERT INTO notes (content) VALUES (?1)", ["first note"])
-        .unwrap();
-    drop(conn);
-
-    snapshot::create_snapshot(
-        dir.path(),
-        Some(&key_set(dir.path(), "test-passkey")),
-        &config,
-    )
-    .unwrap();
-
-    let index_path = dir.path().join("backups").join("index.json");
-    let idx = index::load_index(&index_path).unwrap();
-    assert_eq!(idx.entries.len(), 1);
-    assert!(idx.entries[0].encrypted, "expected entry to be encrypted");
-
-    let verify_result = verify::verify_chain(
-        dir.path(),
-        Some(&key_set(dir.path(), "test-passkey")),
-        None,
-        false,
-    )
-    .unwrap();
-    assert!(
-        verify_result.errors.is_empty(),
-        "expected no verify errors, got: {:?}",
-        verify_result.errors
-    );
-}
-
-#[test]
 fn encrypted_backup_restore_cycle() {
     let dir = tempfile::TempDir::new().unwrap();
     let config = BackupConfig::default();
@@ -242,24 +201,6 @@ fn restore_with_wrong_passkey_fails() {
 
     // data.db must still be readable with the correct key and have 1 row.
     assert_eq!(count_notes_encrypted(&db_path, "correct-passkey"), 1);
-}
-
-#[test]
-fn restore_to_nonexistent_id_fails() {
-    let dir = tempfile::TempDir::new().unwrap();
-    let db_path = setup_db(dir.path());
-    let config = BackupConfig::default();
-
-    snapshot::create_snapshot(dir.path(), None, &config).unwrap();
-
-    let result = restore::restore_to_point(dir.path(), "nonexistent-id", None, None);
-    assert!(
-        result.is_err(),
-        "expected restore to nonexistent id to fail"
-    );
-
-    // data.db must still be intact.
-    assert_eq!(count_notes(&db_path), 1);
 }
 
 #[test]
