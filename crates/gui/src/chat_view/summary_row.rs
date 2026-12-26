@@ -1,7 +1,6 @@
 //! The Summary row, which stands in for the condensed messages above it, and the line over the
 //! last one, which says those messages are no longer sent to the model.
 
-use adamantine_app::message_header::role_name;
 use adamantine_core::context::condensed_count;
 use adamantine_core::session::Role;
 use gpui::{
@@ -9,7 +8,7 @@ use gpui::{
     Pixels, Styled as _, StyledText, Window, div, prelude::FluentBuilder as _, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
-use gpui_component::{ActiveTheme as _, StyledExt as _, h_flex};
+use gpui_component::{ActiveTheme as _, h_flex};
 
 use super::message_list::height_of;
 use super::message_row::{in_column, row_box};
@@ -75,13 +74,6 @@ impl ChatView {
             .child(rule())
             .child(div().min_w_0().text_center().child(NOT_SENT_LABEL))
             .child(rule())
-    }
-
-    pub(super) fn summary_heading(cx: &Context<Self>) -> Div {
-        div()
-            .text_size(cx.theme().font_size)
-            .font_semibold()
-            .child(role_name(Role::Summary))
     }
 
     /// Why the last regeneration of the Summary at row `index` failed, in the room the row keeps

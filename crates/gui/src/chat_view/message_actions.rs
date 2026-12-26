@@ -529,7 +529,9 @@ impl ChatView {
                 PopupMenuItem::new(file.name.clone()).on_click(move |_, window, cx| {
                     update_chat(&view, cx, |view, cx| {
                         if let Some(index) = view.menu_row(opened, cx) {
-                            view.open_menu_attachment(index, chip, window, cx);
+                            let row = view.open.rows.get(index);
+                            let return_to = row.map(|row| row.focus.clone());
+                            view.open_chip(index, chip, return_to, window, cx);
                         }
                     });
                 })

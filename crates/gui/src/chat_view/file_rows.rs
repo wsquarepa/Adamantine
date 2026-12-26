@@ -10,11 +10,10 @@ use adamantine_core::files::{RowKind, fold_file_snapshots as fold_runs, snapshot
 use adamantine_core::session::{NodeId, Role};
 use adamantine_core::text::format_size;
 use gpui::{
-    AnyElement, Context, Div, ElementId, FocusHandle, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, Pixels, SharedString, StatefulInteractiveElement as _, Styled as _, Window,
-    div, px,
+    Context, Div, ElementId, FocusHandle, InteractiveElement as _, ParentElement as _, Pixels,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use gpui_component::{ActiveTheme as _, Icon, Sizable as _, StyledExt as _, h_flex};
+use gpui_component::{ActiveTheme as _, Icon, Sizable as _, h_flex};
 use gpui_kit_assets::IconName;
 
 use super::composer::thousands_separated;
@@ -31,11 +30,6 @@ const CHIP_PADDING_X: Pixels = px(6.);
 const CHIP_GAP: Pixels = px(4.);
 const CHIP_ICON_SIZE: Pixels = px(12.);
 const CHIP_MAX_WIDTH: Pixels = px(240.);
-
-/// A file of `size` bytes as its thumbnail and the viewer describe it: its size, then `detail`.
-pub(super) fn sized(size: usize, detail: &str) -> String {
-    format!("{}, {detail}", format_size(size as u64))
-}
 
 /// A file's count of `tokens`, as its thumbnail and the viewer read it.
 pub(crate) fn token_count(tokens: usize) -> String {
@@ -56,8 +50,6 @@ pub fn attachment_chip_size_selector(index: usize, chip: usize) -> String {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AttachedFile {
     pub name: String,
-    /// The bytes of the text its file snapshot stores.
-    pub size: usize,
     /// The text its file snapshot stores, which the attachment viewer shows.
     pub text: Arc<str>,
     /// The tokens of [`Self::text`] when they were counted as the file was attached. A file
@@ -71,7 +63,6 @@ impl AttachedFile {
     pub(super) fn of(attachment: &Attachment) -> Self {
         Self {
             name: attachment.basename().to_owned(),
-            size: attachment.byte_size(),
             text: attachment.text().into(),
             tokens: attachment.tokens(),
             node_id: None,
@@ -83,7 +74,6 @@ impl AttachedFile {
         let file = snapshot_file(message.role, &message.stored_text)?;
         Some(Self {
             name: file.name.to_owned(),
-            size: file.text.len(),
             text: file.text.into(),
             tokens: None,
             node_id: message.node_id,
@@ -92,7 +82,7 @@ impl AttachedFile {
 
     /// What a screen reader calls its chip, which shows the two apart: "name, size".
     pub fn label(&self) -> String {
-        format!("{}, {}", self.name, format_size(self.size as u64))
+        format!("{}, {}", self.name, format_size(self.text.len() as u64))
     }
 }
 
@@ -105,23 +95,18 @@ pub(super) fn fold_file_snapshots(messages: Vec<ChatMessage>) -> Vec<ChatMessage
     })
     .into_iter()
     .map(|row| match row.kind {
-        RowKind::Files => file_row(row.item, row.files),
+        RowKind::Files => ChatMessage {
+            text: String::new(),
+            reasoning: None,
+            attachments: row.files,
+            ..row.item
+        },
         RowKind::Message => ChatMessage {
             attachments: row.files,
             ..row.item
         },
     })
     .collect()
-}
-
-/// The "File" row of `files`, a run whose last snapshot is `last`.
-fn file_row(last: ChatMessage, files: Vec<AttachedFile>) -> ChatMessage {
-    ChatMessage {
-        text: String::new(),
-        reasoning: None,
-        attachments: files,
-        ..last
-    }
 }
 
 impl ChatMessage {
@@ -132,24 +117,6 @@ impl ChatMessage {
 }
 
 impl ChatView {
-    /// The label of the "File" row, which names it in the place of an author.
-    pub(super) fn file_row_heading(cx: &Context<Self>) -> Div {
-        div()
-            .text_size(cx.theme().font_size)
-            .font_semibold()
-            .child(FILE_ROW_LABEL)
-    }
-
-    /// The parts of the "File" row at `index` under its label: the chips of `files`.
-    pub(super) fn file_row_parts(
-        &self,
-        index: usize,
-        files: &[AttachedFile],
-        cx: &Context<Self>,
-    ) -> Vec<AnyElement> {
-        vec![self.file_chips(index, files, cx).into_any_element()]
-    }
-
     /// The chips of `files` on row `index`, each its name and size, and each a tab stop that
     /// opens the attachment viewer on Enter, Space or a click.
     pub(super) fn file_chips(
@@ -178,7 +145,8 @@ impl ChatView {
                 let element = theme::focus_ring(element, false, cx)
                     .focus_visible(|style| theme::focus_ring(style, true, cx))
                     .on_click(cx.listener(move |view, _, window, cx| {
-                        view.open_chip(index, chip, window, cx);
+                        let return_to = view.chip_focus(index, chip).cloned();
+                        view.open_chip(index, chip, return_to, window, cx);
                     }))
                     .h(CHIP_HEIGHT)
                     .max_w(CHIP_MAX_WIDTH)
@@ -204,7 +172,7 @@ impl ChatView {
                         div()
                             .flex_shrink_0()
                             .debug_selector(|| attachment_chip_size_selector(index, chip))
-                            .child(format_size(file.size as u64)),
+                            .child(format_size(file.text.len() as u64)),
                     );
                 revealed_on_focus(element)
             }))
@@ -220,11 +188,13 @@ impl ChatView {
             .is_some_and(|focus| focus.is_focused(window))
     }
 
-    /// Opens the viewer on chip `chip` of row `index`, and gives the focus back to the chip.
-    fn open_chip(
+    /// Opens the viewer on chip `chip` of row `index`, and gives the focus back to `return_to`.
+    /// Does nothing without one, as the row is gone then.
+    pub(super) fn open_chip(
         &mut self,
         index: usize,
         chip: usize,
+        return_to: Option<FocusHandle>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -236,32 +206,9 @@ impl ChatView {
         else {
             return;
         };
-        let Some(focus) = self.chip_focus(index, chip).cloned() else {
+        let Some(return_to) = return_to else {
             return;
         };
-        self.open_attachment_viewer(file, Holding::Stored, &focus, window, cx);
-    }
-
-    /// Opens the viewer on file `chip` of row `index` from the row's context menu, and gives
-    /// the focus back to the row.
-    pub(super) fn open_menu_attachment(
-        &mut self,
-        index: usize,
-        chip: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(file) = self
-            .messages()
-            .get(index)
-            .and_then(|message| message.attachments.get(chip))
-            .cloned()
-        else {
-            return;
-        };
-        let Some(focus) = self.open.rows.get(index).map(|row| row.focus.clone()) else {
-            return;
-        };
-        self.open_attachment_viewer(file, Holding::Stored, &focus, window, cx);
+        self.open_attachment_viewer(file, Holding::Stored, &return_to, window, cx);
     }
 }

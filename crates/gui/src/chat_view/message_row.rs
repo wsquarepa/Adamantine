@@ -531,8 +531,8 @@ impl ChatView {
         let chips = (!files.is_empty()).then(|| self.file_chips(index, files, cx));
         let portrait = header.clone();
         let heading = match role {
-            Role::Summary => Some(Self::summary_heading(cx)),
-            _ if file_row => Some(Self::file_row_heading(cx)),
+            Role::Summary => Some(role_name(role)),
+            _ if file_row => Some(FILE_ROW_LABEL),
             _ => None,
         };
         let mirrored = role == Role::User;
@@ -553,7 +553,12 @@ impl ChatView {
                 let fit = HeaderFit { covered, places };
                 Some(header_line(index, role, header, badge, chips, fit, cx))
             }
-            None => heading,
+            None => heading.map(|heading| {
+                div()
+                    .text_size(cx.theme().font_size)
+                    .font_semibold()
+                    .child(heading)
+            }),
         };
         let node = message.and_then(|message| message.node_id);
         let edited = node.is_some() && node == self.edited_node();
@@ -725,7 +730,10 @@ impl ChatView {
                     self.summary_parts(index, &message.text, cx)
                 }
                 None if message.is_file_row() => {
-                    self.file_row_parts(index, &message.attachments, cx)
+                    vec![
+                        self.file_chips(index, &message.attachments, cx)
+                            .into_any_element(),
+                    ]
                 }
                 None => self
                     .text_part(index, message.role, body_selector(index), window, cx)
