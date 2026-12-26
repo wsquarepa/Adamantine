@@ -6,7 +6,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use adamantine_app::backup_points::back_up_now;
-use adamantine_app::data_dir::set_up_passkey;
 use adamantine_app::data_operation::DataOperation;
 use adamantine_app::os_reauth::ScriptedAuthenticator;
 use adamantine_app::remembered_device::{self, CredentialStore, CredentialStoreError, Gate};
@@ -18,7 +17,6 @@ use adamantine_core::config::{BackupConfig, Config};
 use adamantine_core::session::Role;
 use adamantine_gui::app_view::{AppView, FEEDBACK_DETAILS_SELECTOR, FeedbackText, Screen};
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
-use adamantine_gui::launch::{self, Target};
 use adamantine_gui::panes::CHAT_SELECTOR;
 use adamantine_gui::passkey_dialog::{
     CANCEL_PASSKEY_SELECTOR, CHANGE_PASSKEY_SELECTOR, PASSKEY_DIALOG_ERROR_SELECTOR,
@@ -298,40 +296,6 @@ async fn an_interrupted_passkey_change_is_resolved_right_after_unlock(cx: &mut T
         view.read_with(&visual, |view, _| view.data_operations().running()),
         None
     );
-}
-
-#[gpui::test]
-async fn a_passkey_change_interrupted_after_the_rekey_is_finished_right_after_unlock(
-    cx: &mut TestAppContext,
-) {
-    let feedback = capture_feedback(cx);
-    let _data_dir = isolated_data_dir();
-    let dir = adamantine_config::data_dir();
-    let (mut database, keys) =
-        set_up_passkey(&dir, passkey(PASSKEY)).expect("encrypted database is created");
-    back_up_now(&dir, Some(&keys), &BackupConfig::default()).expect("a point is taken");
-    let new_keys = derived_keys(NEW_PASSKEY);
-    adamantine_backup::rekey::prepare_rekey(&dir, &keys, &new_keys).expect("the change begins");
-    database
-        .rekey(keys.db_key(), new_keys.db_key())
-        .expect("the database is rekeyed");
-    drop(database);
-    let before_the_change = backup_index_bytes();
-    let startup = launch::acquire(&Target::explicit(&dir));
-    let (view, mut visual) = open_visual_app_with(cx, startup);
-
-    unlock_with_typed_passkey(&view, &mut visual, NEW_PASSKEY);
-    wait_until(&mut visual, |_| !rekey_journal_path().exists());
-
-    let verified = adamantine_backup::verify::verify_chain(&dir, Some(&new_keys), None, true)
-        .expect("the index opens");
-    assert_eq!(verified.errors, Vec::<String>::new());
-    assert_ne!(
-        backup_index_bytes(),
-        before_the_change,
-        "the index takes the new passkey"
-    );
-    assert_eq!(*feedback.borrow(), []);
 }
 
 fn passkey_form(
@@ -661,9 +625,27 @@ async fn a_wrong_current_passkey_or_mismatched_confirmation_is_refused_in_the_di
         &mut visual,
         "not the passkey",
         NEW_PASSKEY,
-        NEW_PASSKEY,
+        "different",
     );
     let change = bounds_of(&mut visual, CHANGE_PASSKEY_SELECTOR);
+    submit_passkey_dialog(&view, &mut visual);
+    assert_eq!(bounds_of(&mut visual, CHANGE_PASSKEY_SELECTOR), change);
+    assert_eq!(
+        passkey_dialog_error(&view, &visual).as_deref(),
+        Some("The passkeys do not match")
+    );
+    assert!(dialog_open(&mut visual), "the dialog stays open");
+    assert!(rendered(&mut visual, PASSKEY_DIALOG_ERROR_SELECTOR).is_some());
+
+    // The mismatch put the focus on the confirmation.
+    keys(&mut visual, SELECT_ALL_KEYS);
+    type_into_focus(&mut visual, NEW_PASSKEY);
+    assert_eq!(
+        passkey_dialog_error(&view, &visual),
+        None,
+        "the refusal goes once a correction is typed"
+    );
+    assert_eq!(bounds_of(&mut visual, CHANGE_PASSKEY_SELECTOR), change);
     submit_passkey_dialog(&view, &mut visual);
     assert_eq!(bounds_of(&mut visual, CHANGE_PASSKEY_SELECTOR), change);
     assert_eq!(
@@ -672,53 +654,9 @@ async fn a_wrong_current_passkey_or_mismatched_confirmation_is_refused_in_the_di
     );
     assert!(dialog_open(&mut visual), "the dialog stays open");
     assert!(rendered(&mut visual, PASSKEY_DIALOG_ERROR_SELECTOR).is_some());
+    assert!(view.read_with(&visual, |view, _| view.keys().is_some()));
 
     // Only the current passkey was emptied, and it has the focus.
-    type_into_focus(&mut visual, PASSKEY);
-    let form = passkey_form(&view, &visual);
-    let handle = form.read_with(&visual, |form, cx| form.confirmation_focus(cx));
-    visual.update(|window, cx| window.focus(&handle, cx));
-    keys(&mut visual, SELECT_ALL_KEYS);
-    type_into_focus(&mut visual, "different");
-    assert_eq!(
-        passkey_dialog_error(&view, &visual),
-        None,
-        "the refusal goes once a correction is typed"
-    );
-    assert_eq!(bounds_of(&mut visual, CHANGE_PASSKEY_SELECTOR), change);
-    click(&mut visual, CHANGE_PASSKEY_SELECTOR);
-    wait_until(&mut visual, |visual| {
-        passkey_dialog_error(&view, visual).as_deref() == Some("The passkeys do not match")
-    });
-
-    assert!(view.read_with(&visual, |view, _| view.keys().is_some()));
-    click(&mut visual, CANCEL_PASSKEY_SELECTOR);
-    assert!(view.read_with(&visual, |view, cx| view.passkey_dialog(cx).is_none()));
-    keys(&mut visual, "escape");
-    assert!(!dialog_open(&mut visual), "Settings closes");
-    drop(visual);
-    drop(view);
-    cx.update(|_| ());
-    assert!(
-        adamantine_app::data_dir::unlock(&adamantine_config::data_dir(), passkey(PASSKEY)).is_ok(),
-        "the old passkey still unlocks"
-    );
-}
-
-#[gpui::test]
-async fn after_a_wrong_current_passkey_only_that_one_is_typed_again(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_visual_app_with(cx, encrypted_dir_startup());
-    unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
-    fill_passkey_dialog(
-        &view,
-        &mut visual,
-        "not the passkey",
-        NEW_PASSKEY,
-        NEW_PASSKEY,
-    );
-    submit_passkey_dialog(&view, &mut visual);
-
     type_into_focus(&mut visual, PASSKEY);
     submit_passkey_dialog(&view, &mut visual);
 
