@@ -778,8 +778,8 @@ async fn changing_the_passkey_forgets_the_remembered_device(cx: &mut TestAppCont
     fill_passkey_dialog(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
     submit_passkey_dialog(&view, &mut visual);
 
+    wait_until(&mut visual, |_| !saved_config().unlock.remember_device);
     assert!(!remembered_entry_exists(&store));
-    assert!(!saved_config().unlock.remember_device);
     assert_eq!(toast_count(&mut visual), 1, "the user is told");
     assert_toast_text(
         &feedback,
