@@ -119,9 +119,11 @@ pub enum RenderTemplateError {
 // about 1 MiB of text; the template fixtures of the tests take under 50 fuel.
 //
 // Two things are not paid for ahead of time. Python's `str.format` never checks the fuel, however
-// wide the field it is asked for, so `call_python_method` leaves it out. The text of a list that
-// holds one long string many times is charged for only once it is built; minijinja 3.1 offers no
-// way to bound it, and closing that needs a release that charges while it writes.
+// wide the field it is asked for, so `call_python_method` leaves it out. The text of a list is
+// charged for only once it is built, so a small template that nests lists or fills one with a long
+// string can still use up the memory. Fuel bounds no nesting depth either: thousands of chained
+// operators overflow the stack. minijinja 3.1 offers no bound for either; closing them needs one, or
+// rendering in a process that can be stopped.
 const RENDER_FUEL: u64 = 1024 * 1024 / 64;
 
 // Reject oversized untrusted template source before parse/render. Real chat templates
@@ -130,8 +132,8 @@ const MAX_TEMPLATE_SOURCE_BYTES: usize = 256 * 1024;
 
 /// Render a server-supplied Jinja `chat_template` string against the canonical context.
 /// Uses `UndefinedBehavior::Lenient` so missing variables (`tools`, `documents`, etc.)
-/// render as empty rather than raising. Python's methods can be called on values, as far as
-/// [`call_python_method`] has them.
+/// render as empty rather than raising. The Python methods in [`call_python_method`] can be called
+/// on values.
 ///
 /// A template whose work and data need more than `RENDER_FUEL` is refused.
 /// Source size is rejected before parse when it exceeds `MAX_TEMPLATE_SOURCE_BYTES`.
