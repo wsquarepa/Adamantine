@@ -487,6 +487,28 @@ fn search_query_parse_error_exits_two() {
 }
 
 #[test]
+fn search_match_expression_the_index_rejects_exits_two() {
+    let dir = common::seed_search_db(&[("alpha", "user", "hello")]);
+
+    for query in ["m:foo AND", "m:((("] {
+        let output = std::process::Command::new(common::client_bin())
+            .arg("-d")
+            .arg(dir.path())
+            .arg("--no-encrypt")
+            .args(["search", query])
+            .output()
+            .expect("client search did not run");
+
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(output.status.code(), Some(2), "{query:?} stderr: {stderr}");
+        assert!(
+            stderr.starts_with("the search after m: cannot be read: fts5: "),
+            "{query:?} stderr: {stderr}"
+        );
+    }
+}
+
+#[test]
 fn search_json_output_is_parseable_array() {
     let dir = common::seed_search_db(&[
         ("alpha", "user", "redact this"),

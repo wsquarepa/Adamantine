@@ -1,10 +1,11 @@
 //! `admc search <query>`: full-text search across every stored message.
 
 use adamantine_core::text::{error_chain, folds_to_space};
+use std::error::Error;
 use std::io::{self, IsTerminal, Write};
 
 use adamantine_storage::search::{
-    self, HIGHLIGHT_END, HIGHLIGHT_START, HighlightSegment, query as search_query,
+    self, HIGHLIGHT_END, HIGHLIGHT_START, HighlightSegment, SearchError, query as search_query,
     query::CompileError, strip_terminal_controls,
 };
 use anyhow::{Context, Result};
@@ -27,13 +28,14 @@ pub(crate) fn dispatch(
     let db = crate::data_dir::open_read_only(args, passkey, sources)?;
     let compiled = match search_query::compile(query, &db) {
         Ok(c) => c,
-        Err(CompileError::Query(err)) => {
-            eprintln!("{}", error_chain(&err));
-            std::process::exit(crate::exit::INVALID_REQUEST);
-        }
+        Err(CompileError::Query(err)) => refuse_query(&err),
         Err(err) => return Err(err).context("search execution failed"),
     };
-    let hits = search::search(&db, &compiled, limit).context("search execution failed")?;
+    let hits = match search::search(&db, &compiled, limit) {
+        Ok(hits) => hits,
+        Err(err @ SearchError::InvalidMatch(_)) => refuse_query(&err),
+        Err(err) => return Err(err).context("search execution failed"),
+    };
 
     if json {
         write_json(&hits)?;
@@ -41,6 +43,12 @@ pub(crate) fn dispatch(
         write_text(&hits, full)?;
     }
     Ok(())
+}
+
+/// Prints why the query cannot be searched and ends the process as an invalid request.
+fn refuse_query(error: &dyn Error) -> ! {
+    eprintln!("{}", error_chain(error));
+    std::process::exit(crate::exit::INVALID_REQUEST)
 }
 
 #[expect(
