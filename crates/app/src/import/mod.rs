@@ -64,11 +64,9 @@ enum Format {
     MasterExport,
 }
 
-/// The formats that detection tries, in the fixed order of ADR-0023: macro, each preset format
-/// (the master export, then instruct, context, reasoning and sampling), World book, theme set,
-/// then Character card. A new signature-keyed kind registers by taking its place here. Persona
-/// and System prompt have no signature, so a file of theirs is never detected and needs its kind
-/// chosen.
+/// The formats that detection tries, in the fixed order of ADR-0023. A new signature-keyed kind
+/// registers by taking its place here. Persona and System prompt have no signature, so a file of
+/// theirs is never detected and needs its kind chosen.
 const DETECTION_ORDER: [Format; 9] = [
     Format::Kind(ImportKind::Object(ObjectKind::Macro)),
     Format::MasterExport,
@@ -837,9 +835,8 @@ fn candidates(
     Ok((detectable, otherwise))
 }
 
-/// The kinds `surface` offers whose parser reads `path`'s extension, in a fixed order: Character
-/// card, World book, Persona, System prompt, Theme, Instruct, Context, Reasoning, Sampling,
-/// Macro. Empty when no such kind reads it. A master export is not among them: it is only
+/// The kinds `surface` offers whose parser reads `path`'s extension, in the order of
+/// `ALL_KINDS`. Empty when no such kind reads it. A master export is not among them: it is only
 /// detected.
 pub fn kinds_reading_file(path: &Path, surface: ImportSurface) -> Vec<ImportKind> {
     kinds_reading(&lowercase_extension(path), surface)

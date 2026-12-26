@@ -24,7 +24,6 @@ pub struct ExportFile {
     pub name: String,
     /// The file name the save dialog suggests: the name, made safe to use as one.
     pub file_name: String,
-    /// What the file holds.
     pub contents: Vec<u8>,
     pub mode: WriteMode,
 }

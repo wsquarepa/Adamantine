@@ -13,8 +13,6 @@ const KIND_KEY: &str = "kind";
 
 pub(super) const EXTENSIONS: &[&str] = &["json"];
 
-/// The largest Macro file read, which the shared reader checks against the file's length before
-/// reading it into memory once the kind is forced.
 pub(super) const SIZE_CAP: u64 = 1024 * 1024;
 
 /// A JSON object whose top-level `kind` is the string `"macro"`.

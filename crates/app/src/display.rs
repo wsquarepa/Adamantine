@@ -259,7 +259,6 @@ mod tests {
         assert_eq!(message.matched_display_rules, ["Zulu", "Alpha"]);
     }
 
-    /// A rule sees `{{char}}` and not the character's name.
     #[test]
     fn display_rules_run_before_the_names_are_filled_in() {
         let names = RoleNames::new("Ada", "User");
@@ -333,8 +332,6 @@ mod tests {
         assert_eq!(streaming.text, "Done.");
     }
 
-    /// The rules run on the whole text, markers included, so a rule that spans the thinking block
-    /// must hide it while streaming just as it does once the reply is stored.
     #[test]
     fn a_rule_spanning_the_thinking_block_applies_to_a_streaming_reply() {
         let display = DisplaySettings::new(

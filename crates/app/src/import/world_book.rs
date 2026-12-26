@@ -47,7 +47,6 @@ pub(super) fn left_out(entries_left_out: LeftOutEntries) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(", "))
 }
 
-/// The book's entry count.
 pub(super) fn preview(book: &WorldBook) -> String {
     entries(book.entries.len(), "")
 }

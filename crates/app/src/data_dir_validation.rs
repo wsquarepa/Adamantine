@@ -90,7 +90,6 @@ pub fn validate_before_lock(data_path: &Path, no_encrypt: bool) -> Result<(), Da
 pub enum DataDirContents {
     /// The directory is missing or holds no data yet.
     Fresh,
-    /// The directory already contains data.
     Existing,
 }
 

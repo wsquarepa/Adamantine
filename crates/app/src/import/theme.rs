@@ -1,6 +1,4 @@
 //! The Theme adapter: a toolkit theme set, one item per theme in its `themes` array (ADR-0025).
-//! Only the desktop app offers it, since themes have no `admc` surface. A theme is stored by the
-//! theme store as a file of its own in the themes folder, never in the database.
 
 use std::collections::HashSet;
 

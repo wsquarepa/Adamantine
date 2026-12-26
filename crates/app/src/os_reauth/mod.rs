@@ -1,9 +1,5 @@
 //! OS re-authentication: an operating-system identity check that a gated remembered device runs
 //! before its key set opens the data directory (ADR-0026). It is a UI gate, not encryption.
-//!
-//! Implementations: `PolkitAuthenticator` on Linux, `LocalAuthenticationAuthenticator` on
-//! macOS, `WindowsHelloAuthenticator` on Windows, [`UnsupportedOsAuthenticator`] for a build with
-//! no check for its platform and, for tests, [`ScriptedAuthenticator`].
 
 #[cfg(any(target_os = "macos", test))]
 mod la_error;
