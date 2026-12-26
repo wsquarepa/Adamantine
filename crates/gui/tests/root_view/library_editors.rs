@@ -422,40 +422,31 @@ async fn a_refused_name_is_said_at_its_field_in_every_section(cx: &mut TestAppCo
     let (view, mut visual) = open_stock_library(cx);
     let kinds = STORED_KINDS.map(|(kind, _)| kind).into_iter();
 
-    let said: Vec<_> = kinds
-        .chain([Kind::Theme])
-        .map(|kind| {
-            show_section(&mut visual, kind);
-            click(&mut visual, NEW_SELECTOR);
-            press(&mut visual, SELECT_ALL_KEYS);
-            press(&mut visual, "backspace");
-            press(&mut visual, SAVE_DRAFT_KEYS);
-            let shown = [EDITOR_NAME_ERROR_SELECTOR, EDITOR_ERROR_SELECTOR]
-                .map(|selector| rendered(&mut visual, selector).is_some());
-            assert_eq!(
-                name_error_summary(&view, &visual),
-                Some("Needs a name"),
-                "{kind:?}"
-            );
-            assert_eq!(
-                rendered(&mut visual, details_of(EDITOR_NAME_ERROR_SELECTOR)),
-                None,
-                "{kind:?}: a missing name has nothing more to say"
-            );
-            type_text(&mut visual, "N");
-            assert_eq!(editor_name(&view, &visual), "N", "{kind:?} has the focus");
-            assert_eq!(name_error(&view, &visual), None, "{kind:?}");
-            click(&mut visual, EDITOR_CANCEL_SELECTOR);
-            click(&mut visual, UNSAVED_DISCARD_SELECTOR);
-            (kind, shown)
-        })
-        .collect();
-
-    let elsewhere: Vec<_> = said
-        .iter()
-        .filter(|(_, shown)| *shown != [true, false])
-        .collect();
-    assert!(elsewhere.is_empty(), "{elsewhere:?}");
+    for kind in kinds.chain([Kind::Theme]) {
+        show_section(&mut visual, kind);
+        click(&mut visual, NEW_SELECTOR);
+        press(&mut visual, SELECT_ALL_KEYS);
+        press(&mut visual, "backspace");
+        press(&mut visual, SAVE_DRAFT_KEYS);
+        let shown = [EDITOR_NAME_ERROR_SELECTOR, EDITOR_ERROR_SELECTOR]
+            .map(|selector| rendered(&mut visual, selector).is_some());
+        assert_eq!(shown, [true, false], "{kind:?}");
+        assert_eq!(
+            name_error_summary(&view, &visual),
+            Some("Needs a name"),
+            "{kind:?}"
+        );
+        assert_eq!(
+            rendered(&mut visual, details_of(EDITOR_NAME_ERROR_SELECTOR)),
+            None,
+            "{kind:?}: a missing name has nothing more to say"
+        );
+        type_text(&mut visual, "N");
+        assert_eq!(editor_name(&view, &visual), "N", "{kind:?} has the focus");
+        assert_eq!(name_error(&view, &visual), None, "{kind:?}");
+        click(&mut visual, EDITOR_CANCEL_SELECTOR);
+        click(&mut visual, UNSAVED_DISCARD_SELECTOR);
+    }
 
     for kind in [Kind::Character, Kind::ContextPreset] {
         for _ in 0..2 {
