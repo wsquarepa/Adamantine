@@ -3481,6 +3481,25 @@ pub(crate) fn condensing() -> Config {
     }
 }
 
+/// [`open_chat_configured`] on `above` and then two questions and two answers of [`long`] text,
+/// which the next send under [`condensing`] summarizes from.
+pub(crate) fn open_chat_over_the_trigger(
+    cx: &mut TestAppContext,
+    config: Config,
+    api_url: &str,
+    above: &[(Role, &str)],
+) -> (Entity<AppView>, VisualTestContext, String) {
+    let [one, two, three, four] = ["one", "two", "three", "four"].map(long);
+    let mut messages = above.to_vec();
+    messages.extend([
+        (Role::User, one.as_str()),
+        (Role::Assistant, two.as_str()),
+        (Role::User, three.as_str()),
+        (Role::Assistant, four.as_str()),
+    ]);
+    open_chat_configured(cx, config, api_url, &messages)
+}
+
 /// [`condensing`] with its summary requests sent to `held`.
 pub(crate) fn condensing_at(held: &HeldSummaries) -> Config {
     let mut config = condensing();

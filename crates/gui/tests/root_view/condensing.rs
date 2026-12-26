@@ -706,18 +706,8 @@ async fn a_stop_while_it_is_counted_whether_condensing_is_due_ends_the_waiting_s
 async fn a_stop_while_the_finished_summary_is_stored_lets_the_send_go_on(cx: &mut TestAppContext) {
     let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     let held = HeldSummaries::start(&runtime);
-    let texts = [long("one"), long("two"), long("three"), long("four")];
-    let (view, mut visual, id) = open_chat_configured(
-        cx,
-        condensing_at(&held),
-        &mock_backend_url(&server),
-        &[
-            (Role::User, &texts[0]),
-            (Role::Assistant, &texts[1]),
-            (Role::User, &texts[2]),
-            (Role::Assistant, &texts[3]),
-        ],
-    );
+    let (view, mut visual, id) =
+        open_chat_over_the_trigger(cx, condensing_at(&held), &mock_backend_url(&server), &[]);
     send(&mut visual, "Go on");
     wait_until(&mut visual, |visual| {
         held.prompts().len() == 1 && status(&view, visual).as_deref() == Some(CONDENSING_STATUS)
@@ -870,19 +860,8 @@ async fn the_condensing_retry_says_why_it_waits(cx: &mut TestAppContext) {
             .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(600)))
             .mount(&server),
     );
-    let (first, second) = (long("one"), long("two"));
-    let (third, fourth) = (long("three"), long("four"));
-    let (view, mut visual, _) = open_chat_configured(
-        cx,
-        condensing(),
-        &mock_backend_url(&server),
-        &[
-            (Role::User, &first),
-            (Role::Assistant, &second),
-            (Role::User, &third),
-            (Role::Assistant, &fourth),
-        ],
-    );
+    let (view, mut visual, _) =
+        open_chat_over_the_trigger(cx, condensing(), &mock_backend_url(&server), &[]);
 
     send(&mut visual, "Go on");
     wait_until(&mut visual, |visual| {
@@ -925,19 +904,8 @@ async fn a_failed_condensing_lets_the_send_through_and_offers_retry_and_details(
     );
     summaries(&runtime, &server, summary_reply(), None);
     let feedback = capture_feedback(cx);
-    let (first, second) = (long("one"), long("two"));
-    let (third, fourth) = (long("three"), long("four"));
-    let (view, mut visual, id) = open_chat_configured(
-        cx,
-        condensing(),
-        &mock_backend_url(&server),
-        &[
-            (Role::User, &first),
-            (Role::Assistant, &second),
-            (Role::User, &third),
-            (Role::Assistant, &fourth),
-        ],
-    );
+    let (view, mut visual, id) =
+        open_chat_over_the_trigger(cx, condensing(), &mock_backend_url(&server), &[]);
 
     send(&mut visual, "Go on");
     wait_until(&mut visual, |_| {
@@ -1029,18 +997,8 @@ async fn an_unsaved_reply_waits_for_a_retried_condensing_before_it_is_saved(
         None,
     );
     let held = HeldSummaries::start(&runtime);
-    let texts = [long("one"), long("two"), long("three"), long("four")];
-    let (view, mut visual, id) = open_chat_configured(
-        cx,
-        condensing(),
-        &mock_backend_url(&server),
-        &[
-            (Role::User, &texts[0]),
-            (Role::Assistant, &texts[1]),
-            (Role::User, &texts[2]),
-            (Role::Assistant, &texts[3]),
-        ],
-    );
+    let (view, mut visual, id) =
+        open_chat_over_the_trigger(cx, condensing(), &mock_backend_url(&server), &[]);
     let db = stored_database();
     db.execute_batch(
         "CREATE TRIGGER refuse_replies BEFORE INSERT ON messages WHEN NEW.role = 'assistant'
@@ -1096,18 +1054,7 @@ async fn while_a_reply_streams_condensing_cannot_be_retried_and_stop_stops_the_r
         Some(1),
     );
     summaries(&runtime, &server, summary_reply(), None);
-    let texts = [long("one"), long("two"), long("three"), long("four")];
-    let (view, mut visual, id) = open_chat_configured(
-        cx,
-        condensing(),
-        &held.api_url,
-        &[
-            (Role::User, &texts[0]),
-            (Role::Assistant, &texts[1]),
-            (Role::User, &texts[2]),
-            (Role::Assistant, &texts[3]),
-        ],
-    );
+    let (view, mut visual, id) = open_chat_over_the_trigger(cx, condensing(), &held.api_url, &[]);
     send(&mut visual, "Go on");
     wait_until(&mut visual, |visual| {
         condense_failure(&view, visual).is_some() && prompts(&runtime, &server, true).len() == 1
@@ -1136,20 +1083,10 @@ async fn retrying_a_reply_over_the_trigger_condenses_the_branch_above_it_first(
 ) {
     let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     summaries(&runtime, &server, summary_reply(), None);
-    let texts = [long("one"), long("two"), long("three"), long("four")];
     let mut config = condensing();
     config.summarization.keep_last = 1;
-    let (view, mut visual, id) = open_chat_configured(
-        cx,
-        config,
-        &mock_backend_url(&server),
-        &[
-            (Role::User, &texts[0]),
-            (Role::Assistant, &texts[1]),
-            (Role::User, &texts[2]),
-            (Role::Assistant, &texts[3]),
-        ],
-    );
+    let (view, mut visual, id) =
+        open_chat_over_the_trigger(cx, config, &mock_backend_url(&server), &[]);
 
     submit(&mut visual, "/retry");
     wait_until(&mut visual, |_| stored_messages(&id).len() == 6);
@@ -1174,18 +1111,8 @@ async fn retrying_a_reply_over_the_trigger_condenses_the_branch_above_it_first(
 async fn continuing_a_reply_over_the_trigger_condenses_first(cx: &mut TestAppContext) {
     let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     summaries(&runtime, &server, summary_reply(), None);
-    let texts = [long("one"), long("two"), long("three"), long("four")];
-    let (view, mut visual, id) = open_chat_configured(
-        cx,
-        condensing(),
-        &mock_backend_url(&server),
-        &[
-            (Role::User, &texts[0]),
-            (Role::Assistant, &texts[1]),
-            (Role::User, &texts[2]),
-            (Role::Assistant, &texts[3]),
-        ],
-    );
+    let (view, mut visual, id) =
+        open_chat_over_the_trigger(cx, condensing(), &mock_backend_url(&server), &[]);
 
     submit(&mut visual, "/continue");
     wait_until(&mut visual, |_| prompts(&runtime, &server, true).len() == 1);
@@ -1764,23 +1691,15 @@ async fn a_failed_or_empty_file_summary_is_condensed_as_unavailable_and_keeps_it
     );
     file_summaries(&runtime, &server, file_summary_reply(" \n "), None);
     summaries(&runtime, &server, summary_reply(), None);
-    let texts = [long("one"), long("two"), long("three"), long("four")];
     let (alpha, beta) = (
         build_snapshot_body("alpha.txt", "ALPHA TEXT"),
         build_snapshot_body("beta.txt", "BETA TEXT"),
     );
-    let (_view, mut visual, id) = open_chat_configured(
+    let (_view, mut visual, id) = open_chat_over_the_trigger(
         cx,
         condensing(),
         &mock_backend_url(&server),
-        &[
-            (Role::System, &alpha),
-            (Role::System, &beta),
-            (Role::User, &texts[0]),
-            (Role::Assistant, &texts[1]),
-            (Role::User, &texts[2]),
-            (Role::Assistant, &texts[3]),
-        ],
+        &[(Role::System, &alpha), (Role::System, &beta)],
     );
 
     send(&mut visual, "Go on");
@@ -1818,18 +1737,11 @@ async fn a_file_too_large_to_summarize_is_failed_without_a_request(cx: &mut Test
     // over the 1504 a summary request leaves it beside its 512-token reply and 32-token pad.
     let bulk = "bulk ".repeat(1080);
     let snapshot = build_snapshot_body("bulk.txt", &bulk);
-    let texts = [long("one"), long("two"), long("three"), long("four")];
-    let (_view, mut visual, id) = open_chat_configured(
+    let (_view, mut visual, id) = open_chat_over_the_trigger(
         cx,
         condensing(),
         &mock_backend_url(&server),
-        &[
-            (Role::System, &snapshot),
-            (Role::User, &texts[0]),
-            (Role::Assistant, &texts[1]),
-            (Role::User, &texts[2]),
-            (Role::Assistant, &texts[3]),
-        ],
+        &[(Role::System, &snapshot)],
     );
 
     send(&mut visual, "Go on");
@@ -1870,12 +1782,11 @@ async fn identical_file_content_is_summarized_once_per_session_across_a_restart(
     let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     file_summaries(&runtime, &server, file_summary_reply(NOTES_SUMMARY), None);
     summaries(&runtime, &server, summary_reply(), None);
-    let texts = [long("one"), long("two"), long("three"), long("four")];
     let (notes, copy) = (
         build_snapshot_body("notes.txt", "NOTES TEXT"),
         build_snapshot_body("copy.txt", "NOTES TEXT"),
     );
-    let (view, mut visual, id) = open_chat_configured(
+    let (view, mut visual, id) = open_chat_over_the_trigger(
         cx,
         condensing(),
         &mock_backend_url(&server),
@@ -1884,10 +1795,6 @@ async fn identical_file_content_is_summarized_once_per_session_across_a_restart(
             (Role::User, "Read this"),
             (Role::Assistant, "Done"),
             (Role::System, &copy),
-            (Role::User, &texts[0]),
-            (Role::Assistant, &texts[1]),
-            (Role::User, &texts[2]),
-            (Role::Assistant, &texts[3]),
         ],
     );
     send(&mut visual, "Go on");
@@ -1932,19 +1839,12 @@ async fn cancelling_condensing_stores_no_file_summary_and_the_next_makes_it(
     });
     file_summaries(&runtime, &server, file_summary_reply(NOTES_SUMMARY), None);
     summaries(&runtime, &server, summary_reply(), None);
-    let texts = [long("one"), long("two"), long("three"), long("four")];
     let snapshot = build_snapshot_body("notes.txt", "NOTES TEXT");
-    let (view, mut visual, id) = open_chat_configured(
+    let (view, mut visual, id) = open_chat_over_the_trigger(
         cx,
         condensing(),
         &held.api_url,
-        &[
-            (Role::System, &snapshot),
-            (Role::User, &texts[0]),
-            (Role::Assistant, &texts[1]),
-            (Role::User, &texts[2]),
-            (Role::Assistant, &texts[3]),
-        ],
+        &[(Role::System, &snapshot)],
     );
     send(&mut visual, "Go on");
     wait_until(&mut visual, |visual| {
@@ -2056,19 +1956,12 @@ async fn a_failed_regenerate_keeps_the_stored_summary_and_condensing_still_uses_
     let crashed = ResponseTemplate::new(500).set_body_string("model crashed");
     file_summaries(&runtime, &server, crashed, None);
     summaries(&runtime, &server, summary_reply(), None);
-    let texts = [long("one"), long("two"), long("three"), long("four")];
     let snapshot = build_snapshot_body("notes.md", STORED_TEXT);
-    let (view, mut visual, id) = open_chat_configured(
+    let (view, mut visual, id) = open_chat_over_the_trigger(
         cx,
         condensing(),
         &mock_backend_url(&server),
-        &[
-            (Role::System, &snapshot),
-            (Role::User, &texts[0]),
-            (Role::Assistant, &texts[1]),
-            (Role::User, &texts[2]),
-            (Role::Assistant, &texts[3]),
-        ],
+        &[(Role::System, &snapshot)],
     );
     seed_file_summary(&id, &done(FIRST_SUMMARY));
     open_stored_viewer(&view, &mut visual);

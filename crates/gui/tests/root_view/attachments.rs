@@ -1003,19 +1003,12 @@ fn open_long_chat_over_stored_file(
     held: &HeldSummaries,
     server: &MockServer,
 ) -> (Entity<AppView>, VisualTestContext, String) {
-    let texts = [long("one"), long("two"), long("three"), long("four")];
     let snapshot = build_snapshot_body("notes.md", STORED_TEXT);
-    open_chat_configured(
+    open_chat_over_the_trigger(
         cx,
         condensing_at(held),
         &mock_backend_url(server),
-        &[
-            (Role::System, &snapshot),
-            (Role::User, &texts[0]),
-            (Role::Assistant, &texts[1]),
-            (Role::User, &texts[2]),
-            (Role::Assistant, &texts[3]),
-        ],
+        &[(Role::System, &snapshot)],
     )
 }
 

@@ -1881,18 +1881,8 @@ async fn turning_attachments_off_in_settings_ends_every_way_of_attaching_and_on_
 async fn the_trigger_set_in_settings_changes_when_the_next_send_condenses(cx: &mut TestAppContext) {
     let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     summaries(&runtime, &server, summary_reply(), None);
-    let texts = [long("one"), long("two"), long("three"), long("four")];
-    let (view, mut visual, id) = open_chat_configured(
-        cx,
-        condensing(),
-        &mock_backend_url(&server),
-        &[
-            (Role::User, &texts[0]),
-            (Role::Assistant, &texts[1]),
-            (Role::User, &texts[2]),
-            (Role::Assistant, &texts[3]),
-        ],
-    );
+    let (view, mut visual, id) =
+        open_chat_over_the_trigger(cx, condensing(), &mock_backend_url(&server), &[]);
 
     set_limit(
         &mut visual,
