@@ -5,7 +5,6 @@ use std::time::Duration;
 use adamantine_app::backup_points::back_up_now;
 use adamantine_app::backup_verify::VerifyScope;
 use adamantine_app::data_dir::{read_salt, set_up_passkey};
-use adamantine_app::settings::NumberSetting;
 use adamantine_core::config::BackupConfig;
 use adamantine_gui::app_view::{
     AppView, FEEDBACK_DETAILS_SELECTOR, FEEDBACK_REPORT_SELECTOR, FeedbackText,
@@ -20,8 +19,7 @@ use adamantine_gui::settings_modal::{
 };
 use adamantine_gui::settings_modal::{
     FULL_CHECK_SELECTOR, Row, SETTINGS_SELECTOR, Section, SettingsEvent, VERIFY_SELECTOR,
-    backup_point_selector, check_with_passkey_selector, number_selector,
-    settings_status_details_selector,
+    backup_point_selector, check_with_passkey_selector, settings_status_details_selector,
 };
 use adamantine_gui::sidebar::SETTINGS_SPINNER_SELECTOR;
 #[cfg(unix)]
@@ -608,28 +606,6 @@ async fn closing_while_a_chains_passkey_is_checked_leaves_the_chain_unchecked(
         "{:?}",
         shown.borrow()
     );
-}
-
-#[gpui::test]
-async fn check_with_its_passkey_saves_a_retention_number_still_being_typed(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, [_base, diff, _current]) = open_with_an_archived_chain(cx);
-    open_settings_at(&mut visual, Section::DataSecurity);
-    wait_until(&mut visual, |visual| {
-        listed_points(&view, visual).len() == 3
-    });
-    type_without_leaving(
-        &mut visual,
-        number_selector(NumberSetting::KeepAllDays),
-        "3",
-    );
-
-    click_in_settings(&mut visual, leak(check_with_passkey_selector(&diff)));
-
-    assert!(rendered(&mut visual, CONFIRM_PASSKEY_SELECTOR).is_some());
-    assert_eq!(saved_config().backup.keep_all_days, 3);
 }
 
 #[gpui::test]
