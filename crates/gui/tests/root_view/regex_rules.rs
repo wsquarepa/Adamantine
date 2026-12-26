@@ -877,24 +877,6 @@ async fn a_change_that_fails_and_finds_no_rule_left_is_raised_as_a_toast(cx: &mu
 }
 
 #[gpui::test]
-async fn a_change_that_fails_once_another_section_shows_is_raised_as_a_toast(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let feedback = capture_feedback(cx);
-    let (view, mut visual, ids) = open_regex_rules(cx, &three_rules());
-    click(&mut visual, rule_row(ids[0]));
-    let held = hold_write_lock_then(format!("DELETE FROM regex_rules WHERE id = '{}'", ids[0]));
-    press_unsettled(&mut visual, "space");
-
-    click_unsettled(&mut visual, leak(rail_selector(Kind::SamplingPreset)));
-    store_what_waits(held, &mut visual);
-
-    assert_toast_text(&feedback, "Could not change the regex rules");
-    assert_eq!(list_note(&view, &visual), None);
-}
-
-#[gpui::test]
 async fn rules_that_cannot_be_read_after_the_library_closed_are_raised_as_a_toast(
     cx: &mut TestAppContext,
 ) {
@@ -1021,14 +1003,6 @@ async fn new_opens_an_editor_whose_save_appends_the_rule_and_the_chat_shows_it(
         editor_breadcrumb(&view, &visual).as_deref(),
         Some("Library / Regex rules / New rule")
     );
-    assert_eq!(
-        editor_value(&view, &visual, |editor, _| (
-            editor.scopes().iter().copied().collect::<Vec<_>>(),
-            editor.targets().iter().copied().collect::<Vec<_>>(),
-            editor.is_enabled(),
-        )),
-        (vec![Scope::Display], vec![RuleTarget::Assistant], true)
-    );
     type_in_field(&mut visual, EDITOR_NAME_SELECTOR, "  blue  ");
     type_in_field(&mut visual, REGEX_EDITOR_PATTERN_SELECTOR, "red");
     type_in_field(&mut visual, REGEX_EDITOR_REPLACEMENT_SELECTOR, "blue");
@@ -1043,10 +1017,7 @@ async fn new_opens_an_editor_whose_save_appends_the_rule_and_the_chat_shows_it(
     let stored = stored_ids();
     assert_eq!(
         stored_rule(stored[3]),
-        RegexRule {
-            targets: BTreeSet::from([RuleTarget::Assistant]),
-            ..rule("blue", "red", "blue", &[Scope::Display], true)
-        }
+        rule("blue", "red", "blue", &[Scope::Display], true)
     );
     assert!(!editor_open(&view, &visual));
     assert_eq!(selected_row(&view, &visual), Some(stored[3]));

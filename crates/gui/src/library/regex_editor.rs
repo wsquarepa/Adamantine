@@ -216,14 +216,6 @@ impl RegexEditor {
         self.sample.read(cx).value().to_string()
     }
 
-    pub fn scopes(&self) -> &BTreeSet<Scope> {
-        &self.scopes
-    }
-
-    pub fn targets(&self) -> &BTreeSet<Target> {
-        &self.targets
-    }
-
     pub fn is_enabled(&self) -> bool {
         self.enabled
     }
