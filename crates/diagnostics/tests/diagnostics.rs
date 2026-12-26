@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use adamantine_diagnostics::banner::BuildInfo;
 use adamantine_diagnostics::{self as diagnostics, InitParams};
 
@@ -29,15 +27,7 @@ fn banner_and_event_lines_are_rendered() {
         tracing::warn!(reason = "synthetic", "warn from test");
     }
 
-    assert_log_matches_shape(&log_path);
-}
-
-#[expect(
-    clippy::expect_used,
-    reason = "test helper: an unreadable log is a failed assertion"
-)]
-fn assert_log_matches_shape(path: &Path) {
-    let contents = std::fs::read_to_string(path).expect("read log");
+    let contents = std::fs::read_to_string(&log_path).expect("read log");
     let first = contents.lines().next().expect("empty log");
     assert!(
         first.starts_with("================"),
