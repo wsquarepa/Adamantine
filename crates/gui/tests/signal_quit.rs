@@ -3,7 +3,7 @@
 use std::fs;
 use std::io;
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -84,24 +84,32 @@ fn send_signal(app: &Child, signal: Signal) -> io::Result<()> {
     Ok(kill_process(Pid::from_child(app), signal)?)
 }
 
-fn wait_for_exit(app: &mut Child, signal: Signal, log: &Path) -> io::Result<()> {
+/// Waits for `app` to exit; `overdue` and the log say what happened when it does not.
+#[track_caller]
+fn exit_status(app: &mut Child, overdue: &str, log: &Path) -> io::Result<ExitStatus> {
     let deadline = Instant::now() + TIMEOUT;
     loop {
         if let Some(status) = app.try_wait()? {
-            assert!(
-                status.success(),
-                "{signal:?} did not quit cleanly: {status}\n{}",
-                fs::read_to_string(log)?
-            );
-            return Ok(());
+            return Ok(status);
         }
         assert!(
             Instant::now() < deadline,
-            "app stayed open after {signal:?}\n{}",
+            "{overdue}\n{}",
             fs::read_to_string(log)?
         );
         thread::sleep(Duration::from_millis(20));
     }
+}
+
+#[track_caller]
+fn wait_for_exit(app: &mut Child, signal: Signal, log: &Path) -> io::Result<()> {
+    let status = exit_status(app, &format!("app stayed open after {signal:?}"), log)?;
+    assert!(
+        status.success(),
+        "{signal:?} did not quit cleanly: {status}\n{}",
+        fs::read_to_string(log)?
+    );
+    Ok(())
 }
 
 #[test]
@@ -200,12 +208,9 @@ fn a_log_filter_that_is_not_unicode_refuses_to_start_and_names_the_variable() {
     use std::os::unix::ffi::OsStrExt as _;
 
     let dir = tempfile::tempdir().unwrap();
-    let data = dir.path().join("data");
-    fs::create_dir(&data).unwrap();
-    drop(data_dir::set_up_plaintext(&data).unwrap());
     let log = dir.path().join("stderr.log");
     let mut app = AppProcess(
-        headless_app(&data)
+        headless_app(&dir.path().join("data"))
             .env("ADAMANTINE_LOG", std::ffi::OsStr::from_bytes(b"de\xffbug"))
             .stdout(Stdio::null())
             .stderr(fs::File::create(&log).unwrap())
@@ -213,18 +218,7 @@ fn a_log_filter_that_is_not_unicode_refuses_to_start_and_names_the_variable() {
             .unwrap(),
     );
 
-    let deadline = Instant::now() + TIMEOUT;
-    let status = loop {
-        if let Some(status) = app.0.try_wait().unwrap() {
-            break status;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "the app started\n{}",
-            fs::read_to_string(&log).unwrap()
-        );
-        thread::sleep(Duration::from_millis(20));
-    };
+    let status = exit_status(&mut app.0, "the app started", &log).unwrap();
 
     let stderr = fs::read_to_string(&log).unwrap();
     assert!(!status.success(), "{stderr}");
