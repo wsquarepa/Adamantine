@@ -784,19 +784,24 @@ fn database_open_error(path: &Path, key: Option<&DerivedKey>, source: DbError) -
     }
 }
 
-/// Removes the salt and database files of a set-up that failed. Only called on a directory that
-/// was a first run, so nothing removed here was there before, but for a `data.db` that was empty. A file that cannot be removed is
-/// logged; the directory then reports `SaltWithoutDatabase` or an existing database next launch.
+/// Removes the database files and the salt of a set-up that failed. Only called on a directory that
+/// was a first run, so nothing removed here was there before, but for a `data.db` that was empty.
+///
+/// The salt goes last, and only once the others are gone: an encrypted database without it would be
+/// taken for a plaintext one. A file that cannot be removed is logged and ends this; the directory
+/// then reports [`SaltWithoutDatabase`] or an existing database next launch.
 fn discard_partial_setup(path: &Path) {
     let database = path.join(DATABASE_FILE);
     let sidecars = sqlite_sidecars(&database);
-    for file in [path.join(SALT_FILE), database].into_iter().chain(sidecars) {
-        match std::fs::remove_file(&file) {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-            Err(error) => {
-                tracing::warn!(path = %file.display(), error = %error_chain(&error), "data_dir.discard_partial_setup");
-            }
+    for file in std::iter::once(database)
+        .chain(sidecars)
+        .chain([path.join(SALT_FILE)])
+    {
+        if let Err(error) = std::fs::remove_file(&file)
+            && error.kind() != io::ErrorKind::NotFound
+        {
+            tracing::warn!(path = %file.display(), error = %error_chain(&error), "data_dir.discard_partial_setup");
+            return;
         }
     }
 }
@@ -1213,6 +1218,31 @@ mod tests {
 
         assert_eq!(classify(dir.path()).unwrap(), DataDirState::FirstRun);
         assert!(dir.path().join("config.toml").exists());
+    }
+
+    /// A database left without its salt would be taken for a plaintext one.
+    #[test]
+    fn a_discard_that_stops_part_way_keeps_the_salt() {
+        for (kept, left) in [
+            ("data.db", ["data.db", "data.db-wal"].as_slice()),
+            ("data.db-wal", &["data.db-wal"]),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let salt = dir.path().join(".salt");
+            for file in [".salt", "data.db", "data.db-wal"] {
+                fs::write(dir.path().join(file), "").unwrap();
+            }
+            // A folder in its place cannot be removed as a file by any user.
+            fs::remove_file(dir.path().join(kept)).unwrap();
+            fs::create_dir(dir.path().join(kept)).unwrap();
+
+            discard_partial_setup(dir.path());
+
+            assert!(salt.exists(), "{kept} could not be removed");
+            for file in left {
+                assert!(dir.path().join(file).exists(), "{kept}: {file}");
+            }
+        }
     }
 
     #[test]
