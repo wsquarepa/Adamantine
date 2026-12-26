@@ -68,7 +68,8 @@ async fn rebuild_index_reconstructs_a_lost_index_copies_the_old_one_aside_and_li
     let (view, mut visual) = open_visual_app_with(cx, startup);
     open_settings_at(&mut visual, Section::DataSecurity);
     wait_until(&mut visual, |visual| {
-        listed_point_count(&view, visual) == Some(0)
+        backup_points_status(&view, visual)
+            .is_some_and(|status| status.contains("does not list; use Rebuild index"))
     });
 
     click(&mut visual, REBUILD_INDEX_SELECTOR);

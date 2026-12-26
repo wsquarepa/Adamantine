@@ -221,8 +221,8 @@ impl Backups {
                     ),
             )),
             Some(Err(error)) => {
-                // Only a file that was read and does not parse is known to be repaired by a
-                // rebuild.
+                // A rebuild is known to repair a file that was read and does not parse, which its
+                // error does not say.
                 let summary = match error {
                     ListBackupPointsError::Index(BackupError::IndexParse { .. }) => {
                         "The list of backup points is damaged. Use Rebuild index to repair it.\n"

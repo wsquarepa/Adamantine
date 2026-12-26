@@ -442,14 +442,14 @@ pub(crate) fn require_listed_backups(
     data_dir: &Path,
     opened: Result<BackupIndex, BackupError>,
 ) -> Result<BackupIndex> {
-    let unusable = match &opened {
-        Ok(index) if index.entries.is_empty() => index.unusable.as_slice(),
-        Err(error) if error.is_unreadable_index() => &[],
+    let no_entries = BackupIndex::new();
+    let index = match &opened {
+        Ok(index) if index.entries.is_empty() => index,
+        Err(error) if error.is_unreadable_index() => &no_entries,
         _ => return Ok(opened?),
     };
     let backups_dir = data_dir.join("backups");
-    let files = backup_file_ids(&backups_dir)?;
-    if files.iter().any(|id| !unusable.contains(id)) {
+    if index.lost_its_entries(&backups_dir)? {
         let refusal = format!(
             "there are backups in {}, but the backup index does not list them; run `{} recover \
              rebuild-index`, then run this again",
@@ -461,6 +461,7 @@ pub(crate) fn require_listed_backups(
             Err(error) => anyhow::Error::new(error).context(refusal),
         });
     }
+    let files = backup_file_ids(&backups_dir)?;
     if !files.is_empty() {
         eprintln!(
             "Warning: the last rebuild of the backup index could use none of the {} backup file(s) \

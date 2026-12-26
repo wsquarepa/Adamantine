@@ -122,6 +122,14 @@ pub enum BackupError {
     )]
     DiffOnDiff { id: String, base_id: String },
 
+    /// The index has no entries while there are backup files (see
+    /// [`crate::index::BackupIndex::lost_its_entries`]).
+    #[error(
+        "there are backups in {backups} that the backup index does not list; use Rebuild index \
+         (`admc recover rebuild-index`), then try again"
+    )]
+    UnlistedBackups { backups: PathBuf },
+
     /// The index has no key for the chain of an encrypted base.
     #[error("the backup index has no key for the full backup {id}; rebuild the index")]
     MissingWrappedDek { id: String },

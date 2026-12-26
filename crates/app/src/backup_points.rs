@@ -215,13 +215,21 @@ impl From<BackupError> for ListBackupPointsError {
 /// Lists the backup points of `data_dir`, newest first, with `keys` for an encrypted directory
 /// and `None` for a plaintext one. A directory without backups lists none. Errors with
 /// [`ListBackupPointsError::IndexUnavailable`] when a journal left by an interrupted passkey
-/// change matches neither passkey, and otherwise with the [`BackupError`] of opening the index.
+/// change matches neither passkey, with [`BackupError::UnlistedBackups`] when the index has lost its
+/// entries, and otherwise with the [`BackupError`] of opening the index.
 pub fn list_backup_points(
     data_dir: &Path,
     keys: Option<&KeySet>,
 ) -> Result<Vec<BackupPoint>, ListBackupPointsError> {
     let kek = resolve_backup_key(keys);
-    let index = open_index(&data_dir.join("backups").join("index.json"), keys)?;
+    let backups_dir = data_dir.join("backups");
+    let index = open_index(&backups_dir.join("index.json"), keys)?;
+    if index.lost_its_entries(&backups_dir)? {
+        return Err(BackupError::UnlistedBackups {
+            backups: backups_dir,
+        }
+        .into());
+    }
     let current = kek.map(compute_kek_fingerprint);
     Ok(newest_first(&index, current.as_deref()))
 }
@@ -353,6 +361,20 @@ mod tests {
             ]
         );
         assert!(points[0].created_at >= points[1].created_at);
+    }
+
+    #[test]
+    fn a_lost_index_is_an_error_that_names_the_rebuild_and_not_an_empty_list() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        set_up_plaintext(dir.path()).expect("plaintext database is created");
+        back_up_now(dir.path(), None, &AUTOMATIC_BACKUPS_OFF).expect("the point is taken");
+        let index = dir.path().join("backups/index.json");
+        std::fs::remove_file(&index).expect("the index is lost");
+
+        let error = list_backup_points(dir.path(), None).expect_err("the point is not listed");
+
+        assert!(error.to_string().contains("use Rebuild index"), "{error}");
+        assert!(!index.exists());
     }
 
     #[test]

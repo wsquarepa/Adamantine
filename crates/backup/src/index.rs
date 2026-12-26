@@ -219,6 +219,16 @@ impl BackupIndex {
         self.entries.iter().find(|e| e.id == id)
     }
 
+    /// Whether `backups_dir` holds backup files while this index has no entries, so that it is one
+    /// [`load_index`] made up for a missing file or one that was emptied. Files that a rebuild could
+    /// not use do not count. Errors as [`backup_file_ids`] does.
+    pub fn lost_its_entries(&self, backups_dir: &Path) -> Result<bool> {
+        Ok(self.entries.is_empty()
+            && backup_file_ids(backups_dir)?
+                .iter()
+                .any(|id| !self.unusable.contains(id)))
+    }
+
     pub(crate) fn validate_filenames(&self) -> Result<()> {
         for entry in &self.entries {
             if !is_safe_backup_filename(&entry.filename) {

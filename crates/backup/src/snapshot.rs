@@ -18,7 +18,7 @@ use crate::hash::hash_bytes;
 use crate::index::{
     BackupEntry, BackupFileKind, BackupIndex, BackupType, FingerprintField, Point, WrappedDek,
     backup_file_ids, backup_filename, backup_id_time, generate_backup_id, is_safe_backup_filename,
-    load_index, open_index, parse_backup_filename,
+    load_index, open_index, parse_backup_filename, save_index,
 };
 use crate::restore::{ChainReplayer, OpenedBase, check_content};
 
@@ -29,6 +29,10 @@ use crate::restore::{ChainReplayer, OpenedBase, check_content};
 /// latest base cannot be opened or no longer holds what was backed up: its file and its entry are
 /// then left as they are, since a good copy may be put back. Runs retention thinning after writing
 /// the snapshot.
+///
+/// An index that lost its entries (see [`BackupIndex::lost_its_entries`]) is first rebuilt from the
+/// backup files, so that the new point does not become the only one listed. Errors with
+/// [`BackupError::UnlistedBackups`] when that would leave a file out, before it writes anything.
 pub fn create_snapshot(
     data_dir: &Path,
     keys: Option<&KeySet>,
@@ -93,6 +97,13 @@ fn snapshot(
     let backup_key = keys.map(KeySet::backup_key);
     let mut index = open_index(&index_path, keys)?;
     let db_key = keys.map(KeySet::db_key);
+    // Before a rebuild, because only this proves the keys.
+    let plaintext = crate::export::export_plaintext_db(&data_dir.join("data.db"), db_key)?;
+    if index.lost_its_entries(&backups_dir)? {
+        index = whole_rebuilt_index(&backups_dir, keys)?;
+        save_index(&index_path, &index)?;
+        crate::kill_point::reached("lost index rebuilt");
+    }
 
     // Only a chain the index has under this passkey is continued. After any other, such as one
     // whose key a rebuild could not name, a new one starts.
@@ -101,7 +112,6 @@ fn snapshot(
         .latest_base()
         .filter(|base| base.encrypted == backup_key.is_some() && base.kek_fingerprint == current);
 
-    let plaintext = crate::export::export_plaintext_db(&data_dir.join("data.db"), db_key)?;
     let plaintext_hash = hash_bytes(&plaintext);
     let newest = index.entries.iter().max_by_key(|entry| entry.created_at);
     if only_when_changed
@@ -181,6 +191,24 @@ fn snapshot(
     crate::kill_point::reached("backup point index");
 
     Ok(Snapshot::Taken { base_unreadable })
+}
+
+/// The index of every backup file in `backups_dir`. Errors with [`BackupError::UnlistedBackups`] when
+/// a file cannot be used, which is for the user to see in Rebuild index.
+fn whole_rebuilt_index(backups_dir: &Path, keys: Option<&KeySet>) -> Result<BackupIndex> {
+    let ControlFlow::Continue(rebuilt) = rebuild_index_stepwise(backups_dir, keys, |_, _| {
+        ControlFlow::<std::convert::Infallible>::Continue(())
+    })?;
+    if !rebuilt.warnings.is_empty() {
+        return Err(BackupError::UnlistedBackups {
+            backups: backups_dir.to_owned(),
+        });
+    }
+    tracing::warn!(
+        points = rebuilt.index.entries.len(),
+        "backup.snapshot.lost_index_rebuilt"
+    );
+    Ok(rebuilt.index)
 }
 
 /// Returns a (id, filename, file_path) triple whose id no backup file in `backups_dir` uses
@@ -1084,6 +1112,85 @@ mod tests {
     }
 
     #[test]
+    fn a_backup_after_the_index_was_lost_lists_the_earlier_points_too() {
+        type Loss = fn(&std::path::Path);
+        let losses: [(&str, Loss); 2] = [
+            ("missing", |index| std::fs::remove_file(index).unwrap()),
+            ("empty", |index| {
+                index::save_index(index, &BackupIndex::new()).unwrap();
+            }),
+        ];
+        for (case, lose) in losses {
+            let dir = tempfile::TempDir::new().unwrap();
+            let database = setup_encrypted_test_db(dir.path(), "pw");
+            let keys = key_set(dir.path(), "pw");
+            let back_up =
+                || create_snapshot(dir.path(), Some(&keys), &BackupConfig::default()).unwrap();
+            let ids = || -> Vec<String> {
+                let index = load_test_index(dir.path());
+                index.entries.into_iter().map(|entry| entry.id).collect()
+            };
+            back_up();
+            modify_encrypted_test_db(&database, "pw");
+            back_up();
+            let earlier = ids();
+            lose(&dir.path().join("backups/index.json"));
+            modify_encrypted_test_db(&database, "pw");
+
+            back_up();
+
+            assert_eq!(ids().len(), 3, "{case}");
+            assert_eq!(ids()[..2], earlier, "{case}");
+        }
+    }
+
+    #[test]
+    fn a_first_backup_killed_before_its_index_is_listed_by_the_next_one() {
+        let dir = tempfile::TempDir::new().unwrap();
+        setup_test_db(dir.path());
+        let config = BackupConfig::default();
+        let (taken, states) = crate::kill_point::recording::states_during(dir.path(), || {
+            create_snapshot(dir.path(), None, &config)
+        });
+        taken.unwrap();
+        let killed = states
+            .iter()
+            .find(|state| state.change == "backup point file")
+            .unwrap();
+
+        let next = create_snapshot_if_changed(killed.dir.path(), None, &config).unwrap();
+
+        assert_eq!(next, Snapshot::Unchanged);
+        assert_eq!(load_test_index(killed.dir.path()).entries.len(), 1);
+    }
+
+    #[test]
+    fn a_backup_without_an_index_is_refused_while_a_backup_file_cannot_be_used() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let database = setup_test_db(dir.path());
+        create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
+        let backups_dir = dir.path().join("backups");
+        std::fs::remove_file(backups_dir.join("index.json")).unwrap();
+        std::fs::write(backups_dir.join("19700101T000000.001Z-base.bak"), b"short").unwrap();
+        let files = || backup_file_ids(&backups_dir).unwrap();
+        let before = files();
+        modify_test_db(&database);
+
+        let error = create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "there are backups in {} that the backup index does not list; use Rebuild index \
+                 (`admc recover rebuild-index`), then try again",
+                backups_dir.display()
+            )
+        );
+        assert_eq!(files(), before);
+        assert!(!backups_dir.join("index.json").exists());
+    }
+
+    #[test]
     fn rebuild_index_populates_diff_hash_and_size() {
         let dir = tempfile::TempDir::new().unwrap();
         let db_path = setup_test_db(dir.path());
@@ -1273,15 +1380,6 @@ mod tests {
         modify_encrypted_test_db(&earlier_db, "zero");
         create_snapshot(earlier.path(), Some(&zero), &config).unwrap();
         let archived = load_test_index(earlier.path());
-        let backups_dir = data_dir.join("backups");
-        std::fs::create_dir_all(&backups_dir).unwrap();
-        for entry in &archived.entries {
-            std::fs::copy(
-                earlier.path().join("backups").join(&entry.filename),
-                backups_dir.join(&entry.filename),
-            )
-            .unwrap();
-        }
 
         create_snapshot(data_dir, Some(&key_set(data_dir, "one")), &config).unwrap();
         modify_encrypted_test_db(&db_path, "one");
@@ -1292,6 +1390,14 @@ mod tests {
         change_passkey(data_dir, "two", "three");
         let current = load_test_index(data_dir);
         assert_eq!(current.entries.len(), 3, "a base and two diffs");
+        let backups_dir = data_dir.join("backups");
+        for entry in &archived.entries {
+            std::fs::copy(
+                earlier.path().join("backups").join(&entry.filename),
+                backups_dir.join(&entry.filename),
+            )
+            .unwrap();
+        }
         std::fs::remove_file(backups_dir.join("index.json")).unwrap();
         let three = key_set(data_dir, "three");
 
