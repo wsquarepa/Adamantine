@@ -480,6 +480,7 @@ pub(crate) fn wait_for_the_question(
     last_question(shown)
 }
 
+#[track_caller]
 pub(crate) fn assert_report_text(
     shown: &RefCell<Vec<FeedbackText>>,
     title: &str,
