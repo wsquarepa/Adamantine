@@ -8,19 +8,21 @@
 //! name the way back, and one whose `.salt` is lost with the database is refused as [`SaltLost`].
 //!
 //! An empty `data.db` counts as no database. It still marks the directory as one of ours, because a
-//! first set-up that is killed can leave it. `.lock`, `.lock.pid` and `.gui.sock` never make a
-//! directory non-empty.
+//! first set-up that is killed can leave it. The lock files, `.gui.sock` and what a killed writer had
+//! staged never make a directory non-empty.
 
 use std::io;
 use std::path::{Path, PathBuf};
 
+use adamantine_core::crypto::is_temp_file_of;
 use thiserror::Error;
 
 use crate::data_dir::{
     DATABASE_FILE, DatabaseLost, InspectError, SALT_FILE, SaltLost, SaltWithoutDatabase, data_flag,
     has_database,
 };
-use crate::writer_lock::{self, WriterLockError};
+use crate::database_replace::REPLACEMENT_FILE;
+use crate::writer_lock::{self, LOCK_FILE, PID_FILE, WriterLockError};
 
 /// The desktop app's single-instance socket. It is a socket, not a regular file, and like the
 /// lock files it exists only while the app runs.
@@ -145,17 +147,19 @@ pub fn validate_data_dir(
     })
 }
 
-/// Whether nothing is in `data_path` but the files that a running writer keeps there.
+/// Whether nothing is in `data_path` but the files that a running writer keeps there, or that a killed
+/// one had staged. They hold nothing that the next writer needs.
 fn holds_only_housekeeping(data_path: &Path) -> Result<bool, DataDirCheckError> {
     std::fs::read_dir(data_path)
         .and_then(|mut entries| {
             entries.try_fold(true, |only_housekeeping, entry| {
                 let entry = entry?;
                 let name = entry.file_name();
-                let name = name.to_str();
+                let name = name.to_string_lossy();
                 Ok(only_housekeeping
-                    && (name == Some(GUI_SOCKET)
-                        || matches!(name, Some(".lock" | ".lock.pid"))
+                    && (name == GUI_SOCKET
+                        || (matches!(&*name, LOCK_FILE | PID_FILE | REPLACEMENT_FILE)
+                            || is_temp_file_of(PID_FILE, &name))
                             && entry.file_type()?.is_file()))
             })
         })
@@ -236,6 +240,37 @@ mod tests {
             validate_data_dir(dir.path(), true).unwrap(),
             DataDirContents::Fresh
         );
+    }
+
+    #[test]
+    fn what_a_killed_first_command_staged_leaves_a_directory_empty() {
+        for (name, is_leftover) in [
+            ("data.db.import.tmp", true),
+            ("..lock.pid.9f0c2c1e-6b1f-4a55-9d2c-0f5f0c1d2e3a.tmp", true),
+            ("..lock.pid.tmp", false),
+            ("..lock.pid.9f0c2c1e-6b1f-4a55-9d2c-0f5f0c1d2e3a", false),
+            ("data.db.restore.tmp", false),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            fs::write(dir.path().join(".lock"), "").unwrap();
+            fs::write(dir.path().join(name), "").unwrap();
+            for no_encrypt in [false, true] {
+                let contents = validate_data_dir(dir.path(), no_encrypt);
+
+                if is_leftover {
+                    assert_eq!(contents.unwrap(), DataDirContents::Fresh, "{name}");
+                } else {
+                    assert!(contents.is_err(), "{name}");
+                }
+            }
+
+            fs::remove_file(dir.path().join(name)).unwrap();
+            fs::create_dir(dir.path().join(name)).unwrap();
+            assert!(
+                validate_data_dir(dir.path(), true).is_err(),
+                "folder {name}"
+            );
+        }
     }
 
     #[test]

@@ -20,7 +20,9 @@ use thiserror::Error;
 use crate::backup_points::IndexUnavailable;
 use crate::data_dir::{BACKUP_INDEX_FILE, DATABASE_FILE, is_not_a_database};
 
-const REPLACEMENT_FILE: &str = "data.db.import.tmp";
+/// The copy as it is staged beside the live database. A kill leaves it, and the next replacement
+/// removes it.
+pub(crate) const REPLACEMENT_FILE: &str = "data.db.import.tmp";
 
 #[derive(Debug, Error)]
 pub enum DatabaseReplaceError {

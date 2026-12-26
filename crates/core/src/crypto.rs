@@ -433,6 +433,16 @@ fn temp_write_path(path: &Path) -> Result<PathBuf, CryptoError> {
     Ok(parent.join(format!(".{file_name}.{}.tmp", uuid::Uuid::new_v4())))
 }
 
+/// Whether `name` is that of a temporary file of [`write_atomic`] for the file `file_name`, which a
+/// kill leaves behind.
+pub fn is_temp_file_of(file_name: &str, name: &str) -> bool {
+    name.strip_prefix('.')
+        .and_then(|name| name.strip_prefix(file_name))
+        .and_then(|name| name.strip_prefix('.'))
+        .and_then(|name| name.strip_suffix(".tmp"))
+        .is_some_and(|id| uuid::Uuid::try_parse(id).is_ok())
+}
+
 /// `path` with `suffix` appended to its last component verbatim: `data.db` and `-wal` make
 /// `data.db-wal`.
 pub fn with_suffix(path: &Path, suffix: &str) -> PathBuf {

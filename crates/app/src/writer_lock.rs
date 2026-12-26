@@ -8,6 +8,9 @@ use adamantine_core::crypto::write_atomic;
 use adamantine_core::text::error_chain;
 use thiserror::Error;
 
+pub(crate) const LOCK_FILE: &str = ".lock";
+pub(crate) const PID_FILE: &str = ".lock.pid";
+
 #[derive(Debug, Error)]
 pub enum WriterLockError {
     /// The lock is held; the pid may briefly name the previous holder.
@@ -56,8 +59,8 @@ impl WriterLock {
     /// The data directory must exist. Returns `Held` when another handle owns the
     /// lock, or `Io` with the lock path when opening, locking, or writing fails.
     pub fn acquire(data_dir: &Path) -> Result<Self> {
-        let path = data_dir.join(".lock");
-        let pid_path = data_dir.join(".lock.pid");
+        let path = data_dir.join(LOCK_FILE);
+        let pid_path = data_dir.join(PID_FILE);
         let io_error = |source| WriterLockError::Io {
             path: path.clone(),
             source,
@@ -177,7 +180,7 @@ fn held(data_dir: &Path, pid_path: PathBuf) -> WriterLockError {
 /// directory without a regular lock file is not held. Errors with [`WriterLockError::Io`] when
 /// the lock file cannot be opened or probed.
 pub(crate) fn is_held(data_dir: &Path) -> Result<bool> {
-    let path = data_dir.join(".lock");
+    let path = data_dir.join(LOCK_FILE);
     if !path.is_file() {
         return Ok(false);
     }

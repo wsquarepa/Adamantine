@@ -325,6 +325,23 @@ fn import_round_trip_unencrypted() {
     }
 }
 
+/// The staged copy is there for as long as the import copies.
+#[test]
+fn an_import_killed_in_a_new_directory_can_be_repeated() {
+    let dir = common::temp_dir();
+    let copies = common::temp_dir();
+    let copy = copies.path().join("copy.db");
+    common::seed_persona_db(&copy);
+    std::fs::write(dir.path().join("data.db.import.tmp"), "half a copy").unwrap();
+
+    plaintext_ok(
+        dir.path(),
+        &["db", "import", "--yes", copy.to_str().unwrap()],
+    );
+
+    assert!(!dir.path().join("data.db.import.tmp").exists());
+}
+
 #[test]
 fn import_backs_up_with_the_users_backup_config() {
     let dir = common::temp_dir();
