@@ -4,4 +4,4 @@ Every Character card and Persona may have one picture, stored as PNG bytes in th
 
 One stored format keeps exports, backups and the drawing path simple. Storing the original encoding was rejected because every reader would then have to handle three formats.
 
-The limit exists because the app reads the whole picture to draw even a small tile, and every database backup carries it. At 2048 pixels an upright picture still fills the portrait viewer on a 4K screen; a wide one can look slightly softer there. Imported pictures keep their size because the card file is the picture, and pictures already stored are not rewritten.
+The limit exists because the app reads the whole picture to draw even a small tile, and every database backup carries it. At 2048 pixels an upright picture still fills the portrait viewer on a 4K screen; a wide one can look slightly softer there. Imported pictures keep their size because the card file is the picture.
