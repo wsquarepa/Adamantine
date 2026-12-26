@@ -74,9 +74,9 @@ fn show_frame(term: &Term, frame: &str) -> Result<usize> {
     Ok(frame.lines().count())
 }
 
-/// Lets the user move from row `start` through `count` rows, of which there must be one. `frame`
-/// gives the lines to show for the selected row, which are cleared in the end. Returns the row one of
-/// the keys `choosing` was pressed at, or `None` on Esc / Ctrl+C / `q`.
+/// Lets the user move from row `start` through `count` rows, at least one. `frame` gives the lines
+/// to show for the selected row, which are cleared in the end. Returns the row one of the keys
+/// `choosing` was pressed at, or `None` on Esc / Ctrl+C / `q`.
 fn pick(
     count: usize,
     start: usize,
@@ -106,7 +106,7 @@ fn pick(
     })
 }
 
-/// Show an arrow-key selector of a few `items`, all visible, and return the chosen index.
+/// Show an arrow-key selector of a few `items`, at least one and all visible, and return the chosen index.
 /// Up/Down wrap around at the ends, and Enter or Space chooses.
 ///
 /// Returns `Ok(None)` when the user cancels with Esc, Ctrl+C or `q`.

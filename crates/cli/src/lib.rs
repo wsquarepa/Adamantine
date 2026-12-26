@@ -3,14 +3,14 @@
 pub mod app;
 pub mod cli;
 mod data_dir;
-pub mod edit;
+mod edit;
 pub mod exit;
 mod import;
-pub mod interactive;
+mod interactive;
 mod os_reauth;
-pub mod recover;
+mod recover;
 mod sessionless;
-pub mod time;
+mod time;
 pub mod update;
 mod validation;
 

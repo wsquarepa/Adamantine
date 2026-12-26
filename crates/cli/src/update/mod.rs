@@ -13,7 +13,7 @@ use version::{is_stable_target, normalize_tag, should_warn_downgrade};
 
 use crate::exit::ExitError;
 
-pub const CHANNEL: &str = adamantine_app::build_info::CHANNEL;
+const CHANNEL: &str = adamantine_app::build_info::CHANNEL;
 
 /// GitHub answers 404 rather than 403 for a private repository the request may not see.
 const ACCESS_DENIED_STATUSES: [u16; 2] = [401, 404];
