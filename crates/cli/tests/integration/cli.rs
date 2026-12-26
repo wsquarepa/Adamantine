@@ -523,34 +523,6 @@ fn every_connection_flag_reaches_its_setting() {
 }
 
 #[test]
-fn cli_legacy_dir_without_encryption_flag_exits_nonzero() {
-    let data_dir = tempfile::tempdir().expect("data-dir");
-    let sessions_dir = data_dir.path().join("sessions");
-    std::fs::create_dir(&sessions_dir).expect("create sessions dir");
-    std::fs::write(sessions_dir.join("session.json"), "{}").expect("write legacy session");
-
-    let output = std::process::Command::new(common::client_bin())
-        .arg("-d")
-        .arg(data_dir.path())
-        .arg("-m")
-        .arg("hello")
-        .output()
-        .expect("spawn client");
-
-    assert!(
-        !output.status.success(),
-        "expected non-zero exit when legacy data is present without --no-encrypt/--passkey; stdout: {} stderr: {}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("--no-encrypt") && stderr.contains("--passkey"),
-        "expected error to ask for --no-encrypt or --passkey, got: {stderr}"
-    );
-}
-
-#[test]
 fn search_text_output_lists_hits() {
     let dir = common::seed_search_db(&[
         ("alpha", "user", "remember to redact PII before sending"),
@@ -1208,106 +1180,6 @@ fn debug_log_hides_secrets_and_private_text() {
 }
 
 #[cfg(unix)]
-#[test]
-fn legacy_migration_passkey_is_only_in_child_environment() {
-    let sandbox = tempfile::tempdir().unwrap();
-    let executable = sandbox.path().join("admc");
-    common::copy_executable(&common::client_bin(), &executable);
-    common::executable_script(
-        sandbox.path(),
-        "migrate",
-        r#"printf '%s\n' "$@" > "$MIGRATION_ARGS_PATH"
-printf '%s' "$LIBLLM_PASSKEY" > "$MIGRATION_ENV_PATH"
-exit 7"#,
-    );
-    let data_dir = sandbox.path().join("data");
-    std::fs::create_dir_all(data_dir.join("sessions")).unwrap();
-    std::fs::write(data_dir.join("sessions/session.json"), "{}").unwrap();
-    std::fs::write(data_dir.join("config.toml"), "").unwrap();
-    std::fs::write(
-        data_dir.join(".salt"),
-        [1; adamantine_core::crypto::SALT_LEN],
-    )
-    .unwrap();
-    let args_path = sandbox.path().join("migration.args");
-    let env_path = sandbox.path().join("migration.env");
-    let selected_passkey = "migration-test-passkey";
-    let output = std::process::Command::new(executable)
-        .arg("--data")
-        .arg(&data_dir)
-        .args(["--passkey", selected_passkey, "-m", "hello"])
-        .env("ADAMANTINE_PASSKEY", "superseded-test-passkey")
-        .env("MIGRATION_ARGS_PATH", &args_path)
-        .env("MIGRATION_ENV_PATH", &env_path)
-        .output()
-        .unwrap();
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success());
-    assert!(
-        stderr.contains("Migration failed with exit code: 7"),
-        "stderr: {stderr}"
-    );
-    let args = std::fs::read_to_string(args_path).unwrap();
-    assert!(
-        args == format!("-d\n{}\n", data_dir.display()),
-        "migration argv must contain only the data-directory override"
-    );
-    let passkey = std::fs::read_to_string(env_path).unwrap();
-    assert!(
-        passkey == selected_passkey,
-        "migration did not receive the selected passkey via its environment"
-    );
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn legacy_migration_and_the_following_session_share_one_askpass_result() {
-    let sandbox = common::temp_dir();
-    let executable = sandbox.path().join("admc");
-    common::copy_executable(&common::client_bin(), &executable);
-    let seed = common::temp_dir();
-    let (opened, keys) = adamantine_app::data_dir::set_up_passkey(
-        seed.path(),
-        zeroize::Zeroizing::new("test-passkey".to_owned()),
-    )
-    .unwrap();
-    drop(opened);
-    let data = sandbox.path().join("data");
-    std::fs::create_dir_all(data.join("sessions")).unwrap();
-    std::fs::write(data.join("sessions/session.json"), "{}").unwrap();
-    std::fs::copy(seed.path().join(".salt"), data.join(".salt")).unwrap();
-
-    // Stand in for the 3.x utility. Enforce its input contract and install its expected output.
-    common::executable_script(
-        sandbox.path(),
-        "migrate",
-        r#"[ "$1" = "-d" ] && [ "$LIBLLM_PASSKEY" = "test-passkey" ] || exit 7
-cp "$MIGRATED_DATABASE" "$2/data.db""#,
-    );
-    let askpass = common::askpass_script(
-        sandbox.path(),
-        r#"echo invoked >> "$ASKPASS_LOG"
-echo test-passkey"#,
-    );
-    let log = sandbox.path().join("askpass.log");
-    let mut command = std::process::Command::new(executable);
-    command
-        .arg("-d")
-        .arg(&data)
-        .env_remove("ADAMANTINE_PASSKEY")
-        .env("ADAMANTINE_ASKPASS", askpass)
-        .env("ASKPASS_LOG", &log)
-        .env("MIGRATED_DATABASE", seed.path().join("data.db"));
-
-    let (stderr, _) = send_one_message(command).await;
-
-    assert!(stderr.contains("Migration complete."), "{stderr}");
-    assert_eq!(std::fs::read_to_string(log).unwrap(), "invoked\n");
-    let db = Database::open_for_reading(&data.join("data.db"), Some(keys.db_key())).unwrap();
-    assert_eq!(db.list_sessions().unwrap().len(), 1);
-}
-
-#[cfg(unix)]
 #[tokio::test]
 async fn askpass_unlocks_an_encrypted_directory_and_saves_a_message() {
     let dir = common::temp_dir();
@@ -1424,32 +1296,6 @@ fn an_empty_passkey_variable_counts_as_unset_with_no_encrypt() {
     let stderr = String::from_utf8_lossy(&with_variable.stderr);
     assert!(with_variable.status.success(), "{stderr}");
     assert_eq!(with_flag.status.code(), Some(2));
-}
-
-#[test]
-fn passkey_is_rejected_for_plaintext_data_directory() {
-    let dir = common::temp_dir();
-    let sessions_dir = dir.path().join("sessions");
-    std::fs::create_dir(&sessions_dir).unwrap();
-    std::fs::write(sessions_dir.join("session.json"), "{}").unwrap();
-    for command in [
-        ["recover", "list"].as_slice(),
-        ["db", "sql", "--write", "SELECT 1;"].as_slice(),
-    ] {
-        let output = std::process::Command::new(common::client_bin())
-            .arg("-d")
-            .arg(dir.path())
-            .args(["--passkey", "pw"])
-            .args(command)
-            .output()
-            .expect("spawn client");
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(1), "{command:?}: {stderr}");
-        assert!(
-            stderr.contains("--passkey cannot be used: the data directory has no .salt file"),
-            "{command:?}: {stderr}"
-        );
-    }
 }
 
 #[test]

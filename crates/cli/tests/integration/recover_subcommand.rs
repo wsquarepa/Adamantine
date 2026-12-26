@@ -528,12 +528,14 @@ fn a_lost_salt_is_named_by_every_command_that_needs_a_key() {
 
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(1), "{options:?} {arguments:?}");
+        let named = if options.is_empty() {
+            ".salt is missing, and no encrypted backup opens without it"
+        } else {
+            "--passkey cannot be used: the data directory has no .salt file, so it is either not \
+             encrypted or has lost that file, without which no encrypted backup opens"
+        };
         assert!(
-            stderr.contains(".salt is missing, and no encrypted backup opens without it")
-                || stderr.contains(
-                    "has no .salt file, so it is either not encrypted or has lost that file, \
-                     without which no encrypted backup opens"
-                ),
+            stderr.contains(named),
             "{options:?} {arguments:?}: {stderr}"
         );
         assert!(!dir.path().join(".salt").exists(), "{arguments:?}");
@@ -849,34 +851,6 @@ fn recover_rebuild_index_preserves_diff_restore_points() {
             (bob_persona_id, "bob".to_owned()),
         ],
         "restore after rebuild must preserve diff snapshot state"
-    );
-}
-
-#[test]
-fn recover_refuses_legacy_dir_with_data_db_and_no_salt() {
-    let dir = common::temp_dir();
-    let data_dir = dir.path();
-
-    let sessions_dir = data_dir.join("sessions");
-    std::fs::create_dir(&sessions_dir).unwrap();
-    std::fs::write(sessions_dir.join("session.json"), "{}").unwrap();
-    std::fs::write(data_dir.join("data.db"), b"pretend encrypted database").unwrap();
-
-    let output = Command::new(client_bin())
-        .args(["-d", data_dir.to_str().unwrap(), "recover", "list"])
-        .output()
-        .expect("spawn client");
-    assert!(
-        !output.status.success(),
-        "expected recover to refuse a legacy dir whose data.db is unpaired with .salt; \
-         stdout: {} stderr: {}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains(".salt") && stderr.contains("data.db"),
-        "expected error to mention missing .salt alongside data.db, got: {stderr}"
     );
 }
 

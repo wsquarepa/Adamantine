@@ -344,23 +344,6 @@ mod tests {
     }
 
     #[test]
-    fn a_directory_refused_after_locking_is_left_without_lock_files() {
-        let dir = tempfile::tempdir().unwrap();
-        let sessions = dir.path().join("sessions");
-        std::fs::create_dir(&sessions).unwrap();
-        std::fs::write(sessions.join("one.json"), "{}").unwrap();
-
-        let Startup::Failed(failure) = acquire(&Target::explicit(dir.path())) else {
-            panic!("a directory of 3.x files was opened");
-        };
-
-        assert!(failure.message.contains("admc"), "{}", failure.message);
-        for name in [".lock", ".lock.pid"] {
-            assert!(!dir.path().join(name).exists(), "{name} was left behind");
-        }
-    }
-
-    #[test]
     fn a_directory_that_lost_its_database_names_the_restore_and_keeps_the_salt() {
         for emptied in [false, true] {
             let dir = tempfile::tempdir().unwrap();
@@ -385,6 +368,9 @@ mod tests {
                 );
                 assert!(failure.message.contains(&restore), "{}", failure.message);
                 assert!(!failure.message.contains("remove"), "{}", failure.message);
+                for name in [".lock", ".lock.pid"] {
+                    assert!(!dir.path().join(name).exists(), "{name} was left behind");
+                }
             }
         }
     }

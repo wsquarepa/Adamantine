@@ -3,9 +3,8 @@
 //!
 //! The marker rules depend on `no_encrypt`. Encrypted mode (`false`) needs both `.salt` and
 //! `data.db`, so a lone marker cannot bless a random directory. Plaintext mode (`true`) takes
-//! `data.db` alone. Populated legacy file-storage directories always qualify, so the migration
-//! path stays reachable, and so do encrypted ones that lost their database and still have backups
-//! ([`DatabaseLost`]), in either mode, so that opening them can name the way back. One whose
+//! `data.db` alone. Encrypted directories that lost their database and still have backups
+//! ([`DatabaseLost`]) qualify in either mode, so that opening them can name the way back. One whose
 //! `.salt` is lost with the database ([`SaltLost`]) is refused in either mode. `.lock`, `.lock.pid`
 //! and `.gui.sock` never make a directory non-empty.
 
@@ -20,8 +19,6 @@ use crate::writer_lock::{self, WriterLockError};
 /// The desktop app's single-instance socket. It is a socket, not a regular file, and like the
 /// lock files it exists only while the app runs.
 pub const GUI_SOCKET: &str = ".gui.sock";
-
-const LEGACY_DIRS: [&str; 5] = ["sessions", "characters", "worldinfo", "system", "personas"];
 
 #[derive(Debug, Error)]
 pub enum DataDirCheckError {
@@ -58,34 +55,9 @@ pub enum DataDirCheckError {
     Lock(#[from] WriterLockError),
 }
 
-fn legacy_dir_populated(data_dir: &Path, dir: &str) -> bool {
-    let path = data_dir.join(dir);
-    path.is_dir()
-        && std::fs::read_dir(&path)
-            .map(|mut entries| entries.next().is_some())
-            .unwrap_or(false)
-}
-
-/// How many of the 3.x file-storage directories (`sessions`, `characters`, `worldinfo`,
-/// `system`, `personas`) of `data_dir` hold files.
-pub fn legacy_dir_count(data_dir: &Path) -> usize {
-    LEGACY_DIRS
-        .iter()
-        .filter(|dir| legacy_dir_populated(data_dir, dir))
-        .count()
-}
-
-/// Whether `data_dir` holds 3.x file-based storage that the migration utility must convert.
-pub fn has_legacy_data(data_dir: &Path) -> bool {
-    legacy_dir_count(data_dir) > 0
-}
-
 /// Whether a non-empty directory looks like an Adamantine Chat data directory under the marker
 /// rules for `no_encrypt`.
 pub fn is_adamantine_data_dir(path: &Path, no_encrypt: bool) -> bool {
-    if has_legacy_data(path) {
-        return true;
-    }
     let has_db = path.join(DATABASE_FILE).exists();
     if no_encrypt {
         has_db

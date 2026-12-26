@@ -31,7 +31,7 @@ use zeroize::Zeroizing;
 
 use crate::backup_rebuild::RebuildError;
 use crate::backup_restore::RestoreError;
-use crate::data_dir_validation::{DataDirCheckError, has_legacy_data};
+use crate::data_dir_validation::DataDirCheckError;
 use crate::database_replace::DatabaseReplaceError;
 use crate::writer_lock::{WriterLock, WriterLockError};
 
@@ -63,11 +63,6 @@ pub enum DataDirError {
         #[source]
         source: io::Error,
     },
-    #[error(
-        "{} holds data in the 3.x file format; run `admc {}` once (with --passkey, or --no-encrypt for a plaintext directory) to migrate it, then start this app again",
-        .path.display(), data_flag(.path)
-    )]
-    LegacyData { path: PathBuf },
     #[error(transparent)]
     Inspect(#[from] InspectError),
     #[error(
@@ -158,12 +153,11 @@ pub struct DatabaseLost {
 }
 
 impl DatabaseLost {
-    /// Whether the directory `path` lost its database: `data.db` is missing or empty. Files of 3.x
-    /// awaiting migration never had one.
+    /// Whether the directory `path` lost its database: `data.db` is missing or empty.
     ///
     /// Errors with [`InspectError::DatabaseLost`] when the backup index is of another version.
     pub fn find(path: &Path) -> Result<Option<Self>, InspectError> {
-        if has_database(path)? || has_legacy_data(path) || !exists(&path.join(SALT_FILE))? {
+        if has_database(path)? || !exists(&path.join(SALT_FILE))? {
             return Ok(None);
         }
         refuse_other_version(&path.join(BACKUP_INDEX_FILE)).map_err(|index| {
@@ -195,7 +189,7 @@ pub struct SaltLost {
 
 impl SaltLost {
     /// Whether the directory `path` has encrypted backups and neither a `.salt` nor a database
-    /// (`data.db` is missing or empty). Files of 3.x awaiting migration never had one.
+    /// (`data.db` is missing or empty).
     ///
     /// The backup index says whether a backup is encrypted, and so do the full backup files, which
     /// an index rebuilt without the salt leaves out. Diffs do not tell (see
@@ -205,7 +199,7 @@ impl SaltLost {
     /// Errors with the refusal of a backup index of another version, whatever is in the folder:
     /// how the backups of that version say that they are encrypted is not known here.
     pub fn find(path: &Path) -> Result<Option<Self>, InspectError> {
-        if exists(&path.join(SALT_FILE))? || has_database(path)? || has_legacy_data(path) {
+        if exists(&path.join(SALT_FILE))? || has_database(path)? {
             return Ok(None);
         }
         let backups_dir = path.join("backups");
@@ -547,13 +541,6 @@ pub fn open_data_dir(path: &Path) -> Result<OpenedDataDir, DataDirError> {
 pub fn classify(path: &Path) -> Result<DataDirState, DataDirError> {
     let database_file_exists = exists(&path.join(DATABASE_FILE))?;
     let has_salt = exists(&path.join(SALT_FILE))?;
-    // Legacy files outrank the salt check: their encrypted layout has a salt and no database, and
-    // that salt is the only key material for the files awaiting migration.
-    if !database_file_exists && has_legacy_data(path) {
-        return Err(DataDirError::LegacyData {
-            path: path.to_path_buf(),
-        });
-    }
     if let Some(lost) = DatabaseLost::find(path)? {
         return Err(lost.into());
     }
@@ -806,12 +793,6 @@ mod tests {
         dir
     }
 
-    fn populate_legacy_sessions(dir: &std::path::Path) {
-        let sessions = dir.join("sessions");
-        fs::create_dir(&sessions).unwrap();
-        fs::write(sessions.join("one.json"), "{}").unwrap();
-    }
-
     #[test]
     fn the_cli_command_reaches_the_directory_as_it_is_encrypted() {
         let encrypted = tempfile::tempdir().unwrap();
@@ -855,44 +836,6 @@ mod tests {
         for (path, flag) in examples {
             assert_eq!(data_flag(Path::new(path)), flag);
         }
-    }
-
-    #[test]
-    fn plaintext_legacy_files_are_refused_with_the_migration_instruction() {
-        let dir = tempfile::tempdir().unwrap();
-        populate_legacy_sessions(dir.path());
-
-        let error = classify(dir.path()).unwrap_err();
-
-        assert!(matches!(error, DataDirError::LegacyData { .. }));
-        let message = error.to_string();
-        assert!(
-            message.contains(&dir.path().display().to_string()),
-            "{message}"
-        );
-        assert!(message.contains(&data_flag(dir.path())), "{message}");
-    }
-
-    #[test]
-    fn encrypted_legacy_files_are_refused_without_advising_to_remove_the_salt() {
-        let dir = tempfile::tempdir().unwrap();
-        populate_legacy_sessions(dir.path());
-        fs::write(dir.path().join(".salt"), [0u8; 16]).unwrap();
-
-        let error = classify(dir.path()).unwrap_err();
-
-        assert!(matches!(error, DataDirError::LegacyData { .. }));
-        assert!(!error.to_string().contains("remove .salt"), "{error}");
-        assert!(dir.path().join(".salt").exists());
-    }
-
-    #[test]
-    fn leftover_legacy_files_beside_a_database_do_not_block_opening() {
-        let dir = tempfile::tempdir().unwrap();
-        populate_legacy_sessions(dir.path());
-        fs::write(dir.path().join("data.db"), "").unwrap();
-
-        assert_eq!(classify(dir.path()).unwrap(), DataDirState::Plaintext);
     }
 
     #[test]

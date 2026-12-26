@@ -1511,28 +1511,41 @@ fn db_dump_import_round_trips_group_session() {
 }
 
 #[test]
-fn writer_rejects_foreign_data_directory_without_lock_artifacts() {
+fn a_directory_of_files_without_a_database_is_refused_and_left_unchanged() {
     let dir = common::temp_dir();
-    let foreign = dir.path().join("notes.txt");
-    std::fs::write(&foreign, "keep this content").unwrap();
-    let output = Command::new(client_bin())
-        .arg("-d")
-        .arg(dir.path())
-        .args(["--no-encrypt", "db", "sql", "--write", "SELECT 1;"])
-        .output()
-        .expect("spawn writer against foreign directory");
-    assert_eq!(output.status.code(), Some(1));
-    assert!(
-        String::from_utf8_lossy(&output.stderr)
-            .contains("does not appear to be an Adamantine Chat data directory")
-    );
-    assert!(!dir.path().join(".lock").exists());
-    assert!(!dir.path().join(".lock.pid").exists());
-    assert_eq!(
-        std::fs::read_to_string(foreign).unwrap(),
-        "keep this content"
-    );
-    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+    let sessions = dir.path().join("sessions");
+    let session = sessions.join("one.json");
+    std::fs::create_dir(&sessions).unwrap();
+    std::fs::write(&session, "{}").unwrap();
+    for arguments in [
+        &["--no-encrypt", "db", "sql", "--write", "SELECT 1;"][..],
+        &["--no-encrypt", "-m", "hi"],
+        &["--passkey", "pw", "-m", "hi"],
+        &["recover", "list"],
+        &["recover", "verify"],
+    ] {
+        let output = Command::new(client_bin())
+            .arg("-d")
+            .arg(dir.path())
+            .args(arguments)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{arguments:?}: {stderr}");
+        assert!(
+            stderr.contains("does not appear to be an Adamantine Chat data directory"),
+            "{arguments:?}: {stderr}"
+        );
+        assert_eq!(std::fs::read_to_string(&session).unwrap(), "{}");
+        for folder in [dir.path(), &sessions] {
+            assert_eq!(
+                std::fs::read_dir(folder).unwrap().count(),
+                1,
+                "{arguments:?}"
+            );
+        }
+    }
 }
 
 #[test]

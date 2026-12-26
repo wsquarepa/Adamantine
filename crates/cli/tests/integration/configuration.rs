@@ -279,23 +279,6 @@ fn validate_data_dir_accepts_data_db_only_with_no_encrypt() {
 }
 
 #[test]
-fn validate_data_dir_accepts_legacy_sessions_directory() {
-    let dir = common::temp_dir();
-    let sessions_dir = dir.path().join("sessions");
-    std::fs::create_dir(&sessions_dir).unwrap();
-    std::fs::write(sessions_dir.join("session.json"), "{}").unwrap();
-
-    // An encrypted one awaiting migration has a salt and no database, with backups or without.
-    std::fs::write(dir.path().join(".salt"), [0u8; 16]).unwrap();
-    std::fs::create_dir(dir.path().join("backups")).unwrap();
-    let backup = dir.path().join("backups/20260414T153000.000Z-base.bak");
-    std::fs::write(backup, "").unwrap();
-
-    let contents = validate_data_dir(dir.path(), false).unwrap();
-    assert_eq!(contents, DataDirContents::Existing);
-}
-
-#[test]
 fn validate_data_dir_rejects_file_path() {
     let dir = common::temp_dir();
     let file_path = dir.path().join("not_a_dir");
@@ -329,16 +312,6 @@ fn is_adamantine_data_dir_plaintext_requires_data_db() {
     assert!(!is_adamantine_data_dir(dir.path(), true));
 
     std::fs::write(dir.path().join("data.db"), "").unwrap();
-    assert!(is_adamantine_data_dir(dir.path(), true));
-}
-
-#[test]
-fn is_adamantine_data_dir_detects_legacy_data() {
-    let dir = common::temp_dir();
-    let sessions_dir = dir.path().join("sessions");
-    std::fs::create_dir(&sessions_dir).unwrap();
-    std::fs::write(sessions_dir.join("session.json"), "{}").unwrap();
-    assert!(is_adamantine_data_dir(dir.path(), false));
     assert!(is_adamantine_data_dir(dir.path(), true));
 }
 

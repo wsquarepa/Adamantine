@@ -639,7 +639,9 @@ fn launch_with_data_flag(dir: &std::path::Path) -> launch::Launch {
 #[gpui::test]
 async fn a_foreign_non_empty_data_directory_is_refused_and_left_untouched(cx: &mut TestAppContext) {
     let foreign = tempfile::tempdir().expect("temp dir");
-    std::fs::write(foreign.path().join("notes.txt"), "not ours").expect("file is writable");
+    let sessions = foreign.path().join("sessions");
+    std::fs::create_dir(&sessions).expect("directory is creatable");
+    std::fs::write(sessions.join("one.json"), "{}").expect("file is writable");
     std::fs::write(foreign.path().join("config.toml"), "this is = = not toml")
         .expect("file is writable");
     let before = snapshot(foreign.path());
@@ -660,37 +662,6 @@ async fn a_foreign_non_empty_data_directory_is_refused_and_left_untouched(cx: &m
     );
     assert!(view.read_with(&visual, |view, _| view.data_dir().is_none()));
     assert_eq!(snapshot(foreign.path()), before);
-}
-
-#[gpui::test]
-async fn a_legacy_file_directory_is_refused_with_the_migration_instruction(
-    cx: &mut TestAppContext,
-) {
-    let legacy = tempfile::tempdir().expect("temp dir");
-    let sessions = legacy.path().join("sessions");
-    std::fs::create_dir(&sessions).expect("dir is creatable");
-    std::fs::write(sessions.join("one.json"), "{}").expect("file is writable");
-    std::fs::write(legacy.path().join(".salt"), [7u8; 16]).expect("file is writable");
-
-    let launched = launch_with_data_flag(legacy.path());
-    let (window, view) = open_app_with(cx, launched.config, launched.startup);
-    let mut visual = VisualTestContext::from_window(window.into(), cx);
-    visual.run_until_parked();
-
-    assert!(rendered(&mut visual, ERROR_SELECTOR).is_some());
-    let message = error_message(&view, &visual);
-    assert!(
-        message.contains(&legacy.path().display().to_string()),
-        "{message}"
-    );
-    assert!(message.contains("admc"), "{message}");
-    assert!(!message.contains("remove"), "{message}");
-    assert_eq!(
-        std::fs::read(legacy.path().join(".salt")).expect("salt remains"),
-        [7u8; 16]
-    );
-    assert!(!legacy.path().join("data.db").exists());
-    assert!(sessions.join("one.json").exists());
 }
 
 #[gpui::test]

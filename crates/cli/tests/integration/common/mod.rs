@@ -170,23 +170,6 @@ pub fn askpass_script(dir: &Path, body: &str) -> std::path::PathBuf {
     executable_script(dir, "askpass", body)
 }
 
-/// Copies the executable `source` to `destination`, from a child process for the reason
-/// [`executable_script`] gives.
-#[cfg(unix)]
-pub fn copy_executable(source: &Path, destination: &Path) {
-    let output = std::process::Command::new("cp")
-        .arg(source)
-        .arg(destination)
-        .output()
-        .expect("failed to run cp");
-    assert!(
-        output.status.success(),
-        "could not copy {} to {}: {output:?}",
-        source.display(),
-        destination.display()
-    );
-}
-
 /// Runs `command` at a terminal and types each of `answers`, which name the text to wait for first.
 /// Returns the exit code and everything the terminal showed. Panics, after killing the command, when
 /// it prints nothing for half a minute, as it does at a question without an answer.

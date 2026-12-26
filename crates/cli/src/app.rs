@@ -26,7 +26,6 @@ use crate::data_dir::{open_database, require_not_lost, warn_full_backup_lost};
 use crate::edit;
 use crate::exit::ExitError;
 use crate::import;
-use crate::legacy_migration;
 use crate::os_reauth;
 use crate::recover;
 use crate::sessionless::{self, Sessionless};
@@ -83,7 +82,7 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
     let authenticator = os_reauth::for_admc();
     let sources =
         UnlockSources::of_this_process(&OsCredentialStore, authenticator.as_ref(), askpass_program);
-    let mut passkey = validation::validate_passkey_argument(&mut args, passkey_source)
+    let passkey = validation::validate_passkey_argument(&mut args, passkey_source)
         .unwrap_or_else(|error| error.exit());
     let archived_passkey = match args.command.as_mut() {
         Some(cli::Command::Recover {
@@ -243,16 +242,6 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
     }) = &args.command
     {
         return cli::search::dispatch(&args, passkey, sources, query, *limit, *json, *full);
-    }
-
-    if writes_data {
-        legacy_migration::check_and_run_migration(
-            args.no_encrypt,
-            &mut passkey,
-            askpass_program,
-            environment.github_token(),
-        )
-        .await?;
     }
 
     if let Some(cli::Command::Import { files, kind }) = &args.command {
