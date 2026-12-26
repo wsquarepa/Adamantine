@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use adamantine_backup::BackupError;
 use adamantine_backup::crypto::{compute_kek_fingerprint, resolve_backup_key};
-use adamantine_backup::index::{BackupEntry, BackupIndex, BackupType, chain_root, open_index};
+use adamantine_backup::index::{BackupEntry, BackupIndex, BackupType, chain_root};
 use adamantine_backup::restore::ChainReplayer;
 use adamantine_backup::verify::{
     VerifyError, check_point_file, check_point_replay, key_opens_chain, points_lost_with,
@@ -20,7 +20,9 @@ use adamantine_core::text::error_chain;
 use thiserror::Error;
 use zeroize::Zeroizing;
 
-use crate::backup_points::{BackupPoint, backup_point, listed_when_label, newest_first};
+use crate::backup_points::{
+    BackupPoint, backup_point, listed_when_label, newest_first, open_listed_index,
+};
 use crate::data_dir::{DataDirError, read_salt};
 use crate::operation_progress::OperationProgress;
 use adamantine_core::crypto::{KeySet, derive_key_set};
@@ -187,14 +189,15 @@ pub enum ChainPasskeyError {
 /// Checks every backup point of `data_dir` as `scope` asks, with `keys` for an encrypted
 /// directory and `None` for a plaintext one. A Full check leaves out archived chains, listing
 /// each in [`VerifyReport::not_replayed`], and asks for no passkey. Errors with the
-/// [`BackupError`] of opening the index; what the check finds is in the report.
+/// [`BackupError`] of opening the index, which is [`BackupError::UnlistedBackups`] for one that has
+/// lost its entries; what the check finds is in the report.
 pub fn verify_backups(
     data_dir: &Path,
     keys: Option<&KeySet>,
     scope: VerifyScope,
     progress: &OperationProgress,
 ) -> Result<VerifyReport, BackupError> {
-    let index = open_backup_index(data_dir, keys)?;
+    let index = open_listed_index(data_dir, keys)?;
     let kek = resolve_backup_key(keys);
     let current = kek.map(compute_kek_fingerprint);
     let archived = |entry: &BackupEntry| {
@@ -234,7 +237,7 @@ pub fn archived_chain_keys(
 ) -> Result<KeySet, ChainPasskeyError> {
     let salt = read_salt(data_dir)?;
     let archived = derive_key_set(passkey, &salt)?;
-    let index = open_backup_index(data_dir, keys)?;
+    let index = open_listed_index(data_dir, keys)?;
     let point = index
         .find_entry(point_id)
         .ok_or_else(|| ChainPasskeyError::UnknownPoint {
@@ -262,7 +265,7 @@ pub fn check_archived_chain(
     archived: &KeySet,
     progress: &OperationProgress,
 ) -> Result<VerifyReport, BackupError> {
-    let index = open_backup_index(data_dir, keys)?;
+    let index = open_listed_index(data_dir, keys)?;
     let point = index
         .find_entry(point_id)
         .ok_or_else(|| BackupError::UnknownPoint {
@@ -286,10 +289,6 @@ pub fn check_archived_chain(
 
 fn backups_dir(data_dir: &Path) -> PathBuf {
     data_dir.join("backups")
-}
-
-fn open_backup_index(data_dir: &Path, keys: Option<&KeySet>) -> Result<BackupIndex, BackupError> {
-    open_index(&backups_dir(data_dir).join("index.json"), keys)
 }
 
 /// When each point of one index was taken, as the backup point list shows it, by the point's id.
@@ -394,6 +393,7 @@ fn check_points<'k>(
 mod tests {
     use std::path::Path;
 
+    use adamantine_backup::BackupError;
     use adamantine_backup::index::{
         BackupEntry, BackupIndex, BackupType, KeyStatus, load_index, save_index,
     };
@@ -511,6 +511,27 @@ mod tests {
             report.summary(),
             "Checked 2 backup points. No errors found."
         );
+    }
+
+    #[test]
+    fn backups_that_the_index_lost_are_not_said_to_be_checked() {
+        for emptied in [false, true] {
+            let dir = plaintext_points(1);
+            let index = dir.path().join("backups/index.json");
+            if emptied {
+                save_index(&index, &BackupIndex::new()).expect("index saved");
+            } else {
+                std::fs::remove_file(&index).expect("the index is removed");
+            }
+
+            let progress = OperationProgress::default();
+            let checked = verify_backups(dir.path(), None, VerifyScope::Files, &progress);
+
+            assert!(
+                matches!(checked, Err(BackupError::UnlistedBackups { .. })),
+                "{checked:?}"
+            );
+        }
     }
 
     #[test]

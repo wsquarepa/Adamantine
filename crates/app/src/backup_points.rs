@@ -221,17 +221,25 @@ pub fn list_backup_points(
     data_dir: &Path,
     keys: Option<&KeySet>,
 ) -> Result<Vec<BackupPoint>, ListBackupPointsError> {
-    let kek = resolve_backup_key(keys);
+    let index = open_listed_index(data_dir, keys)?;
+    let current = resolve_backup_key(keys).map(compute_kek_fingerprint);
+    Ok(newest_first(&index, current.as_deref()))
+}
+
+/// The backup index of `data_dir`, opened with `keys` as [`open_index`] does. Errors as that does, and
+/// with [`BackupError::UnlistedBackups`] when the index has lost its entries.
+pub(crate) fn open_listed_index(
+    data_dir: &Path,
+    keys: Option<&KeySet>,
+) -> Result<BackupIndex, BackupError> {
     let backups_dir = data_dir.join("backups");
     let index = open_index(&backups_dir.join("index.json"), keys)?;
     if index.lost_its_entries(&backups_dir)? {
         return Err(BackupError::UnlistedBackups {
             backups: backups_dir,
-        }
-        .into());
+        });
     }
-    let current = kek.map(compute_kek_fingerprint);
-    Ok(newest_first(&index, current.as_deref()))
+    Ok(index)
 }
 
 /// [`backup_points`] of `index`, newest first, the order the desktop app lists them in.
