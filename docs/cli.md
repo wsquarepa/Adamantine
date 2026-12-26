@@ -47,9 +47,9 @@ ADAMANTINE_AUTH_HEADER_VALUE=secret admc --auth-type header --auth-header-name X
 
 | Code | Meaning |
 |---|---|
-| `0` | Success, also when you decline a restore or an update |
+| `0` | Success, also when you leave a picker or a menu without choosing |
 | `1` | Any other failure, such as a missing database or one written by a newer version |
-| `2` | The request is not valid, or you declined `db dump` or `db import` |
+| `2` | The request is not valid, or you answered no to a question |
 | `3` | The database, the file given to `db import` or the backup given to `recover restore` was made by a version before 4.0.0, or the schema of the file given to `db import` does not match |
 | `4` | [Another process is writing](#writer-lock) to the data directory |
 | `5` | A read-only command found a database that is empty or that needs an upgrade; run a writing command or open the desktop app once |
@@ -126,7 +126,7 @@ admc recover verify --full
 admc recover rebuild-index
 ```
 
-Without a subcommand, `recover` opens an interactive menu on a terminal.
+Without a subcommand, `recover` opens an interactive menu on a terminal. It comes back after each action, but answering no to a question ends the command.
 
 `recover` also works when `data.db` is missing, empty or damaged. In an encrypted directory, the other commands that need the database then name the `recover` commands to run. The exception is `db import`, which writes its copy where `data.db` is missing or empty. Its passkey must then open a backup of the directory, if any is encrypted, so that a mistyped one does not lock you out of the new database.
 
