@@ -235,6 +235,7 @@ impl AppView {
         match startup {
             Startup::Ready(opened) => self.begin(opened, window, cx),
             Startup::Failed(failure) => self.show_failure(failure, window, cx),
+            Startup::Refused(message) => self.show_failure(Failure::fatal(message), window, cx),
             Startup::FocusedRunningInstance => cx.quit(),
         }
     }

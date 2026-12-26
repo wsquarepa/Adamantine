@@ -89,6 +89,10 @@ pub struct Opened {
 pub enum Startup {
     Ready(Opened),
     Failed(Failure),
+    /// The app may not use the directory it was given or defaults to, for the reason the error
+    /// screen shows. It then reads and watches no data directory at all: neither the refused one
+    /// nor the platform default, which [`adamantine_config::data_dir`] names when none is set.
+    Refused(String),
     /// Another instance of the app holds the directory and was asked to focus its window, so
     /// this process has nothing to show and exits.
     FocusedRunningInstance,
@@ -107,7 +111,7 @@ pub fn acquire(target: &Target) -> Startup {
     if target.explicit
         && let Err(error) = validate_before_lock(&target.dir, true)
     {
-        return Startup::Failed(Failure::fatal(error_chain(&error)));
+        return Startup::Refused(error_chain(&error));
     }
     match data_dir::open_data_dir(&target.dir) {
         Ok(directory) => {
@@ -117,7 +121,7 @@ pub fn acquire(target: &Target) -> Startup {
                 && let Err(error) = validate_data_dir(&target.dir, true)
             {
                 directory.discard();
-                return Startup::Failed(Failure::fatal(error_chain(&error)));
+                return Startup::Refused(error_chain(&error));
             }
             Startup::Ready(Opened {
                 focus_requests: listen_for_focus_requests(directory.path()),
@@ -160,12 +164,12 @@ fn listen_for_focus_requests(data_dir: &Path) -> Option<FocusRequests> {
         .ok()
 }
 
-fn dev_gate_failure() -> Failure {
-    Failure::fatal(format!(
+fn dev_gate_refusal() -> String {
+    format!(
         "This is a developer build, which refuses the default data directory ({}). \
          Start it with --data <directory>, or set {DEV_DEFAULT_DATA_DIR_ENV}=1 to use the default.",
         adamantine_config::default_data_dir().display()
-    ))
+    )
 }
 
 /// The error screen for a `config.toml` that `adamantine_config::load` refused: what is wrong in
@@ -200,10 +204,10 @@ fn config_failure(error: &ConfigError) -> Failure {
     ))
 }
 
-fn failed_launch(failure: Failure) -> Launch {
+fn launch_without_config(startup: Startup) -> Launch {
     Launch {
         config: Config::default(),
-        startup: Startup::Failed(failure),
+        startup,
     }
 }
 
@@ -218,14 +222,14 @@ pub fn prepare(
     dev_opt_in: Option<&str>,
 ) -> Result<Launch, ConfigError> {
     if dev_build_refuses_default_data_dir(channel, args.data.is_some(), dev_opt_in) {
-        return Ok(failed_launch(dev_gate_failure()));
+        return Ok(launch_without_config(Startup::Refused(dev_gate_refusal())));
     }
     let target = match &args.data {
         Some(dir) => {
             // Checked before the config is read so a foreign directory's own `config.toml`
             // is never parsed; `acquire` checks again under the lock.
             if let Err(error) = validate_before_lock(dir, true) {
-                return Ok(failed_launch(Failure::fatal(error_chain(&error))));
+                return Ok(launch_without_config(Startup::Refused(error_chain(&error))));
             }
             adamantine_config::set_data_dir(dir.clone())?;
             Target::explicit(dir.clone())
@@ -235,7 +239,10 @@ pub fn prepare(
     adamantine_config::ensure_dirs()?;
     let config = match adamantine_config::load() {
         Ok(config) => config,
-        Err(error) => return Ok(failed_launch(config_failure(&error))),
+        Err(error) => {
+            let failure = config_failure(&error);
+            return Ok(launch_without_config(Startup::Failed(failure)));
+        }
     };
     let startup = acquire(&target);
     Ok(Launch { config, startup })
@@ -251,7 +258,7 @@ pub fn prepare_from_environment(args: &Args) -> Result<Launch, ConfigError> {
 mod tests {
     use adamantine_app::data_dir::{DataDirState, set_up_plaintext};
 
-    use super::{Args, Startup, Target, acquire, prepare};
+    use super::{Args, Failure, Startup, Target, acquire, prepare};
 
     #[test]
     fn a_developer_build_without_a_data_directory_is_refused_with_the_rule() {
@@ -260,18 +267,14 @@ mod tests {
             data: None,
         };
         let launch = prepare(&args, "unknown", None).unwrap();
-        let Startup::Failed(failure) = launch.startup else {
+        let Startup::Refused(message) = launch.startup else {
             panic!("the gate did not refuse");
         };
-        assert!(failure.message.contains("--data"), "{}", failure.message);
+        assert!(message.contains("--data"), "{message}");
         assert!(
-            failure
-                .message
-                .contains("ADAMANTINE_DEV_DEFAULT_DATA_DIR=1"),
-            "{}",
-            failure.message
+            message.contains("ADAMANTINE_DEV_DEFAULT_DATA_DIR=1"),
+            "{message}"
         );
-        assert_eq!(failure.retry, None);
     }
 
     #[test]
@@ -339,7 +342,7 @@ mod tests {
 
         let launch = prepare(&explicit(&dir), "unknown", None).unwrap();
 
-        assert!(matches!(launch.startup, Startup::Failed(_)));
+        assert!(matches!(launch.startup, Startup::Refused(_)));
         assert!(!dir.path().join(".lock.pid").exists());
         for name in [".lock", "config.toml"] {
             assert_eq!(
@@ -366,7 +369,9 @@ mod tests {
                 Target::explicit(dir.path()),
                 Target::platform_default(dir.path()),
             ] {
-                let Startup::Failed(failure) = acquire(&target) else {
+                let (Startup::Failed(Failure { message, .. }) | Startup::Refused(message)) =
+                    acquire(&target)
+                else {
                     panic!("a directory without a database was opened");
                 };
 
@@ -374,8 +379,8 @@ mod tests {
                     "{} recover restore",
                     super::data_dir::cli_command(dir.path())
                 );
-                assert!(failure.message.contains(&restore), "{}", failure.message);
-                assert!(!failure.message.contains("remove"), "{}", failure.message);
+                assert!(message.contains(&restore), "{message}");
+                assert!(!message.contains("remove"), "{message}");
                 for name in [".lock", ".lock.pid"] {
                     assert!(!dir.path().join(name).exists(), "{name} was left behind");
                 }
@@ -396,11 +401,12 @@ mod tests {
                 Target::explicit(dir.path()),
                 Target::platform_default(dir.path()),
             ] {
-                let Startup::Failed(failure) = acquire(&target) else {
+                let (Startup::Failed(Failure { message, .. }) | Startup::Refused(message)) =
+                    acquire(&target)
+                else {
                     panic!("a directory without a database was opened");
                 };
 
-                let message = failure.message;
                 assert!(message.contains("Put data.db back"), "{message}");
                 assert!(
                     message.contains(".salt and data.db included, out of this"),

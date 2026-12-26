@@ -308,12 +308,16 @@ impl AppView {
                 }
             }),
         ];
-        // Reading the theme files inline keeps the first frame from showing a built-in first;
-        // they are few and small.
         let theme_store = ThemeStore::new(&adamantine_config::data_dir());
-        // Watching before the first read leaves no moment in which a change goes unseen.
-        let theme_changes = theme_store.watch();
-        let themes = theme::load_custom(theme_store.list(), cx);
+        let (theme_changes, themes) = if matches!(startup, Startup::Refused(_)) {
+            (None, CustomThemes::default())
+        } else {
+            // Watching before the first read leaves no moment in which a change goes unseen.
+            let changes = theme_store.watch();
+            // Reading the theme files inline keeps the first frame from showing a built-in first;
+            // they are few and small.
+            (Some(changes), theme::load_custom(theme_store.list(), cx))
+        };
         let theme_fallback = theme::apply(&config.appearance, &themes, window, cx);
         let sidebar = cx.new(|cx| Sidebar::new(window, cx));
         // The reasoning preset and the regex rules live in the database, so they join when the
@@ -438,7 +442,9 @@ impl AppView {
             focus_requests: None,
             _age_redraws: Self::redraw_ages(window, cx),
         };
-        view.watch_themes(theme_changes, cx);
+        if let Some(changes) = theme_changes {
+            view.watch_themes(changes, cx);
+        }
         view.start(startup, window, cx);
         view
     }

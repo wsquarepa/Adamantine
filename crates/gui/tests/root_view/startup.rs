@@ -588,7 +588,13 @@ fn launch_with_data_flag(dir: &std::path::Path) -> launch::Launch {
 }
 
 #[gpui::test]
-async fn a_foreign_non_empty_data_directory_is_refused_and_left_untouched(cx: &mut TestAppContext) {
+async fn a_foreign_non_empty_data_directory_is_refused_and_no_other_is_read_for_it(
+    cx: &mut TestAppContext,
+) {
+    // A read of the themes in a directory that does not exist is logged.
+    let default = isolated_data_dir();
+    adamantine_config::set_data_dir(default.path().join("absent")).expect("override is set");
+    let (log, _guard) = capture_log_messages();
     let foreign = tempfile::tempdir().expect("temp dir");
     let sessions = foreign.path().join("sessions");
     std::fs::create_dir(&sessions).expect("directory is creatable");
@@ -611,6 +617,12 @@ async fn a_foreign_non_empty_data_directory_is_refused_and_left_untouched(cx: &m
     );
     assert!(view.read_with(&visual, |view, _| view.data_dir().is_none()));
     assert_eq!(snapshot(foreign.path()), before);
+    assert_eq!(snapshot(default.path()), Default::default());
+    let log = log.lock().expect("the log is not poisoned");
+    assert!(
+        !log.iter().any(|message| message.starts_with("theme.")),
+        "{log:?}"
+    );
 }
 
 #[gpui::test]
