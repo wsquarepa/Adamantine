@@ -400,7 +400,7 @@ impl AppView {
                 }
                 ChatViewEvent::OpenStartScreen => view.open_start_screen(window, cx),
                 ChatViewEvent::ChooseCharacter => view.open_new_chat(window, cx),
-                ChatViewEvent::TokenizerFailed => view.reprobe_backend(window, cx),
+                ChatViewEvent::TokenizerFailed => view.reprobe_backend(cx),
                 ChatViewEvent::PromptChanged => view.refresh_turn_prompt_previews(cx),
                 ChatViewEvent::Template(action) => {
                     view.template_banner_action(action, window, cx);

@@ -8,7 +8,7 @@ use adamantine_core::text::error_chain;
 use adamantine_protocol::client::ApiClient;
 use adamantine_protocol::error::user_text;
 use adamantine_protocol::tokenizer::TokenCounter;
-use gpui::{Context, Task, Window};
+use gpui::{Context, Task};
 use tokio::sync::mpsc;
 
 use super::AppView;
@@ -77,7 +77,7 @@ impl AppView {
 
     /// Probes the backend of the connection in effect, unless the latest probe already asked about
     /// it. What an earlier probe learned is forgotten, the Server template match included.
-    pub(super) fn probe_new_connection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn probe_new_connection(&mut self, cx: &mut Context<Self>) {
         if self.settings_load_error.is_some() {
             return;
         }
@@ -88,33 +88,28 @@ impl AppView {
         let client = settings.client().clone();
         self.probed_connection = Some(settings.connection().clone());
         self.forget_server_template(cx);
-        self.start_backend_probe(client, window, cx);
+        self.start_backend_probe(client, cx);
     }
 
     /// Probes the latest probed connection again, unless that probe is still under way. A probe
     /// whose tokenize requests fail settles on the character estimate, which cannot fail, so a
     /// server without a tokenize endpoint is not probed again until the connection changes.
     /// The Server template is matched again only if the server now reports another model.
-    pub(super) fn reprobe_backend(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn reprobe_backend(&mut self, cx: &mut Context<Self>) {
         let probing =
             self.token_counter.is_none() && !matches!(self.backend.model, ModelStatus::Failed(_));
         if probing {
             return;
         }
         if let Some(client) = self.client(cx).cloned() {
-            self.start_backend_probe(client, window, cx);
+            self.start_backend_probe(client, cx);
         }
     }
 
-    fn start_backend_probe(
-        &mut self,
-        client: ApiClient,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn start_backend_probe(&mut self, client: ApiClient, cx: &mut Context<Self>) {
         self.backend = BackendState::default();
         self.set_token_counter(None, cx);
-        self.probe = Some(self.probe_backend(client, window, cx));
+        self.probe = Some(self.probe_backend(client, cx));
         cx.notify();
     }
 
@@ -133,18 +128,13 @@ impl AppView {
 
     /// Runs the application crate's backend probe against `client` on the tokio runtime and
     /// folds each event into the view as it arrives. The task ends once the probe finishes.
-    fn probe_backend(
-        &mut self,
-        client: ApiClient,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Task<()> {
+    fn probe_backend(&mut self, client: ApiClient, cx: &mut Context<Self>) -> Task<()> {
         let (events_tx, mut events_rx) = mpsc::channel(PROBE_EVENT_CAPACITY);
         // The probe calls `tokio::spawn`, so it must be started from inside the runtime.
         let launched = tokio_bridge::spawn(cx, async move {
             probes::spawn_backend_probe(client, events_tx);
         });
-        cx.spawn_in(window, async move |this, cx| {
+        cx.spawn(async move |this, cx| {
             if let Err(error) = launched.await {
                 tracing::error!(error = %error_chain(&error), "app_view.probe_launch");
                 let reason = error_chain(&error);
@@ -157,9 +147,7 @@ impl AppView {
             }
             while let Some(event) = events_rx.recv().await {
                 if this
-                    .update_in(cx, |view, window, cx| {
-                        view.apply_startup_event(event, window, cx);
-                    })
+                    .update(cx, |view, cx| view.apply_startup_event(event, cx))
                     .is_err()
                 {
                     return;
@@ -168,15 +156,10 @@ impl AppView {
         })
     }
 
-    fn apply_startup_event(
-        &mut self,
-        event: StartupEvent,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn apply_startup_event(&mut self, event: StartupEvent, cx: &mut Context<Self>) {
         match event {
             StartupEvent::ModelFetched(Ok(name)) => {
-                self.server_model_reported(&name, window, cx);
+                self.server_model_reported(&name, cx);
                 self.backend.model = ModelStatus::Ready(name);
             }
             StartupEvent::ModelFetched(Err(error)) => {

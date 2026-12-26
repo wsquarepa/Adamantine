@@ -174,7 +174,7 @@ impl AppView {
         cx: &mut Context<Self>,
     ) {
         let saved = self.saved(cx).clone();
-        self.probe_new_connection(window, cx);
+        self.probe_new_connection(cx);
         self.chat
             .update(cx, |chat, cx| chat.show_settings(&saved, cx));
         if previous.appearance.theme != saved.appearance.theme {
@@ -189,7 +189,7 @@ impl AppView {
             self.refresh_open_session(cx);
         }
         if previous.server_template_match != saved.server_template_match {
-            self.template_match_mode_changed(previous.server_template_match, window, cx);
+            self.template_match_mode_changed(previous.server_template_match, cx);
         } else if previous.instruct_preset != saved.instruct_preset {
             self.instruct_default_changed(cx);
         }

@@ -101,14 +101,9 @@ impl AppView {
 
     /// The backend probe reported `model`: the template-match probe runs unless the template of
     /// that model was matched already.
-    pub(super) fn server_model_reported(
-        &mut self,
-        model: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    pub(super) fn server_model_reported(&mut self, model: &str, cx: &mut Context<Self>) {
         if self.server_template.schedule.model_reported(model) {
-            self.match_server_template(window, cx);
+            self.match_server_template(cx);
         }
     }
 
@@ -127,14 +122,13 @@ impl AppView {
     pub(super) fn template_match_mode_changed(
         &mut self,
         previous: ServerTemplateMatch,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         if self.saved(cx).server_template_match == ServerTemplateMatch::Never {
             self.end_template_match(cx);
         } else if previous == ServerTemplateMatch::Never {
             if matches!(self.backend.model, ModelStatus::Ready(_)) {
-                self.match_server_template(window, cx);
+                self.match_server_template(cx);
             } else {
                 self.server_template.schedule.match_next_model();
             }
@@ -147,7 +141,7 @@ impl AppView {
     /// settings say never, then decides what to make of it. What the former model's template led
     /// to is taken away first, so a model that reports no template, or a server that does not
     /// answer, leaves no banner.
-    fn match_server_template(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn match_server_template(&mut self, cx: &mut Context<Self>) {
         self.end_template_match(cx);
         let Some(client) = self.client(cx).cloned() else {
             return;
@@ -158,7 +152,7 @@ impl AppView {
                 cx,
                 async move { server_template::probe(&client, mode).await },
             );
-        let task = cx.spawn_in(window, async move |this, cx| {
+        let task = cx.spawn(async move |this, cx| {
             let template = fetching.await.unwrap_or_else(|error| {
                 tracing::error!(error = %error_chain(&error), "app_view.template_probe");
                 None
