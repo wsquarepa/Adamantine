@@ -2862,6 +2862,53 @@ mod tests {
         );
     }
 
+    #[gpui::test]
+    fn a_reply_the_toolkit_read_whole_as_it_grew_is_not_read_on_from_too_deep(
+        cx: &mut TestAppContext,
+    ) {
+        const LEVELS: usize = 600;
+        let links = format!(
+            "{}deep{}",
+            "[*a ][r]".repeat(LEVELS),
+            "[ b*][r]".repeat(LEVELS)
+        );
+        let drawn = format!("{}deep{}", "*a ".repeat(LEVELS), " b*".repeat(LEVELS));
+        cx.update(gpui_component::init);
+        for (first, second, third, first_is_parsed) in [
+            // Handed over before the first text is parsed, the second is read along with it.
+            (
+                "[r]: u\n\na `  \n***",
+                format!("b ` {links} `"),
+                " more".to_owned(),
+                false,
+            ),
+            // Read on from the tag, a footnote is defined, so the whole is read, where it is code.
+            (
+                "[r]: u\n<br>",
+                "\n```\n\n[^n]: d".to_owned(),
+                format!("\n```\n{links}"),
+                true,
+            ),
+        ] {
+            let mut body = cx.update(RowBody::new);
+            let mut text = first.to_owned();
+            cx.update(|cx| body.show(&text, cx));
+            if first_is_parsed {
+                cx.run_until_parked();
+            }
+            for more in [second, third] {
+                text.push_str(&more);
+                cx.update(|cx| body.show(&text, cx));
+                cx.run_until_parked();
+            }
+
+            let shown = body.state.read_with(cx, |state, _| {
+                state.rendered_text().as_str().contains(&drawn)
+            });
+            assert!(shown, "after {first:?}");
+        }
+    }
+
     #[test]
     fn only_what_would_be_sent_as_a_message_is_counted_as_a_draft() {
         for (composed, sent) in [

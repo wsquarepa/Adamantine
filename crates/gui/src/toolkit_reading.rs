@@ -103,6 +103,9 @@ pub(crate) struct HandedMarkdown {
     /// How the toolkit may have read the text it holds. It reads in the background, so that can be
     /// an earlier text, which `markdown` begins with.
     readings: Vec<Reading>,
+    /// How many bytes the text had that last replaced another. Until the toolkit is known to have
+    /// read more, it may read that text and what was added to it since as one.
+    replacement_len: usize,
 }
 
 /// One text that the toolkit read to its end.
@@ -128,13 +131,16 @@ impl HandedMarkdown {
     pub(crate) fn hand(&mut self, mut markdown: String, read: usize) -> &str {
         self.readings.retain(|reading| reading.len >= read);
         let extends = !self.markdown.is_empty() && markdown.starts_with(&self.markdown);
+        // The toolkit also reads a text whole that defines a footnote from its last block on.
+        let may_be_read_whole = read <= self.replacement_len || markdown.contains("[^");
         let extended = extends
-            .then(|| self.readings_once_extended(&markdown))
+            .then(|| self.readings_once_extended(&markdown, may_be_read_whole))
             .flatten();
         self.readings = extended.unwrap_or_else(|| {
             if extends {
                 markdown.insert(0, '\n');
             }
+            self.replacement_len = markdown.len();
             vec![Reading {
                 from: 0,
                 len: markdown.len(),
@@ -146,18 +152,30 @@ impl HandedMarkdown {
 
     /// The readings the toolkit may hold once it is handed `markdown`, which begins with the
     /// former text. `None` when a block nests too deep in one of them.
-    fn readings_once_extended(&self, markdown: &str) -> Option<Vec<Reading>> {
+    ///
+    /// It reads on from the last block of what it held, or from the start if `may_be_read_whole`.
+    fn readings_once_extended(
+        &self,
+        markdown: &str,
+        may_be_read_whole: bool,
+    ) -> Option<Vec<Reading>> {
         let mut readings = self.readings.clone();
-        for held in &self.readings {
-            let from = held.from + last_block_start(&self.markdown[held.from..held.len])?;
-            last_block_start(&markdown[from..])?;
-            let extended = Reading {
+        let mut add = |from| {
+            let reading = Reading {
                 from,
                 len: markdown.len(),
             };
-            if !readings.contains(&extended) {
-                readings.push(extended);
+            if !readings.contains(&reading) {
+                readings.push(reading);
             }
+        };
+        if may_be_read_whole {
+            add(0);
+        }
+        for held in &self.readings {
+            let from = held.from + last_block_start(&self.markdown[held.from..held.len])?;
+            last_block_start(&markdown[from..])?;
+            add(from);
         }
         Some(readings)
     }
