@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
-use adamantine_app::theme_store::APP_COLOUR_PREFIX;
+use adamantine_app::theme_store::{APP_COLOUR_PREFIX, COLORS_KEY};
 use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, Pixels, Role, SharedString, Subscription,
     Window, div, prelude::*, px,
@@ -25,7 +25,6 @@ pub const THEME_COLOUR_FILTER_SELECTOR: &str = "theme-colour-filter";
 const FILTER: &str = "Filter colours";
 const GENERAL: &str = "General";
 const APP_GROUP: &str = "App colours";
-const COLORS_KEY: &str = "colors";
 /// The toolkit's groups for widgets the app never draws. The form leaves their colours out; a
 /// theme file keeps the ones it sets.
 const UNDRAWN_GROUPS: [&str; 6] = [

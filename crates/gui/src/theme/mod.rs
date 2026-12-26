@@ -10,7 +10,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use adamantine_app::theme_store::{
-    self, Mode, ThemeFileError, ThemeListing, ThemeStoreError, same_theme_name,
+    self, COLORS_KEY, Mode, NAME_KEY, THEMES_KEY, ThemeFileError, ThemeListing, ThemeStoreError,
+    same_theme_name,
 };
 use adamantine_core::config::{AppearanceConfig, ThemeChoice};
 use adamantine_core::text::error_chain;
@@ -24,9 +25,6 @@ use install::{BuiltTheme, ThemeError, build, build_custom, install};
 // Each file is a toolkit theme set holding that one theme.
 const LIGHT_THEME: &str = include_str!("../../assets/themes/light.json");
 const DARK_THEME: &str = include_str!("../../assets/themes/dark.json");
-
-const COLORS_KEY: &str = "colors";
-const NAME_KEY: &str = "name";
 
 /// A theme that builds, ready to install: a built-in, a custom theme of the themes folder, or one
 /// of them as the Library lists it.
@@ -404,7 +402,7 @@ pub(crate) fn check_import(
 fn bundled_theme_object(bundled: &str) -> Result<Map<String, Value>, ThemeError> {
     let mut set: Value = serde_json::from_str(bundled).map_err(ThemeError::NotOneTheme)?;
     let [theme] =
-        serde_json::from_value(set.get_mut("themes").map(Value::take).unwrap_or_default())
+        serde_json::from_value(set.get_mut(THEMES_KEY).map(Value::take).unwrap_or_default())
             .map_err(ThemeError::NotOneTheme)?;
     Ok(theme)
 }

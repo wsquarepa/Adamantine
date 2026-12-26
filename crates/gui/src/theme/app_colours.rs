@@ -4,15 +4,13 @@
 
 use std::collections::BTreeMap;
 
-use adamantine_app::theme_store::{APP_COLOURS, SEARCH_HIT_COLOUR, SPEAKER_COLOURS};
+use adamantine_app::theme_store::{APP_COLOURS, COLORS_KEY, SEARCH_HIT_COLOUR, SPEAKER_COLOURS};
 use gpui::{App, Global, Hsla, Rgba};
 use gpui_component::{ActiveTheme as _, ThemeColor, try_parse_color};
 use serde_json::{Map, Value};
 
 use super::contrast::{WCAG_AA_TEXT_CONTRAST, WCAG_NON_TEXT_CONTRAST, contrast_ratio};
 use super::install::ThemeError;
-
-const COLORS_KEY: &str = "colors";
 
 /// The app colours a theme sets itself, by key. The installed theme's are a global.
 #[derive(Clone, Debug, Default)]

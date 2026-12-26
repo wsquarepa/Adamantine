@@ -27,10 +27,10 @@ const THEMES_DIR: &str = "themes";
 const THEME_FILE_EXTENSION: &str = "json";
 /// What the file of a theme is named where its name leaves no file name.
 const FALLBACK_STEM: &str = "theme";
-const THEMES_KEY: &str = "themes";
-const NAME_KEY: &str = "name";
-const MODE_KEY: &str = "mode";
-const COLORS_KEY: &str = "colors";
+pub const THEMES_KEY: &str = "themes";
+pub const NAME_KEY: &str = "name";
+pub const MODE_KEY: &str = "mode";
+pub const COLORS_KEY: &str = "colors";
 /// The prefix of the colours the app reads from a theme's raw JSON, because the toolkit's colour
 /// struct drops keys it does not know.
 pub const APP_COLOUR_PREFIX: &str = "adamantine.";

@@ -3,15 +3,11 @@
 use serde_json::{Map, Value};
 
 use super::{FileContent, ImportError, ImportItem, json_object};
-use crate::theme_store::{ThemeStore, ThemeWriteError};
+use crate::theme_store::{MODE_KEY, NAME_KEY, THEMES_KEY, ThemeStore, ThemeWriteError};
 
 pub(super) const EXTENSIONS: &[&str] = &["json"];
 
 pub(super) const SIZE_CAP: u64 = 10 * 1024 * 1024;
-
-const THEMES_KEY: &str = "themes";
-const NAME_KEY: &str = "name";
-const MODE_KEY: &str = "mode";
 
 /// A JSON object with a `themes` array.
 pub(super) fn signature_matches(file: &FileContent<'_>) -> bool {

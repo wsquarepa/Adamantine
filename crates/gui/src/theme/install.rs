@@ -10,6 +10,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
+use adamantine_app::theme_store::{COLORS_KEY, MODE_KEY, NAME_KEY};
 use gpui::{App, Hsla};
 use gpui_component::highlighter::HighlightTheme;
 use gpui_component::{
@@ -21,10 +22,7 @@ use serde_json::{Map, Value};
 use super::app_colours::AppColours;
 use super::contrast::{WCAG_AA_TEXT_CONTRAST, contrast_ratio};
 
-const MODE_KEY: &str = "mode";
-const NAME_KEY: &str = "name";
 const HIGHLIGHT_KEY: &str = "highlight";
-const COLORS_KEY: &str = "colors";
 /// The settings that are not colours, which a custom theme takes from the built-in of its mode
 /// wherever it omits them.
 const INHERITED_KEYS: [&str; 8] = [
