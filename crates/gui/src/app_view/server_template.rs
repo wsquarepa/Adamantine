@@ -271,16 +271,8 @@ impl AppView {
                 };
                 self.show_template_suggestion(None, cx);
                 let change = SettingChange::DefaultPreset(PresetKind::Instruct, preset);
-                self.apply_settings(
-                    vec![change],
-                    move |view, written, _, cx| {
-                        if written.is_err() {
-                            view.show_template_suggestion(Some(suggestion), cx);
-                        }
-                    },
-                    window,
-                    cx,
-                );
+                // A write that fails undoes the change, which decides on the banner again.
+                self.change_setting(change, window, cx);
             }
             TemplateBannerAction::Compare => {
                 let Some(preset) = suggested_preset(&suggestion) else {

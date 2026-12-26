@@ -174,6 +174,26 @@ async fn a_confident_match_is_offered_and_switch_makes_it_the_instruct_default(
     assert!(rendered(&mut visual, DOCKED_BANNER_SELECTOR).is_none());
 }
 
+#[gpui::test]
+async fn a_switch_that_cannot_be_saved_brings_the_banner_back(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let runtime = Runtime::new().expect("runtime starts");
+    let (view, mut visual, _server) = open_chat_against(
+        cx,
+        &runtime,
+        CHATML_TEMPLATE,
+        matching(ServerTemplateMatch::Ask),
+    );
+    let offered = wait_for_banner(&view, &mut visual);
+    std::fs::write(adamantine_config::config_path(), "instruct_preset = nope\n")
+        .expect("config.toml is writable");
+
+    click(&mut visual, TEMPLATE_SWITCH_SELECTOR);
+    wait_until(&mut visual, |visual| !template_match_busy(&view, visual));
+
+    assert_eq!(banner_text(&view, &visual), Some(offered));
+}
+
 /// Opens a chat under Ask against a server whose first model reports ChatML, waits for its
 /// banner, then makes the server report another model, whose props `mount_later_props` mounts
 /// after the first two props requests, and waits until that model is matched.
