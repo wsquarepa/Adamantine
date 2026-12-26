@@ -690,10 +690,10 @@ impl AppView {
         );
     }
 
-    /// Snapshots the open data directory with the backup settings `config.toml` holds now, as
-    /// 3.x did after a session, off the foreground thread. A directory whose database could not be
-    /// opened again after a loan is not backed up, and neither is one whose backup index cannot
-    /// open, which the backup would fail on: the window closes without it.
+    /// Snapshots the open data directory with the backup settings `config.toml` holds now, off the
+    /// foreground thread. A directory whose database could not be opened again after a loan is not
+    /// backed up, and neither is one whose backup index cannot open, which the backup would fail
+    /// on: the window closes without it.
     fn take_close_backup(
         &mut self,
         operation: DataOperationGuard,
