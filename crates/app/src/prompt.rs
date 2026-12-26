@@ -751,14 +751,10 @@ fn attached_basenames(messages: &[&Message]) -> Vec<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use adamantine_core::character::CharacterCard;
-    use adamantine_core::character::CharacterId;
-    use adamantine_core::config::FilesConfig;
     use adamantine_core::files::build_snapshot_body;
     use adamantine_core::group_chat::CharacterAttachment;
     use adamantine_core::preset::builtin_context_presets;
     use adamantine_core::worldinfo::{Entry, parse_worldbook_json};
-    use adamantine_storage::DbError;
 
     use crate::characters::tests::database;
 
@@ -1157,7 +1153,7 @@ mod tests {
     }
 
     /// The prompt for `session` as a turn builds it, with the reply prefix `<think>` and no system
-    /// block, so the text after the branch path is only what this ticket orders.
+    /// block, so only the post-history instructions and that prefix follow the branch path.
     fn turn_prompt(session: &Session, db: &Database, card: Option<&CharacterCard>) -> TurnPrompt {
         let context = ContextPreset {
             story_string: String::new(),
