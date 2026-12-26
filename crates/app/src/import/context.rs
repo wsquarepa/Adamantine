@@ -2,7 +2,7 @@
 
 use adamantine_core::preset::ContextPreset;
 
-use super::{FileContent, ImportError, ImportObject, counted, preset};
+use super::{FileContent, counted};
 
 /// A JSON object with a `story_string`.
 pub(super) fn signature_matches(file: &FileContent<'_>) -> bool {
@@ -14,16 +14,4 @@ pub(super) fn signature_matches(file: &FileContent<'_>) -> bool {
 /// "N variables", the count of the distinct variables the story string uses.
 pub(super) fn preview(preset: &ContextPreset) -> String {
     counted(preset.variable_names().len(), "variable")
-}
-
-/// Reads the preset from `object`, a file's top-level object or the master export's member.
-pub(super) fn from_object(
-    file: &FileContent<'_>,
-    object: serde_json::Map<String, serde_json::Value>,
-) -> Result<ImportObject, ImportError> {
-    preset::from_object(file, object).map(ImportObject::Context)
-}
-
-pub(super) fn parse(file: &FileContent<'_>) -> Result<ImportObject, ImportError> {
-    from_object(file, file.object()?)
 }

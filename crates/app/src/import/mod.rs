@@ -136,8 +136,7 @@ impl ImportKind {
             Self::Object(ObjectKind::Persona) => persona::EXTENSIONS,
             Self::Object(ObjectKind::SystemPrompt) => system_prompt::EXTENSIONS,
             Self::Theme => theme::EXTENSIONS,
-            Self::Object(ObjectKind::Preset(_)) => preset::EXTENSIONS,
-            Self::Object(ObjectKind::SamplingPreset) => sampling::EXTENSIONS,
+            Self::Object(ObjectKind::Preset(_) | ObjectKind::SamplingPreset) => preset::EXTENSIONS,
             Self::Object(ObjectKind::Macro) => macro_file::EXTENSIONS,
         }
     }
@@ -150,8 +149,7 @@ impl ImportKind {
             Self::Object(ObjectKind::Persona) => persona::SIZE_CAP,
             Self::Object(ObjectKind::SystemPrompt) => system_prompt::SIZE_CAP,
             Self::Theme => theme::SIZE_CAP,
-            Self::Object(ObjectKind::Preset(_)) => preset::SIZE_CAP,
-            Self::Object(ObjectKind::SamplingPreset) => sampling::SIZE_CAP,
+            Self::Object(ObjectKind::Preset(_) | ObjectKind::SamplingPreset) => preset::SIZE_CAP,
             Self::Object(ObjectKind::Macro) => macro_file::SIZE_CAP,
         }
     }
@@ -204,9 +202,7 @@ impl ImportKind {
             Self::Object(ObjectKind::Worldbook) => world_book::parse(file),
             Self::Object(ObjectKind::Persona) => persona::parse(file),
             Self::Object(ObjectKind::SystemPrompt) => system_prompt::parse(file),
-            Self::Object(ObjectKind::Preset(PresetKind::Instruct)) => instruct::parse(file),
-            Self::Object(ObjectKind::Preset(PresetKind::Context)) => context::parse(file),
-            Self::Object(ObjectKind::Preset(PresetKind::Reasoning)) => reasoning::parse(file),
+            Self::Object(ObjectKind::Preset(kind)) => preset::parse(kind, file, file.object()?),
             Self::Object(ObjectKind::SamplingPreset) => sampling::parse(file),
             Self::Object(ObjectKind::Macro) => macro_file::parse(file),
         };
@@ -218,7 +214,7 @@ impl Format {
     fn accepts(self, extension: &str) -> bool {
         match self {
             Self::Kind(kind) => kind.accepts(extension),
-            Self::MasterExport => preset_export::EXTENSIONS.contains(&extension),
+            Self::MasterExport => preset::EXTENSIONS.contains(&extension),
         }
     }
 
@@ -233,7 +229,7 @@ impl Format {
     fn size_cap(self, extension: &str) -> u64 {
         match self {
             Self::Kind(kind) => kind.size_cap(extension),
-            Self::MasterExport => preset_export::SIZE_CAP,
+            Self::MasterExport => preset::SIZE_CAP,
         }
     }
 

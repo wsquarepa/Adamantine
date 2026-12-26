@@ -6,13 +6,9 @@ use adamantine_core::sampling::{SamplingOverrides, SamplingParams};
 use adamantine_storage::ObjectKind;
 use serde::Deserialize;
 
-use super::{FileContent, ImportError, ImportKind, ImportObject};
+use super::{FileContent, ImportError, ImportObject, preset};
 use crate::sampling_parameters::summary;
 use crate::sampling_presets::SamplingDocument;
-
-pub(super) const EXTENSIONS: &[&str] = &["json"];
-
-pub(super) const SIZE_CAP: u64 = 1024 * 1024;
 
 /// The sampling keys besides `temperature`, one of which a sampling file must hold.
 const OTHER_KEYS: [&str; 6] = [
@@ -34,10 +30,10 @@ pub(super) fn signature_matches(file: &FileContent<'_>) -> bool {
     })
 }
 
-/// What the file holds: every key may be missing.
+/// What the file holds: every parameter may be missing.
 #[derive(Deserialize)]
 struct SamplingFile {
-    name: Option<String>,
+    name: String,
     #[serde(flatten)]
     parameters: SamplingOverrides,
 }
@@ -48,20 +44,11 @@ struct SamplingFile {
 /// Errors with [`ImportError::InvalidPreset`] when a key holds the wrong kind of value, for
 /// example a fractional `top_k`.
 pub(super) fn parse(file: &FileContent<'_>) -> Result<ImportObject, ImportError> {
-    let object = file.object()?;
-    let sampling: SamplingFile = serde_json::from_value(serde_json::Value::Object(object))
-        .map_err(|source| ImportError::InvalidPreset {
-            path: file.path.to_owned(),
-            kind: ImportKind::Object(ObjectKind::SamplingPreset),
-            source: source.into(),
-        })?;
-    let name = match sampling.name {
-        Some(name) => name.trim().to_owned(),
-        None => file.name_from_stem()?,
-    };
+    let SamplingFile { name, parameters } =
+        preset::from_object(ObjectKind::SamplingPreset, file, file.object()?)?;
     Ok(ImportObject::Sampling(SamplingDocument {
         name,
-        params: SamplingParams::default().with_overrides(&sampling.parameters),
+        params: SamplingParams::default().with_overrides(&parameters),
     }))
 }
 
