@@ -1,7 +1,7 @@
 //! System prompt assembly, worldbook hydration and injection, template substitution, and the
 //! chat turn's prompt fitted to the context.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use adamantine_core::author_note::{AuthorNote, inject_author_notes};
 use adamantine_core::character::{CharacterCard, CharacterId};
@@ -19,10 +19,7 @@ use adamantine_core::session::{Message, Role, Session};
 use adamantine_core::system_block::{SystemBlockInputs, render_system_block};
 use adamantine_core::template::apply_template_vars;
 use adamantine_core::text::error_chain;
-use adamantine_core::worldinfo::{
-    ActivatedEntry, RuntimeWorldBook, WorldBook, names_legacy_worldbooks,
-    resolve_configured_worldbooks,
-};
+use adamantine_core::worldinfo::{ActivatedEntry, RuntimeWorldBook, WorldBook};
 use adamantine_protocol::tokenizer::TokenCounter;
 use adamantine_storage::DbError;
 use adamantine_storage::db::Database;
@@ -146,24 +143,18 @@ pub(crate) fn rendered_branch(session: &Session, db: &Database) -> Result<Vec<Me
         .collect())
 }
 
-/// The global World books the `config.toml` `worldbooks` `entries` name, each once, in order:
-/// each UUID as is, and each 3.x name the config rewrite has not replaced yet resolved among the
-/// stored books as the rewrite resolves it. A name that names no book is skipped with a warning
-/// naming it. Errors when the stored books cannot be listed, which only a 3.x name needs.
-pub fn global_worldbook_ids(entries: &[String], db: &Database) -> Result<Vec<Uuid>, DbError> {
-    let stored: HashSet<Uuid> = if names_legacy_worldbooks(entries) {
-        db.list_worldbooks()?
-            .into_iter()
-            .map(|book| book.id)
-            .collect()
-    } else {
-        HashSet::new()
-    };
-    let (ids, unresolved) = resolve_configured_worldbooks(entries, &stored);
-    for entry in unresolved {
-        tracing::warn!(entry, "worldbook.unresolved_name");
+/// The global World books the `config.toml` `worldbooks` `entries` name, each once, in order. An
+/// entry that is not a UUID is skipped with a warning naming it.
+pub fn global_worldbook_ids(entries: &[String]) -> Vec<Uuid> {
+    let mut ids = Vec::new();
+    for entry in entries {
+        match Uuid::parse_str(entry) {
+            Ok(id) if ids.contains(&id) => {}
+            Ok(id) => ids.push(id),
+            Err(_) => tracing::warn!(entry, "worldbook.unresolved_name"),
+        }
     }
-    Ok(ids)
+    ids
 }
 
 /// A World book that applies to a turn: its UUID, its scan-ready form, and the name and entry
@@ -889,6 +880,22 @@ mod tests {
     use adamantine_core::preset::builtin_context_presets;
     use adamantine_core::worldinfo::Entry;
     use adamantine_storage::DbError;
+
+    #[test]
+    fn the_global_books_are_the_configured_uuids_each_once_in_order() {
+        let [first, second] = [
+            "0b9e4c2a-6f1d-4e8b-9a35-2c7d1f0e8b64",
+            "fd7dae52-4fb3-539a-b7fa-9b366a903f04",
+        ];
+        let entries = [first, "My Lore", second, &first.to_uppercase()].map(str::to_owned);
+
+        let ids = global_worldbook_ids(&entries)
+            .iter()
+            .map(Uuid::to_string)
+            .collect::<Vec<_>>();
+
+        assert_eq!(ids, [first, second]);
+    }
 
     fn session_with_user_message(content: &str) -> Session {
         let mut session = Session::default();

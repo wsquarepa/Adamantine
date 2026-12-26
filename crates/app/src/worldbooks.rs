@@ -2,15 +2,13 @@
 //! book to every session, and deleting a book from everywhere.
 //!
 //! A book is attached to every session by its UUID in the `config.toml` `worldbooks` list
-//! (ADR-0027). That list may still hold 3.x names until the config rewrite after the World book
-//! migration succeeds, so an entry counts as naming a book by [`configured_worldbook_id`].
+//! (ADR-0027).
 
-use std::collections::HashSet;
 use std::path::Path;
 
 use adamantine_config::ConfigError;
 use adamantine_core::text::copy_name;
-use adamantine_core::worldinfo::{WorldBook, configured_worldbook_id, serialize_worldbook_json};
+use adamantine_core::worldinfo::{WorldBook, serialize_worldbook_json};
 use adamantine_storage::db::Database;
 use adamantine_storage::{DbError, ObjectKind};
 use thiserror::Error;
@@ -68,7 +66,7 @@ pub enum DeleteError {
 /// or parsed.
 pub fn list(db: &Database, config_path: &Path) -> Result<Vec<WorldBookSummary>, WorldBookError> {
     let config = adamantine_config::load_at(config_path)?;
-    let global = global_worldbook_ids(&config.worldbooks, db)?;
+    let global = global_worldbook_ids(&config.worldbooks);
     Ok(db
         .list_worldbook_counts()?
         .into_iter()
@@ -197,23 +195,10 @@ pub fn duplicate(db: &Database, id: Uuid) -> Result<Uuid, DbError> {
     })
 }
 
-fn stored_ids(db: &Database) -> Result<HashSet<Uuid>, DbError> {
-    Ok(db
-        .list_worldbooks()?
-        .into_iter()
-        .map(|listing| listing.id)
-        .collect())
-}
-
 /// `entries` with the World book `id` listed when `global` and not listed otherwise, or `None`
-/// when that is already so. An entry lists it when it resolves to it among `stored`.
-fn with_global(
-    entries: &[String],
-    stored: &HashSet<Uuid>,
-    id: Uuid,
-    global: bool,
-) -> Option<Vec<String>> {
-    let names_it = |entry: &String| configured_worldbook_id(entry, stored) == Some(id);
+/// when that is already so.
+fn with_global(entries: &[String], id: Uuid, global: bool) -> Option<Vec<String>> {
+    let names_it = |entry: &String| Uuid::parse_str(entry) == Ok(id);
     match (entries.iter().any(names_it), global) {
         (false, true) => Some(entries.iter().cloned().chain([id.to_string()]).collect()),
         (true, false) => Some(
@@ -229,14 +214,9 @@ fn with_global(
 
 /// Lists the World book `id` in, or removes it from, the `worldbooks` of the config at
 /// `config_path`, which is written atomically and only when it changes.
-fn write_global(
-    config_path: &Path,
-    stored: &HashSet<Uuid>,
-    id: Uuid,
-    global: bool,
-) -> Result<(), ConfigError> {
+fn write_global(config_path: &Path, id: Uuid, global: bool) -> Result<(), ConfigError> {
     let mut config = adamantine_config::edit_at(config_path)?;
-    let Some(worldbooks) = with_global(&config.worldbooks, stored, id, global) else {
+    let Some(worldbooks) = with_global(&config.worldbooks, id, global) else {
         return Ok(());
     };
     config.worldbooks = worldbooks;
@@ -244,16 +224,10 @@ fn write_global(
 }
 
 /// Attaches the World book `id` to every session, or stops attaching it, through the config at
-/// `config_path`. A session's own attachment to the book is left as it is. Errors when the books
-/// cannot be listed, or the config cannot be read, parsed or written.
-pub fn set_global(
-    db: &Database,
-    config_path: &Path,
-    id: Uuid,
-    global: bool,
-) -> Result<(), WorldBookError> {
-    let stored = stored_ids(db)?;
-    write_global(config_path, &stored, id, global)?;
+/// `config_path`. A session's own attachment to the book is left as it is. Errors when the config
+/// cannot be read, parsed or written.
+pub fn set_global(config_path: &Path, id: Uuid, global: bool) -> Result<(), ConfigError> {
+    write_global(config_path, id, global)?;
     tracing::info!(%id, global, "worldbook.set_global");
     Ok(())
 }
@@ -263,9 +237,8 @@ pub fn set_global(
 /// [`DeleteError::Config`] when the config cannot be read, parsed or written after the row is
 /// gone; a turn then skips the entry with a warning.
 pub fn delete(db: &Database, config_path: &Path, id: Uuid) -> Result<(), DeleteError> {
-    let stored = stored_ids(db)?;
     db.delete_worldbook(id)?;
-    write_global(config_path, &stored, id, false).map_err(DeleteError::Config)
+    write_global(config_path, id, false).map_err(DeleteError::Config)
 }
 
 #[cfg(test)]
@@ -351,7 +324,7 @@ mod tests {
         let own = save(&db, None, &book("Own")).expect("a book is stored");
         let global = save(&db, None, &book("Global")).expect("a book is stored");
         let neither = save(&db, None, &book("Neither")).expect("a book is stored");
-        set_global(&db, &config_path, global, true).expect("the book is made global");
+        set_global(&config_path, global, true).expect("the book is made global");
         let session = adamantine_core::session::generate_session_id();
         db.insert_session(
             &session,

@@ -11,8 +11,8 @@ use adamantine_app::sampling_parameters::Parameter;
 use adamantine_app::sampling_presets;
 use adamantine_core::preset::{
     ContextPreset, DEEPSEEK_REASONING_PRESET_ID, DEFAULT_CONTEXT_PRESET_ID,
-    DEFAULT_INSTRUCT_PRESET_ID, InstructPreset, OFF_REASONING_PRESET_ID, RAW_INSTRUCT_PRESET_ID,
-    ReasoningPreset, Severity, builtin_instruct_presets,
+    DEFAULT_INSTRUCT_PRESET_ID, InstructPreset, OFF_REASONING_PRESET_ID, PresetKind,
+    RAW_INSTRUCT_PRESET_ID, ReasoningPreset, Severity, builtin_instruct_presets,
 };
 use adamantine_core::sampling::{DEFAULT_SAMPLING_PRESET_ID, SamplingParams};
 use adamantine_gui::app_view::{
@@ -2615,16 +2615,14 @@ async fn an_editors_current_chat_preview_follows_the_composer(cx: &mut TestAppCo
 }
 
 #[gpui::test]
-async fn the_first_unlock_after_the_config_names_a_preset_resolves_it_without_a_warning(
+async fn names_in_the_config_give_the_defaults_with_one_warning_and_stay_in_the_file(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
     let startup = encrypted_dir_startup();
-    std::fs::write(
-        adamantine_config::config_path(),
-        "instruct_preset = \"ChatML\"\n",
-    )
-    .expect("the config is written");
+    let named =
+        "instruct_preset = \"ChatML\"\nworldbooks = [\"Lore\"]\ndefault_persona = \"ada\"\n";
+    std::fs::write(adamantine_config::config_path(), named).expect("the config is written");
     let (logged, _guard) = capture_log_messages();
     let (view, mut visual) = open_visual_app_with_config(
         cx,
@@ -2634,16 +2632,24 @@ async fn the_first_unlock_after_the_config_names_a_preset_resolves_it_without_a_
 
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
 
+    let warnings = logged
+        .lock()
+        .expect("the log is not poisoned")
+        .iter()
+        .filter(|message| *message == "app_view.preset_choice_unresolved")
+        .count();
+    assert_eq!(warnings, 1);
+    open_settings_at(&mut visual, Section::Generation);
+    let in_use = settings_modal(&view, &visual).read_with(&visual, |settings, cx| {
+        (
+            settings.chosen_preset(PresetKind::Instruct, cx),
+            settings.chosen_default_persona(cx),
+        )
+    });
+    assert_eq!(in_use, (Some(DEFAULT_INSTRUCT_PRESET_ID), Some(None)));
     assert_eq!(
-        saved_config().instruct_preset,
-        Some(chatml_id().to_string())
-    );
-    let logged = logged.lock().expect("the log is not poisoned");
-    assert!(
-        !logged
-            .iter()
-            .any(|message| message == "app_view.preset_choice_unresolved"),
-        "{logged:?}"
+        std::fs::read_to_string(adamantine_config::config_path()).expect("the config is read"),
+        named
     );
 }
 

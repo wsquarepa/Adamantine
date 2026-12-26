@@ -21,11 +21,8 @@ use crate::validation::{self, UnlockSources};
 /// What a run without a session can learn about the stored presets and regex rules.
 enum Lookup {
     Read(Box<StoredPresets>),
-    /// There is no database yet, or none upgraded far enough to hold the presets, so the upgrade
-    /// has not rewritten the preset names in the config either.
-    NotUpgraded,
-    /// The database could not be read with the key at hand, or its read failed and has been
-    /// reported.
+    /// There is no database, or one that still needs a migration or that the key at hand does not
+    /// open, or its read failed and has been reported.
     Unavailable,
     /// The database is encrypted and no usable key for it is available without a prompt.
     Locked,
@@ -39,9 +36,6 @@ pub(crate) struct Sessionless {
     pub(crate) database: Database,
     /// The preset library of the stored database when it could be read, else the built-ins.
     pub(crate) presets: PresetLibrary,
-    /// Whether the directory is known not to be upgraded yet, so the config may still name its
-    /// presets as a 3.x config did.
-    pub(crate) not_upgraded: bool,
 }
 
 /// Reads the presets and regex rules of `default_directory` when that needs no prompt. Says so on
@@ -79,10 +73,9 @@ fn warn_lookup_failed(error: &anyhow::Error) {
 }
 
 fn sessionless(lookup: Lookup) -> Result<Sessionless> {
-    let not_upgraded = matches!(lookup, Lookup::NotUpgraded);
     let stored = match lookup {
         Lookup::Read(stored) => *stored,
-        Lookup::NotUpgraded | Lookup::Unavailable | Lookup::Locked => StoredPresets {
+        Lookup::Unavailable | Lookup::Locked => StoredPresets {
             sampling: SamplingParams::default(),
             library: PresetLibrary::builtin(),
             regex_rules: Vec::new(),
@@ -100,22 +93,20 @@ fn sessionless(lookup: Lookup) -> Result<Sessionless> {
     Ok(Sessionless {
         database,
         presets: stored.library,
-        not_upgraded,
     })
 }
 
 fn look_up(sources: UnlockSources<'_>, data_dir: &Path, remember_device: bool) -> Result<Lookup> {
     let database = data_dir.join("data.db");
     if !exists(&database)? {
-        return Ok(Lookup::NotUpgraded);
+        return Ok(Lookup::Unavailable);
     }
     // A salt marks the directory as encrypted. Keys are only derived below it, so reading never
     // creates one.
     if !exists(&data_dir.join(".salt"))? {
         return Ok(match read_with_key(&database, None)? {
             StoredRead::Presets(stored) => Lookup::Read(stored),
-            StoredRead::NotMigrated => Lookup::NotUpgraded,
-            StoredRead::WrongKey => Lookup::Unavailable,
+            StoredRead::NotMigrated | StoredRead::WrongKey => Lookup::Unavailable,
         });
     }
     if remember_device {
@@ -123,7 +114,7 @@ fn look_up(sources: UnlockSources<'_>, data_dir: &Path, remember_device: bool) -
         match remembered_device::recall(sources.store, sources.os_check(), data_dir, &salt) {
             Ok(Some(keys)) => match read_with_key(&database, Some(keys.db_key()))? {
                 StoredRead::Presets(stored) => return Ok(Lookup::Read(stored)),
-                StoredRead::NotMigrated => return Ok(Lookup::NotUpgraded),
+                StoredRead::NotMigrated => return Ok(Lookup::Unavailable),
                 StoredRead::WrongKey => eprintln!(
                     "Warning: Remembered device not used: the remembered keys do not open this database"
                 ),
@@ -161,7 +152,7 @@ fn read_with_askpass(
     };
     match read {
         StoredRead::Presets(stored) => Ok(Lookup::Read(stored)),
-        StoredRead::NotMigrated => Ok(Lookup::NotUpgraded),
+        StoredRead::NotMigrated => Ok(Lookup::Unavailable),
         StoredRead::WrongKey => anyhow::bail!(
             "the passkey from the program named by ADAMANTINE_ASKPASS does not open {}",
             database.display()
@@ -324,7 +315,6 @@ mod tests {
         .unwrap();
 
         assert_eq!(sampling(&resolved), SamplingParams::default());
-        assert!(!resolved.not_upgraded);
     }
 
     fn rule(name: &str) -> RegexRule {

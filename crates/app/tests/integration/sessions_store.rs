@@ -18,11 +18,9 @@ use adamantine_core::config::Config;
 use adamantine_core::files::build_snapshot_body;
 use adamantine_core::group_chat::{CharacterAttachment, ChatMode};
 use adamantine_core::persona::PersonaFile;
-#[cfg(unix)]
-use adamantine_core::preset::RAW_INSTRUCT_PRESET_ID;
 use adamantine_core::preset::{
     DEEPSEEK_REASONING_PRESET_ID, DEFAULT_CONTEXT_PRESET_ID, DEFAULT_INSTRUCT_PRESET_ID,
-    InstructPreset, NamedPreset, OFF_REASONING_PRESET_ID, Stored, builtin_instruct_presets,
+    NamedPreset, OFF_REASONING_PRESET_ID, Stored, builtin_instruct_presets,
 };
 use adamantine_core::sampling::{
     DEFAULT_SAMPLING_PRESET_ID, SamplingOverrides, SamplingParams, SamplingPreset,
@@ -489,99 +487,6 @@ fn id_named<T: NamedPreset>(rows: &[Stored<T>], name: &str) -> uuid::Uuid {
         .find(|row| row.preset.name() == name)
         .unwrap_or_else(|| panic!("no preset named {name}"))
         .id
-}
-
-#[test]
-fn preset_names_left_in_the_config_are_rewritten_on_the_next_open() {
-    let dir = tempfile::tempdir().unwrap();
-    let _directory = adamantine_app::data_dir::open_data_dir(dir.path()).unwrap();
-    drop(adamantine_app::data_dir::set_up_plaintext(dir.path()).unwrap());
-    let config = dir.path().join("config.toml");
-    std::fs::write(
-        &config,
-        "instruct_preset = \"llama2\"\nreasoning_preset = \"deepseek\"\n\
-         template_preset = \"No such preset\"\n",
-    )
-    .unwrap();
-
-    drop(adamantine_app::data_dir::open_plaintext(dir.path()).unwrap());
-
-    let rewritten = format!(
-        "instruct_preset = \"{DEFAULT_INSTRUCT_PRESET_ID}\"\n\
-         reasoning_preset = \"{DEEPSEEK_REASONING_PRESET_ID}\"\n\
-         template_preset = \"No such preset\"\n"
-    );
-    assert_eq!(std::fs::read_to_string(&config).unwrap(), rewritten);
-
-    drop(adamantine_app::data_dir::open_plaintext(dir.path()).unwrap());
-    assert_eq!(std::fs::read_to_string(&config).unwrap(), rewritten);
-}
-
-#[test]
-fn a_config_name_that_a_preset_has_exactly_binds_that_preset_before_a_3x_alias() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = adamantine_app::data_dir::set_up_plaintext(dir.path()).unwrap();
-    let mine = uuid::Uuid::new_v4();
-    let preset = InstructPreset {
-        name: "mistral".to_owned(),
-        ..InstructPreset::default()
-    };
-    db.insert_preset(mine, &preset).unwrap();
-    drop(db);
-    let config = dir.path().join("config.toml");
-    std::fs::write(&config, "instruct_preset = \"mistral\"\n").unwrap();
-
-    drop(adamantine_app::data_dir::open_plaintext(dir.path()).unwrap());
-
-    assert_eq!(
-        std::fs::read_to_string(&config).unwrap(),
-        format!("instruct_preset = \"{mine}\"\n")
-    );
-}
-
-#[cfg(unix)]
-#[test]
-fn a_config_that_cannot_be_replaced_stops_no_open() {
-    use std::os::unix::fs::PermissionsExt;
-
-    let dir = tempfile::tempdir().unwrap();
-    let database = dir.path().join("data.db");
-    std::fs::write(&database, "").unwrap();
-    let config = dir.path().join("config.toml");
-    let stale = "instruct_preset = \"raw\"\n";
-    std::fs::write(&config, stale).unwrap();
-    let set_mode = |mode| {
-        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(mode)).unwrap();
-    };
-    // A held connection keeps the WAL sidecars, so the database stays writable while the
-    // read-only directory refuses the config's replacement file.
-    let sidecar_holder = rusqlite::Connection::open(&database).unwrap();
-    sidecar_holder
-        .execute_batch("PRAGMA journal_mode = WAL; SELECT * FROM sqlite_schema;")
-        .unwrap();
-    set_mode(0o500);
-    // Root, and anyone else who may override file permissions, can still write here.
-    if std::fs::write(dir.path().join("write-probe"), "").is_ok() {
-        set_mode(0o700);
-        eprintln!(
-            "skipped: this user can write into a read-only directory, so the config rewrite \
-             cannot be made to fail"
-        );
-        return;
-    }
-
-    let opened = [(); 2].map(|()| adamantine_app::data_dir::open_plaintext(dir.path()).map(drop));
-    set_mode(0o700);
-
-    for outcome in opened {
-        outcome.unwrap();
-    }
-    assert_eq!(std::fs::read_to_string(&config).unwrap(), stale);
-    drop(adamantine_app::data_dir::open_plaintext(dir.path()).unwrap());
-    assert_eq!(
-        std::fs::read_to_string(&config).unwrap(),
-        format!("instruct_preset = \"{RAW_INSTRUCT_PRESET_ID}\"\n"),
-    );
 }
 
 #[test]

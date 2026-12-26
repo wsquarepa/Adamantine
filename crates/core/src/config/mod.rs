@@ -28,8 +28,7 @@ pub use window::WindowConfig;
 
 use serde::{Deserialize, Serialize};
 
-use crate::identity::migrated_id;
-use crate::persona::{PERSONA_KIND, PersonaId};
+use crate::persona::PersonaId;
 
 /// Top-level application configuration, serialized as `config.toml` in the data directory.
 /// It has no `Debug`, since its URLs can hold a password.
@@ -48,15 +47,11 @@ pub struct Config {
     pub reasoning_preset: Option<String>,
     #[serde(skip_serializing_if = "ServerTemplateMatch::is_default")]
     pub server_template_match: ServerTemplateMatch,
-    /// The UUIDs of the global World books, which apply to every session. A 3.x name stays here
-    /// only until the config rewrite after the World book migration succeeds; each entry is
-    /// resolved among the stored books by [`crate::worldinfo::configured_worldbook_id`].
+    /// The UUIDs of the global World books, which apply to every session.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub worldbooks: Vec<String>,
     pub tls_skip_verify: bool,
-    /// The persona new sessions start with. A 4.0 slug stays here only until the config rewrite
-    /// after the Persona migration succeeds; until then it reads as the UUID that migration gave
-    /// the persona, so it resolves as the rewritten UUID will.
+    /// The persona new sessions start with; unset means none.
     #[serde(
         skip_serializing_if = "Option::is_none",
         deserialize_with = "persona_reference"
@@ -77,17 +72,18 @@ pub struct Config {
     pub messages: MessagesConfig,
 }
 
-/// Reads a configured persona: its UUID, or a 4.0 slug as the UUID the Persona migration derives
-/// from it (ADR-0018).
+/// Reads the UUID of a persona. Any other string reads as `None` with a warning in the log, so it
+/// does not make the whole file unreadable.
 fn persona_reference<'de, D>(deserializer: D) -> Result<Option<PersonaId>, D::Error>
 where
     D: serde::Deserializer<'de>,
 {
     let stored = Option::<String>::deserialize(deserializer)?;
-    Ok(stored.map(|stored| {
-        PersonaId::from_uuid(
-            uuid::Uuid::parse_str(&stored).unwrap_or_else(|_| migrated_id(PERSONA_KIND, &stored)),
-        )
+    Ok(stored.and_then(|stored| {
+        uuid::Uuid::parse_str(&stored)
+            .inspect_err(|_| tracing::warn!(value = stored, "config.unresolved_default_persona"))
+            .ok()
+            .map(PersonaId::from_uuid)
     }))
 }
 
@@ -104,23 +100,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_default_persona_reads_as_its_uuid_and_a_4_0_slug_as_the_uuid_its_migration_gives() {
+    fn a_default_persona_that_is_not_a_uuid_reads_as_none() {
         let read = |value: &str| {
             toml::from_str::<Config>(&format!("default_persona = {value:?}"))
                 .unwrap()
                 .default_persona
                 .map(|id| id.to_string())
         };
+        let id = "9b5f2a8e-0f40-4b4e-9e57-1f1d2a3c4b5d";
 
-        assert_eq!(
-            read("9b5f2a8e-0f40-4b4e-9e57-1f1d2a3c4b5d").as_deref(),
-            Some("9b5f2a8e-0f40-4b4e-9e57-1f1d2a3c4b5d")
-        );
-        // UUIDv5 of the application namespace and "persona:charles".
-        assert_eq!(
-            read("charles").as_deref(),
-            Some("86e96f1f-b3a5-516e-a143-a804a939a200")
-        );
+        assert_eq!(read(id).as_deref(), Some(id));
+        assert_eq!(read("charles"), None);
     }
 
     #[test]

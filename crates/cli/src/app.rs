@@ -289,10 +289,13 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
         overrides.talkativeness =
             cli::parse_talkativeness(talkativeness).context("parsing --talkativeness")?;
     }
-    // The warning comes before any passkey prompt opening the database may show, so it is
-    // read from the file as it stands; the settings themselves are read once the database is open.
-    let flags = args.connection_flags();
-    if resolve_connection(&adamantine_config::load()?, &environment, &flags).tls_skip_verify {
+    let cfg = {
+        let _span = tracing::info_span!("startup.phase", phase = "config_load").entered();
+        adamantine_config::load()?
+    };
+    let connection = resolve_connection(&cfg, &environment, &args.connection_flags());
+    // The warning comes before any passkey prompt opening the database may show.
+    if connection.tls_skip_verify {
         crossterm::execute!(
             io::stderr(),
             SetForegroundColor(Color::Yellow),
@@ -306,35 +309,19 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
         phase = "open_turn_database" ;
         { open_turn_database(&args, passkey, sources) }
     )?;
-    // Read after the database opens, which finishes an upgrade by rewriting the preset names in
-    // `config.toml` to the UUIDs that alone resolve.
-    let cfg = {
-        let _span = tracing::info_span!("startup.phase", phase = "config_load").entered();
-        adamantine_config::load()?
-    };
 
-    let (mut db, presets, not_upgraded) = match db {
+    let (mut db, presets) = match db {
         Some(db) => {
             let presets = PresetLibrary::load(&db)?;
-            (db, presets, false)
+            (db, presets)
         }
         None => {
             // With --data, opening the database has already tried every key source.
             let default_directory = args.data.is_none().then_some(data_dir.as_path());
-            let Sessionless {
-                database,
-                presets,
-                not_upgraded,
-            } = sessionless::resolve(sources, default_directory, &cfg)?;
-            (database, presets, not_upgraded)
+            let Sessionless { database, presets } =
+                sessionless::resolve(sources, default_directory, &cfg)?;
+            (database, presets)
         }
-    };
-    // The upgrade rewrites the preset names a 3.x config holds. Until a directory has been
-    // upgraded, they are resolved here as that rewrite would, without writing them.
-    let cfg = if not_upgraded {
-        presets.with_legacy_names_resolved(cfg)
-    } else {
-        cfg
     };
     for choice in presets.unresolved_choices(&cfg) {
         if args.template.is_some() && choice.setting == "instruct_preset" {
@@ -354,7 +341,7 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
         stdin,
         working_dir: &working_dir,
         config: &cfg,
-        connection: &resolve_connection(&cfg, &environment, &flags),
+        connection: &connection,
         overrides,
         presets: &presets,
         continue_session: args.continue_session.as_deref(),

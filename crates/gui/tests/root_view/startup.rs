@@ -777,10 +777,12 @@ async fn closing_waits_for_the_first_set_up_to_end(cx: &mut TestAppContext) {
 /// What [`AppView::opening_turns`] counts besides the attempts: the view and the test.
 #[cfg(unix)]
 const VIEW_AND_TEST: usize = 2;
-/// An attempt counts once from its start to its end, and once more while it waits for its turn to
-/// open the database or has it.
+/// An attempt that waits for its turn to open the database counts for the wait and for the attempt.
 #[cfg(unix)]
-const OPENING: usize = 2;
+const WAITING: usize = 2;
+/// An askpass attempt that has opened the database counts once, for the turn it keeps to its end.
+#[cfg(unix)]
+const OPENED: usize = 1;
 
 /// An askpass program that waits for [`HungAskpass::answer`], then runs a shell command.
 #[cfg(unix)]
@@ -840,7 +842,7 @@ fn empty_the_database() {
         .expect("the database is emptied");
 }
 
-/// Holds the unlock that opens the database as it goes on to read `config.toml`.
+/// Holds the unlock that has opened the database as it goes on to read `config.toml`.
 #[cfg(unix)]
 fn hold_the_opening() -> HeldFile {
     let config = adamantine_config::config_path();
@@ -848,8 +850,7 @@ fn hold_the_opening() -> HeldFile {
     HeldFile::new(config)
 }
 
-/// Gives every later reader of `config.toml` a file, since a held file can be read once. It is
-/// written past the config's write lock, which the held reader may have.
+/// Gives every later reader of `config.toml` a file, since a held file can be read once.
 #[cfg(unix)]
 fn let_others_read_the_config() {
     let config = adamantine_config::config_path();
@@ -972,7 +973,7 @@ async fn an_unlock_given_up_on_as_it_opens_the_database_shows_nothing_and_frees_
             let screen = unlock_screen(&view, &visual);
             let progress = screen.read_with(&visual, |screen, _| screen.progress());
             assert_eq!(progress, FINISHING_EARLIER_ATTEMPT);
-            settled_at(&mut visual, 2 * OPENING);
+            settled_at(&mut visual, OPENED + WAITING);
         }
 
         held.release();

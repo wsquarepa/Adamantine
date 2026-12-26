@@ -5,10 +5,8 @@ use std::path::Path;
 
 use adamantine_core::config::Config;
 use adamantine_core::crypto::DerivedKey;
-use adamantine_core::identity::migrated_id;
 use adamantine_core::preset::{
-    ContextPreset, DEFAULT_INSTRUCT_PRESET_ID, InstructPreset, NamedPreset,
-    OFF_REASONING_PRESET_ID, PresetKind, RAW_INSTRUCT_PRESET_ID, ReasoningPreset, Stored,
+    ContextPreset, InstructPreset, NamedPreset, PresetKind, ReasoningPreset, Stored,
     builtin_context_presets, builtin_instruct_presets, builtin_reasoning_presets, find_by_name,
 };
 use adamantine_core::regex_rules::RegexRule;
@@ -21,35 +19,6 @@ use uuid::Uuid;
 
 use crate::data_dir::is_not_a_database;
 use crate::regex_rules;
-
-/// The names a 3.x config could give a preset of one kind beside the preset's own name.
-#[derive(Clone, Copy)]
-struct LegacyNames {
-    /// Raw and Off, which 3.x read in any case as "no template" and "no reasoning split" and
-    /// never as a file of that name. A file so named was imported under another name.
-    sentinel: fn(&str) -> Option<Uuid>,
-    /// What 3.x also called a built-in that no preset name matches.
-    alias: fn(&str) -> Option<Uuid>,
-}
-
-const INSTRUCT_LEGACY: LegacyNames = LegacyNames {
-    sentinel: |name| (name.to_lowercase() == "raw").then_some(RAW_INSTRUCT_PRESET_ID),
-    alias: |name| matches!(name, "llama2" | "mistral").then_some(DEFAULT_INSTRUCT_PRESET_ID),
-};
-
-const CONTEXT_LEGACY: LegacyNames = LegacyNames {
-    sentinel: |_| None,
-    alias: |_| None,
-};
-
-const REASONING_LEGACY: LegacyNames = LegacyNames {
-    sentinel: |name| (name.to_lowercase() == "off").then_some(OFF_REASONING_PRESET_ID),
-    alias: |name| name.is_empty().then_some(OFF_REASONING_PRESET_ID),
-};
-
-/// Turns what a config setting holds into the identity to store there, when it names a preset in
-/// any other way.
-pub(crate) type Rewrite<'a> = Box<dyn Fn(&str) -> Option<String> + 'a>;
 
 /// A preset a choice can name.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -95,26 +64,6 @@ impl<T: NamedPreset + Clone> Shelf<T> {
         self.by_id(Uuid::parse_str(choice).ok()?)
     }
 
-    /// The row a choice names for the config rewrite: by identity, or by the name a
-    /// config holds until it has been rewritten, which was written for 3.x. Such a name is, in
-    /// order: a sentinel; the file stem the import derived a row's UUID from, which stays that
-    /// row's 3.x identity even after the upgrade renames it; a name as spelled, which a preset
-    /// named like an alias holds before the alias; an alias; and, since 3.x matched names in any
-    /// case, a name in any case.
-    fn named_by(&self, choice: &str, legacy: LegacyNames) -> Option<&Stored<T>> {
-        self.with_id(choice)
-            .or_else(|| (legacy.sentinel)(choice).and_then(|id| self.by_id(id)))
-            .or_else(|| self.by_id(migrated_id(T::KIND.as_str(), choice)))
-            .or_else(|| find_by_name(&self.rows, choice))
-            .or_else(|| (legacy.alias)(choice).and_then(|id| self.by_id(id)))
-            .or_else(|| {
-                let lowercase = choice.to_lowercase();
-                self.rows
-                    .iter()
-                    .find(|row| row.preset.name().to_lowercase() == lowercase)
-            })
-    }
-
     fn chosen(&self, choice: Option<&str>) -> &Stored<T> {
         choice
             .and_then(|choice| self.with_id(choice))
@@ -144,19 +93,6 @@ impl<T: NamedPreset + Clone> Shelf<T> {
             .collect();
         options.sort_by_key(|option| option.name.to_lowercase());
         options
-    }
-
-    /// The identity to store in place of `choice`, when it names a preset in any other way.
-    fn rewritten(&self, choice: &str, legacy: LegacyNames) -> Option<String> {
-        let id = self.named_by(choice, legacy)?.id.to_string();
-        (id != choice).then_some(id)
-    }
-}
-
-/// Replaces `value` with what `rewrite` turns it into, if anything.
-fn replace_with(value: &mut Option<String>, rewrite: impl Fn(&str) -> Option<String>) {
-    if let Some(rewritten) = value.as_deref().and_then(rewrite) {
-        *value = Some(rewritten);
     }
 }
 
@@ -287,40 +223,6 @@ impl PresetLibrary {
         .flatten()
         .collect()
     }
-
-    /// `config` with each preset setting that names a preset as a 3.x config did replaced by that
-    /// preset's UUID, as the upgrade's config rewrite writes it. Nothing is written: this is for a
-    /// run that resolves presets without upgrading the data directory.
-    pub fn with_legacy_names_resolved(&self, mut config: Config) -> Config {
-        replace_with(&mut config.instruct_preset, |choice| {
-            self.instruct.rewritten(choice, INSTRUCT_LEGACY)
-        });
-        replace_with(&mut config.template_preset, |choice| {
-            self.context.rewritten(choice, CONTEXT_LEGACY)
-        });
-        replace_with(&mut config.reasoning_preset, |choice| {
-            self.reasoning.rewritten(choice, REASONING_LEGACY)
-        });
-        config
-    }
-
-    /// The config settings that name presets, each with its [`Rewrite`].
-    pub(crate) fn config_rewrites(&self) -> [(&'static str, Rewrite<'_>); 3] {
-        [
-            (
-                PresetKind::Instruct.setting(),
-                Box::new(|choice| self.instruct.rewritten(choice, INSTRUCT_LEGACY)),
-            ),
-            (
-                PresetKind::Context.setting(),
-                Box::new(|choice| self.context.rewritten(choice, CONTEXT_LEGACY)),
-            ),
-            (
-                PresetKind::Reasoning.setting(),
-                Box::new(|choice| self.reasoning.rewritten(choice, REASONING_LEGACY)),
-            ),
-        ]
-    }
 }
 
 /// What a process without the writer lock reads from a database.
@@ -400,70 +302,6 @@ mod tests {
 
         assert_eq!(ids(&library, &Config::default()), DEFAULTS);
         assert_eq!(library.unresolved_choices(&Config::default()), []);
-    }
-
-    #[test]
-    fn the_config_rewrite_turns_names_in_any_case_and_3x_aliases_into_identities() {
-        let library = PresetLibrary::builtin();
-        let rewritten = |setting: &str, value: &str| {
-            library
-                .config_rewrites()
-                .into_iter()
-                .find(|(key, _)| *key == setting)
-                .and_then(|(_, rewrite)| rewrite(value))
-        };
-        let raw = RAW_INSTRUCT_PRESET_ID.to_string();
-
-        for (setting, value, expected) in [
-            (PresetKind::Instruct.setting(), raw.as_str(), None),
-            (
-                PresetKind::Instruct.setting(),
-                "raw",
-                Some(RAW_INSTRUCT_PRESET_ID),
-            ),
-            (
-                PresetKind::Instruct.setting(),
-                "RAW",
-                Some(RAW_INSTRUCT_PRESET_ID),
-            ),
-            (
-                PresetKind::Instruct.setting(),
-                "llama2",
-                Some(DEFAULT_INSTRUCT_PRESET_ID),
-            ),
-            (
-                PresetKind::Instruct.setting(),
-                "mistral",
-                Some(DEFAULT_INSTRUCT_PRESET_ID),
-            ),
-            (
-                PresetKind::Context.setting(),
-                "default",
-                Some(DEFAULT_CONTEXT_PRESET_ID),
-            ),
-            (PresetKind::Context.setting(), "Gone", None),
-            (
-                PresetKind::Reasoning.setting(),
-                "deepseek",
-                Some(DEEPSEEK_REASONING_PRESET_ID),
-            ),
-            (
-                PresetKind::Reasoning.setting(),
-                "OFF",
-                Some(OFF_REASONING_PRESET_ID),
-            ),
-            (
-                PresetKind::Reasoning.setting(),
-                "",
-                Some(OFF_REASONING_PRESET_ID),
-            ),
-        ] {
-            assert_eq!(
-                rewritten(setting, value),
-                expected.map(|id| id.to_string()),
-                "{setting} = {value:?}"
-            );
-        }
     }
 
     #[test]

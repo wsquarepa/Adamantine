@@ -62,7 +62,7 @@ The desktop app looks for a newer release through the GitHub API. `ADAMANTINE_UP
 
 ## Default Persona
 
-`default_persona` holds the UUID of the persona new sessions start with, also those `admc` creates without `-p`. Choose it in Settings › General.
+`default_persona` holds the UUID of the persona new sessions start with, also those `admc` creates without `-p`. Choose it in Settings › General. A value that is not a UUID is ignored, with a warning in the log.
 
 ## Presets
 
@@ -136,7 +136,7 @@ Looking for the preset never stops a run. A problem, such as an askpass program 
 
 ## World Books
 
-`worldbooks` lists the World books attached to every session, each by its UUID. The Library's "Attach to every session" switch on a World book adds it to the list or removes it, and deleting a book removes it too.
+`worldbooks` lists the World books attached to every session, each by its UUID. The Library's "Attach to every session" switch on a World book adds it to the list or removes it, and deleting a book removes it too. An entry that is not the UUID of a stored book is skipped, with a warning in the log.
 
 ```toml
 worldbooks = ["0b9e4c2a-6f1d-4e8b-9a35-2c7d1f0e8b64"]   # empty by default

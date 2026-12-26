@@ -78,8 +78,7 @@ impl OpenedDatabase {
 /// What an attempt that opened the directory hands to the foreground.
 struct Unlocked {
     opened: OpenedDatabase,
-    /// `config.toml`, read once the database is open: opening it may have replaced names in the
-    /// file by identities.
+    /// `config.toml` as it is once the database is open.
     settings: Result<Config, ConfigError>,
     remembered_problem: Option<RememberedProblem>,
 }

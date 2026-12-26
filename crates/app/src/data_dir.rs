@@ -11,7 +11,6 @@
 //! [`OpenedDataDir`], so a caller can move them onto a worker thread: passkey derivation is
 //! deliberately slow. They do not take the lock themselves; the caller must hold it.
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::{fmt, io};
 
@@ -21,26 +20,20 @@ use adamantine_backup::snapshot::holds_database;
 use adamantine_core::crypto::{
     self, CryptoError, DerivedKey, KeySet, SALT_LEN, derive_key_set, with_suffix,
 };
-use adamantine_core::identity::migrated_id;
-use adamantine_core::persona::{PERSONA_KIND, PersonaId};
 use adamantine_core::text::error_chain;
-use adamantine_core::worldinfo::{names_legacy_worldbooks, resolve_configured_worldbooks};
 use adamantine_storage::db::Database;
 use adamantine_storage::{DbError, OlderDatabase};
 use rusqlite::ErrorCode;
 use thiserror::Error;
-use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::backup_restore::RestoreError;
 use crate::data_dir_validation::has_legacy_data;
 use crate::database_replace::DatabaseReplaceError;
-use crate::presets::PresetLibrary;
 use crate::writer_lock::{WriterLock, WriterLockError};
 
 pub(crate) const DATABASE_FILE: &str = "data.db";
 pub(crate) const SALT_FILE: &str = ".salt";
-const DEFAULT_PERSONA_KEY: &str = "default_persona";
 const SQLITE_SIDECAR_SUFFIXES: [&str; 2] = ["-wal", "-shm"];
 
 /// The release channel of a build that was not given one: a developer build.
@@ -692,9 +685,8 @@ pub fn set_up_plaintext(path: &Path) -> Result<Database, DataDirError> {
 }
 
 /// Opens the main database in a directory whose writer lock the caller holds, creating it when
-/// missing. Removes the file summaries earlier builds never finished, and names the presets, World
-/// books and default persona of `config.toml` by their identities. Neither of the two stops the
-/// open: a failure is logged, and the next open tries again.
+/// missing. Removes the file summaries earlier builds never finished. That does not stop the open:
+/// a failure is logged, and the next open tries again.
 pub fn open_database(path: &Path, key: Option<&DerivedKey>) -> Result<Database, DataDirError> {
     let database = Database::open(&path.join(DATABASE_FILE), key)
         .map_err(|source| database_open_error(path, key, source))?;
@@ -702,7 +694,6 @@ pub fn open_database(path: &Path, key: Option<&DerivedKey>) -> Result<Database, 
         // They read as absent and the next summary of the file replaces them, so they can stay.
         tracing::warn!(error = %error_chain(&error), "data_dir.unfinished_file_summaries");
     }
-    rewrite_config_identities(&path.join("config.toml"), &database);
     Ok(database)
 }
 
@@ -720,108 +711,6 @@ fn database_open_error(path: &Path, key: Option<&DerivedKey>, source: DbError) -
             source: Box::new(source),
         },
     }
-}
-
-/// Names the presets, World books and default persona in `config` by their identities.
-fn rewrite_config_identities(config: &Path, database: &Database) {
-    let library = PresetLibrary::load(database)
-        .inspect_err(|error| tracing::warn!(error = %error_chain(&error), "preset_migration.library_unreadable"))
-        .ok();
-    let worldbooks = database
-        .list_worldbooks()
-        .inspect_err(|error| tracing::warn!(error = %error_chain(&error), "worldbook_migration.books_unreadable"))
-        .ok()
-        .map(|books| books.into_iter().map(|book| book.id).collect::<HashSet<_>>());
-    let personas = database
-        .list_personas()
-        .inspect_err(|error| tracing::warn!(error = %error_chain(&error), "persona_migration.personas_unreadable"))
-        .ok()
-        .map(|personas| personas.into_iter().map(|(id, _)| id).collect::<HashSet<_>>());
-    let rewritten = adamantine_config::rewrite_config(config, |document| {
-        let mut changed = false;
-        if let Some(library) = &library {
-            for (key, rewrite) in library.config_rewrites() {
-                changed |= adamantine_config::replace_string(document, key, rewrite);
-            }
-        }
-        if let Some(worldbooks) = &worldbooks {
-            changed |= adamantine_config::replace_string_array(document, "worldbooks", |entries| {
-                rewritten_worldbook_list(entries, worldbooks)
-            });
-        }
-        if let Some(personas) = &personas {
-            let stored_value = document
-                .get(DEFAULT_PERSONA_KEY)
-                .and_then(|item| item.as_str())
-                .map(str::to_owned);
-            let migrated = stored_value
-                .as_deref()
-                .map(|value| migrated_default_persona(value, personas));
-            match migrated {
-                Some(DefaultPersonaMigration::Replaced(id)) => {
-                    changed |=
-                        adamantine_config::replace_string(document, DEFAULT_PERSONA_KEY, |_| {
-                            Some(id)
-                        });
-                }
-                Some(DefaultPersonaMigration::Dropped) => {
-                    tracing::warn!(
-                        slug = stored_value.as_deref(),
-                        "persona_migration.default_persona_dropped"
-                    );
-                    changed |= document.remove(DEFAULT_PERSONA_KEY).is_some();
-                }
-                Some(DefaultPersonaMigration::Kept) | None => {}
-            }
-        }
-        changed
-    });
-    if let Err(error) = rewritten {
-        tracing::warn!(error = %error_chain(&error), "migration.config_rewrite_failed");
-    }
-}
-
-/// What becomes of `config.toml`'s 4.0 `default_persona` value.
-#[derive(Debug, PartialEq, Eq)]
-enum DefaultPersonaMigration {
-    /// The value is already a UUID, so a rewritten file is never changed again.
-    Kept,
-    /// The value becomes this UUID, which the persona's migration gave it (ADR-0018).
-    Replaced(String),
-    /// The value names no stored persona, so the key is dropped.
-    Dropped,
-}
-
-/// What `config.toml`'s 4.0 `default_persona` `value`, a persona's slug, becomes when `stored`
-/// holds the personas the migration kept.
-fn migrated_default_persona(value: &str, stored: &HashSet<PersonaId>) -> DefaultPersonaMigration {
-    if Uuid::parse_str(value).is_ok() {
-        return DefaultPersonaMigration::Kept;
-    }
-    let id = PersonaId::from_uuid(migrated_id(PERSONA_KIND, value));
-    if stored.contains(&id) {
-        DefaultPersonaMigration::Replaced(id.to_string())
-    } else {
-        DefaultPersonaMigration::Dropped
-    }
-}
-
-/// The `config.toml` `worldbooks` entries with each 3.x name replaced by the UUID of the book in
-/// `stored` it names, resolved by [`resolve_configured_worldbooks`], and the names that name none
-/// dropped with one warning counting them. `None` when every entry is already a UUID, so a
-/// rewritten list is never changed again.
-fn rewritten_worldbook_list(entries: &[&str], stored: &HashSet<Uuid>) -> Option<Vec<String>> {
-    if !names_legacy_worldbooks(entries) {
-        return None;
-    }
-    let (ids, dropped) = resolve_configured_worldbooks(entries, stored);
-    if !dropped.is_empty() {
-        tracing::warn!(
-            dropped = dropped.len(),
-            "worldbook_migration.global_names_dropped"
-        );
-    }
-    Some(ids.iter().map(Uuid::to_string).collect())
 }
 
 /// The WAL and SHM files of the `SQLite` database at `database`.
@@ -859,37 +748,13 @@ mod tests {
     use zeroize::Zeroizing;
 
     use super::{
-        DataDirError, DataDirState, DefaultPersonaMigration, UnlockError, classify,
-        cli_command_unless_default, data_flag, dev_build_refuses_default_data_dir,
-        discard_partial_setup, migrated_default_persona, open_data_dir, open_plaintext,
+        DataDirError, DataDirState, UnlockError, classify, cli_command_unless_default, data_flag,
+        dev_build_refuses_default_data_dir, discard_partial_setup, open_data_dir, open_plaintext,
         set_up_passkey, set_up_plaintext, unlock,
     };
     use crate::writer_lock::{WriterLock, WriterLockError};
 
     const PASSKEY: &str = "correct horse battery staple";
-
-    #[test]
-    fn a_default_persona_slug_becomes_its_migrated_uuid_or_is_dropped_and_a_uuid_is_kept() {
-        let charles =
-            adamantine_core::persona::PersonaId::from_uuid(adamantine_core::identity::migrated_id(
-                adamantine_core::persona::PERSONA_KIND,
-                "charles",
-            ));
-        let stored = std::collections::HashSet::from([charles.clone()]);
-
-        assert_eq!(
-            migrated_default_persona("charles", &stored),
-            DefaultPersonaMigration::Replaced(charles.to_string())
-        );
-        assert_eq!(
-            migrated_default_persona("ghost", &stored),
-            DefaultPersonaMigration::Dropped
-        );
-        assert_eq!(
-            migrated_default_persona(&charles.to_string(), &stored),
-            DefaultPersonaMigration::Kept
-        );
-    }
 
     fn passkey(text: &str) -> Zeroizing<String> {
         Zeroizing::new(text.to_owned())
@@ -1282,10 +1147,6 @@ mod tests {
     }
 
     /// The bytes of `config.toml` and the database in `dir`.
-    fn stored(dir: &Path) -> [Vec<u8>; 2] {
-        ["config.toml", "data.db"].map(|name| fs::read(dir.join(name)).unwrap())
-    }
-
     #[test]
     fn a_directory_a_newer_build_wrote_is_refused_and_left_as_it_was() {
         for passkey_text in [None, Some(PASSKEY)] {
@@ -1307,12 +1168,8 @@ mod tests {
             };
             stamp_newer_schema(&connection).unwrap();
             drop(connection);
-            fs::write(
-                dir.path().join("config.toml"),
-                "instruct_preset = \"ChatML\"\n",
-            )
-            .unwrap();
-            let before = stored(dir.path());
+            let stored = || fs::read(dir.path().join("data.db")).unwrap();
+            let before = stored();
 
             let message = match passkey_text {
                 None => open_plaintext(dir.path())
@@ -1325,11 +1182,7 @@ mod tests {
             .expect("a newer schema is refused");
 
             assert!(message.contains("update the app to open it"), "{message}");
-            assert!(
-                stored(dir.path()) == before,
-                "encrypted: {}",
-                passkey_text.is_some()
-            );
+            assert!(stored() == before, "encrypted: {}", passkey_text.is_some());
         }
     }
 

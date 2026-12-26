@@ -184,7 +184,7 @@ fn change(
             Outcome::PictureChanged(card.clone(), stored.context("Could not store the picture")?)
         }
         LibraryRequest::SetGlobal { id, global } => {
-            worldbooks::set_global(db, config_path, *id, *global)?;
+            worldbooks::set_global(config_path, *id, *global)?;
             Outcome::Listed
         }
         LibraryRequest::SetRuleEnabled { id, enabled } => {

@@ -37,6 +37,7 @@ use crate::condensing::{CONDENSING_STATUS, CondenseError, Condensed};
 use crate::file_summarizer::SummariesInFlight;
 use crate::group_cast::{CastError, validate_cast};
 use crate::presets::{PresetLibrary, UnknownInstructPreset};
+use crate::prompt::global_worldbook_ids;
 use crate::regex_rules;
 use crate::sessions_store::ChatRole;
 use crate::settings::Connection;
@@ -346,7 +347,7 @@ pub async fn send_one_shot(
         reasoning_preset: Some(presets.reasoning(config).preset.clone()),
         context_preset: presets.context(config).preset.clone(),
         sampling_overrides: overrides.sampling,
-        worldbooks: config.worldbooks.clone(),
+        worldbooks: global_worldbook_ids(&config.worldbooks),
         regex: regex_rules::rules(db)?,
         files: config.files.clone(),
         context_limit,

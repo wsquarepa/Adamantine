@@ -137,6 +137,40 @@ async fn a_global_uuid_with_no_book_is_skipped_with_a_warning_and_the_turn_still
     );
 }
 
+#[tokio::test]
+async fn names_in_the_config_give_the_defaults_with_one_warning_each_and_stay_in_the_file() {
+    let dir = common::temp_dir();
+    let mut db = Database::open(&dir.path().join("data.db"), None).unwrap();
+    db.insert_worldbook(&middle_earth()).unwrap();
+    seed_session(&mut db, Vec::new());
+    drop(db);
+    let config = dir.path().join("config.toml");
+    let named = "instruct_preset = \"ChatML\"\nworldbooks = [\"Middle Earth\"]\n\
+                 default_persona = \"ada\"\n";
+    std::fs::write(&config, named).unwrap();
+    let log = dir.path().join("debug.log");
+
+    let (output, prompt) = continue_session(dir.path(), &log).await;
+
+    assert!(prompt.contains("[INST]"), "{prompt}");
+    assert!(!prompt.contains(MIDDLE_EARTH_LORE), "{prompt}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let unknown_preset = "Warning: the preset \"ChatML\" named by instruct_preset";
+    assert_eq!(stderr.matches(unknown_preset).count(), 1, "{stderr}");
+    for (event, name) in [
+        ("worldbook.unresolved_name", "Middle Earth"),
+        ("config.unresolved_default_persona", "ada"),
+    ] {
+        let warned = log_lines(&log, event);
+        assert_eq!(warned.len(), 1, "{event}: {warned:?}");
+        assert!(
+            warned[0].contains("WARN") && warned[0].contains(name),
+            "{warned:?}"
+        );
+    }
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), named);
+}
+
 /// Runs `admc edit worldbook <name>` with `$EDITOR` running `script` on the file, with the file's
 /// path as `$1` and `capture` as `$CAPTURE`.
 #[cfg(unix)]

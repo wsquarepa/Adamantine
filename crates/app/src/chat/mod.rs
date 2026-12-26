@@ -43,6 +43,7 @@ use adamantine_storage::DbError;
 use adamantine_storage::db::{Database, SessionChanges, Under};
 use thiserror::Error;
 use tokio::sync::{mpsc, watch};
+use uuid::Uuid;
 
 use crate::attachments::Attachment;
 use crate::characters::DeletedCast;
@@ -85,9 +86,8 @@ pub struct ChatContext {
     /// The active Context preset, whose story string renders the system block.
     pub context_preset: ContextPreset,
     pub sampling_overrides: SamplingOverrides,
-    /// The config's `worldbooks` entries: the global World books, which apply to every session
-    /// ahead of a session's own. They are resolved when the turn's prompt is loaded.
-    pub worldbooks: Vec<String>,
+    /// The config's global World books, which apply to every session ahead of a session's own.
+    pub worldbooks: Vec<Uuid>,
     /// The regex rules stored in the database, in order, read for each turn. Those of
     /// the scope "sent to the model" rewrite the text sent.
     pub regex: Vec<RegexRule>,
@@ -194,7 +194,7 @@ impl ChatConnection {
             reasoning_preset: Some(self.presets.reasoning(config).preset.clone()),
             context_preset: self.presets.context(config).preset.clone(),
             sampling_overrides: self.sampling_overrides.clone(),
-            worldbooks: config.worldbooks.clone(),
+            worldbooks: global_worldbook_ids(&config.worldbooks),
             regex,
             files: config.files.clone(),
             context_limit: context_limit(
@@ -534,7 +534,6 @@ pub(crate) fn load_turn_prompt(
         Some(id) => db.session_system_prompt(id)?,
         None => db.load_system_prompt(built_in_for(session.character_presence()))?,
     };
-    let global_worldbooks = global_worldbook_ids(&ctx.worldbooks, db)?;
     let context = ContextManager::new(ctx.context_limit);
     let presets = TurnPresets {
         instruct: &ctx.instruct_preset,
@@ -554,7 +553,7 @@ pub(crate) fn load_turn_prompt(
             &speaker,
             &GroupTurnSettings {
                 context: &context,
-                global_worldbooks: &global_worldbooks,
+                global_worldbooks: &ctx.worldbooks,
                 regex: &ctx.regex,
                 presets,
                 linked_prompt: &linked.content,
@@ -568,7 +567,7 @@ pub(crate) fn load_turn_prompt(
                 session,
                 db,
                 &context,
-                &global_worldbooks,
+                &ctx.worldbooks,
                 &ctx.regex,
                 &presets,
                 &SystemBlockInputs {
@@ -1648,7 +1647,7 @@ pub(crate) mod tests {
             .expect("World book is stored");
 
         let prompt = prompt_sent(&store, &session_id, "Tell me about the dragon", |ctx| {
-            ctx.worldbooks = vec![lore.to_string()];
+            ctx.worldbooks = vec![lore];
         })
         .await;
 
@@ -1674,7 +1673,7 @@ pub(crate) mod tests {
             .expect("World book is stored");
 
         let prompt = prompt_sent(&store, &session_id, "Good morning, {{char}}", |ctx| {
-            ctx.worldbooks = vec![lore.to_string()];
+            ctx.worldbooks = vec![lore];
         })
         .await;
 
@@ -2089,7 +2088,7 @@ pub(crate) mod tests {
         // the lighthouse, is left out; a trial render that kept it activated that entry.
         ctx.context_limit = 300;
         ctx.summarization.enabled = false;
-        ctx.worldbooks = vec![lore.to_string()];
+        ctx.worldbooks = vec![lore];
 
         let mut running = start(
             &ctx,

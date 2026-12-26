@@ -233,15 +233,14 @@ fn exported(
 }
 
 /// The current names of the World books that apply to `session`, in the order the chat scans
-/// them, leaving out each UUID no stored book has. Errors when the books or a 3.x name in the
-/// configuration's list cannot be read.
+/// them, leaving out each UUID no stored book has. Errors when the books cannot be read.
 fn worldbook_names(
     db: &Database,
     config: &Config,
     session: &Session,
 ) -> Result<Vec<String>, DbError> {
     let applying = applying_ids(
-        &global_worldbook_ids(&config.worldbooks, db)?,
+        &global_worldbook_ids(&config.worldbooks),
         &session.worldbooks,
     );
     let mut stored: HashMap<Uuid, String> = db

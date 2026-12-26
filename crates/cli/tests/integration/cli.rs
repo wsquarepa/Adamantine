@@ -1433,23 +1433,27 @@ async fn a_run_without_a_session_reads_the_stored_default_and_leaves_the_directo
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn a_run_without_a_session_on_a_migrated_directory_resolves_presets_only_by_uuid() {
-    let home = tempfile::tempdir().unwrap();
-    let data = home.path().join("adamantine");
-    std::fs::create_dir(&data).unwrap();
-    drop(adamantine_app::data_dir::set_up_plaintext(&data).unwrap());
-    std::fs::write(data.join("config.toml"), "instruct_preset = \"chatml\"\n").unwrap();
+async fn a_run_without_a_session_resolves_presets_only_by_uuid() {
+    for has_database in [true, false] {
+        let home = tempfile::tempdir().unwrap();
+        let data = home.path().join("adamantine");
+        std::fs::create_dir(&data).unwrap();
+        if has_database {
+            drop(adamantine_app::data_dir::set_up_plaintext(&data).unwrap());
+        }
+        std::fs::write(data.join("config.toml"), "instruct_preset = \"chatml\"\n").unwrap();
 
-    let (stderr, body) = send_one_message(default_directory_run(home.path())).await;
+        let (stderr, body) = send_one_message(default_directory_run(home.path())).await;
 
-    assert_eq!(body["prompt"], "[INST]hello[/INST]", "{body}");
-    assert!(
-        stderr.contains(
-            "the preset \"chatml\" named by instruct_preset in config.toml is not available to \
-             this run; using Mistral V3-Tekken."
-        ),
-        "stderr: {stderr}"
-    );
+        assert_eq!(body["prompt"], "[INST]hello[/INST]", "{body}");
+        assert!(
+            stderr.contains(
+                "the preset \"chatml\" named by instruct_preset in config.toml is not available \
+                 to this run; using Mistral V3-Tekken."
+            ),
+            "stderr: {stderr}"
+        );
+    }
 }
 
 #[cfg(target_os = "linux")]

@@ -2,7 +2,7 @@
 
 Supersedes v4-cleanup decision D-1 (sampling stays global). Name uniqueness is refined by ADR-0018 (case-insensitive across every authored kind).
 
-Every preset kind (sampling, instruct, context, reasoning) is stored in the encrypted database, one table per kind, and identified only by a UUID primary key. A preset's name is free text (spaces allowed) and unique within its kind; renaming changes the name and nothing else. Every stored reference is a UUID: the `config.toml` defaults for new sessions and every session link. Names are resolved to UUIDs only at input boundaries, such as `admc -t <name>`. The `presets/` directory stops being a storage location, and with it go the file-stem lookup, case-insensitive name matching, `backward_compat_alias`, `ensure_default_presets`, `regenerate_builtins`, and the `*_presets_dir()` helpers.
+Every preset kind (sampling, instruct, context, reasoning) is stored in the encrypted database, one table per kind, and identified only by a UUID primary key. A preset's name is free text (spaces allowed) and unique within its kind; renaming changes the name and nothing else. Every stored reference is a UUID: the `config.toml` defaults for new sessions and every session link. A `config.toml` value that is not a stored preset's UUID gives the kind's default with a warning, and stays in the file. Names are resolved to UUIDs only at input boundaries, such as `admc -t <name>`. The `presets/` directory stops being a storage location, and with it go the file-stem lookup, case-insensitive name matching, `backward_compat_alias`, `ensure_default_presets`, `regenerate_builtins`, and the `*_presets_dir()` helpers.
 
 Built-in presets are seeded rows with fixed, well-known UUIDs, replacing the `include_str!` tables that are resolved by name. Each kind has one default that can never be deleted: Default (sampling), Mistral V3-Tekken (instruct), Default (context), and Off (reasoning). The two names that today are sentinels and never files, Raw (instruct) and Off (reasoning), become seeded rows too, so "no template" and "no reasoning split" are ordinary references instead of magic strings. Deleting a preset that is in use moves its sessions to the kind's default and deletes it in one transaction, after a confirmation naming the count.
 
@@ -14,8 +14,6 @@ Numbered migrations, shared by `admc` and run on the main connection (ADR-0002),
 
 - creates the tables and seeds the built-ins;
 - backfills every session to Default sampling.
-
-After the migrations commit, `config.toml` is rewritten atomically: preset names become UUIDs (legacy aliases resolved once). If the config rewrite fails, the next start finds names where UUIDs belong and runs the same name-to-UUID step again; that step changes nothing once the rewrite has succeeded.
 
 Nothing outside the database is imported: files in a `presets/` directory and a `[sampling]` table in `config.toml` are ignored and left as they are.
 
