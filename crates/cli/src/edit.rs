@@ -28,10 +28,7 @@ pub async fn handle_edit_command(kind: EditKind, name: &str, db: &mut Database) 
     }
 }
 
-/// Edits the live card named `name` in any capitalisation and saves it in place under its UUID,
-/// so a changed name renames it and every session keeps it. Errors when no card has the name,
-/// the editor fails, the JSON does not parse, or storage refuses the save, such as a rename onto
-/// another card's name, which names that card and leaves both unchanged.
+/// [`handle_edit_command`] for the live card named `name`. Every session keeps a renamed card.
 async fn edit_character(name: &str, db: &mut Database) -> Result<()> {
     tracing::debug!(phase = "start", kind = "character", "edit.run");
     let (id, _) = db
@@ -57,11 +54,8 @@ async fn edit_character(name: &str, db: &mut Database) -> Result<()> {
     .await
 }
 
-/// Edits the World book named `name` in any capitalisation as its normalized JSON, which holds
-/// no id, and saves it in place under its UUID, so a changed name renames it and every
-/// attachment holds. Errors when no book has the name, the editor fails, the JSON does not
-/// parse, or storage refuses the save, such as a rename onto another book's name, which leaves
-/// both books unchanged.
+/// [`handle_edit_command`] for the World book named `name`, as its normalized JSON, which holds no
+/// id. Every attachment keeps a renamed book.
 async fn edit_worldbook(name: &str, db: &Database) -> Result<()> {
     tracing::debug!(phase = "start", kind = "worldbook", "edit.run");
     let found = db

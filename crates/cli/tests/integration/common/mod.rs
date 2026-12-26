@@ -18,10 +18,6 @@ use adamantine_core::worldinfo::{Entry, WorldBook};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-/// Create a temporary directory for a single test.
-///
-/// Returns a `TempDir` guard that deletes the directory when dropped.
-/// All test I/O should target paths under this directory.
 pub fn temp_dir() -> tempfile::TempDir {
     tempfile::tempdir().expect("failed to create temp dir")
 }
@@ -66,14 +62,10 @@ pub fn key_set(root: &Path, passkey: &str) -> KeySet {
         .expect("failed to derive keys")
 }
 
-/// Build a user message.
 pub fn user_msg(content: &str) -> Message {
     Message::new(Role::User, content.to_string())
 }
 
-/// Build a `Session` with a linear chain of messages (no branching).
-///
-/// Messages are pushed sequentially so each is a child of the previous.
 pub fn linear_session(messages: Vec<Message>) -> Session {
     let mut tree = MessageTree::default();
     for m in messages {
@@ -86,7 +78,6 @@ pub fn linear_session(messages: Vec<Message>) -> Session {
     }
 }
 
-/// Build a minimal `CharacterCard` with only a name and description.
 pub fn simple_character(name: &str, description: &str) -> CharacterCard {
     CharacterCard {
         name: name.to_string(),
@@ -95,7 +86,6 @@ pub fn simple_character(name: &str, description: &str) -> CharacterCard {
     }
 }
 
-/// Build a `WorldBook` with the given name and entries.
 pub fn worldbook(name: &str, entries: Vec<Entry>) -> WorldBook {
     WorldBook {
         name: name.to_string(),
@@ -103,7 +93,6 @@ pub fn worldbook(name: &str, entries: Vec<Entry>) -> WorldBook {
     }
 }
 
-/// Build a single worldbook `Entry` with keyword triggers and content.
 pub fn worldbook_entry(keys: Vec<&str>, content: &str) -> Entry {
     Entry {
         keys: keys.into_iter().map(String::from).collect(),

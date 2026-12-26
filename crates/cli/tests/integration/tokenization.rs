@@ -33,7 +33,6 @@ async fn count_authoritative_calls_server_on_miss_and_caches_on_hit() {
     assert_eq!(n, 7);
     assert_eq!(hits.load(Ordering::SeqCst), hits_after_probe + 1);
 
-    // Second call with same text should be cached.
     let n2 = counter.count_authoritative("same text").await.unwrap();
     assert_eq!(n2, 7);
     assert_eq!(

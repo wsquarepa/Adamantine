@@ -116,7 +116,7 @@ fn fold_line_breaks(text: &str) -> String {
 }
 
 /// The segments as one string with each matched run between the raw index markers, the form
-/// `--json` has always emitted.
+/// `--json` emits.
 fn to_marked(segments: &[HighlightSegment]) -> String {
     let mut out = String::new();
     for segment in segments {

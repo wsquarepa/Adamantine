@@ -1,10 +1,6 @@
 use crate::common;
 use adamantine_app::data_dir_validation::{DataDirContents, validate_data_dir};
 
-// ---------------------------------------------------------------------------
-// Config tests
-// ---------------------------------------------------------------------------
-
 #[test]
 fn a_message_command_rejects_malformed_config_without_overwriting() {
     let dir = common::temp_dir();
@@ -30,10 +26,6 @@ fn a_message_command_rejects_malformed_config_without_overwriting() {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Summarization config tests
-// ---------------------------------------------------------------------------
-
 #[test]
 fn summarization_config_custom() {
     let toml_str = r#"
@@ -56,10 +48,6 @@ prompt = "Custom prompt"
     assert_eq!(config.summarization.keep_last, 6);
     assert_eq!(config.summarization.prompt, "Custom prompt");
 }
-
-// ---------------------------------------------------------------------------
-// Data directory validation tests
-// ---------------------------------------------------------------------------
 
 #[test]
 fn validate_data_dir_accepts_a_missing_dir_and_does_not_create_it() {

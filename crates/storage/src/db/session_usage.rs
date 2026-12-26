@@ -54,7 +54,6 @@ impl Database {
         with_persona(&self.conn, id)
     }
 
-    /// The sessions the World book `id` is attached to.
     pub fn count_sessions_with_worldbook(&self, id: Uuid) -> Result<usize> {
         count(
             &self.conn,
@@ -64,7 +63,6 @@ impl Database {
         )
     }
 
-    /// The sessions that link the system prompt `id`.
     pub fn count_sessions_with_system_prompt(&self, id: Uuid) -> Result<usize> {
         count(
             &self.conn,

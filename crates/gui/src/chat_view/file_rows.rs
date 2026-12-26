@@ -179,7 +179,6 @@ impl ChatView {
         self.open.rows.get(index)?.files.get(chip)
     }
 
-    /// Whether chip `chip` of row `index` has the keyboard focus.
     pub fn chip_focused(&self, index: usize, chip: usize, window: &Window) -> bool {
         self.chip_focus(index, chip)
             .is_some_and(|focus| focus.is_focused(window))

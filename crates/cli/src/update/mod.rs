@@ -1,6 +1,4 @@
 //! Self-update mechanism via GitHub release downloads.
-//!
-//! Entry point is [`run`].
 
 mod asset;
 mod github;

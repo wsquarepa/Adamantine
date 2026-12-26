@@ -756,7 +756,6 @@ fn recover_rebuild_index_refuses_regression_and_backs_up() {
         "stderr should explain the refusal, got: {stderr}"
     );
 
-    // The live index is untouched, and a timestamped backup copy was written.
     let index_after = load_index(&backups_dir.join("index.json")).expect("reload index");
     assert_eq!(index_after.entries.len(), 2, "live index must be preserved");
     let has_backup = std::fs::read_dir(&backups_dir)

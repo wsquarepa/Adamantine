@@ -189,7 +189,6 @@ impl Work {
         !self.writes.is_empty() || self.reads.keys().any(Read::is_stored_next)
     }
 
-    /// Whether a read of `key` is under way.
     pub(super) fn is_reading(&self, key: &Read) -> bool {
         self.reads.contains_key(key)
     }

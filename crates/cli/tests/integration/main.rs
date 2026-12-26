@@ -1,5 +1,5 @@
 //! The CLI integration suite, linked as one test binary so a change relinks one executable
-//! instead of one per file. Each module is a former standalone test file.
+//! instead of one per file.
 
 mod common;
 

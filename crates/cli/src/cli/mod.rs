@@ -21,8 +21,7 @@ use clap::{Parser, Subcommand};
 use crate::cli::db::format::Format;
 use crate::import::parse_import_kind;
 
-/// Client-side wrapper around `adamantine_core::config::AuthKind` for clap's `ValueEnum` parsing.
-/// Keeps CLI-framework concerns out of the `adamantine-cli` crate.
+/// clap's form of `adamantine_core::config::AuthKind`: core does not depend on clap.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum AuthKindArg {
     None,
