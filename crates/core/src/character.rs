@@ -318,7 +318,10 @@ pub fn parse_card(json_str: &str) -> Result<ParsedCard, CharacterError> {
             .and_then(|dp| {
                 crate::author_note::AuthorNote::from_row_parts(
                     dp.prompt,
-                    dp.depth.unwrap_or(crate::author_note::DEFAULT_DEPTH),
+                    // SillyTavern's depth 0 is below the last message, where no author's note
+                    // goes: 1 is the nearest place, as a note's own 0 is above the whole chat.
+                    dp.depth
+                        .map_or(crate::author_note::DEFAULT_DEPTH, |depth| depth.max(1)),
                 )
             }),
     };
@@ -538,6 +541,16 @@ mod tests {
         }"#;
         let card = parse_card(json).unwrap().card;
         assert!(card.author_note.is_none());
+    }
+
+    #[test]
+    fn a_depth_prompt_at_depth_0_becomes_the_note_nearest_to_the_end() {
+        let card = parse_card(
+            r#"{"data":{"name":"Ada","extensions":{"depth_prompt":{"prompt":"p","depth":0}}}}"#,
+        )
+        .unwrap()
+        .card;
+        assert_eq!(card.author_note.map(|note| note.depth), Some(1));
     }
 
     #[test]
