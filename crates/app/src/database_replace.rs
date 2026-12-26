@@ -217,9 +217,9 @@ pub fn check_replacement(
 /// live one is taken with `backup_config`, whatever its `enabled` says (ADR-0003), which fails with
 /// [`DatabaseReplaceError::IndexUnavailable`] when a journal that matches neither passkey keeps the
 /// backup index from opening; the copy is exported into a new file beside the live database; the
-/// live database's WAL and SHM files are removed; and the new file is renamed over the live one. A
+/// live database's WAL, SHM and rollback journal are removed; and the new file is renamed over the live one. A
 /// live database whose file is missing or empty is neither checked nor backed up. An error at any
-/// step before the rename leaves the live database as it was, the WAL and SHM aside, which hold
+/// step before the rename leaves the live database as it was, those three files aside, which hold
 /// nothing the backup does not.
 ///
 /// Returns the backup, or `None` when there was no database to back up.
@@ -298,7 +298,7 @@ fn remove_sidecars(live: &Path) -> Result<(), DatabaseReplaceError> {
         .try_for_each(|path| remove_if_present(path))
 }
 
-/// The database at `path`, then its WAL and SHM files.
+/// The database at `path`, then the files `SQLite` keeps beside it.
 fn database_files(path: &Path) -> impl Iterator<Item = PathBuf> {
     std::iter::once(path.to_path_buf()).chain(sidecar_paths(path))
 }
@@ -555,10 +555,31 @@ mod tests {
     }
 
     #[test]
-    fn a_wal_or_shm_that_cannot_be_removed_stops_the_replace_and_discards_the_new_file() {
+    fn a_rollback_journal_beside_an_emptied_database_does_not_undo_the_replace() {
         let source = tempfile::tempdir().expect("temp dir");
         let copy = plaintext_copy(source.path(), "from-the-copy");
-        for sidecar in 0..2 {
+        let dir = killed_older_database(
+            "DELETE",
+            "-journal",
+            "BEGIN; UPDATE schema_version SET version = version + 1;",
+        );
+        let live = dir.path().join(DATABASE_FILE);
+        std::fs::write(&live, b"").expect("the database is emptied");
+
+        replace_database(dir.path(), None, &copy, &BackupConfig::default())
+            .expect("the database is replaced");
+
+        let checked: String = Connection::open(&live)
+            .and_then(|replaced| replaced.query_row("PRAGMA integrity_check", [], |row| row.get(0)))
+            .expect("it is checked");
+        assert_eq!(checked, "ok");
+    }
+
+    #[test]
+    fn a_sidecar_that_cannot_be_removed_stops_the_replace_and_discards_the_new_file() {
+        let source = tempfile::tempdir().expect("temp dir");
+        let copy = plaintext_copy(source.path(), "from-the-copy");
+        for sidecar in 0..3 {
             // Without a live database no backup is taken, which could not read past a
             // sidecar that is a folder.
             let dir = tempfile::tempdir().expect("temp dir");

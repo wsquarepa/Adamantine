@@ -34,7 +34,7 @@ use crate::writer_lock::{WriterLock, WriterLockError};
 
 pub(crate) const DATABASE_FILE: &str = "data.db";
 pub(crate) const SALT_FILE: &str = ".salt";
-const SQLITE_SIDECAR_SUFFIXES: [&str; 2] = ["-wal", "-shm"];
+const SQLITE_SIDECAR_SUFFIXES: [&str; 3] = ["-wal", "-shm", "-journal"];
 
 /// The release channel of a build that was not given one: a developer build.
 pub const DEV_CHANNEL: &str = "unknown";
@@ -707,8 +707,8 @@ fn database_open_error(path: &Path, key: Option<&DerivedKey>, source: DbError) -
     }
 }
 
-/// The WAL and SHM files of the `SQLite` database at `database`.
-pub(crate) fn sidecar_paths(database: &Path) -> [PathBuf; 2] {
+/// The WAL, the SHM and the rollback journal of the `SQLite` database at `database`.
+pub(crate) fn sidecar_paths(database: &Path) -> [PathBuf; 3] {
     SQLITE_SIDECAR_SUFFIXES.map(|suffix| with_suffix(database, suffix))
 }
 
