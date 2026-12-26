@@ -13,10 +13,11 @@ use gpui_component::{Sizable as _, h_flex, v_flex};
 use uuid::Uuid;
 
 use super::menu::{
-    Check, Footer, Menu, NewRow, Row, RowAction, SECTION_PADDING, divider, leave_for, muted_line,
+    Check, Footer, Menu, NewRow, Row, RowAction, SECTION_PADDING, leave_for, muted_line,
 };
 use super::note::NoteSection;
 use super::{ChipEvent, ComposerChips};
+use crate::detail_panel::divider;
 use crate::keyboard::CHIP_ROW_ACTION_CONTEXT;
 
 pub const PROMPT_NEW_SELECTOR: &str = "prompt-new";

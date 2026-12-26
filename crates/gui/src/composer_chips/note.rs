@@ -24,7 +24,6 @@ pub const PROMPT_NOTE_EXPAND_SELECTOR: &str = "prompt-note-expand";
 pub const PROMPT_DEPTH_SELECTOR: &str = "prompt-note-depth";
 /// Names the inline error beside a depth outside the range.
 pub const PROMPT_DEPTH_ERROR_SELECTOR: &str = "prompt-note-depth-error";
-/// Names the card's own note, shown read-only.
 pub const PROMPT_CARD_NOTE_SELECTOR: &str = "prompt-card-note";
 pub const PROMPT_CARD_NOTE_EDIT_CHARACTER_SELECTOR: &str = "prompt-card-note-edit-character";
 pub const PROMPT_EACH_SPEAKER_NOTE: &str = "Each speaker's card note is added on their turn";
@@ -142,6 +141,10 @@ impl NoteEditor {
 }
 
 impl ComposerChips {
+    pub(super) fn note_editor(&self) -> Option<&NoteEditor> {
+        self.menu.as_ref()?.note.as_ref()
+    }
+
     /// The note the open menu's fields hold and the session it belongs to, unless the owner was
     /// handed it already, which it is now: the caller stores it, and reports a failure with
     /// [`Self::note_not_stored`]. `None` without an open Prompt menu.
@@ -200,9 +203,7 @@ impl ComposerChips {
     /// Whether the open menu's fields hold a note the owner was not handed yet. One it was handed
     /// and could not store does not count.
     pub fn holds_new_note(&self, cx: &App) -> bool {
-        self.menu
-            .as_ref()
-            .and_then(|menu| menu.note.as_ref())
+        self.note_editor()
             .is_some_and(|editor| editor.current(cx) != editor.handed)
     }
 
@@ -245,37 +246,27 @@ impl ComposerChips {
 
     /// Whether the keyboard focus is in the open menu's note field.
     pub fn note_focused(&self, window: &Window, cx: &App) -> bool {
-        self.menu
-            .as_ref()
-            .and_then(|menu| menu.note.as_ref())
+        self.note_editor()
             .is_some_and(|editor| editor.text_focus(cx).contains_focused(window, cx))
     }
 
     /// Whether the keyboard focus is in the open menu's note field or its depth field.
     pub(super) fn note_fields_focused(&self, window: &Window, cx: &App) -> bool {
-        let depth_focused = self
-            .menu
-            .as_ref()
-            .and_then(|menu| menu.note.as_ref())
-            .is_some_and(|editor| {
-                editor
-                    .depth
-                    .read(cx)
-                    .focus_handle(cx)
-                    .contains_focused(window, cx)
-            });
+        let depth_focused = self.note_editor().is_some_and(|editor| {
+            let depth = editor.depth.read(cx).focus_handle(cx);
+            depth.contains_focused(window, cx)
+        });
         depth_focused || self.note_focused(window, cx)
     }
 
     /// The text the open menu's note field holds.
     pub fn note_text(&self, cx: &App) -> Option<String> {
-        let editor = self.menu.as_ref()?.note.as_ref()?;
+        let editor = self.note_editor()?;
         Some(editor.text.read(cx).value(cx))
     }
 }
 
 /// The note section of the open menu as it is drawn.
-#[derive(Clone)]
 pub(super) struct NoteSection {
     text: Entity<LongTextField>,
     depth: Entity<InputState>,
@@ -366,20 +357,12 @@ fn card_note(
     chips: &WeakEntity<ComposerChips>,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
     let heading = format!("Character's note at {}", placement(note));
-    let heading_selector = heading.clone();
     let text_selector = note.text.clone();
     v_flex()
         .debug_selector(|| PROMPT_CARD_NOTE_SELECTOR.to_owned())
         .gap(SECTION_PADDING / 2.)
-        .child(
-            div()
-                .debug_selector(move || heading_selector)
-                .text_size(SECONDARY_SIZE)
-                .text_color(theme.muted_foreground)
-                .child(heading),
-        )
+        .child(muted_line(heading.into(), cx))
         .child(
             div()
                 .debug_selector(move || text_selector)

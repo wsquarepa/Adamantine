@@ -86,7 +86,7 @@ impl ItemId {
     }
 }
 
-fn entry_count(entries: usize) -> String {
+pub(crate) fn entry_count(entries: usize) -> String {
     match entries {
         1 => "1 entry".to_owned(),
         count => format!("{count} entries"),

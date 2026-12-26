@@ -9,19 +9,18 @@
 
 use adamantine_app::prompt::Activation;
 use adamantine_app::worldbooks::SessionBook;
-use gpui::{
-    AnyElement, App, Div, IntoElement as _, Pixels, Role, SharedString, WeakEntity, div,
-    prelude::*, px,
-};
+use gpui::{AnyElement, App, Div, IntoElement as _, Pixels, Role, WeakEntity, div, prelude::*, px};
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 use gpui_kit_assets::IconName as ExtraIcon;
 use uuid::Uuid;
 
 use super::menu::{
-    Check, Footer, Menu, NewRow, ROW_CONTENT_GAP, ROW_PADDING_X, Row, RowAction, divider,
-    leave_for, row_action, section_heading,
+    Check, Footer, Menu, NewRow, ROW_CONTENT_GAP, ROW_PADDING_X, Row, RowAction, leave_for,
+    row_action, section_heading,
 };
 use super::{ChipEvent, ComposerChips, row_text};
+use crate::detail_panel::divider;
+use crate::library::items::entry_count;
 use crate::library::world_book_draft::entry_name;
 use crate::theme::type_scale::SECONDARY_SIZE;
 
@@ -55,13 +54,6 @@ pub fn world_book_every_session_selector(id: Uuid) -> String {
     format!("world-book-every-session-{id}")
 }
 
-fn entry_count(book: &SessionBook) -> SharedString {
-    match book.entries {
-        1 => "1 entry".into(),
-        count => format!("{count} entries").into(),
-    }
-}
-
 /// One checkbox row per book, in order, checked when the book applies to the open session, then
 /// the section of the `active` entries when there are any.
 pub(super) fn menu(books: &[SessionBook], active: &[Activation]) -> Menu {
@@ -89,7 +81,7 @@ fn row(book: &SessionBook) -> Row {
     let row = Row {
         selector: world_book_option_selector(book.id),
         label: book.name.clone().into(),
-        second: Some(entry_count(book)),
+        second: Some(entry_count(book.entries).into()),
         edit: Some(RowAction {
             button: world_book_edit_selector(book.id),
             event: ChipEvent::EditWorldBook(book.id),
@@ -118,6 +110,7 @@ fn row(book: &SessionBook) -> Row {
 pub(super) fn every_session_mark(book: Uuid, cx: &App) -> Div {
     div()
         .debug_selector(move || world_book_every_session_selector(book))
+        .flex_shrink_0()
         .text_size(SECONDARY_SIZE)
         .text_color(cx.theme().muted_foreground)
         .child("All sessions")
@@ -245,27 +238,5 @@ impl ComposerChips {
             .iter()
             .filter(|book| book.applies())
             .count()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use adamantine_app::worldbooks::SessionBook;
-    use uuid::Uuid;
-
-    use super::entry_count;
-
-    #[test]
-    fn the_entry_count_is_singular_for_one() {
-        for (entries, expected) in [(0, "0 entries"), (1, "1 entry"), (3, "3 entries")] {
-            let book = SessionBook {
-                id: Uuid::nil(),
-                name: "Lore".to_owned(),
-                entries,
-                global: false,
-                attached: false,
-            };
-            assert_eq!(entry_count(&book), expected);
-        }
     }
 }

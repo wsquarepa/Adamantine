@@ -6,11 +6,7 @@
 //! one, in a menu whose rows can.
 //!
 //! A multi-select menu (see [`Menu::multi_select`]) keeps its rows as checkboxes and stays open
-//! when one is picked, by Enter or by Space. Space is also a character of the filter, so while the
-//! filter has the focus it picks only when the filter is empty or once an arrow has moved the
-//! highlight since the filter last changed. A click on a row leaves the focus on the menu itself,
-//! which cannot type, so there Space always picks. A button of the menu that has the focus keeps
-//! Space.
+//! when one is picked, by Enter or by Space.
 //!
 //! A row is addressed by its position among all of the menu's rows, filtered out or not.
 
@@ -22,8 +18,8 @@ use adamantine_app::session_prompt::CardSlot;
 use gpui::{
     AnyElement, App, AppContext as _, BoxShadow, Context, Div, Entity, FocusHandle, Focusable as _,
     Image, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Role, ScrollHandle,
-    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, Toggled,
-    WeakEntity, Window, div, hsla, point, prelude::FluentBuilder as _, px,
+    SharedString, Stateful, StatefulInteractiveElement as _, Styled as _, Subscription, WeakEntity,
+    Window, div, hsla, point, prelude::FluentBuilder as _, px,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::{Escape, Input, InputEvent, InputState};
@@ -39,6 +35,7 @@ use super::{
     CHECKED_CHOICE_SELECTOR, CHIP_MENU_SELECTOR, ChipEvent, ComposerChips, MENU_PORTRAIT_WIDTH,
     NAME_LINE_HEIGHT, prompt, row_text, world_books,
 };
+use crate::detail_panel::divider;
 use crate::dialog_controls::scroll_to;
 use crate::keyboard::{
     ActivateItem, CHIP_MENU_CONTEXT, CHIP_ROW_ACTION_CONTEXT, CursorDirection, NextItem,
@@ -46,7 +43,7 @@ use crate::keyboard::{
 };
 use crate::library::{DuplicateItem, EditItem, NewItem};
 use crate::long_text::LongTextField;
-use crate::portrait::portrait;
+use crate::portrait::{Face, face_tile};
 use crate::text_filter::matches_query;
 use crate::theme::type_scale::{CONTEXT_STRIP_SIZE, SECONDARY_SIZE};
 
@@ -69,7 +66,6 @@ const HEADING_LINE_HEIGHT: Pixels = px(15.);
 pub(super) const ICON_SIZE: Pixels = px(14.);
 /// The inset of a section a menu puts below its rows, and the gap inside one.
 pub(super) const SECTION_PADDING: Pixels = px(8.);
-const DIVIDER_HEIGHT: Pixels = px(1.);
 const EMPTY_FILTER_RESULT: &str = "No matches";
 const CHECKBOX_RADIUS: Pixels = px(3.);
 const ACTION_SIZE: Pixels = px(26.);
@@ -174,14 +170,6 @@ impl Row {
     fn selectable(&self) -> bool {
         self.pick.is_some() || self.edit.is_some()
     }
-}
-
-/// The line across a menu between its rows and a section below them.
-pub(super) fn divider(cx: &App) -> Div {
-    div()
-        .h(DIVIDER_HEIGHT)
-        .flex_shrink_0()
-        .bg(cx.theme().border)
 }
 
 /// A muted line of small text, named by its own text so headless tests can find it.
@@ -367,18 +355,6 @@ impl ComposerChips {
         self.open_contents(cx)?.rows.into_iter().nth(row)
     }
 
-    fn highlighted_edit(&self, cx: &App) -> Option<ChipEvent> {
-        Some(self.highlighted_row(cx)?.edit?.event)
-    }
-
-    fn highlighted_duplicate(&self, cx: &App) -> Option<ChipEvent> {
-        Some(self.highlighted_row(cx)?.duplicate?.event)
-    }
-
-    fn new_event(&self, cx: &App) -> Option<ChipEvent> {
-        Some(self.open_contents(cx)?.new.event)
-    }
-
     fn choose_highlighted(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(row) = self
             .menu
@@ -406,9 +382,10 @@ impl ComposerChips {
     }
 
     /// Picks the highlighted row of the open multi-select menu if `key_down` is a plain Space and
-    /// either the menu itself has the keyboard focus or the filter has it and does not need the
-    /// character. Space on a focused button of the menu is left to the button. Returns whether the
-    /// key was taken.
+    /// either the menu itself has the keyboard focus, as after a click on a row, or the filter has
+    /// it and does not need the character: while it is empty, or once an arrow has moved the
+    /// highlight since it last changed. Space on a focused button of the menu is left to the
+    /// button. Returns whether the key was taken.
     fn space_pressed(
         &mut self,
         key_down: &gpui::KeyDownEvent,
@@ -470,18 +447,18 @@ fn shell(menu: &Menu, view: &MenuView, chips: &WeakEntity<ComposerChips>, cx: &A
     };
     let choose = outside_note(ComposerChips::choose_highlighted);
     let edit = outside_note(|chips, window, cx| {
-        if let Some(event) = chips.highlighted_edit(cx) {
-            chips.leave_menu_for(event, window, cx);
+        if let Some(edit) = chips.highlighted_row(cx).and_then(|row| row.edit) {
+            chips.leave_menu_for(edit.event, window, cx);
         }
     });
     let duplicate = outside_note(|chips, window, cx| {
-        if let Some(event) = chips.highlighted_duplicate(cx) {
-            chips.leave_menu_for(event, window, cx);
+        if let Some(duplicate) = chips.highlighted_row(cx).and_then(|row| row.duplicate) {
+            chips.leave_menu_for(duplicate.event, window, cx);
         }
     });
     let new = outside_note(|chips, window, cx| {
-        if let Some(event) = chips.new_event(cx) {
-            chips.leave_menu_for(event, window, cx);
+        if let Some(menu) = chips.open_contents(cx) {
+            chips.leave_menu_for(menu.new.event, window, cx);
         }
     });
 
@@ -527,7 +504,6 @@ pub(super) fn render(
     let picking = chips.clone();
     let closing = chips.clone();
     div()
-        // Space picks a row of a multi-select menu, unless the filter needs it as a character.
         .when(menu.multi_select, |surface| {
             surface.capture_key_down(move |key_down, window, cx| {
                 let taken = picking
@@ -566,13 +542,11 @@ fn with_rows(
 ) -> Div {
     let muted = cx.theme().muted_foreground;
     let shown = matching(&menu.rows, &view.query(cx));
-    // A menu with neither a row nor a filter has searched nothing.
-    let nothing_matches = shown.is_empty() && (view.filter.is_some() || !menu.rows.is_empty());
+    let nothing_matches = shown.is_empty() && view.filter.is_some();
     let mut below = vec![
         divider(cx).into_any_element(),
         action_row(
             menu.new.selector,
-            IconName::Plus,
             menu.new.label,
             menu.new.event.clone(),
             chips,
@@ -680,13 +654,7 @@ fn render_row(
         .role(Role::ListBoxOption)
         .aria_label(row.announced.as_ref().unwrap_or(&row.label).clone())
         .aria_selected(highlighted == Some(index))
-        .when(boxed, |row| {
-            row.aria_toggled(if checked {
-                Toggled::True
-            } else {
-                Toggled::False
-            })
-        })
+        .when(boxed, |row| row.aria_toggled(checked.into()))
         .flex_shrink_0()
         .h(px(ROW_HEIGHT))
         .px(ROW_PADDING_X)
@@ -730,26 +698,21 @@ fn render_row(
                         )
                 }),
         )
-        .children(
-            row.picture
-                .as_ref()
-                .map(|Picture(image)| portrait(&row.label, image.clone(), MENU_PORTRAIT_WIDTH)),
-        )
+        .children(row.picture.as_ref().map(|Picture(image)| {
+            let face = Face::Of(image.clone());
+            face_tile(&row.label, face, MENU_PORTRAIT_WIDTH, Pixels::ZERO, cx)
+        }))
         .child(text.when(fixed, |text| text.text_color(theme.muted_foreground)))
-        .children(row.every_session.map(|mark| render_every_session(mark, cx)))
+        .children(
+            row.every_session
+                .map(|mark| world_books::every_session_mark(mark, cx)),
+        )
         .children(button(&row.edit, "Edit", Icon::new(ExtraIcon::Pencil)))
         .children(button(
             &row.duplicate,
             "Duplicate",
             Icon::new(IconName::Copy),
         ))
-}
-
-fn render_every_session(id: Uuid, cx: &App) -> Div {
-    h_flex()
-        .justify_end()
-        .flex_shrink_0()
-        .child(world_books::every_session_mark(id, cx))
 }
 
 /// A small icon button on a row that leads away from the menu with `event`. `subject` names the
@@ -821,10 +784,9 @@ pub(super) fn section_heading(heading: String, cx: &App) -> Div {
         .child(heading)
 }
 
-/// A full-width row under a menu's rows, `icon` then `label`, which reports `event`.
-pub(super) fn action_row(
+/// A full-width row under a menu's rows, a plus then `label`, which reports `event`.
+fn action_row(
     selector: &'static str,
-    icon: impl Into<Icon>,
     label: &'static str,
     event: ChipEvent,
     chips: &WeakEntity<ComposerChips>,
@@ -847,7 +809,7 @@ pub(super) fn action_row(
                         .w_full()
                         .gap(NEW_ROW_GAP)
                         .child(
-                            icon.into()
+                            Icon::new(IconName::Plus)
                                 .size(ICON_SIZE)
                                 .text_color(cx.theme().foreground),
                         )

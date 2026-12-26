@@ -71,7 +71,6 @@ pub const CHIP_MENU_SELECTOR: &str = "chip-menu";
 /// Names the check of the checked row of the open menu.
 pub const CHECKED_CHOICE_SELECTOR: &str = "chip-menu-checked-choice";
 
-const NO_OPEN_CHAT: &str = "No session is open";
 pub(crate) const PRESETS_UNLISTED: &str = "The sampling presets cannot be listed";
 const PROMPTS_UNLISTED: &str = "The system prompts cannot be listed";
 const PROMPTS_LOADING: &str = "The system prompts are loading";
@@ -714,7 +713,7 @@ impl ComposerChips {
 
     fn close_disabled_menu(&mut self, cx: &mut Context<Self>) {
         if self.menu.as_ref().is_some_and(|menu| match menu.target {
-            MenuTarget::Chip(kind) => self.disabled_reason(kind).is_some(),
+            MenuTarget::Chip(kind) => self.is_disabled(kind),
             MenuTarget::ReplaceCharacter => self.replacements.loaded().is_none(),
         }) {
             self.drop_menu(cx);
@@ -771,11 +770,8 @@ impl ComposerChips {
         &self.focus[kind as usize]
     }
 
-    fn disabled_reason(&self, kind: ChipKind) -> Option<&'static str> {
-        if !self.session_open {
-            return Some(NO_OPEN_CHAT);
-        }
-        self.unread_reason(kind)
+    fn is_disabled(&self, kind: ChipKind) -> bool {
+        !self.session_open || self.unread_reason(kind).is_some()
     }
 
     /// Why the choices of the chip are not known, in an open session.
@@ -804,7 +800,7 @@ impl ComposerChips {
                 .map(|books| world_books::menu(books, &self.active)),
             ChipKind::Prompt => {
                 let choices = self.prompt()?;
-                let editor = self.menu.as_ref().and_then(|menu| menu.note.as_ref());
+                let editor = self.note_editor();
                 let note = editor.map(|editor| editor.section(&choices.card_note, cx));
                 Some(prompt::menu(choices, note))
             }
@@ -812,7 +808,7 @@ impl ComposerChips {
     }
 
     fn chip_state(&self, kind: ChipKind) -> ChipState {
-        if self.disabled_reason(kind).is_some() {
+        if self.is_disabled(kind) {
             ChipState::Disabled
         } else if self.open_menu_kind() == Some(kind) {
             ChipState::Open
@@ -1672,56 +1668,50 @@ mod tests {
 
     #[gpui::test]
     fn a_failed_reading_stays_said_until_its_own_reading_succeeds(cx: &mut TestAppContext) {
-        type Step = fn(&mut ComposerChips, &mut Window, &mut Context<ComposerChips>);
         fn unreadable<T>(message: &'static str) -> anyhow::Result<T> {
             Err(anyhow::Error::msg(message))
         }
         let chips = cx.new(|cx| ComposerChips::new(cx.focus_handle(), cx));
-        let visual = cx.add_empty_window();
-        let steps: [(&str, Step, Option<&str>); 12] = [
+        let steps: [(&str, Show, Option<&str>); 12] = [
             (
                 "the World books fail",
-                |chips, _, cx| chips.show_world_books(unreadable("books"), cx),
+                |chips, cx| chips.show_world_books(unreadable("books"), cx),
                 Some("books"),
             ),
             (
                 "the characters land",
-                |chips, _, cx| chips.show(Vec::new(), HashMap::new(), cx),
+                |chips, cx| chips.show(Vec::new(), HashMap::new(), cx),
                 Some("books"),
             ),
             (
                 "another session's World books are read",
-                |chips, _, cx| chips.forget_world_books(cx),
+                |chips, cx| chips.forget_world_books(cx),
                 Some("books"),
             ),
             (
                 "the presets fail too",
-                |chips, _, cx| chips.show_sampling(unreadable("presets"), cx),
+                |chips, cx| chips.show_sampling(unreadable("presets"), cx),
                 Some("presets"),
             ),
-            (
-                "the presets land",
-                |chips, _, cx| show_presets(chips, cx),
-                Some("books"),
-            ),
+            ("the presets land", show_presets, Some("books")),
             (
                 "a change is refused",
-                |chips, _, cx| chips.fail(ChipChange::SystemPrompt, "refused", cx),
+                |chips, cx| chips.fail(ChipChange::SystemPrompt, "refused", cx),
                 Some("refused"),
             ),
             (
                 "another change is stored",
-                |chips, _, cx| chips.forget_refusal(&ChipChange::SamplingPreset, cx),
+                |chips, cx| chips.forget_refusal(&ChipChange::SamplingPreset, cx),
                 Some("refused"),
             ),
             (
                 "the refused change is stored",
-                |chips, _, cx| chips.forget_refusal(&ChipChange::SystemPrompt, cx),
+                |chips, cx| chips.forget_refusal(&ChipChange::SystemPrompt, cx),
                 Some("books"),
             ),
             (
                 "a change is refused and a reading fails after it",
-                |chips, _, cx| {
+                |chips, cx| {
                     chips.fail(ChipChange::WorldBook(uuid(1)), "refused", cx);
                     chips.show_world_books(unreadable("books"), cx);
                 },
@@ -1729,7 +1719,7 @@ mod tests {
             ),
             (
                 "the presets fail and land",
-                |chips, _, cx| {
+                |chips, cx| {
                     chips.show_sampling(unreadable("presets"), cx);
                     show_presets(chips, cx);
                 },
@@ -1737,20 +1727,18 @@ mod tests {
             ),
             (
                 "the World books land with the refused one",
-                |chips, _, cx| show_books(chips, cx),
+                show_books,
                 Some("refused"),
             ),
             (
                 "they land without it",
-                |chips, _, cx| chips.show_world_books(Ok(Vec::new()), cx),
+                |chips, cx| chips.show_world_books(Ok(Vec::new()), cx),
                 None,
             ),
         ];
         for (step, change, expected) in steps {
-            visual.update(|window, cx| {
-                chips.update(cx, |chips, cx| change(chips, window, cx));
-            });
-            let said = chips.read_with(visual, |chips, _| chips.error().map(str::to_owned));
+            chips.update(cx, change);
+            let said = chips.read_with(cx, |chips, _| chips.error().map(str::to_owned));
             assert_eq!(said.as_deref(), expected, "{step}");
         }
     }

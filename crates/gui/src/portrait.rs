@@ -71,7 +71,8 @@ impl From<PortraitOf<'_>> for PortraitId {
     }
 }
 
-/// PNG bytes as the image a portrait shows.
+/// PNG bytes as the image a portrait shows. Keep the image across renders, so that GPUI reuses its
+/// decoded thumbnail.
 pub(crate) fn shown_picture(png: Vec<u8>) -> Arc<Image> {
     Arc::new(Image::from_bytes(ImageFormat::Png, png))
 }
@@ -182,21 +183,6 @@ impl MonogramText {
             weight: FontWeight::MEDIUM,
         }
     }
-}
-
-/// Draws a 2:3 portrait at the requested width. Pictures use a centered cover crop, and missing or
-/// undecodable pictures use initials and a background color derived from the display name.
-///
-/// Construct the image once from the stored PNG bytes with [`Image::from_bytes`] and reuse its
-/// shared handle across renders so GPUI can reuse the decoded thumbnail.
-pub fn portrait(name: &str, picture: Option<Arc<Image>>, width: Pixels) -> Div {
-    rounded_portrait(
-        name,
-        picture,
-        width,
-        Pixels::ZERO,
-        MonogramText::scaled(width),
-    )
 }
 
 /// What a card or a panel stands for, which decides what its portrait shows.
@@ -315,16 +301,17 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use gpui::{Context, Image, IntoElement, Render, TestAppContext, Window, px};
+    use gpui::{Context, Image, IntoElement, Pixels, Render, TestAppContext, Window, px};
     use image::{Rgba, RgbaImage};
 
-    use super::{PortraitCache, Thumbnail, monogram_color, portrait, shown_picture};
+    use super::{Face, PortraitCache, Thumbnail, face_tile, monogram_color, shown_picture};
 
     struct Tile(Option<Arc<Image>>);
 
     impl Render for Tile {
-        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            portrait("Ada Lovelace", self.0.clone(), px(72.))
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let face = Face::Of(self.0.clone());
+            face_tile("Ada Lovelace", face, px(72.), Pixels::ZERO, cx)
         }
     }
 
