@@ -10,7 +10,7 @@ use adamantine_gui::app_view::{
 };
 use adamantine_gui::chat_view::{
     CHAT_ERROR_SELECTOR, COMPOSER_CARD_SELECTOR, EDIT_IS_OPEN, FAILURE_SETTINGS_SELECTOR,
-    MESSAGE_LIST_SELECTOR, RETRY_SELECTOR, SAVE_UNSAVED_SELECTOR, SEND_SELECTOR,
+    MESSAGE_LIST_SELECTOR, RETRY_SELECTOR, SAVE_UNSAVED_SELECTOR, SEND_SELECTOR, STOP_SELECTOR,
     UNSAVED_DRAFT_SELECTOR, edit_selector, previous_selector, retry_row_selector,
 };
 use adamantine_gui::confirm::{CONFIRM_ACCEPT_SELECTOR, CONFIRM_CANCEL_SELECTOR};
@@ -242,23 +242,30 @@ async fn a_partial_reply_that_cannot_be_stored_is_offered_to_save(cx: &mut TestA
 
 #[gpui::test]
 async fn a_long_reply_stays_drawn_while_it_is_stored(cx: &mut TestAppContext) {
+    enum Stored {
+        ByHand,
+        Completed,
+        Stopped,
+    }
     // Longer than the markdown view parses before the next frame.
     let reply = "word ".repeat(1000).trim_end().to_owned();
-    for saved_by_hand in [true, false] {
+    for stored in [Stored::ByHand, Stored::Completed, Stored::Stopped] {
         let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&[&reply])]);
         let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
         send_until(&view, &mut visual, "Hello", &reply);
 
-        if saved_by_hand {
-            refuse_replies();
-            stream.release();
-            wait_for_idle_chat(&view, &mut visual);
-            stored_database()
-                .execute_batch("DROP TRIGGER refuse_replies;")
-                .expect("the trigger is dropped");
-            click_without_running_tasks(&mut visual, SAVE_UNSAVED_SELECTOR);
-        } else {
-            stream.release();
+        match stored {
+            Stored::ByHand => {
+                refuse_replies();
+                stream.release();
+                wait_for_idle_chat(&view, &mut visual);
+                stored_database()
+                    .execute_batch("DROP TRIGGER refuse_replies;")
+                    .expect("the trigger is dropped");
+                click_without_running_tasks(&mut visual, SAVE_UNSAVED_SELECTOR);
+            }
+            Stored::Completed => stream.release(),
+            Stored::Stopped => click_without_running_tasks(&mut visual, STOP_SELECTOR),
         }
 
         // The one message and its reply, both stored.
