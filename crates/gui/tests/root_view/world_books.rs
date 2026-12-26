@@ -595,13 +595,7 @@ fn select_entry(visual: &mut VisualTestContext, index: usize) {
 async fn edit_opens_the_book_in_place_and_every_field_of_an_entry_is_saved(
     cx: &mut TestAppContext,
 ) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = world_books_startup();
-    let atlas = store_atlas(&stored_database());
-    let (view, mut visual) = open_library_on(cx, startup, Kind::WorldBook);
-
-    click(&mut visual, book_row(atlas));
-    click(&mut visual, action(Kind::WorldBook, Act::Edit));
+    let (_data_dir, view, mut visual, atlas) = open_atlas_editor(cx);
 
     assert_eq!(
         editor_breadcrumb(&view, &visual).as_deref(),
