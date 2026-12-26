@@ -532,12 +532,25 @@ mod tests {
         let emptied = dir.path().join("emptied.db");
         std::fs::write(&emptied, b"").expect("an empty file");
 
-        for copy in [&gone, &emptied] {
-            let built = build_replacement(&dir.path().join("replacement.db"), copy, None);
+        let build = |copy| build_replacement(&dir.path().join("replacement.db"), copy, None);
+        let of_gone = build(&gone);
+        let of_emptied = build(&emptied);
 
-            assert!(built.is_err(), "{}", copy.display());
-        }
+        assert!(
+            matches!(
+                of_gone,
+                Err(DatabaseReplaceError::BuildReplacement {
+                    action: "open the copy",
+                    ..
+                })
+            ),
+            "{of_gone:?}"
+        );
         assert!(!gone.exists());
+        assert!(
+            matches!(&of_emptied, Err(DatabaseReplaceError::AnotherDatabase { path }) if *path == emptied),
+            "{of_emptied:?}"
+        );
     }
 
     #[test]
