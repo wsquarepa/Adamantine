@@ -130,7 +130,7 @@ fn wait_for_template_match(
     count: usize,
 ) {
     wait_until(visual, |visual| {
-        props_requests(runtime, server) >= count && !template_match_busy(view, visual)
+        requests_to(runtime, server, "/props") >= count && !template_match_busy(view, visual)
     });
 }
 
@@ -138,15 +138,6 @@ fn template_match_busy(view: &Entity<AppView>, visual: &VisualTestContext) -> bo
     view.read_with(visual, |view, _| {
         view.server_template_fetching() || view.work_busy()
     })
-}
-
-fn props_requests(runtime: &Runtime, server: &MockServer) -> usize {
-    runtime
-        .block_on(server.received_requests())
-        .expect("requests are recorded")
-        .iter()
-        .filter(|request| request.url.path() == "/props")
-        .count()
 }
 
 #[gpui::test]
@@ -320,7 +311,9 @@ async fn under_always_the_setting_as_saved_when_the_template_arrives_decides(
         &held.api_url,
         &[(Role::User, "Hello")],
     );
-    wait_until(&mut visual, |_| props_requests(&runtime, &server) >= 2);
+    wait_until(&mut visual, |_| {
+        requests_to(&runtime, &server, "/props") >= 2
+    });
     open_settings_at(&mut visual, Section::Generation);
     click_in_settings(&mut visual, SERVER_TEMPLATE_MATCH_SELECTOR);
     click(
@@ -435,7 +428,7 @@ async fn dismiss_closes_the_banner_and_the_template_is_not_offered_again(cx: &mu
 
     assert_eq!(banner_text(&view, &visual), None);
     assert_eq!(instruct_default(), None);
-    let asked = props_requests(&runtime, &server);
+    let asked = requests_to(&runtime, &server, "/props");
     visual.update(|window, _| window.remove_window());
     visual.run_until_parked();
     drop(visual);
@@ -618,7 +611,7 @@ async fn moving_off_the_matching_preset_raises_the_banner(cx: &mut TestAppContex
             banner_text(&view, visual).as_deref() == banner && !template_match_busy(&view, visual)
         });
     }
-    assert_eq!(props_requests(&runtime, &server), 2, "no new probe");
+    assert_eq!(requests_to(&runtime, &server, "/props"), 2, "no new probe");
 }
 
 #[gpui::test]
@@ -644,7 +637,7 @@ async fn leaving_never_asks_the_server_for_its_template(cx: &mut TestAppContext)
         backend(&view, visual).context_size.is_some() && !template_match_busy(&view, visual)
     });
     assert_eq!(
-        props_requests(&runtime, &server),
+        requests_to(&runtime, &server, "/props"),
         1,
         "only the context size"
     );
@@ -656,7 +649,7 @@ async fn leaving_never_asks_the_server_for_its_template(cx: &mut TestAppContext)
         wait_for_banner(&view, &mut visual),
         "The loaded model's chat template matches ChatML; you are using Mistral V3-Tekken."
     );
-    assert_eq!(props_requests(&runtime, &server), 2);
+    assert_eq!(requests_to(&runtime, &server, "/props"), 2);
 }
 
 #[gpui::test]

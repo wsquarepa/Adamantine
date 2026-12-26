@@ -591,6 +591,15 @@ pub(crate) fn counted_words(request: &wiremock::Request, base_tokens: usize) -> 
     ResponseTemplate::new(200).set_body_json(json!({ "tokens": vec![0; base_tokens + words] }))
 }
 
+pub(crate) fn requests_to(runtime: &Runtime, server: &MockServer, request_path: &str) -> usize {
+    runtime
+        .block_on(server.received_requests())
+        .expect("requests are recorded")
+        .iter()
+        .filter(|request| request.url.path() == request_path)
+        .count()
+}
+
 pub(crate) fn completion_prompts(runtime: &Runtime, server: &MockServer) -> Vec<String> {
     runtime
         .block_on(server.received_requests())

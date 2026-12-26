@@ -307,12 +307,7 @@ async fn a_reply_that_cannot_be_stored_is_saved_as_it_was_read_with_save(cx: &mu
     });
     assert_eq!(chat_error(&view, &visual), None);
     assert_eq!(rendered(&mut visual, UNSAVED_DRAFT_SELECTOR), None);
-    let completions = runtime
-        .block_on(server.received_requests())
-        .expect("requests are recorded")
-        .iter()
-        .filter(|request| request.url.path() == "/v1/completions")
-        .count();
+    let completions = completion_prompts(&runtime, &server).len();
     assert_eq!(completions, 1, "the model is not asked again");
 }
 

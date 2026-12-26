@@ -32,7 +32,7 @@ use gpui::{
 };
 use tokio::runtime::Runtime;
 use wiremock::matchers::{header, method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
 use crate::fake_servers::*;
 use crate::message_edits::two_chats;
@@ -753,15 +753,6 @@ async fn the_list_follows_new_text_only_while_it_is_at_the_bottom(cx: &mut TestA
 }
 /// How the strip ends when no server reports a context size: with the default configured limit.
 const DEFAULT_LIMIT_SUFFIX: &str = " / 131,072 tokens";
-
-fn requests_to(runtime: &Runtime, server: &MockServer, request_path: &str) -> usize {
-    runtime
-        .block_on(server.received_requests())
-        .expect("requests are recorded")
-        .iter()
-        .filter(|request| request.url.path() == request_path)
-        .count()
-}
 
 #[gpui::test]
 async fn the_strip_names_the_configured_limit_when_it_is_smaller_than_the_servers(
