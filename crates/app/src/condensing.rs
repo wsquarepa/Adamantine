@@ -263,7 +263,8 @@ pub(crate) async fn plan_read(
 }
 
 /// Plans a new summary over the same range as Summary `node_id` in `session_id`.
-/// Its ancestors determine the range regardless of the active Branch or automatic trigger.
+/// Its ancestors determine the range regardless of the active Branch or automatic trigger, and the
+/// messages below it who speaks next.
 /// Errors when the Summary or its range cannot be read.
 async fn plan_regeneration(
     ctx: &ChatContext,
@@ -274,9 +275,11 @@ async fn plan_regeneration(
     tokio::task::spawn_blocking(move || {
         let (db, mut session) = open_session(&ctx, &session_id).map_err(CondenseError::Read)?;
         let summary = summary_node(&session, &session_id, node_id)?.clone();
-        session.tree.set_head(summary.parent);
+        // The branch goes on below the Summary, where who speaks next is.
+        session.tree.switch_to(node_id);
         let branch = session.tree.branch_path();
-        let span = after_last_summary(&branch)..branch.len();
+        let end = session.tree.ancestors(node_id).count();
+        let span = after_last_summary(&branch[..end])..end;
         let destination = SummaryDestination::Replace(summary);
         Ok(CondensePlan::over(
             session_id,
@@ -1329,13 +1332,15 @@ mod tests {
             reply(1, "I am {{char}}, {{user}}."),
             reply(0, "I hid the key."),
             Message::new(Role::User, "Where, {{char}}?".to_owned()),
-            reply(0, "Here."),
+            reply(1, "Here."),
+            reply(0, "Yes."),
         ];
 
         assert_eq!(
             conversation_condensed(&mut store, messages).await,
             "Scenario:\nTrav visits Ada.\n\n--- CONVERSATION ---\n\
-             User: I am Trav. Who are you, Bob?\nBob: I am Bob, Trav.\nAda: I hid the key.\n"
+             User: I am Trav. Who are you, Bob?\nBob: I am Bob, Trav.\nAda: I hid the key.\n\
+             User: Where, Bob?\n"
         );
     }
 
