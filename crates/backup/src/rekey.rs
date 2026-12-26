@@ -416,81 +416,38 @@ fn embed_wrap(backups_dir: &Path, entry: &BackupEntry, wrapped: &WrappedDek) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::crypto::encrypt_payload;
-    use crate::index::{BackupIndex, FileState, SCHEMA_VERSION, backup_filename};
-    use crate::test_support::key_set;
-    use chrono::Utc;
+    use crate::index::{BackupIndex, FileState, backup_filename};
+    use crate::snapshot::create_snapshot;
+    use crate::test_support::{add_row, key_set, setup_test_db};
+    use adamantine_core::config::BackupConfig;
     use tempfile::TempDir;
 
-    /// An encrypted base plus a diff under the same chain DEK.
+    /// An encrypted base plus a diff under the same chain DEK, with no database left beside them,
+    /// so that either passkey of a change may settle it. Returns the backup key of `passkey`, the
+    /// chain DEK and the ids of the two points.
+    #[track_caller]
     fn make_populated_with_diff(
         data_dir: &Path,
         passkey: &str,
     ) -> ([u8; 32], [u8; 32], String, String) {
-        let backups_dir = data_dir.join("backups");
-        std::fs::create_dir_all(&backups_dir).unwrap();
-        let kek = *key_set(data_dir, passkey).backup_key();
-        let dek = [7u8; 32];
-
-        let base_plain = b"base-database-bytes";
-        let base_compressed = crate::diff::compress(base_plain).unwrap();
-        let base_payload = encrypt_payload(&base_compressed, &dek).unwrap();
-        let base_id = "20260421T040000.000Z".to_string();
-        let base_filename = backup_filename(&base_id, &crate::index::BackupFileKind::Base);
-        let base_wrapped = wrap_dek(&dek, &kek).unwrap();
-        let base_blob = encode_base_blob(&base_wrapped, &base_payload);
-        write_atomic(&backups_dir.join(&base_filename), &base_blob).unwrap();
-
-        let final_plain = b"base-database-bytes-with-diff";
-        let patch = crate::diff::compute_diff(base_plain, final_plain);
-        let diff_compressed = crate::diff::compress(&patch).unwrap();
-        let diff_payload = encrypt_payload(&diff_compressed, &dek).unwrap();
-        let diff_id = "20260421T040001.000Z".to_string();
-        let diff_filename = backup_filename(
-            &diff_id,
-            &crate::index::BackupFileKind::Diff {
-                base_id: base_id.clone(),
-            },
-        );
-        write_atomic(&backups_dir.join(&diff_filename), &diff_payload).unwrap();
-
-        let base_entry = BackupEntry {
-            id: base_id.clone(),
-            entry_type: BackupType::Base,
-            filename: base_filename,
-            base_id: None,
-            plaintext_hash: hash_bytes(base_plain),
-            file_hash: hash_bytes(&base_blob),
-            plaintext_size: base_plain.len() as u64,
-            stored_size: base_blob.len() as u64,
-            encrypted: true,
-            created_at: Utc::now(),
-            wrapped_dek: Some(base_wrapped),
-            kek_fingerprint: Some(FingerprintField::Known(compute_kek_fingerprint(&kek))),
-            found_damaged: None,
+        let keys = key_set(data_dir, passkey);
+        let database = setup_test_db(data_dir, Some(&keys));
+        let continuing = BackupConfig {
+            rebase_threshold_percent: u32::MAX,
+            ..BackupConfig::default()
         };
-        let diff_entry = BackupEntry {
-            id: diff_id.clone(),
-            entry_type: BackupType::Diff,
-            filename: diff_filename,
-            base_id: Some(base_id.clone()),
-            plaintext_hash: hash_bytes(final_plain),
-            file_hash: hash_bytes(&diff_payload),
-            plaintext_size: final_plain.len() as u64,
-            stored_size: diff_payload.len() as u64,
-            encrypted: true,
-            created_at: Utc::now(),
-            wrapped_dek: None,
-            kek_fingerprint: None,
-            found_damaged: None,
+        create_snapshot(data_dir, Some(&keys), &continuing).unwrap();
+        add_row(&database, Some(&keys), "more");
+        create_snapshot(data_dir, Some(&keys), &continuing).unwrap();
+        std::fs::remove_file(database).unwrap();
+        let index = load_index(&data_dir.join("backups/index.json")).unwrap();
+        let [base, diff] = index.entries.as_slice() else {
+            panic!("a base and its diff: {:?}", index.entries);
         };
-        let index = BackupIndex {
-            version: SCHEMA_VERSION,
-            unusable: Vec::new(),
-            entries: vec![base_entry, diff_entry],
-        };
-        save_index(&backups_dir.join("index.json"), &index).unwrap();
-        (kek, dek, base_id, diff_id)
+        assert_eq!(diff.base_id.as_ref(), Some(&base.id));
+        let kek = *keys.backup_key();
+        let dek = unwrap_dek(base.wrapped_dek.as_ref().unwrap(), &kek).unwrap();
+        (kek, dek, base.id.clone(), diff.id.clone())
     }
 
     /// The header wrap of the base `id`.
