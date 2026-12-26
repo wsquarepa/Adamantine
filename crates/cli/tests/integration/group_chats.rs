@@ -587,13 +587,7 @@ async fn directed_mode_without_a_speaker_posts_the_message_prints_no_reply_and_h
         .map(|m| m.content.as_str())
         .collect();
     assert_eq!(contents, ["hello"]);
-    let requests = server.received_requests().await.unwrap();
-    assert!(
-        requests
-            .iter()
-            .all(|request| request.url.path() != "/v1/completions"),
-        "no reply is asked for"
-    );
+    assert!(prompts(&server).await.is_empty(), "no reply is asked for");
 }
 
 #[tokio::test]
