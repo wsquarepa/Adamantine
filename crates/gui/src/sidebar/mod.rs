@@ -20,6 +20,7 @@ use std::sync::Arc;
 use adamantine_app::conversation_export::ExportFormat;
 use adamantine_app::sessions_store::SessionSummary;
 use adamantine_core::character::CharacterId;
+use adamantine_core::session::NodeId;
 use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, Image,
     InteractiveElement as _, IntoElement, ParentElement, Pixels, Render, ScrollHandle,
@@ -134,7 +135,7 @@ pub enum SidebarEvent {
     /// Open the session at the message of a search hit.
     OpenMessage {
         session_id: String,
-        message_id: i64,
+        message_id: NodeId,
         /// Where the hit's first match starts in the stored text, as
         /// [`SearchHit::first_match_offset`](adamantine_storage::search::SearchHit::first_match_offset)
         /// gives it.

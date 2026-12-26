@@ -10,7 +10,7 @@ use crate::db::listed_uuid;
 use crate::db::named_rows::{ListedText, listed_text};
 use crate::search::query::CompiledQuery;
 use adamantine_core::character::CharacterId;
-use adamantine_core::session::{ParseRoleError, Role};
+use adamantine_core::session::{NodeId, ParseRoleError, Role};
 
 pub const DEFAULT_MAX_HITS: usize = 200;
 
@@ -30,7 +30,7 @@ pub struct HighlightSegment {
 pub struct SearchHit {
     pub session_id: String,
     pub session_name: String,
-    pub message_id: i64,
+    pub message_id: NodeId,
     pub role: Role,
     /// The character recorded as the message's author, if any that can be read.
     pub speaker: Option<CharacterId>,
@@ -68,7 +68,7 @@ pub enum SearchError {
     #[error("message {message_id} of session {session_id} cannot be read")]
     CorruptRow {
         session_id: String,
-        message_id: i64,
+        message_id: NodeId,
         #[source]
         source: CorruptColumn,
     },
@@ -218,7 +218,7 @@ fn run(
         Ok(RawHit {
             session_id,
             session_name: listed_text(row, 1)?.unwrap_or_default(),
-            message_id: row.get(2)?,
+            message_id: row.get::<_, i64>(2)? as NodeId,
             role_raw: row.get(3)?,
             timestamp_raw: row.get(4)?,
             speaker,
@@ -235,7 +235,7 @@ fn run(
 struct RawHit {
     session_id: String,
     session_name: String,
-    message_id: i64,
+    message_id: NodeId,
     role_raw: String,
     timestamp_raw: String,
     speaker: Option<CharacterId>,

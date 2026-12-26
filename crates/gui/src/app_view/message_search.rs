@@ -93,32 +93,22 @@ impl AppView {
         }
     }
 
-    /// Makes message `message_id` of session `session_id` part of its stored Branch path, then
-    /// opens the session with that message focused at the top of the transcript, its reasoning
-    /// expanded when `first_match`, a byte offset in its stored text, lies inside it. Into the
-    /// open session the chat view decides first, as it does for a Branch switch: while a reply
-    /// generates or an edit that changed is open nothing is stored, and a hit off the Branch shown
-    /// says so inline. An editor whose text did not change is closed only once a jump to another
-    /// Branch is stored, so a hit that was gone or is on the Branch shown leaves it.
+    /// Makes `message` of session `session_id` part of its stored Branch path, then opens the
+    /// session with that message focused at the top of the transcript, its reasoning expanded when
+    /// `first_match`, a byte offset in its stored text, lies inside it. Into the open session the
+    /// chat view decides first, as it does for a Branch switch: while a reply generates or an edit
+    /// that changed is open nothing is stored, and a hit off the Branch shown says so inline. An
+    /// editor whose text did not change is closed only once a jump to another Branch is stored, so
+    /// a hit that was gone or is on the Branch shown leaves it.
     /// Nothing is sent until the jump is stored or has failed.
     pub(super) fn open_message(
         &mut self,
         session_id: String,
-        message_id: i64,
+        message: NodeId,
         first_match: Option<usize>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Ok(message) = NodeId::try_from(message_id) else {
-            tracing::error!(session_id, message_id, "app_view.search_hit_id");
-            feedback::failure(
-                OPEN_MESSAGE_FAILED,
-                format!("message id {message_id} of session {session_id} is no message index"),
-                window,
-                cx,
-            );
-            return;
-        };
         let target = MessageToReveal {
             session_id,
             message,
