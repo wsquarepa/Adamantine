@@ -56,12 +56,6 @@ pub fn duplicate_as_copy(db: &Database, id: Uuid) -> Result<Uuid> {
     create(db, &name, &params)
 }
 
-/// Creates a preset under a new UUID and copies the source's parameters. Returns
-/// `NotFound` for a missing source or `NameInUse` for a duplicate name.
-pub fn duplicate(db: &Database, id: Uuid, name: &str) -> Result<Uuid> {
-    create(db, name, &db.get_sampling_preset(id)?.params)
-}
-
 /// Resolves a session's linked sampling, or Default for a new session. Applies the supplied
 /// per-run overrides without persisting them. Returns a missing-session or database error.
 pub fn resolve(

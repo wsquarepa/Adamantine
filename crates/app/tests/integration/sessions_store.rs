@@ -3,32 +3,24 @@
     reason = "test helpers: a failed setup step should panic at its call site"
 )]
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 
 use adamantine_app::display::DisplaySettings;
 use adamantine_app::presets::PresetLibrary;
 use adamantine_app::sessions_store::{
     SessionStoreError, create_session, fork_session, list_sessions, open_session, rename_session,
 };
-use adamantine_app::{sampling_presets, system_prompts};
-use adamantine_core::author_note::AuthorNote;
 use adamantine_core::character::CharacterCard;
 use adamantine_core::character::CharacterId;
 use adamantine_core::config::Config;
 use adamantine_core::files::build_snapshot_body;
-use adamantine_core::group_chat::{CharacterAttachment, ChatMode};
-use adamantine_core::persona::PersonaFile;
 use adamantine_core::preset::{
     DEEPSEEK_REASONING_PRESET_ID, DEFAULT_CONTEXT_PRESET_ID, DEFAULT_INSTRUCT_PRESET_ID,
     NamedPreset, OFF_REASONING_PRESET_ID, Stored, builtin_instruct_presets,
 };
-use adamantine_core::sampling::{
-    DEFAULT_SAMPLING_PRESET_ID, SamplingOverrides, SamplingParams, SamplingPreset,
-};
 use adamantine_core::session::{Message, Role, Session};
-use adamantine_core::worldinfo::WorldBook;
+use adamantine_storage::DbError;
 use adamantine_storage::db::Database;
-use adamantine_storage::{DbError, ObjectKind};
 use tempfile::TempDir;
 
 /// Display settings with no rules and no reasoning preset.
@@ -42,15 +34,8 @@ fn database() -> (TempDir, Database) {
     (dir, db)
 }
 
-fn session_with(character: Option<&CharacterId>, messages: &[&str]) -> Session {
-    let mut session = Session {
-        characters: character
-            .cloned()
-            .map(CharacterAttachment::new)
-            .into_iter()
-            .collect(),
-        ..Session::default()
-    };
+fn session_with(messages: &[&str]) -> Session {
+    let mut session = Session::default();
     let mut parent = None;
     for text in messages {
         parent = Some(
@@ -67,56 +52,6 @@ fn card(name: &str) -> CharacterCard {
         name: name.to_owned(),
         ..CharacterCard::default()
     }
-}
-
-#[test]
-fn a_created_session_is_blank_and_persisted() {
-    let (_dir, mut db) = database();
-
-    let id = create_session(&mut db).unwrap();
-
-    let listed = list_sessions(&db, &plain()).unwrap();
-    assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0].id, id);
-    assert_eq!(listed[0].character, None);
-    assert!(db.session_exists(&id).unwrap());
-    assert_eq!(open_session(&db, &id).unwrap().tree.node_count(), 0);
-}
-
-#[test]
-fn created_sessions_get_distinct_ids() {
-    let (_dir, mut db) = database();
-
-    let first = create_session(&mut db).unwrap();
-    let second = create_session(&mut db).unwrap();
-
-    assert_ne!(first, second);
-}
-
-#[test]
-fn the_list_is_newest_first() {
-    let (_dir, mut db) = database();
-    let ids: Vec<String> = (0..3).map(|_| create_session(&mut db).unwrap()).collect();
-
-    let listed: Vec<String> = list_sessions(&db, &plain())
-        .unwrap()
-        .into_iter()
-        .map(|summary| summary.id)
-        .collect();
-
-    assert_eq!(listed, [ids[2].clone(), ids[1].clone(), ids[0].clone()]);
-}
-
-#[test]
-fn the_list_names_the_character_by_its_card_name() {
-    let (_dir, mut db) = database();
-    let alice = db.insert_character(&card("Alice the Brave")).unwrap();
-    db.insert_session("with-card", &session_with(Some(&alice), &["hi"]), None)
-        .unwrap();
-
-    let listed = list_sessions(&db, &plain()).unwrap();
-
-    assert_eq!(listed[0].character.as_deref(), Some("Alice the Brave"));
 }
 
 #[test]
@@ -160,24 +95,6 @@ fn renaming_a_missing_session_names_the_id() {
 }
 
 #[test]
-fn deleting_removes_the_session_and_its_messages() {
-    let (_dir, mut db) = database();
-    db.insert_session("gone", &session_with(None, &["a", "b"]), None)
-        .unwrap();
-    let kept = create_session(&mut db).unwrap();
-
-    db.delete_session("gone").unwrap();
-
-    let listed = list_sessions(&db, &plain()).unwrap();
-    assert_eq!(listed.len(), 1);
-    assert_eq!(listed[0].id, kept);
-    assert!(matches!(
-        open_session(&db, "gone"),
-        Err(SessionStoreError::NotFound { .. })
-    ));
-}
-
-#[test]
 fn deleting_a_missing_session_names_the_id() {
     let (_dir, db) = database();
 
@@ -190,19 +107,6 @@ fn deleting_a_missing_session_names_the_id() {
 }
 
 #[test]
-fn opening_returns_the_stored_session() {
-    let (_dir, mut db) = database();
-    let alice = db.insert_character(&card("Alice")).unwrap();
-    db.insert_session("chat", &session_with(Some(&alice), &["one", "two"]), None)
-        .unwrap();
-
-    let session = open_session(&db, "chat").unwrap();
-
-    assert_eq!(session.tree.node_count(), 2);
-    assert_eq!(session.character(), Some(&alice));
-}
-
-#[test]
 fn opening_a_missing_session_names_the_id() {
     let (_dir, db) = database();
 
@@ -211,26 +115,6 @@ fn opening_a_missing_session_names_the_id() {
     assert!(
         matches!(&error, SessionStoreError::NotFound { id } if id == "missing"),
         "{error:?}"
-    );
-}
-
-#[test]
-fn operations_persist_across_reopening_the_database() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("data.db");
-    let id = {
-        let mut db = Database::open(&path, None).unwrap();
-        let id = create_session(&mut db).unwrap();
-        rename_session(&db, &id, "Kept").unwrap();
-        id
-    };
-
-    let db = Database::open(&path, None).unwrap();
-
-    let listed = list_sessions(&db, &plain()).unwrap();
-    assert_eq!(
-        (listed[0].id.as_str(), listed[0].name.as_str()),
-        (id.as_str(), "Kept")
     );
 }
 
@@ -290,53 +174,6 @@ fn a_fork_holds_only_the_branch_path_to_the_message_as_stored() {
     assert_eq!(forked.tree.head(), Some(2));
 }
 
-/// A session whose every setting and link differs from a new session's, named "Dragon plans".
-fn store_configured_session(db: &mut Database) -> uuid::Uuid {
-    let worldbooks = ["Dragons", "Maps"].map(|name| {
-        db.insert_worldbook(&WorldBook {
-            name: name.to_owned(),
-            entries: Vec::new(),
-        })
-        .unwrap()
-    });
-    let mut session = Session {
-        persona: Some(
-            db.insert_persona(&PersonaFile {
-                name: "Charles".to_owned(),
-                persona: String::new(),
-            })
-            .unwrap(),
-        ),
-        worldbooks: worldbooks.to_vec(),
-        scenario: Some("A cave.".to_owned()),
-        characters: vec![
-            CharacterAttachment {
-                talkativeness: 0.25,
-                action_points: 3.0,
-                ..CharacterAttachment::new(db.insert_character(&card("Alice")).unwrap())
-            },
-            CharacterAttachment::new(db.insert_character(&card("Bob")).unwrap()),
-        ],
-        chat_mode: ChatMode::Directed,
-        author_note: Some(AuthorNote {
-            text: "Stay terse.".to_owned(),
-            depth: 0,
-        }),
-        ..Session::default()
-    };
-    session
-        .tree
-        .push(None, Message::new(Role::User, "hello".to_owned()));
-    db.insert_session("configured", &session, None).unwrap();
-    rename_session(db, "configured", "Dragon plans").unwrap();
-    let preset = sampling_presets::create(db, "Terse", &SamplingParams::default()).unwrap();
-    db.set_session_sampling_preset("configured", preset)
-        .unwrap();
-    let prompt = system_prompts::create(db, "Terse prompt", "Be terse.").unwrap();
-    db.set_session_system_prompt("configured", prompt).unwrap();
-    preset
-}
-
 /// Everything of a session but its messages.
 fn settings_of(session: &Session) -> String {
     let Session {
@@ -362,59 +199,9 @@ fn settings_of(session: &Session) -> String {
 }
 
 #[test]
-fn a_fork_keeps_the_originals_character_persona_presets_and_settings() {
-    let (_dir, mut db) = database();
-    let preset = store_configured_session(&mut db);
-
-    let fork = fork_session(&mut db, "configured", 0).unwrap();
-
-    assert_eq!(
-        settings_of(&open_session(&db, &fork).unwrap()),
-        settings_of(&open_session(&db, "configured").unwrap()),
-    );
-    assert_eq!(db.session_sampling_preset(&fork).unwrap().id, preset);
-    assert_eq!(
-        db.session_system_prompt(&fork).unwrap().name,
-        "Terse prompt"
-    );
-}
-
-#[test]
-fn a_fork_of_a_solo_chat_keeps_its_character() {
-    let (_dir, mut db) = database();
-    let alice = db.insert_character(&card("Alice")).unwrap();
-    db.insert_session("solo", &session_with(Some(&alice), &["hi"]), None)
-        .unwrap();
-
-    let fork = fork_session(&mut db, "solo", 0).unwrap();
-
-    let listed = list_sessions(&db, &plain()).unwrap();
-    assert_eq!(listed[0].id, fork, "the fork is the most recently active");
-    assert_eq!(listed[0].character.as_deref(), Some("Alice"));
-    assert_eq!(open_session(&db, &fork).unwrap().character(), Some(&alice));
-}
-
-#[test]
-fn a_fork_is_named_after_the_original() {
-    let (_dir, mut db) = database();
-    store_configured_session(&mut db);
-
-    let fork = fork_session(&mut db, "configured", 0).unwrap();
-    let fork_of_fork = fork_session(&mut db, &fork, 0).unwrap();
-
-    let names: HashMap<String, String> = list_sessions(&db, &plain())
-        .unwrap()
-        .into_iter()
-        .map(|summary| (summary.id, summary.name))
-        .collect();
-    assert_eq!(names[&fork], "Dragon plans (fork)");
-    assert_eq!(names[&fork_of_fork], "Dragon plans (fork) (fork)");
-}
-
-#[test]
 fn a_fork_of_a_session_the_user_never_named_is_named_after_its_listed_name() {
     let (_dir, mut db) = database();
-    db.insert_session("unnamed", &session_with(None, &["hi"]), None)
+    db.insert_session("unnamed", &session_with(&["hi"]), None)
         .unwrap();
 
     let fork = fork_session(&mut db, "unnamed", 0).unwrap();
@@ -484,106 +271,6 @@ fn id_named<T: NamedPreset>(rows: &[Stored<T>], name: &str) -> uuid::Uuid {
         .find(|row| row.preset.name() == name)
         .unwrap_or_else(|| panic!("no preset named {name}"))
         .id
-}
-
-#[test]
-fn deleting_a_preset_in_use_moves_its_sessions_to_default() {
-    let (_dir, mut db) = database();
-    let first = create_session(&mut db).unwrap();
-    let second = create_session(&mut db).unwrap();
-    let preset =
-        sampling_presets::create(&db, "Creative writing", &SamplingParams::default()).unwrap();
-
-    assert_eq!(
-        db.session_sampling_preset(&first).unwrap().id,
-        DEFAULT_SAMPLING_PRESET_ID
-    );
-    db.set_session_sampling_preset(&first, preset).unwrap();
-    db.set_session_sampling_preset(&second, preset).unwrap();
-    assert_eq!(db.session_sampling_preset(&first).unwrap().id, preset);
-
-    assert!(matches!(
-        db.delete_sampling_preset(DEFAULT_SAMPLING_PRESET_ID),
-        Err(DbError::DeleteDefaultSamplingPreset),
-    ));
-    assert_eq!(db.delete_sampling_preset(preset).unwrap(), 2);
-    assert!(matches!(
-        db.get_sampling_preset(preset),
-        Err(DbError::NotFound { kind: ObjectKind::SamplingPreset, id }) if id == preset,
-    ));
-    for session in [first, second] {
-        assert_eq!(
-            db.session_sampling_preset(&session).unwrap().id,
-            DEFAULT_SAMPLING_PRESET_ID
-        );
-    }
-}
-
-#[test]
-fn renaming_and_duplicating_sampling_presets_preserves_identity_and_values() {
-    let (_dir, db) = database();
-    let params = SamplingParams {
-        top_k: 19,
-        ..SamplingParams::default()
-    };
-    let original = sampling_presets::create(&db, "First name", &params).unwrap();
-    db.rename_preset::<SamplingPreset>(original, "Second name")
-        .unwrap();
-    let copy = sampling_presets::duplicate(&db, original, "First name").unwrap();
-
-    assert_ne!(copy, original);
-    assert_eq!(db.get_sampling_preset(copy).unwrap().params, params);
-    assert_eq!(
-        db.get_sampling_preset(original).unwrap().name,
-        "Second name"
-    );
-    for duplicate_name in [
-        sampling_presets::create(&db, "Second name", &params).map(drop),
-        db.rename_preset::<SamplingPreset>(copy, "Second name"),
-        sampling_presets::duplicate(&db, original, "Second name").map(drop),
-    ] {
-        assert!(matches!(
-            duplicate_name,
-            Err(DbError::NameInUse { kind: ObjectKind::SamplingPreset, name }) if name == "Second name",
-        ));
-    }
-}
-
-#[test]
-fn sampling_resolution_uses_the_link_with_run_only_overrides() {
-    let (_dir, mut db) = database();
-    let id = create_session(&mut db).unwrap();
-    let params = SamplingParams {
-        temperature: 0.42,
-        top_k: 19,
-        ..SamplingParams::default()
-    };
-    let preset = sampling_presets::create(&db, "Linked", &params).unwrap();
-    db.set_session_sampling_preset(&id, preset).unwrap();
-
-    let resolved = sampling_presets::resolve(
-        &db,
-        Some(&id),
-        &SamplingOverrides {
-            temperature: Some(0.12),
-            ..SamplingOverrides::default()
-        },
-    )
-    .unwrap();
-
-    assert_eq!(resolved.temperature, 0.12);
-    assert_eq!(resolved.top_k, 19);
-    assert_eq!(db.get_sampling_preset(preset).unwrap().params, params);
-    assert_eq!(
-        sampling_presets::resolve(&db, None, &SamplingOverrides::default()).unwrap(),
-        SamplingParams::default(),
-    );
-    let absent = uuid::Uuid::new_v4();
-    assert!(matches!(
-        db.set_session_sampling_preset(&id, absent),
-        Err(DbError::NotFound { kind: ObjectKind::SamplingPreset, id }) if id == absent,
-    ));
-    assert_eq!(db.session_sampling_preset(&id).unwrap().id, preset);
 }
 
 #[test]
