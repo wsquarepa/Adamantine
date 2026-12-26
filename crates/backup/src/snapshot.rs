@@ -304,11 +304,11 @@ pub fn rebuild_index(
 ///
 /// Files are taken oldest first by the time their backup id records (see [`backup_id_time`]), which
 /// is also each point's `created_at`. A diff joins the base its file name names (see
-/// [`BackupFileKind`]), and is skipped with a warning when that base is missing or was skipped. A
-/// file whose id records no time is skipped with a warning. `step` is called with how many of the
-/// files are done, out of how many, before each file and once all are done; when it breaks, the
-/// rebuild stops there and returns its break value. A file being worked on is always finished
-/// first, so stopping leaves every file whole.
+/// [`BackupFileKind`]), and is skipped with a warning when that base is missing or was skipped. So is
+/// a file whose id records no time, and one dated as a backup whose name does not say what it holds.
+/// `step` is called with how many of the files are done, out of how many, before each file and once
+/// all are done; when it breaks, the rebuild stops there and returns its break value. A file being
+/// worked on is always finished first, so stopping leaves every file whole.
 ///
 /// For both unencrypted and encrypted data dirs, the rebuilt index carries accurate
 /// `plaintext_hash` and `plaintext_size` values when the payload can be recovered.
@@ -465,8 +465,8 @@ impl BackupFile {
     }
 }
 
-/// The backup files in `backups_dir`, oldest first. One whose name does not say when it was taken
-/// is left out and added to `warnings`.
+/// The backup files in `backups_dir`, oldest first. One whose name does not say when it was taken,
+/// or says only that, is left out and added to `warnings`.
 fn backup_files(backups_dir: &Path, warnings: &mut Vec<SkippedFile>) -> Result<Vec<BackupFile>> {
     let mut files = Vec::new();
     for dir_entry in std::fs::read_dir(backups_dir).map_err(BackupError::io(
@@ -482,6 +482,13 @@ fn backup_files(backups_dir: &Path, warnings: &mut Vec<SkippedFile>) -> Result<V
             continue;
         }
         let Some((id, kind)) = parse_backup_filename(&name) else {
+            let is_dated = name.strip_suffix(".bak").and_then(backup_id_time).is_some();
+            if is_dated {
+                warnings.push(
+                    Skipped::Unusable("its name is not one this version gives a backup".to_owned())
+                        .warning(&name),
+                );
+            }
             continue;
         };
         match backup_id_time(&id) {
@@ -1619,6 +1626,30 @@ mod tests {
             "skipping 20260102T000000.000Z-base.bak: it is encrypted, and no passkey was given"
         );
         assert_eq!(warnings.len(), skipped.len() + points.len());
+    }
+
+    #[test]
+    fn a_rebuild_names_every_file_dated_as_a_backup_whose_name_it_does_not_know() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let unknown = [
+            // What a version before 4.0.0 called a diff, and what a file manager calls a copy.
+            "20260102T000000.000Z-diff.bak",
+            "20260102T000001.000Z-base (1).bak",
+        ];
+        let not_backups = ["index.json.20260102T000000.000Z.bak", "holiday.bak"];
+        for name in unknown.iter().chain(&not_backups) {
+            std::fs::write(dir.path().join(name), b"").unwrap();
+        }
+
+        let (_, mut warnings) = rebuild_index(dir.path(), None).unwrap();
+
+        warnings.sort();
+        assert_eq!(
+            warnings,
+            unknown.map(|name| format!(
+                "skipping {name}: its name is not one this version gives a backup"
+            ))
+        );
     }
 
     #[test]
