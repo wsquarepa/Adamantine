@@ -248,7 +248,9 @@ fn parse_import_with_type() {
 fn an_argument_that_is_not_valid_exits_with_2_before_the_data_directory_is_made() {
     let base = common::temp_dir();
     let data = base.path().join("new");
-    let cases: [(&[&str], &[&str]); 5] = [
+    let log = base.path().join("debug.log");
+    let log = log.to_str().expect("a UTF-8 path");
+    let cases: [(&[&str], &[&str]); 6] = [
         (
             &["import", "--type", "bogus", "file.txt"],
             &["invalid value 'bogus'", "worldbook"],
@@ -266,6 +268,10 @@ fn an_argument_that_is_not_valid_exits_with_2_before_the_data_directory_is_made(
             &["invalid value 'bogus'", "table, pipe, csv, json"],
         ),
         (&["import"], &["required arguments", "<FILES>"]),
+        (
+            &["--debug", log, "--log-filter", "a=nolevel", "-m", "hi"],
+            &["invalid value 'a=nolevel' for '--log-filter"],
+        ),
     ];
     for (arguments, expected) in cases {
         let output = plaintext_run(&data)

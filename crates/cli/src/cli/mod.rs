@@ -12,6 +12,7 @@ use adamantine_app::settings::ConnectionFlags;
 use adamantine_core::config::CliOverrides;
 use adamantine_core::preset::PresetKind;
 use adamantine_core::sampling::{REPEAT_WINDOWS, SamplingOverrides, check_repeat_penalty};
+use adamantine_core::text::error_chain;
 use adamantine_storage::ObjectKind;
 use anyhow::{Context, anyhow};
 use clap::{Parser, Subcommand};
@@ -345,6 +346,14 @@ fn parse_repeat_penalty(raw: &str) -> anyhow::Result<f64> {
     Ok(penalty)
 }
 
+/// Returns the value of `--log-filter` as it is, refusing one that no log can be filtered with.
+fn parse_log_filter(raw: &str) -> Result<String, String> {
+    match adamantine_diagnostics::parse_filter(raw) {
+        Ok(_) => Ok(raw.to_owned()),
+        Err(error) => Err(error_chain(&error)),
+    }
+}
+
 /// Parses a `"name=value,name=value"` talkativeness override string into a map keyed by
 /// member name.
 ///
@@ -527,7 +536,7 @@ pub struct Args {
     pub debug: Option<PathBuf>,
 
     /// What the debug log records (e.g. "info,adamantine_storage::db=debug"). Requires --debug.
-    #[arg(long, requires = "debug")]
+    #[arg(long, requires = "debug", value_parser = parse_log_filter)]
     pub log_filter: Option<String>,
 
     /// Write a timings report to ./timings.log or an optional custom path

@@ -46,6 +46,15 @@ fn env_directive(value: &OsStr) -> Result<&str, DiagnosticsError> {
     })
 }
 
+/// The log filter that `directive` gives, such as `info,adamantine_storage::db=debug`. Errors with
+/// [`DiagnosticsError::InvalidFilter`] when it gives none.
+pub fn parse_filter(directive: &str) -> Result<EnvFilter, DiagnosticsError> {
+    EnvFilter::try_new(directive).map_err(|source| DiagnosticsError::InvalidFilter {
+        directive: directive.to_owned(),
+        source,
+    })
+}
+
 /// Errors from diagnostics initialization, log cleanup, and report writing.
 #[derive(Debug, thiserror::Error)]
 pub enum DiagnosticsError {
@@ -228,12 +237,7 @@ pub fn init(params: InitParams<'_>) -> Result<DiagnosticsGuard, DiagnosticsError
         None => (None, None),
     };
 
-    let env_filter = EnvFilter::try_new(&filter.directive).map_err(|source| {
-        DiagnosticsError::InvalidFilter {
-            directive: filter.directive.clone(),
-            source,
-        }
-    })?;
+    let env_filter = parse_filter(&filter.directive)?;
 
     let state = DiagnosticsState {
         debug_file: debug_file.map(Mutex::new),
