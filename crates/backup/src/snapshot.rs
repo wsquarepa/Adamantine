@@ -68,7 +68,7 @@ impl Snapshot {
     }
 }
 
-/// [`create_snapshot`], unless the database's plaintext hash matches the newest index entry's.
+/// [`create_snapshot`], unless the database's plaintext hash matches that of the point taken last.
 /// The comparison reuses the hash the snapshot computes, so it costs no extra read.
 pub fn create_snapshot_if_changed(
     data_dir: &Path,
@@ -122,7 +122,8 @@ fn snapshot(
         .filter(|base| base.encrypted == backup_key.is_some() && base.kek_fingerprint == current);
 
     let plaintext_hash = hash_bytes(&plaintext);
-    let newest = index.entries.iter().max_by_key(|entry| entry.created_at);
+    // The one taken last, whose date can be any if the clock was wrong.
+    let newest = index.entries.last();
     if only_when_changed
         && latest_base.is_some()
         && newest.is_some_and(|entry| entry.plaintext_hash == plaintext_hash)
@@ -1162,6 +1163,23 @@ mod tests {
         for good in &index.entries[..2] {
             crate::restore::replay_point(dir.path(), &good.id, None, None).unwrap();
         }
+    }
+
+    #[test]
+    fn an_unchanged_database_adds_no_point_after_one_dated_ahead_of_the_clock() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let database = setup_test_db(dir.path());
+        let back_up =
+            || create_snapshot_if_changed(dir.path(), None, &BackupConfig::default()).unwrap();
+        back_up();
+        let mut index = load_test_index(dir.path());
+        index.entries[0].created_at += chrono::Duration::days(30);
+        index::save_index(&dir.path().join("backups/index.json"), &index).unwrap();
+        modify_test_db(&database);
+
+        let base_unreadable = false;
+        assert_eq!(back_up(), Snapshot::Taken { base_unreadable });
+        assert_eq!(back_up(), Snapshot::Unchanged);
     }
 
     #[test]
