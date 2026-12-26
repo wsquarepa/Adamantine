@@ -12,8 +12,6 @@ use adamantine_gui::chat_view::{
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 use adamantine_gui::sidebar::LIBRARY_BUTTON_SELECTOR;
 use gpui::{Entity, TestAppContext, VisualTestContext};
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, ResponseTemplate};
 
 use crate::fake_servers::*;
 use crate::support::*;
@@ -292,13 +290,7 @@ async fn a_failed_retry_of_a_reply_offers_retry_that_asks_for_a_sibling_again(
     cx: &mut TestAppContext,
 ) {
     let (runtime, server, _data_dir) = server_fixture(start_mock_backend);
-    runtime.block_on(
-        Mock::given(method("POST"))
-            .and(path("/v1/completions"))
-            .respond_with(ResponseTemplate::new(500).set_body_string("warming up"))
-            .up_to_n_times(1)
-            .mount(&server),
-    );
+    fail_first_completion(&runtime, &server, "warming up");
     mount_replies(&runtime, &server, &["new answer"]);
     let (view, mut visual, id) = open_chat(
         cx,

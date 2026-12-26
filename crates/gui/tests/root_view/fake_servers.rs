@@ -537,6 +537,18 @@ pub(crate) fn mount_completions(
     );
 }
 
+/// Answers the next completions request with HTTP status 500 and `body`. Mounted before the
+/// lasting answer, which serves the requests after it.
+pub(crate) fn fail_first_completion(runtime: &Runtime, server: &MockServer, body: &str) {
+    runtime.block_on(
+        Mock::given(method("POST"))
+            .and(path("/v1/completions"))
+            .respond_with(ResponseTemplate::new(500).set_body_string(body))
+            .up_to_n_times(1)
+            .mount(server),
+    );
+}
+
 pub(crate) fn models_response() -> ResponseTemplate {
     ResponseTemplate::new(200).set_body_json(json!({ "data": [{ "id": MOCK_MODEL }] }))
 }

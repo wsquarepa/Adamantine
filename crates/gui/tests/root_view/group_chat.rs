@@ -11,8 +11,7 @@ use adamantine_gui::chat_view::{
 use gpui::{App, Entity, Hsla, TestAppContext, VisualTestContext, rgb};
 use gpui_component::ActiveTheme as _;
 use serde_json::json;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, ResponseTemplate};
+use wiremock::ResponseTemplate;
 
 use adamantine_gui::app_view::AppView;
 
@@ -138,13 +137,7 @@ async fn a_stream_error_ends_the_chain_and_is_shown_as_for_a_solo_reply_with_a_r
     cx: &mut TestAppContext,
 ) {
     let (runtime, server, _data_dir) = server_fixture(start_mock_backend);
-    runtime.block_on(
-        Mock::given(method("POST"))
-            .and(path("/v1/completions"))
-            .respond_with(ResponseTemplate::new(500).set_body_string("model crashed"))
-            .up_to_n_times(1)
-            .mount(&server),
-    );
+    fail_first_completion(&runtime, &server, "model crashed");
     mount_completions(
         &runtime,
         &server,
