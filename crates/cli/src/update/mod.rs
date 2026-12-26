@@ -15,6 +15,8 @@ use anyhow::Result;
 use install::{Risk, confirm, update_stable, update_to_tag};
 use version::{is_stable_target, normalize_tag, should_warn_downgrade};
 
+use crate::exit::ExitError;
+
 pub const CHANNEL: &str = adamantine_app::build_info::CHANNEL;
 
 pub const TARGET: &str = const {
@@ -111,15 +113,28 @@ async fn perform_update(
     let target_raw = resolved.as_deref().unwrap_or("stable");
     let target = normalize_tag(target_raw);
 
-    let target_is_stable = is_stable_target(&target);
-    let source_is_stable = CHANNEL == "stable";
+    confirm_risks(CHANNEL, &target, yes)?;
+
+    if target == "stable" {
+        update_stable(&client).await
+    } else {
+        update_to_tag(&client, &target).await
+    }
+}
+
+/// Asks about each risk of updating a build of `channel` to `target`, or about none with `yes`.
+/// Errors with [`ExitError::Declined`] when the user refuses one, and with a line that names `--yes`
+/// when there is no terminal to ask at.
+pub fn confirm_risks(channel: &str, target: &str, yes: bool) -> Result<()> {
+    let target_is_stable = is_stable_target(target);
+    let source_is_stable = channel == "stable";
     let switching_channels = source_is_stable != target_is_stable
-        || (!source_is_stable && !target_is_stable && CHANNEL != target);
+        || (!source_is_stable && !target_is_stable && channel != target);
 
     let risks = [
-        switching_channels.then(|| Risk::channel_switch(&target)),
-        should_warn_downgrade(CHANNEL, &target, env!("CARGO_PKG_VERSION"))
-            .then(|| Risk::downgrade(&target)),
+        switching_channels.then(|| Risk::channel_switch(channel, target)),
+        should_warn_downgrade(channel, target, env!("CARGO_PKG_VERSION"))
+            .then(|| Risk::downgrade(target)),
     ];
     for risk in risks.into_iter().flatten() {
         if !confirm(&risk, yes)? {
@@ -129,15 +144,10 @@ async fn perform_update(
                 "update.run"
             );
             println!("Cancelled.");
-            return Ok(());
+            return Err(ExitError::Declined.into());
         }
     }
-
-    if target == "stable" {
-        update_stable(&client).await
-    } else {
-        update_to_tag(&client, &target).await
-    }
+    Ok(())
 }
 
 #[cfg(test)]

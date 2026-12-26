@@ -207,6 +207,37 @@ fn parse_update_with_branch() {
     }
 }
 
+/// The question is asked by a copy of this test, because `admc update` of a developer build stops
+/// before it. Neither the test nor the copy looks for a release.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_declined_question_of_update_exits_with_2() {
+    const TARGET_ENV: &str = "ADAMANTINE_TEST_UPDATE_TARGET";
+    if let Ok(target) = std::env::var(TARGET_ENV) {
+        let code = adamantine_cli::update::confirm_risks("stable", &target, false)
+            .err()
+            .and_then(|error| adamantine_cli::exit::code_and_message(&error))
+            .map_or(0, |(code, _)| code);
+        std::process::exit(code);
+    }
+
+    for (target, warning) in [
+        ("feat/foo", "Switching to 'feat/foo' may cause issues"),
+        ("v0.0.1", "Downgrading from"),
+    ] {
+        let mut copy = std::process::Command::new(std::env::current_exe().unwrap());
+        copy.args(["--exact", "cli::a_declined_question_of_update_exits_with_2"])
+            .arg("--nocapture")
+            .env(TARGET_ENV, target);
+
+        let (code, screen) = common::answer_at_terminal(copy, &[("Continue? [y/N]", "n\n")]);
+
+        assert_eq!(code, Some(2), "{screen}");
+        assert!(screen.contains(warning), "{screen}");
+        assert!(screen.contains("Cancelled."), "{screen}");
+    }
+}
+
 #[test]
 fn cli_overrides_persona_keeps_the_name_as_typed() {
     let args = Args::try_parse_from(["admc", "-c", "Example", "-p", "Alice Cooper"]).unwrap();

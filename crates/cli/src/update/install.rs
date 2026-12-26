@@ -191,19 +191,19 @@ pub(super) struct Risk<'a> {
 }
 
 impl<'a> Risk<'a> {
-    pub(super) fn channel_switch(to: &'a str) -> Self {
+    pub(super) fn channel_switch(from: &'a str, to: &'a str) -> Self {
         Self {
             kind: "channel_switch",
-            from: CHANNEL,
+            from,
             to,
             warning: format!(
-                "WARNING: You are currently on '{CHANNEL}'.\n\
+                "WARNING: You are currently on '{from}'.\n\
                  Switching to '{to}' may cause issues if your current build introduced\n\
                  data format changes that '{to}' does not yet support.\n\
                  Your data directory could become unreadable."
             ),
             refusal: format!(
-                "Currently on '{CHANNEL}'. \
+                "Currently on '{from}'. \
                  Switching channels in a non-interactive terminal requires --yes."
             ),
         }
