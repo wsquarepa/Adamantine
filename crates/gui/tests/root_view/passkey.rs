@@ -160,16 +160,14 @@ impl CredentialStore for HeldDeleteStore {
 /// passkey.
 fn unlocked_with_store(
     cx: &mut TestAppContext,
-    store: Arc<dyn CredentialStore>,
+    store: &Arc<impl CredentialStore + 'static>,
 ) -> (Entity<AppView>, VisualTestContext) {
-    let (_window, view, mut visual) = open_visual_authenticating(
+    let (_window, view, mut visual) = open_with_config(
         cx,
         remembering_config(),
         encrypted_dir_startup(),
-        TestInputs {
-            store: Some(store),
-            ..TestInputs::default()
-        },
+        store,
+        None,
     );
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     (view, visual)
@@ -183,7 +181,7 @@ async fn a_passkey_change_is_reported_before_the_credential_store_answers(cx: &m
     let store = Arc::new(HeldDeleteStore {
         release: std::sync::Mutex::new(held),
     });
-    let (view, mut visual) = unlocked_with_store(cx, store);
+    let (view, mut visual) = unlocked_with_store(cx, &store);
     adamantine_config::save(&remembering_config()).expect("config is saved");
 
     fill_passkey_dialog(&mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
@@ -783,7 +781,7 @@ async fn an_entry_that_cannot_be_deleted_after_a_passkey_change_is_reported_on_i
 ) {
     let feedback = capture_feedback(cx);
     let _data_dir = isolated_data_dir();
-    let (view, mut visual) = unlocked_with_store(cx, Arc::new(UnreachableStore::default()));
+    let (view, mut visual) = unlocked_with_store(cx, &Arc::new(UnreachableStore::default()));
     adamantine_config::save(&remembering_config()).expect("config is saved");
 
     fill_passkey_dialog(&mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
@@ -814,15 +812,8 @@ async fn keys_the_keyring_takes_after_the_passkey_changed_are_not_remembered(
         feedback.borrow_mut().clear();
         let _data_dir = isolated_data_dir();
         let (store, unlock_keyring) = LockedStore::new();
-        let (_window, view, mut visual) = open_visual_authenticating(
-            cx,
-            Config::default(),
-            encrypted_dir_startup(),
-            TestInputs {
-                store: Some(store.clone()),
-                ..TestInputs::default()
-            },
-        );
+        let (_window, view, mut visual) =
+            open_with_store(cx, encrypted_dir_startup(), &store, None);
         click(&mut visual, REMEMBER_SELECTOR);
         unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
         wait_until(&mut visual, |_| store.has_asked());
@@ -868,15 +859,7 @@ async fn changing_the_passkey_without_a_remembered_device_never_asks_the_credent
     let feedback = capture_feedback(cx);
     let _data_dir = isolated_data_dir();
     let store = Arc::new(UnreachableStore::default());
-    let (_window, view, mut visual) = open_visual_authenticating(
-        cx,
-        Config::default(),
-        encrypted_dir_startup(),
-        TestInputs {
-            store: Some(store.clone()),
-            ..TestInputs::default()
-        },
-    );
+    let (_window, view, mut visual) = open_with_store(cx, encrypted_dir_startup(), &store, None);
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     assert!(showing_layout(&view, &visual));
 

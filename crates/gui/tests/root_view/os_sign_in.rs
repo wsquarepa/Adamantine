@@ -24,8 +24,7 @@ use adamantine_gui::settings_modal::{
     Row, Section, settings_description_selector, settings_note_selector, settings_row_selector,
     settings_status_selector,
 };
-use gpui::{Entity, Pixels, TestAppContext, VisualTestContext, WindowHandle};
-use gpui_component::Root;
+use gpui::{Entity, Pixels, TestAppContext, VisualTestContext};
 use zeroize::Zeroizing;
 
 use crate::passkey::{submit_passkey_dialog, type_passkey_entries};
@@ -45,7 +44,11 @@ fn shared(authenticator: &Arc<ScriptedAuthenticator>) -> Arc<dyn OsAuthenticator
 
 /// Remembers this device on unlock, rewrites its entry with `gate` and closes the app, so the
 /// next launch starts from a remembered device.
-fn remembered_with_gate(cx: &mut TestAppContext, store: &Arc<InMemoryCredentialStore>, gate: Gate) {
+fn remembered_with_gate(
+    cx: &mut TestAppContext,
+    store: &Arc<impl CredentialStore + 'static>,
+    gate: Gate,
+) {
     let (_window, view, mut visual) = open_with_store(cx, encrypted_dir_startup(), store, None);
     unlock_remembering(&view, &mut visual);
     let keys = view
@@ -336,17 +339,11 @@ async fn a_store_that_refuses_turning_it_off_shows_why_inline_and_keeps_it_requi
 ) {
     let _data_dir = isolated_data_dir();
     let store = Arc::new(RefusingWrites::default());
+    remembered_with_gate(cx, &store, Gate::Gated);
     let passing = Arc::new(ScriptedAuthenticator::passing());
-    let inputs = TestInputs {
-        store: Some(store.clone()),
-        authenticator: shared(&passing),
-        ..TestInputs::default()
-    };
-    let (_window, view, mut visual) =
-        open_visual_authenticating(cx, Default::default(), encrypted_dir_startup(), inputs);
-    unlock_remembering(&view, &mut visual);
+    let (_window, view, mut visual) = relaunch_authenticating(cx, &store, shared(&passing), None);
+    wait_for_layout(&view, &mut visual);
     open_data_and_security(&view, &mut visual);
-    toggle(&view, &mut visual);
     assert_eq!(row(&view, &visual).gate, Gate::Gated);
     store.refusing.store(true, Ordering::SeqCst);
 
@@ -547,41 +544,10 @@ async fn an_unavailable_os_sign_in_still_shows_its_toast_when_remembering_again_
     let feedback = capture_feedback(cx);
     let _data_dir = isolated_data_dir();
     let store = Arc::new(RefusingWrites::default());
-    let passing = Arc::new(ScriptedAuthenticator::passing());
-    let (_window, view, mut visual) = open_visual_authenticating(
-        cx,
-        Default::default(),
-        encrypted_dir_startup(),
-        TestInputs {
-            store: Some(store.clone()),
-            authenticator: shared(&passing),
-            ..TestInputs::default()
-        },
-    );
-    unlock_remembering(&view, &mut visual);
-    let keys = view
-        .read_with(&visual, |view, _| view.keys().cloned())
-        .expect("the directory is unlocked");
-    remembered_device::remember_directory(
-        store.as_ref(),
-        &adamantine_config::data_dir(),
-        &keys,
-        Gate::Gated,
-    )
-    .expect("the entry is rewritten");
-    close_app(view, visual, cx);
+    remembered_with_gate(cx, &store, Gate::Gated);
     store.refusing.store(true, Ordering::SeqCst);
-    let startup = acquire_startup();
-    let (_window, view, mut visual) = open_visual_authenticating(
-        cx,
-        saved_config(),
-        startup,
-        TestInputs {
-            store: Some(store.clone()),
-            authenticator: shared(&unavailable()),
-            ..TestInputs::default()
-        },
-    );
+    let (_window, view, mut visual) =
+        relaunch_authenticating(cx, &store, shared(&unavailable()), None);
 
     unlock_remembering(&view, &mut visual);
     wait_until(&mut visual, |visual| toast_count(visual) == 2);
@@ -715,7 +681,6 @@ impl PolicyInstaller for ScriptedInstaller {
 /// authenticator, with Settings open at Data & security and a scripted installer that can run
 /// while `pkexec_on_path` is set.
 struct InstallSetup {
-    _window: WindowHandle<Root>,
     view: Entity<AppView>,
     visual: VisualTestContext,
     store: Arc<InMemoryCredentialStore>,
@@ -740,7 +705,7 @@ fn install_setup(
         installs: AtomicUsize::new(0),
     });
     let shared_installer: Arc<dyn PolicyInstaller> = installer.clone();
-    let (window, view, mut visual) = relaunch_with_inputs(
+    let (_window, view, mut visual) = relaunch_with_inputs(
         cx,
         &store,
         authenticator(&action),
@@ -750,7 +715,6 @@ fn install_setup(
     wait_for_layout(&view, &mut visual);
     open_data_and_security(&view, &mut visual);
     InstallSetup {
-        _window: window,
         view,
         visual,
         store,

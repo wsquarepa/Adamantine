@@ -129,15 +129,7 @@ async fn a_keyring_that_waits_for_the_user_holds_up_neither_the_chats_nor_the_cl
         } else {
             encrypted_dir_startup()
         };
-        let (_window, view, mut visual) = open_visual_authenticating(
-            cx,
-            Config::default(),
-            startup,
-            TestInputs {
-                store: Some(store.clone()),
-                ..TestInputs::default()
-            },
-        );
+        let (_window, view, mut visual) = open_with_store(cx, startup, &store, None);
         click(&mut visual, REMEMBER_SELECTOR);
         if first_run {
             let screen = first_run_screen(&view, &visual);
@@ -180,15 +172,7 @@ async fn a_kill_while_the_keyring_takes_the_keys_leaves_the_device_known_as_reme
     let feedback = capture_feedback(cx);
     let _data_dir = isolated_data_dir();
     let (store, unlock_keyring) = LockedStore::new();
-    let (_window, view, mut visual) = open_visual_authenticating(
-        cx,
-        Config::default(),
-        encrypted_dir_startup(),
-        TestInputs {
-            store: Some(store.clone()),
-            ..TestInputs::default()
-        },
-    );
+    let (_window, view, mut visual) = open_with_store(cx, encrypted_dir_startup(), &store, None);
     click(&mut visual, REMEMBER_SELECTOR);
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
 
@@ -228,8 +212,7 @@ async fn a_stale_entry_shows_its_reason_on_the_unlock_screen_and_typing_still_wo
         "the stale entry is left in place"
     );
 
-    visual.simulate_input(PASSKEY);
-    visual.simulate_keystrokes("enter");
+    unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     wait_for_layout(&view, &mut visual);
     advance_feedback_clock(&visual, Duration::from_secs(60));
     assert_toast_mentions(
@@ -245,8 +228,7 @@ async fn an_unavailable_credential_store_is_reported_and_typing_still_works(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let store: Arc<InMemoryCredentialStore> =
-        Arc::new(InMemoryCredentialStore::unavailable("no Secret Service"));
+    let store = unavailable_store();
     let (_window, view, mut visual) = open_with_config(
         cx,
         remembering_config(),
@@ -260,8 +242,7 @@ async fn an_unavailable_credential_store_is_reported_and_typing_still_works(
     let note = unlock_error(&view, &visual).expect("the unlock screen names the reason");
     assert!(note.contains("unavailable"), "{note}");
     assert!(note.contains("no Secret Service"), "{note}");
-    visual.simulate_input(PASSKEY);
-    visual.simulate_keystrokes("enter");
+    unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     wait_for_layout(&view, &mut visual);
     advance_feedback_clock(&visual, Duration::from_secs(1));
     forget_this_device(&mut visual);
@@ -354,15 +335,8 @@ async fn a_device_forgotten_while_the_keyring_waits_for_the_user_stays_forgotten
         let (store, unlock_keyring) = LockedStore::new();
         let startup = encrypted_dir_startup();
         adamantine_config::save(&remembering_config()).expect("config is saved");
-        let (_window, view, mut visual) = open_visual_authenticating(
-            cx,
-            saved_config(),
-            startup,
-            TestInputs {
-                store: Some(store.clone()),
-                ..TestInputs::default()
-            },
-        );
+        let (_window, view, mut visual) =
+            open_with_config(cx, saved_config(), startup, &store, None);
         wait_until(&mut visual, |visual| is_idle(&view, visual));
         click(&mut visual, REMEMBER_SELECTOR);
         visual.simulate_input(PASSKEY);
@@ -617,8 +591,7 @@ async fn forgetting_without_a_credential_store_turns_remembering_off_for_good(
     let startup = encrypted_dir_startup();
     adamantine_config::save(&remembering_config()).expect("config is saved");
     let (view, mut visual) = open_visual_app_with_config(cx, saved_config(), startup);
-    visual.simulate_input(PASSKEY);
-    visual.simulate_keystrokes("enter");
+    unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     wait_for_layout(&view, &mut visual);
     advance_feedback_clock(&visual, Duration::from_secs(1));
 
@@ -633,8 +606,7 @@ async fn forgetting_without_a_credential_store_turns_remembering_off_for_good(
     close_app(view, visual, cx);
 
     let (view, mut visual) = relaunch(cx);
-    visual.simulate_input(PASSKEY);
-    visual.simulate_keystrokes("enter");
+    unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     wait_for_layout(&view, &mut visual);
     advance_feedback_clock(&visual, Duration::from_secs(1));
     assert_eq!(

@@ -171,9 +171,7 @@ async fn an_encrypted_database_of_a_newer_build_is_refused_on_the_unlock_screen(
     let before = stamped_by_a_newer_build(Some(keys.db_key()));
     let (view, mut visual) = open_visual_app_with(cx, acquire_startup());
 
-    visual.simulate_input(PASSKEY);
-    visual.simulate_keystrokes("enter");
-    wait_until(&mut visual, |visual| is_idle(&view, visual));
+    unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
 
     let message = unlock_error(&view, &visual).expect("the unlock screen names the reason");
     assert!(message.contains("update the app to open it"), "{message}");
@@ -226,9 +224,7 @@ async fn an_encrypted_database_from_before_4_0_0_is_refused_once_its_passkey_is_
     let before = stored_files();
     let (view, mut visual) = open_visual_app_with(cx, acquire_startup());
 
-    visual.simulate_input(PASSKEY);
-    visual.simulate_keystrokes("enter");
-    wait_until(&mut visual, |visual| is_idle(&view, visual));
+    unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
 
     assert_eq!(error_message(&view, &visual), made_before_4_0_0());
     assert_eq!(stored_files(), before);
@@ -286,8 +282,7 @@ async fn a_failing_askpass_falls_through_to_the_unlock_screen_with_the_reason(
     assert!(rendered(&mut visual, UNLOCK_ERROR_SELECTOR).is_some());
     assert!(!showing_layout(&view, &visual));
 
-    visual.simulate_input(PASSKEY);
-    visual.simulate_keystrokes("enter");
+    unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     wait_for_layout(&view, &mut visual);
 }
 

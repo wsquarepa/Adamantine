@@ -1208,7 +1208,7 @@ pub(crate) fn remembering_config() -> Config {
 pub(crate) fn open_with_store(
     cx: &mut TestAppContext,
     startup: Startup,
-    store: &Arc<InMemoryCredentialStore>,
+    store: &Arc<impl CredentialStore + 'static>,
     askpass: Option<PathBuf>,
 ) -> (WindowHandle<Root>, Entity<AppView>, VisualTestContext) {
     open_with_config(cx, Config::default(), startup, store, askpass)
@@ -1218,7 +1218,7 @@ pub(crate) fn open_with_config(
     cx: &mut TestAppContext,
     config: Config,
     startup: Startup,
-    store: &Arc<InMemoryCredentialStore>,
+    store: &Arc<impl CredentialStore + 'static>,
     askpass: Option<PathBuf>,
 ) -> (WindowHandle<Root>, Entity<AppView>, VisualTestContext) {
     let inputs = TestInputs {
@@ -1250,7 +1250,7 @@ pub(crate) fn relaunch_with_store(
 
 pub(crate) fn relaunch_authenticating(
     cx: &mut TestAppContext,
-    store: &Arc<InMemoryCredentialStore>,
+    store: &Arc<impl CredentialStore + 'static>,
     authenticator: Arc<dyn OsAuthenticator>,
     askpass: Option<PathBuf>,
 ) -> (WindowHandle<Root>, Entity<AppView>, VisualTestContext) {
@@ -1259,7 +1259,7 @@ pub(crate) fn relaunch_authenticating(
 
 pub(crate) fn relaunch_with_inputs(
     cx: &mut TestAppContext,
-    store: &Arc<InMemoryCredentialStore>,
+    store: &Arc<impl CredentialStore + 'static>,
     authenticator: Arc<dyn OsAuthenticator>,
     askpass: Option<PathBuf>,
     policy_installer: Option<Arc<dyn PolicyInstaller>>,
