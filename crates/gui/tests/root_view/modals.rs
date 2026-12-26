@@ -164,9 +164,7 @@ async fn a_value_typed_in_settings_while_the_window_closes_is_saved_too(cx: &mut
         store_what_waits(held, &mut visual);
 
         if saved.is_none() {
-            wait_until(&mut visual, |visual| {
-                rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
-            });
+            wait_for_confirmation(&mut visual);
             click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
         }
         wait_until(&mut visual, |_| cx.update(|cx| cx.windows().is_empty()));

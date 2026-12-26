@@ -386,9 +386,7 @@ async fn the_window_takes_no_input_while_a_restore_runs_and_a_close_waits_for_it
         "nothing is asked while no answer can be given"
     );
     held.release();
-    wait_until(&mut visual, |visual| {
-        rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
-    });
+    wait_for_confirmation(&mut visual);
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
 
     wait_until(&mut visual, |_| cx.update(|cx| cx.windows().is_empty()));

@@ -726,9 +726,7 @@ async fn a_reply_that_cannot_be_stored_on_closing_keeps_the_window_open_with_sav
     open_settings(&mut visual);
 
     assert!(!visual.simulate_close(), "the window waits for the reply");
-    wait_until(&mut visual, |visual| {
-        rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
-    });
+    wait_for_confirmation(&mut visual);
 
     assert_eq!(cx.update(|cx| cx.windows().len()), 1, "the window stays");
     assert_eq!(draft(&view, &visual).as_deref(), Some("Half a"));

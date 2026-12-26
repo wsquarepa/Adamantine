@@ -364,9 +364,7 @@ async fn a_picture_being_converted_holds_up_a_close_and_no_write(cx: &mut TestAp
 
     click_unsettled(&mut visual, leak(library_card(Kind::Character, BOB)));
     press_unsettled(&mut visual, "delete");
-    wait_until(&mut visual, |visual| {
-        rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
-    });
+    wait_for_confirmation(&mut visual);
     click_unsettled(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     let bob_is_stored = || stored_database().find_character(BOB).unwrap().is_some();
     wait_until(&mut visual, |_| !bob_is_stored());

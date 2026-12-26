@@ -1521,9 +1521,7 @@ async fn a_replace_confirmed_after_the_kind_changed_leaves_the_new_item_as_it_wa
     );
     click_without_running_tasks(&mut visual, leak(kind_select_selector(0)));
     click_without_running_tasks(&mut visual, leak(kind_option_selector(0, SYSTEM_PROMPT)));
-    wait_until(&mut visual, |visual| {
-        rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
-    });
+    wait_for_confirmation(&mut visual);
     import_rows(&view, &mut visual);
 
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);

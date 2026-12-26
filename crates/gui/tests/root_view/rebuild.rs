@@ -151,9 +151,7 @@ async fn a_smaller_rebuild_asks_first_and_cancel_keeps_the_old_index(cx: &mut Te
     open_settings_at(&mut visual, Section::DataSecurity);
 
     click(&mut visual, REBUILD_INDEX_SELECTOR);
-    wait_until(&mut visual, |visual| {
-        rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
-    });
+    wait_for_confirmation(&mut visual);
 
     assert_eq!(shown.borrow().last(), Some(&smaller_rebuild_question()));
     assert_eq!(
@@ -202,9 +200,7 @@ async fn a_smaller_rebuild_is_saved_once_confirmed(cx: &mut TestAppContext) {
     });
 
     click(&mut visual, REBUILD_INDEX_SELECTOR);
-    wait_until(&mut visual, |visual| {
-        rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
-    });
+    wait_for_confirmation(&mut visual);
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
 
     assert_eq!(
@@ -388,9 +384,7 @@ async fn a_rebuild_that_can_use_no_file_asks_with_the_reasons_and_then_starts_an
     open_settings_at(&mut visual, Section::DataSecurity);
 
     click(&mut visual, REBUILD_INDEX_SELECTOR);
-    wait_until(&mut visual, |visual| {
-        rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
-    });
+    wait_for_confirmation(&mut visual);
 
     let name = file.file_name().expect("a file").to_string_lossy();
     let body = match shown.borrow().last() {
@@ -459,9 +453,7 @@ async fn a_question_too_long_for_the_window_keeps_its_buttons_and_scrolls_by_key
     open_settings_at(&mut visual, Section::DataSecurity);
 
     click_in_settings(&mut visual, REBUILD_INDEX_SELECTOR);
-    wait_until(&mut visual, |visual| {
-        rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
-    });
+    wait_for_confirmation(&mut visual);
 
     let accept = bounds_of(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     assert!(
@@ -507,9 +499,7 @@ async fn closing_the_window_while_a_smaller_rebuild_asks_keeps_the_old_index(
     let (view, mut visual) = open_visual_app_with(cx, startup);
     open_settings_at(&mut visual, Section::DataSecurity);
     click(&mut visual, REBUILD_INDEX_SELECTOR);
-    wait_until(&mut visual, |visual| {
-        rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
-    });
+    wait_for_confirmation(&mut visual);
 
     assert!(close_waits(&mut visual), "the window waits for the backup");
     assert_eq!(

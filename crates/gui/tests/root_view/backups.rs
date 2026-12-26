@@ -1329,9 +1329,7 @@ async fn replacing_the_database_backs_up_with_the_retention_number_still_being_t
 
     click_in_settings(&mut visual, REPLACE_DATABASE_SELECTOR);
     visual.simulate_path_prompt_response(|_| Some(vec![copy.clone()]));
-    wait_until(&mut visual, |visual| {
-        rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
-    });
+    wait_for_confirmation(&mut visual);
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     wait_for_restore(&view, &mut visual);
 

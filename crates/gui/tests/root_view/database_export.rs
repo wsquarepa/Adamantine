@@ -137,9 +137,7 @@ async fn an_encrypted_directory_asks_first_with_cancel_focused_and_enter_does_no
 
     click(&mut visual, EXPORT_DATABASE_SELECTOR);
     answer_save_dialog_when_it_opens(&mut visual, Some(destination.clone()));
-    wait_until(&mut visual, |visual| {
-        rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
-    });
+    wait_for_confirmation(&mut visual);
 
     assert_eq!(
         shown.borrow().last(),
@@ -164,9 +162,7 @@ async fn an_encrypted_directory_asks_first_with_cancel_focused_and_enter_does_no
 
     click(&mut visual, EXPORT_DATABASE_SELECTOR);
     answer_save_dialog_when_it_opens(&mut visual, Some(destination.clone()));
-    wait_until(&mut visual, |visual| {
-        rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
-    });
+    wait_for_confirmation(&mut visual);
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
 
     assert_eq!(
@@ -189,9 +185,7 @@ async fn cancel_after_the_copy_starts_leaves_neither_the_copy_nor_its_temporary_
     open_data_security(&view, &mut visual);
     click(&mut visual, EXPORT_DATABASE_SELECTOR);
     answer_save_dialog_when_it_opens(&mut visual, Some(destination.clone()));
-    wait_until(&mut visual, |visual| {
-        rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
-    });
+    wait_for_confirmation(&mut visual);
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     wait_until(&mut visual, |_| hold.reached());
     assert_eq!(entries(out.path()).len(), 1, "the copy is under way");

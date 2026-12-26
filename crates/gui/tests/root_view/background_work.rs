@@ -358,9 +358,7 @@ async fn replacing_the_database_waits_for_a_write_so_the_backup_holds_it(cx: &mu
     show_data_security(&mut visual);
     click_unsettled(&mut visual, REPLACE_DATABASE_SELECTOR);
     visual.simulate_path_prompt_response(move |_| Some(vec![copy]));
-    wait_until(&mut visual, |visual| {
-        rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
-    });
+    wait_for_confirmation(&mut visual);
     click_unsettled(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     run_while_held(&mut visual);
     release_write_lock(held);

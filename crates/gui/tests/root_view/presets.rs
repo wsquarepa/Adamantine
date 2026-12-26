@@ -2136,9 +2136,7 @@ async fn a_restore_refused_after_the_library_closed_says_so_in_a_toast(cx: &mut 
         let held = hold_write_lock();
         click_unsettled(&mut visual, restore);
         if asks_first {
-            wait_until(&mut visual, |visual| {
-                rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
-            });
+            wait_for_confirmation(&mut visual);
             click_unsettled(&mut visual, CONFIRM_ACCEPT_SELECTOR);
         }
         click_unsettled(&mut visual, LIBRARY_CLOSE_SELECTOR);

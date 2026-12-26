@@ -469,6 +469,14 @@ pub(crate) fn close_and_wait_for_the_question(
     wait_for_the_question(visual, shown)
 }
 
+/// Waits until a confirmation is on screen.
+#[track_caller]
+pub(crate) fn wait_for_confirmation(visual: &mut VisualTestContext) {
+    wait_until(visual, |visual| {
+        rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
+    });
+}
+
 #[track_caller]
 pub(crate) fn wait_for_the_question(
     visual: &mut VisualTestContext,
@@ -3452,9 +3460,7 @@ pub(crate) fn choose_replace(visual: &mut VisualTestContext, file: usize, item: 
         leak(collision_select_selector(file, item)),
         collision_option_selector(file, item, CollisionChoice::Replace),
     );
-    wait_until(visual, |visual| {
-        rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
-    });
+    wait_for_confirmation(visual);
 }
 
 /// The data operation the app is running.
@@ -3578,9 +3584,7 @@ pub(crate) fn choose_replacement_file(visual: &mut VisualTestContext, path: &Pat
 /// Chooses `path` and waits for the confirmation that follows its version check.
 pub(crate) fn ask_to_replace_with(visual: &mut VisualTestContext, path: &Path) {
     choose_replacement_file(visual, path);
-    wait_until(visual, |visual| {
-        rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
-    });
+    wait_for_confirmation(visual);
 }
 
 pub(crate) fn thumbnails(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<String> {
