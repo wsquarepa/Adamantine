@@ -1058,7 +1058,6 @@ mod tests {
         finished_turn(ctx, SESSION, ask).await
     }
 
-    /// Reads `events` until a fragment of a reply arrives.
     async fn first_token(events: &mut mpsc::Receiver<TurnEvent>) {
         while !matches!(next_event(events).await, Some(TurnEvent::Token(_))) {}
     }
@@ -1542,7 +1541,6 @@ mod tests {
         close(&group.action_values(), &[1.0, 0.5]);
     }
 
-    /// How the reply to each ask is cut short.
     #[derive(Clone, Copy, Debug)]
     enum CutShort {
         Stopped,

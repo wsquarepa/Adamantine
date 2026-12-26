@@ -271,10 +271,8 @@ pub enum ChatError {
     /// until another character is chosen for it.
     #[error("{0}")]
     CharacterDeleted(DeletedCharacter),
-    /// A speaker was named for a chat that is not a group.
     #[error("session {id} is not a group chat, so it has no members to choose a speaker from")]
     NotAGroup { id: String },
-    /// The action values a group reply records from before its turn cannot be read.
     #[error("the action values recorded with message {node_id} cannot be read")]
     UnreadableSnapshot {
         node_id: NodeId,
@@ -373,7 +371,6 @@ pub fn sent_messages(user_text: &str, attachments: &[Attachment]) -> Vec<Message
     messages
 }
 
-/// A file snapshot of each of `attachments`, in order, holding the text it was read with.
 pub(crate) fn snapshot_messages(attachments: &[Attachment]) -> Vec<Message> {
     attachments
         .iter()

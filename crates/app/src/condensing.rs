@@ -61,7 +61,6 @@ pub enum CondenseError {
     NotSummary { session_id: String, node_id: NodeId },
     #[error("message {node_id} of session {session_id} changed before the summary could be saved")]
     BranchChanged { session_id: String, node_id: NodeId },
-    /// The database failed a read or a write, as the Summary is planned or stored.
     #[error("the session's database could not be read or written")]
     Storage(#[from] DbError),
     #[error("the summaries of the attached files could not be made")]

@@ -102,7 +102,6 @@ pub enum OneShotError {
         .0.deletion()
     )]
     CharacterDeleted(DeletedCharacter),
-    /// The run's `-c` or `-p` names a role other than the one the continued session has.
     #[error(
         "session {id} keeps its {role}, {kept}: its character and persona are chosen when it is \
          created, so {requested} cannot replace it; leave out -c/--character and \
@@ -120,7 +119,6 @@ pub enum OneShotError {
     DeletedPersonaLocked { id: String, name: String },
     #[error("persona not found: {name}")]
     PersonaNotFound { name: String },
-    /// A speaker was named for a chat that is not a group.
     #[error(
         "only a group chat has a cast to choose a speaker from, so {name:?} cannot be asked to \
          reply in a session with one character or none"
@@ -131,7 +129,6 @@ pub enum OneShotError {
         "{flag} is for a new group chat, and this session has one character or none. Leave it out"
     )]
     SettingOutsideGroup { flag: &'static str },
-    /// A speaker was named whom the group's cast does not hold.
     #[error("{name:?} is not in this group's cast: {cast}")]
     SpeakerNotInCast { name: String, cast: String },
     #[error(
@@ -190,7 +187,6 @@ pub enum OneShotError {
         failure: Box<ReplyFailure>,
         stored: Option<NodeId>,
     },
-    /// A group reply could not be stored.
     #[error("a reply in session {id} could not be stored: {message}")]
     GroupReplyNotStored { id: String, message: String },
     /// A group reply's request completed without reply text. What the chain stored before it
