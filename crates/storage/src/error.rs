@@ -234,9 +234,18 @@ pub enum DbError {
     #[error("the database export was cancelled")]
     ExportCancelled,
 
-    /// The database does not open with the new key after a rekey that reported success.
+    /// The database does not open with the new key after a rekey that reported success, and still
+    /// opens with the old one.
     #[error("the database {} does not open with the new key after the rekey", path.display())]
     RekeyUnconfirmed {
+        path: PathBuf,
+        #[source]
+        source: Box<DbError>,
+    },
+
+    /// After a rekey the database opens with neither key, so either may be the right one.
+    #[error("the database {} opens with neither the old nor the new key after the rekey", path.display())]
+    RekeyOutcomeUnknown {
         path: PathBuf,
         #[source]
         source: Box<DbError>,

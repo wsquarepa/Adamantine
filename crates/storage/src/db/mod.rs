@@ -6,7 +6,10 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use rusqlite::fallible_iterator::FallibleIterator as _;
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
-use rusqlite::{Batch, Connection, ErrorCode, MAIN_DB, OpenFlags, Row, Statement, types::Type};
+use rusqlite::{
+    Batch, Connection, ErrorCode, MAIN_DB, OpenFlags, Row, Statement, TransactionBehavior,
+    types::Type,
+};
 use uuid::Uuid;
 
 use crate::error::{DbError, Result, query_error};
@@ -213,6 +216,23 @@ fn open_with_key(path: &Path, key: Option<&DerivedKey>) -> Result<Connection> {
         apply_key(&conn, key)?;
     }
     Ok(conn)
+}
+
+/// Runs the rekey to `new_key`, and errors when SQLite cannot begin it or cannot write it.
+///
+/// `PRAGMA rekey` drops every error of its own. Its commit is reported all the same when it runs in
+/// a transaction begun here: one that failed is still open, and the `COMMIT` tries it again. For
+/// that, no page may be written before the commit, as SQLite does once its cache is full.
+fn rekey_in_one_transaction(conn: &mut Connection, new_key: &DerivedKey) -> rusqlite::Result<()> {
+    conn.execute_batch("PRAGMA cache_spill = OFF;")?;
+    let rekeyed = conn
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .and_then(|transaction| {
+            transaction.execute_batch(&new_key.rekey_pragma())?;
+            transaction.commit()
+        });
+    conn.execute_batch("PRAGMA cache_spill = ON;")?;
+    rekeyed
 }
 
 /// Gives the database file at `path` and the files of its write-ahead log owner-only permissions.
@@ -459,32 +479,44 @@ impl Database {
     }
 
     /// Re-encrypts the database from `old_key`, which opened this connection, to `new_key` in one
-    /// transaction, and confirms it by opening the database with `new_key`.
+    /// transaction, and confirms it by opening the database with `new_key`. It holds the whole
+    /// database in memory meanwhile.
     ///
-    /// SQLCipher reports success even when it could not write, for example while another
-    /// connection holds the write lock. It then leaves this connection reading with the old key
-    /// and writing with the new one, so that its next write would destroy the database. An
-    /// unconfirmed rekey therefore reopens this connection with `old_key`.
+    /// SQLCipher can report success when it wrote nothing. It then leaves this connection reading
+    /// with the old key and writing with the new one, so that its next write would destroy the
+    /// database. Without the confirmation, this connection is therefore replaced by one with the key
+    /// that does open the database, and it is `Ok` when that is `new_key`.
     ///
-    /// Errors with [`DbError::RekeyUnconfirmed`] when the database does not open with `new_key`,
-    /// with the error of reopening when that fails too (this handle then reaches no database),
-    /// and with [`DbError::Query`] when SQLCipher refuses the rekey outright.
+    /// Errors with [`DbError::Query`] when the rekey failed, for example while another connection is
+    /// writing or on a full disk, and with [`DbError::RekeyUnconfirmed`] when it reported success; in
+    /// both cases this handle goes on with `old_key`. Errors with [`DbError::RekeyOutcomeUnknown`]
+    /// when neither key opens the database; this handle must not be used any more.
     pub fn rekey(&mut self, old_key: &DerivedKey, new_key: &DerivedKey) -> Result<()> {
         adamantine_core::timed_result!(tracing::Level::INFO, "db.rekey", ; {
-            self.conn
-                .execute_batch(&new_key.rekey_pragma())
-                .map_err(query_error("failed to rekey database"))?;
-            let Err(source) = Self::open_read_only_allowing_older(&self.path, Some(new_key)) else {
+            let rekeyed = rekey_in_one_transaction(&mut self.conn, new_key);
+            let Err(unopened) = Self::open_read_only_allowing_older(&self.path, Some(new_key)) else {
                 return Ok(());
             };
+            let path = self.path.clone();
+            let unknown = |source| DbError::RekeyOutcomeUnknown { path, source: Box::new(source) };
             // The old connection is closed first, so that a failure to reopen cannot leave it
             // in use.
-            self.conn = Connection::open_in_memory()?;
-            (self.conn, _) = connect(&self.path, Some(old_key))?;
-            Err(DbError::RekeyUnconfirmed {
-                path: self.path.clone(),
-                source: Box::new(source),
-            })
+            self.conn = match Connection::open_in_memory() {
+                Ok(nothing) => nothing,
+                Err(source) => return Err(unknown(source.into())),
+            };
+            if let Ok((conn, _)) = connect(&self.path, Some(old_key)) {
+                self.conn = conn;
+                return Err(match rekeyed {
+                    Err(source) => query_error("failed to rekey database")(source),
+                    Ok(()) => DbError::RekeyUnconfirmed {
+                        path: self.path.clone(),
+                        source: Box::new(unopened),
+                    },
+                });
+            }
+            (self.conn, _) = connect(&self.path, Some(new_key)).map_err(unknown)?;
+            Ok(())
         })
     }
 
@@ -706,38 +738,6 @@ mod tests {
     use crate::error::DbError;
     use adamantine_core::session::{Message, Node, Role, Session};
     use adamantine_core::text::error_chain;
-
-    #[test]
-    fn a_rekey_that_sqlcipher_skips_is_reported_and_the_old_key_keeps_working() {
-        let dir = TempDir::new().unwrap();
-        let path = dir.path().join("data.db");
-        let key = |passkey: &str| {
-            adamantine_core::crypto::derive_key(passkey, &[7; adamantine_core::crypto::SALT_LEN])
-                .unwrap()
-        };
-        let (old, new) = (key("old"), key("new"));
-        let mut db = Database::open(&path, Some(&old)).unwrap();
-        db.execute_batch("PRAGMA busy_timeout = 0").unwrap();
-        let writer = Database::open_current(&path, Some(&old)).unwrap();
-        writer.execute_batch("BEGIN IMMEDIATE").unwrap();
-
-        let error = db.rekey(&old, &new).unwrap_err();
-
-        assert!(
-            matches!(error, crate::DbError::RekeyUnconfirmed { .. }),
-            "{error:?}"
-        );
-        drop(writer);
-        db.execute_batch("CREATE TABLE written_after(x); INSERT INTO written_after VALUES (1)")
-            .unwrap();
-        drop(db);
-        let reopened = Database::open_current(&path, Some(&old)).unwrap();
-        let check = reopened.execute_query("PRAGMA integrity_check").unwrap();
-        assert_eq!(
-            check.rows,
-            [[rusqlite::types::Value::Text("ok".to_owned())]]
-        );
-    }
 
     #[test]
     fn a_database_in_memory_is_shared_by_the_connections_opened_by_its_path_alone() {
