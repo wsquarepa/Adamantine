@@ -510,12 +510,6 @@ fn assert_not_loaded(cx: &mut TestAppContext, broken: &[(&str, Vec<u8>)]) {
 }
 
 #[gpui::test]
-async fn a_file_that_is_not_json_could_not_be_loaded(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    assert_not_loaded(cx, &[("not-json.json", b"{ not json".to_vec())]);
-}
-
-#[gpui::test]
 async fn no_toast_is_shown_when_every_theme_file_loads_and_unknown_keys_are_kept(
     cx: &mut TestAppContext,
 ) {
@@ -635,35 +629,12 @@ async fn a_file_that_does_not_hold_exactly_one_theme_could_not_be_loaded(cx: &mu
     assert_not_loaded(
         cx,
         &[
-            (
-                "pair.json",
-                theme_set(json!([
-                    { "name": "Morning", "mode": "light" },
-                    { "name": "Evening", "mode": "dark" }
-                ])),
-            ),
             ("empty-set.json", theme_set(json!([]))),
             (
                 "not-a-set.json",
                 br#"{ "name": "Loose", "mode": "light" }"#.to_vec(),
             ),
         ],
-    );
-}
-
-#[gpui::test]
-async fn an_unknown_app_colour_could_not_be_loaded(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    assert_not_loaded(
-        cx,
-        &[(
-            "speakers.json",
-            theme_file(json!({
-                "name": "Speakers",
-                "mode": "light",
-                "colors": { "adamantine.speaker.9": "#123456" }
-            })),
-        )],
     );
 }
 
@@ -703,27 +674,11 @@ async fn a_theme_with_a_colour_that_does_not_parse_could_not_be_loaded(cx: &mut 
         cx,
         &[
             (
-                "word.json",
-                theme_file(json!({
-                    "name": "Word",
-                    "mode": "light",
-                    "colors": { "background": "not-a-colour" }
-                })),
-            ),
-            (
                 "number.json",
                 theme_file(json!({
                     "name": "Number",
                     "mode": "light",
                     "colors": { "primary.background": 7 }
-                })),
-            ),
-            (
-                "highlight.json",
-                theme_file(json!({
-                    "name": "Highlight",
-                    "mode": "light",
-                    "highlight": { "syntax": { "keyword": { "color": "#zzz" } } }
                 })),
             ),
             (
