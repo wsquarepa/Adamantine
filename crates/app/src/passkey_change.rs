@@ -56,20 +56,17 @@ use adamantine_backup::rekey::{prepare_rekey, require_full_backups, settle_rekey
 use adamantine_backup::restore::safety_files;
 use adamantine_backup::snapshot::{Taken, create_snapshot};
 use adamantine_core::config::BackupConfig;
-use adamantine_core::crypto::{CryptoError, KeySet};
+use adamantine_core::crypto::{CryptoError, KeySet, derive_key_set};
 use adamantine_core::text::error_chain;
 use adamantine_storage::DbError;
 use adamantine_storage::db::Database;
 use thiserror::Error;
 use zeroize::Zeroizing;
 
-use crate::data_dir::{self, DataDirError, DataDirState};
-use adamantine_core::crypto::derive_key_set;
+use crate::data_dir::{self, DataDirError};
 
 #[derive(Debug, Error)]
 pub enum PasskeyChangeError {
-    #[error("The data directory is not encrypted, so it has no passkey to change")]
-    NotEncrypted,
     #[error("The current passkey is wrong")]
     WrongCurrentPasskey,
     #[error("The new passkey is empty")]
@@ -128,8 +125,7 @@ pub struct PasskeyChange {
 /// from the directory's salt and comparing them with `current`. Slow (Argon2): call it off the
 /// UI thread.
 ///
-/// Errors with [`PasskeyChangeError::NotEncrypted`] for a directory without a passkey and
-/// [`PasskeyChangeError::WrongCurrentPasskey`] when the keys differ.
+/// Errors with [`PasskeyChangeError::WrongCurrentPasskey`] when the keys differ.
 pub fn verify_current_passkey(
     path: &Path,
     current: &KeySet,
@@ -147,9 +143,6 @@ fn derive_for_directory(
     path: &Path,
     passkey: Zeroizing<String>,
 ) -> Result<KeySet, PasskeyChangeError> {
-    if data_dir::classify(path)? != DataDirState::Encrypted {
-        return Err(PasskeyChangeError::NotEncrypted);
-    }
     let salt = data_dir::read_salt(path)?;
     derive_key_set(passkey, &salt).map_err(PasskeyChangeError::KeyDerivation)
 }
@@ -160,9 +153,8 @@ fn derive_for_directory(
 /// retention settings of `backup` ask. Slow (Argon2, and a read of the whole database): call it off
 /// the UI thread.
 ///
-/// Errors with [`PasskeyChangeError::NotEncrypted`], [`PasskeyChangeError::EmptyNewPasskey`],
-/// [`PasskeyChangeError::UnchangedPasskey`], [`PasskeyChangeError::Backup`],
-/// [`PasskeyChangeError::BackupRewrap`] and
+/// Errors with [`PasskeyChangeError::EmptyNewPasskey`], [`PasskeyChangeError::UnchangedPasskey`],
+/// [`PasskeyChangeError::Backup`], [`PasskeyChangeError::BackupRewrap`] and
 /// [`PasskeyChangeError::DatabaseRekey`]; in each case the old passkey still opens the
 /// directory. Errors with [`PasskeyChangeError::OutcomeUnknown`] when no key opened the database
 /// after the re-key; `db` then reaches no database and must not be used.
@@ -247,7 +239,7 @@ mod tests {
     use crate::backup_points::list_backup_points;
     use crate::backup_rebuild::{Rebuild, rebuild_backup_index};
     use crate::backup_restore::restore_backup;
-    use crate::data_dir::{self, UnlockError, set_up_passkey, set_up_plaintext};
+    use crate::data_dir::{self, UnlockError, set_up_passkey};
     use crate::operation_progress::OperationProgress;
     use adamantine_storage::db::Database;
     use adamantine_storage::db::migrations::stamp::stamp_newer_schema;
@@ -914,19 +906,6 @@ mod tests {
         );
         drop(db);
         data_dir::unlock(dir.path(), passkey(NEW)).unwrap();
-    }
-
-    #[test]
-    fn a_plaintext_directory_has_no_passkey_to_change() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut db = set_up_plaintext(dir.path()).unwrap();
-        let (_other, _db, keys) = encrypted_dir();
-
-        let error = change_passkey(dir.path(), &mut db, &keys, passkey(NEW), &BACKUP)
-            .err()
-            .expect("a plaintext directory refuses");
-
-        assert!(matches!(error, PasskeyChangeError::NotEncrypted), "{error}");
     }
 
     #[test]
