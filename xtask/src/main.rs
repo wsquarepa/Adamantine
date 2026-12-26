@@ -23,6 +23,9 @@ use chrono::Utc;
 use rand::Rng;
 
 mod lint;
+#[cfg(test)]
+#[cfg(target_os = "linux")]
+mod shell_scripts;
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
