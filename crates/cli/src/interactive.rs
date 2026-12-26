@@ -75,12 +75,13 @@ fn show_frame(term: &Term, frame: &str) -> Result<usize> {
 }
 
 /// Lets the user move from row `start` through `count` rows. `frame` gives the lines to show for the
-/// selected row, which are cleared in the end. Returns the chosen row, or `None` on Esc / Ctrl+C /
-/// `q`, and when there are no rows.
+/// selected row, which are cleared in the end. Returns the row one of the keys `choosing` was
+/// pressed at, or `None` on Esc / Ctrl+C / `q`, and when there are no rows.
 fn pick(
     count: usize,
     start: usize,
     ends: Ends,
+    choosing: &[Key],
     frame: impl Fn(usize) -> String,
 ) -> Result<Option<usize>> {
     if count == 0 {
@@ -94,13 +95,13 @@ fn pick(
             term.clear_last_lines(rows)
                 .context("failed to clear selector frame")?;
             match key {
+                key if choosing.contains(&key) => return Ok(Some(selected)),
                 Key::ArrowDown | Key::Tab | Key::Char('j') => {
                     selected = ends.next(selected, count);
                 }
                 Key::ArrowUp | Key::BackTab | Key::Char('k') => {
                     selected = ends.previous(selected, count);
                 }
-                Key::Enter | Key::Char(' ') => return Ok(Some(selected)),
                 Key::Escape | Key::CtrlC | Key::Char('q') => return Ok(None),
                 _ => {}
             }
@@ -109,13 +110,14 @@ fn pick(
 }
 
 /// Show an arrow-key selector of a few `items`, all visible, and return the chosen index.
-/// Up/Down wrap around at the ends.
+/// Up/Down wrap around at the ends, and Enter or Space chooses.
 ///
 /// Returns `Ok(None)` when the user cancels with Esc, Ctrl+C or `q`.
 /// Returns `Err` only on I/O failures at the terminal.
 pub fn select<T: std::fmt::Display>(prompt: &str, items: &[T]) -> Result<Option<usize>> {
     let theme = ColorfulTheme::default();
-    pick(items.len(), 0, Ends::Wrap, |selected| {
+    let choosing = [Key::Enter, Key::Char(' ')];
+    pick(items.len(), 0, Ends::Wrap, &choosing, |selected| {
         let mut frame = String::new();
         let _ = theme.format_select_prompt(&mut frame, prompt);
         frame.push('\n');
@@ -207,7 +209,7 @@ fn arrow_window_start(sel: usize, n: usize) -> usize {
 }
 
 /// Selector that always shows up to 9 rows with the cursor centered when
-/// possible. Up/Down clamp at the ends instead of wrapping.
+/// possible. Up/Down clamp at the ends instead of wrapping, and only Enter chooses.
 ///
 /// Returns `Ok(None)` on Esc / Ctrl+C / `q`. `default` is clamped into range.
 pub fn arrow_select(prompt: &str, items: &[String], default: usize) -> Result<Option<usize>> {
@@ -217,7 +219,8 @@ pub fn arrow_select(prompt: &str, items: &[String], default: usize) -> Result<Op
     let cursor = style(">".to_string()).for_stderr().cyan().bold();
     let active_item = Style::new().for_stderr().cyan();
 
-    let outcome = pick(n, default.min(n.saturating_sub(1)), Ends::Stop, |sel_idx| {
+    let start = default.min(n.saturating_sub(1));
+    let outcome = pick(n, start, Ends::Stop, &[Key::Enter], |sel_idx| {
         let window_start = arrow_window_start(sel_idx, n);
         let visible = ARROW_VISIBLE.min(n);
         let cursor_slot = sel_idx - window_start;

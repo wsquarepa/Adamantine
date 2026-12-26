@@ -1571,6 +1571,26 @@ fn leaving_the_pickers_of_the_recover_menu_exits_with_0() {
     assert_eq!(code, Some(0), "{screen}");
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn space_chooses_in_the_recover_menu_and_not_in_the_backup_list() {
+    let (dir, _) = directory_changed_since_its_backup();
+
+    let (code, screen) = recover_at_terminal(
+        dir.path(),
+        &[],
+        &[
+            ("What would you like to do?", " "),
+            ("Select a backup to restore", " "),
+            ("Select a backup to restore", "\x1b"),
+            ("What would you like to do?", "\x1b"),
+        ],
+    );
+
+    assert_eq!(code, Some(0), "{screen}");
+    assert!(!screen.contains("This overwrites"), "{screen}");
+}
+
 /// The terminal sends no signal, so that a key pressed before `admc` reads one is not lost.
 #[cfg(target_os = "linux")]
 #[test]
