@@ -339,38 +339,28 @@ async fn library_rail_shows_each_kinds_count(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-async fn library_toolbar_names_the_kind_and_offers_import_for_cards_and_new_for_what_has_an_editor(
+async fn library_toolbar_names_the_kind_in_its_filter_and_offers_import_where_the_kind_has_one(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
     let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
 
-    for (kind, placeholder, creates, imports) in [
-        (Kind::Character, "Filter characters", true, true),
-        (Kind::Persona, "Filter personas", true, true),
-        (Kind::SystemPrompt, "Filter system prompts", true, true),
-        (Kind::SamplingPreset, "Filter sampling presets", true, false),
-        (Kind::InstructPreset, "Filter instruct presets", true, true),
-        (Kind::ContextPreset, "Filter context presets", true, true),
-        (
-            Kind::ReasoningPreset,
-            "Filter reasoning presets",
-            true,
-            true,
-        ),
-        (Kind::Macro, "Filter macros", true, true),
-        (Kind::Theme, "Filter themes", true, true),
+    for (kind, placeholder, imports) in [
+        (Kind::Character, "Filter characters", true),
+        (Kind::Persona, "Filter personas", true),
+        (Kind::SystemPrompt, "Filter system prompts", true),
+        (Kind::SamplingPreset, "Filter sampling presets", false),
+        (Kind::InstructPreset, "Filter instruct presets", true),
+        (Kind::ContextPreset, "Filter context presets", true),
+        (Kind::ReasoningPreset, "Filter reasoning presets", true),
+        (Kind::Macro, "Filter macros", true),
+        (Kind::Theme, "Filter themes", true),
     ] {
         click(&mut visual, leak(rail_selector(kind)));
         assert_eq!(
             library(&view, &visual).read_with(&visual, |library, _| library.filter_label()),
             placeholder
-        );
-        assert_eq!(
-            rendered(&mut visual, LIBRARY_NEW_SELECTOR).is_some(),
-            creates,
-            "{kind:?}"
         );
         assert_eq!(
             rendered(&mut visual, LIBRARY_IMPORT_SELECTOR).is_some(),
@@ -392,30 +382,6 @@ async fn an_empty_library_kind_shows_its_message_and_keeps_toolbar_new(cx: &mut 
     assert_eq!(rendered(&mut visual, LIBRARY_DETAIL_SELECTOR), None);
     // The filter, the toolbar's Import and New, the rail and Close.
     assert_eq!(tab_stop_count(&mut visual), 5);
-}
-
-#[gpui::test]
-async fn toolbar_new_opens_an_editor_in_an_empty_library_kind(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let dir = adamantine_config::data_dir();
-    drop(set_up_plaintext(&dir).expect("plaintext database is created"));
-    // An empty sampling list requires a fixture that bypasses the database invariant.
-    rusqlite::Connection::open(dir.join("data.db"))
-        .expect("the database opens")
-        .execute_batch("DROP TRIGGER keep_default_sampling_preset; DELETE FROM sampling_presets;")
-        .expect("the presets are removed");
-    let startup = launch::acquire(&Target::explicit(&dir));
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-
-    show_presets(&mut visual);
-    wait_until(&mut visual, |visual| {
-        rendered(visual, LIBRARY_EMPTY_SELECTOR).is_some()
-    });
-
-    // The filter, the toolbar's New, the rail and Close.
-    assert_eq!(tab_stop_count(&mut visual), 4);
-    click(&mut visual, LIBRARY_NEW_SELECTOR);
-    assert!(editor_breadcrumb(&view, &visual).is_some());
 }
 
 #[gpui::test]

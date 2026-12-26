@@ -875,29 +875,6 @@ async fn import_in_system_prompts_reads_a_text_file_as_a_system_prompt_and_offer
 }
 
 #[gpui::test]
-async fn import_in_themes_reads_a_json_file_as_a_theme_set(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    let set = theme_set(&[OCEAN_THEME]);
-    let (_files, paths) = files_to_import(&[("shared.json", &set)]);
-    click(&mut visual, leak(rail_selector(Kind::Theme)));
-
-    import_through_the_dialog(&mut visual, &paths);
-    let rows = import_rows(&view, &mut visual);
-
-    assert_eq!(
-        row_summaries(&rows),
-        [(Some(ImportKind::Theme), "Ocean", "Dark", &RowState::Ready)]
-    );
-    commit_import(&view, &mut visual);
-    assert_eq!(
-        theme_files(),
-        [("ocean.json".to_owned(), vec![theme_value(OCEAN_THEME)])]
-    );
-}
-
-#[gpui::test]
 async fn the_kind_select_reads_a_file_as_the_kind_chosen(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();

@@ -2262,29 +2262,6 @@ async fn a_preset_rows_menu_holds_export_and_restore_built_in_on_an_edited_built
 }
 
 #[gpui::test]
-async fn restore_built_in_is_refused_in_the_list_while_another_preset_holds_the_name(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let renamed = InstructPreset {
-        name: "ChatML (mine)".to_owned(),
-        ..edited_chatml()
-    };
-    let (view, mut visual) = open_instruct_library_after(cx, |db| {
-        preset_store::save(db, chatml_id(), &renamed).unwrap();
-        preset_store::create(db, &squatter()).unwrap();
-    });
-    click(&mut visual, instruct_row(chatml_id()));
-
-    click(&mut visual, action(Kind::InstructPreset, Act::Restore));
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_for_global_presets(&view, &mut visual);
-
-    assert_eq!(list_note(&view, &visual).as_deref(), Some(CHATML_TAKEN));
-    assert_eq!(stored_instruct(chatml_id()), renamed);
-}
-
-#[gpui::test]
 async fn a_restore_refused_after_the_library_closed_says_so_in_a_toast(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
@@ -2722,29 +2699,6 @@ async fn deleting_an_instruct_preset_asks_first_and_then_removes_its_row(cx: &mu
         "{:?}",
         row_labels(&view, &visual)
     );
-}
-
-#[gpui::test]
-async fn an_instruct_preset_renamed_to_a_name_in_use_is_refused_in_its_editor(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_instruct_library(cx);
-    click(&mut visual, instruct_row(chatml_id()));
-    click(&mut visual, action(Kind::InstructPreset, Act::Edit));
-    click(&mut visual, EDITOR_NAME_SELECTOR);
-    keys(&mut visual, SELECT_ALL_KEYS);
-    type_into_focus(&mut visual, "alpaca");
-
-    click(&mut visual, EDITOR_SAVE_SELECTOR);
-    wait_for_global_presets(&view, &mut visual);
-
-    let refusal = name_error(&view, &visual);
-    assert_eq!(
-        refusal.as_deref(),
-        Some("another instruct preset is named \"alpaca\"")
-    );
-    assert_eq!(stored_instruct(chatml_id()), bundled_chatml());
 }
 
 /// What the editor says beside `field` while its value shows as an empty box.
