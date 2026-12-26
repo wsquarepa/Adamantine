@@ -23,7 +23,6 @@ use crate::chat_view::{thought_label, token_count};
 use crate::settings_modal::choices::{Choice, ChoiceSelect, choice_select, show_choice};
 
 pub const TURN_PROMPT_PREVIEW_SELECTOR: &str = "turn-prompt-preview";
-pub const TURN_PROMPT_PREVIEW_SOURCE_SELECTOR: &str = "turn-prompt-preview-source";
 pub const TURN_PROMPT_PREVIEW_TEXT_SELECTOR: &str = "turn-prompt-preview-text";
 pub const TURN_PROMPT_PREVIEW_TOKENS_SELECTOR: &str = "turn-prompt-preview-tokens";
 
@@ -224,11 +223,7 @@ impl TurnPromptPreviewPane {
             .when(self.select.is_some(), |header| header.min_h_8())
             .gap_2()
             .justify_between()
-            .child(
-                div()
-                    .debug_selector(|| TURN_PROMPT_PREVIEW_SOURCE_SELECTOR.to_owned())
-                    .child(source),
-            )
+            .child(div().child(source))
             .children(tokens.map(|tokens| {
                 div()
                     .debug_selector(|| TURN_PROMPT_PREVIEW_TOKENS_SELECTOR.to_owned())

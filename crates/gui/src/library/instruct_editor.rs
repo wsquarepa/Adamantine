@@ -92,22 +92,6 @@ impl InstructField {
         }
     }
 
-    fn value(self, preset: &InstructPreset) -> &str {
-        match self {
-            Self::InputSequence => &preset.input_sequence,
-            Self::InputSuffix => &preset.input_suffix,
-            Self::OutputSequence => &preset.output_sequence,
-            Self::OutputSuffix => &preset.output_suffix,
-            Self::SystemSequence => &preset.system_sequence,
-            Self::SystemSuffix => &preset.system_suffix,
-            Self::FirstInputSequence => &preset.first_input_sequence,
-            Self::LastInputSequence => &preset.last_input_sequence,
-            Self::FirstOutputSequence => &preset.first_output_sequence,
-            Self::LastOutputSequence => &preset.last_output_sequence,
-            Self::SeparatorSequence => &preset.separator_sequence,
-        }
-    }
-
     fn slot(self, preset: &mut InstructPreset) -> &mut String {
         match self {
             Self::InputSequence => &mut preset.input_sequence,
@@ -140,16 +124,6 @@ pub fn instruct_field_selector(field: InstructField) -> &'static str {
         InstructField::LastOutputSequence => "instruct-editor-last-output-sequence",
         InstructField::SeparatorSequence => "instruct-editor-separator-sequence",
     }
-}
-
-/// Names the input of the stop sequence row at `position` so headless tests can type into it.
-pub fn instruct_stop_selector(position: usize) -> String {
-    format!("instruct-editor-stop-{position}")
-}
-
-/// Names the remove button of the stop sequence row at `position`.
-pub fn instruct_stop_remove_selector(position: usize) -> String {
-    format!("instruct-editor-stop-remove-{position}")
 }
 
 /// The groups the form shows the text fields in, each under its heading.
@@ -213,11 +187,11 @@ impl InstructEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let preset = original.preset.clone();
+        let mut preset = original.preset.clone();
         let form = PresetForm::new(original, window, cx);
         let mut subscriptions = Vec::new();
         let fields = InstructField::ALL.map(|field| {
-            let (input, changes) = text_input(field.value(&preset), window, cx);
+            let (input, changes) = text_input(field.slot(&mut preset), window, cx);
             subscriptions.push(changes);
             input
         });
@@ -356,8 +330,6 @@ impl InstructEditor {
     fn stop_section(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let mono = cx.theme().mono_font_family.clone();
         let rows = self.stops.iter().enumerate().map(|(position, row)| {
-            let remove = instruct_stop_remove_selector(position);
-            let input = instruct_stop_selector(position);
             let label: SharedString = format!("Stop sequence {}", position + 1).into();
             OrderedRow {
                 focus: row.focus.clone(),
@@ -369,22 +341,17 @@ impl InstructEditor {
                     .min_w_0()
                     .gap_2()
                     .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .debug_selector(move || input)
-                            .child(
-                                Textarea::new(&row.input)
-                                    .font_family(mono.clone())
-                                    .aria_label(label),
-                            ),
+                        div().flex_1().min_w_0().child(
+                            Textarea::new(&row.input)
+                                .font_family(mono.clone())
+                                .aria_label(label),
+                        ),
                     )
                     .child(
                         remove_button(
-                            SharedString::from(remove.clone()),
+                            ("instruct-stop-remove", position),
                             format!("Remove stop sequence {}", position + 1),
                         )
-                        .debug_selector(|| remove)
                         .on_click(cx.listener(
                             move |editor, _, window, cx| {
                                 editor.remove_stop(position, window, cx);

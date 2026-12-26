@@ -498,7 +498,6 @@ impl CharacterEditor {
         .on_click(cx.listener(|editor, _, window, cx| editor.add_greeting(window, cx)));
         v_flex()
             .id(CHARACTER_EDITOR_GREETINGS_SELECTOR)
-            .debug_selector(|| CHARACTER_EDITOR_GREETINGS_SELECTOR.to_owned())
             .role(Role::Group)
             .aria_label("Alternate greetings")
             .gap_1()
