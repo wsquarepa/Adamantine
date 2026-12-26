@@ -114,13 +114,15 @@ fn legible(colour: Hsla, other: Hsla) -> Hsla {
 const LIGHTNESS_STEPS: u32 = 16;
 
 /// `colour` at contrast `minimum` with `other`, either one the text or mark and the other what it
-/// is drawn on: unchanged when it reaches it already, otherwise with its hue and saturation kept
+/// is drawn on. A see-through `colour` counts as the opaque one it makes over `other`. The result is
+/// that colour when it reaches the minimum already, otherwise with its hue and saturation kept
 /// and its lightness moved toward black or white, whichever stands further from `other`, just
 /// far enough to reach it. One of black and white reaches any WCAG minimum, up to 4.58:1, so
 /// the result always does for [`WCAG_AA_TEXT_CONTRAST`] and [`WCAG_NON_TEXT_CONTRAST`]. A moved
 /// colour lies on the 8-bit levels the window draws (see [`on_drawn_levels`]), so the colour
 /// measured is the colour shown.
 fn contrasting(colour: Hsla, other: Hsla, minimum: f64) -> Hsla {
+    let colour = other.alpha(1.0).blend(colour);
     let reaches = |candidate: Hsla| contrast_ratio(candidate.into(), other.into()) >= minimum;
     if reaches(colour) {
         return colour;
@@ -211,6 +213,39 @@ mod tests {
                 }
             }
             assert!(failures.is_empty(), "{failures:?}");
+        });
+    }
+
+    #[gpui::test]
+    fn the_default_colours_from_translucent_hues_are_legible_as_drawn(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            gpui_component::theme::init(cx);
+            let theme = json!({
+                "name": "Glass",
+                "mode": "light",
+                "colors": {
+                    "background": "#ffffff",
+                    "base.blue": "#1d4ed833",
+                    "base.yellow": "#8a6d0033"
+                }
+            });
+            let Value::Object(theme) = theme else {
+                unreachable!("the theme is an object")
+            };
+            install(&build(&theme).expect("the theme builds"), cx);
+
+            let colours = &cx.theme().colors;
+            let speaker = colours.background.blend(speaker_colour(0, cx));
+            let speaker = contrast_ratio(speaker.into(), colours.background.into());
+            assert!(speaker >= WCAG_AA_TEXT_CONTRAST, "{speaker:.2}:1");
+            let hit = colours.sidebar.blend(search_hit_colour(cx));
+            let from_sidebar = contrast_ratio(hit.into(), colours.sidebar.into());
+            assert!(
+                from_sidebar >= WCAG_NON_TEXT_CONTRAST,
+                "{from_sidebar:.2}:1"
+            );
+            let matched_text = contrast_ratio(colours.foreground.into(), hit.into());
+            assert!(matched_text >= WCAG_AA_TEXT_CONTRAST, "{matched_text:.2}:1");
         });
     }
 
