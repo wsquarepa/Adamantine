@@ -19,18 +19,6 @@ use adamantine_gui::app_view::AppView;
 use crate::fake_servers::*;
 use crate::support::*;
 
-/// Opens the app on a stored group of Ada Lovelace then Bob Builder in Action value mode, where
-/// Ada speaks before Bob (see [`open_group_with`]).
-fn open_group(
-    cx: &mut TestAppContext,
-    config: Config,
-    api_url: &str,
-    messages: &[(Role, Option<&str>, &str)],
-    theme: Option<serde_json::Value>,
-) -> (Entity<AppView>, VisualTestContext, String) {
-    open_group_with(cx, config, api_url, GroupSetup::default(), messages, theme)
-}
-
 /// The name and its colour in the header of row `index`.
 fn header(
     view: &Entity<AppView>,
@@ -62,7 +50,7 @@ fn default_speaker_colours(visual: &mut VisualTestContext) -> [Hsla; 2] {
 #[gpui::test]
 async fn a_chain_streams_each_speaker_under_their_own_header(cx: &mut TestAppContext) {
     let (_runtime, replies, _data_dir) = turns_fixture(&["I am {{char}}", "And I am {{char}}"]);
-    let (view, mut visual, id) = open_group(cx, Config::default(), &replies.api_url, &[], None);
+    let (view, mut visual, id) = open_group_on(cx, &replies.api_url, GroupSetup::default(), &[]);
     let [first, second] = default_speaker_colours(&mut visual);
 
     send(&mut visual, "Hello both");
@@ -121,7 +109,7 @@ async fn stop_during_the_second_speaker_keeps_both_replies_with_their_speakers(
     cx: &mut TestAppContext,
 ) {
     let (_runtime, replies, _data_dir) = turns_fixture(&["Whole", "Half b", "Never sent"]);
-    let (view, mut visual, id) = open_group(cx, Config::default(), &replies.api_url, &[], None);
+    let (view, mut visual, id) = open_group_on(cx, &replies.api_url, GroupSetup::default(), &[]);
     send(&mut visual, "Hello both");
     wait_for_draft(&view, &mut visual, "Whole");
     replies.release();
@@ -165,7 +153,7 @@ async fn a_stream_error_ends_the_chain_and_is_shown_as_for_a_solo_reply_with_a_r
         ResponseTemplate::new(200).set_body_string(sse_body(&["Again."])),
     );
     let api_url = mock_backend_url(&server);
-    let (view, mut visual, id) = open_group(cx, Config::default(), &api_url, &[], None);
+    let (view, mut visual, id) = open_group_on(cx, &api_url, GroupSetup::default(), &[]);
 
     send(&mut visual, "Hello both");
     wait_for_idle_chat(&view, &mut visual);
@@ -202,10 +190,11 @@ async fn a_custom_themes_speaker_colour_names_the_member_at_its_cast_position(
         "mode": "light",
         "colors": { "adamantine.speaker.2": "#123456" }
     });
-    let (view, visual, _) = open_group(
+    let (view, visual, _) = open_group_with(
         cx,
         config,
         "http://127.0.0.1:9/v1",
+        GroupSetup::default(),
         &[
             (Role::User, None, "Hello both"),
             (Role::Assistant, Some(BOB), "Hi."),
@@ -222,7 +211,7 @@ async fn a_custom_themes_speaker_colour_names_the_member_at_its_cast_position(
 #[gpui::test]
 async fn the_status_line_stays_from_the_chains_start_to_its_end(cx: &mut TestAppContext) {
     let (_runtime, replies, _data_dir) = turns_fixture(&["A1", "B1"]);
-    let (view, mut visual, _) = open_group(cx, Config::default(), &replies.api_url, &[], None);
+    let (view, mut visual, _) = open_group_on(cx, &replies.api_url, GroupSetup::default(), &[]);
     let chat = view.read_with(&visual, |view, _| view.chat().clone());
     let seen: Rc<RefCell<Vec<Option<String>>>> = Rc::default();
     let record = seen.clone();

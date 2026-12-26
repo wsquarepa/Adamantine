@@ -626,14 +626,7 @@ async fn the_no_reply_line_gives_way_to_an_edit_the_speaker_question_and_a_branc
         (Role::Assistant, Some(ADA), "Hello"),
         (Role::User, None, "Go"),
     ];
-    let (view, mut visual, _) = open_group_with(
-        cx,
-        Config::default(),
-        &stream.api_url,
-        directed,
-        &messages,
-        None,
-    );
+    let (view, mut visual, _) = open_group_on(cx, &stream.api_url, directed, &messages);
     let shown = |visual: &mut VisualTestContext| {
         draw_again(visual);
         rendered(visual, UNANSWERED_SELECTOR).is_some()
@@ -804,14 +797,7 @@ async fn the_edit_line_stands_under_the_status_line_and_the_failure_line(cx: &mu
 #[gpui::test]
 async fn the_clock_starts_again_for_each_speaker_of_a_group(cx: &mut TestAppContext) {
     let (_runtime, replies, _data_dir) = turns_fixture(&["A1", "B1"]);
-    let (view, mut visual, _) = open_group_with(
-        cx,
-        Config::default(),
-        &replies.api_url,
-        GroupSetup::default(),
-        &[],
-        None,
-    );
+    let (view, mut visual, _) = open_group_on(cx, &replies.api_url, GroupSetup::default(), &[]);
     type_message(&mut visual, "Go");
     press_enter(&mut visual);
     wait_for_draft(&view, &mut visual, "A1");

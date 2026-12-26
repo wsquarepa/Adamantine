@@ -3687,9 +3687,21 @@ impl Default for GroupSetup {
     }
 }
 
+/// [`open_group_with`] with the default config and no theme file.
+#[track_caller]
+pub(crate) fn open_group_on(
+    cx: &mut TestAppContext,
+    api_url: &str,
+    setup: GroupSetup,
+    messages: &[(Role, Option<&str>, &str)],
+) -> (Entity<AppView>, VisualTestContext, String) {
+    open_group_with(cx, Config::default(), api_url, setup, messages, None)
+}
+
 /// Opens the app, configured by `config` and pointed at `api_url`, on a stored group set up as
 /// `setup`, as Charles. Its branch is `messages`, each reply by the member it names, and a theme
 /// file holds `theme` when given. Returns the session's id.
+#[track_caller]
 pub(crate) fn open_group_with(
     cx: &mut TestAppContext,
     config: Config,

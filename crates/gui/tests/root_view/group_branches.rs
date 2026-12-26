@@ -1,7 +1,6 @@
 //! Branch operations in a group: retry, `/continue` and editing a user message keep each reply's
 //! speaker and the turn balance.
 
-use adamantine_core::config::Config;
 use adamantine_core::group_chat::base_action_value;
 use adamantine_core::session::Role;
 use adamantine_gui::app_view::AppView;
@@ -20,13 +19,11 @@ fn open_group(
     server: &MockServer,
     messages: &[(Role, Option<&str>, &str)],
 ) -> (Entity<AppView>, VisualTestContext, String) {
-    open_group_with(
+    open_group_on(
         cx,
-        Config::default(),
         &mock_backend_url(server),
         GroupSetup::default(),
         messages,
-        None,
     )
 }
 
@@ -155,9 +152,8 @@ async fn a_group_retry_heads_its_reply_row_with_the_speaker_as_soon_as_it_starts
     cx: &mut TestAppContext,
 ) {
     let (_runtime, replies, _data_dir) = turns_fixture(&["Bob again"]);
-    let (view, mut visual, _) = open_group_with(
+    let (view, mut visual, _) = open_group_on(
         cx,
-        Config::default(),
         &replies.api_url,
         GroupSetup::default(),
         &[
@@ -165,7 +161,6 @@ async fn a_group_retry_heads_its_reply_row_with_the_speaker_as_soon_as_it_starts
             (Role::Assistant, Some(ADA), "Ada here"),
             (Role::Assistant, Some(BOB), "Bob here"),
         ],
-        None,
     );
 
     // The turn waits for the note to be stored, so the header is read before the chain announces
@@ -198,16 +193,14 @@ async fn retrying_a_group_reply_with_no_recorded_speaker_names_the_writer_as_its
     cx: &mut TestAppContext,
 ) {
     let (_runtime, replies, _data_dir) = turns_fixture(&["Again"]);
-    let (view, mut visual, _) = open_group_with(
+    let (view, mut visual, _) = open_group_on(
         cx,
-        Config::default(),
         &replies.api_url,
         GroupSetup::default(),
         &[
             (Role::User, None, "Hello both"),
             (Role::Assistant, None, "Unsigned"),
         ],
-        None,
     );
 
     let retry = rendered(&mut visual, leak(retry_row_selector(1))).expect("Retry is rendered");

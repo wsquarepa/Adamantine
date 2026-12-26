@@ -124,8 +124,7 @@ async fn enter_says_why_next_names_no_speaker_in_a_group(cx: &mut TestAppContext
             ..GroupSetup::default()
         };
         let messages = [(Role::User, None, "Hi")];
-        let (view, mut visual, _) =
-            open_group_with(cx, Config::default(), NOWHERE, setup, &messages, None);
+        let (view, mut visual, _) = open_group_on(cx, NOWHERE, setup, &messages);
         type_message(&mut visual, typed);
 
         assert_refused(&view, &mut visual, reason);
@@ -251,9 +250,8 @@ async fn retry_asks_the_member_again_whose_stopped_reply_is_not_stored(cx: &mut 
         let is_refused = !arrived.is_empty();
         let stream = ScriptedStream::start(&runtime, vec![arrived]);
         let _data_dir = isolated_data_dir();
-        let (view, mut visual, id) = open_group_with(
+        let (view, mut visual, id) = open_group_on(
             cx,
-            Config::default(),
             &stream.api_url,
             GroupSetup {
                 mode: ChatMode::RoundRobin,
@@ -263,7 +261,6 @@ async fn retry_asks_the_member_again_whose_stopped_reply_is_not_stored(cx: &mut 
                 (Role::User, None, "Hi"),
                 (Role::Assistant, Some(ADA), "Welcome."),
             ],
-            None,
         );
         submit(&mut visual, "/next");
         if is_refused {
@@ -411,8 +408,7 @@ async fn a_new_group_names_who_likely_replies_next_unless_it_is_a_draw(cx: &mut 
             members,
             ..GroupSetup::default()
         };
-        let (view, mut visual, _) =
-            open_group_with(cx, Config::default(), NOWHERE, setup, messages, None);
+        let (view, mut visual, _) = open_group_on(cx, NOWHERE, setup, messages);
         type_message(&mut visual, typed);
         assert_eq!(send_hint(&view, &visual), hint);
         if typed == "@bob" {

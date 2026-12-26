@@ -4,7 +4,6 @@
 use std::time::Duration;
 
 use adamantine_core::character::CharacterId;
-use adamantine_core::config::Config;
 use adamantine_core::group_chat::CharacterAttachment;
 use adamantine_core::regex_rules::Target as RuleTarget;
 use adamantine_core::session::{Message, Role, Session, generate_session_id};
@@ -1619,14 +1618,8 @@ fn open_group_mid_round(
         (Role::User, None, "Which way?"),
         (Role::Assistant, Some(ADA), "Follow the lighthouse."),
     ];
-    let (view, mut visual, _) = open_group_with(
-        cx,
-        Config::default(),
-        &replies.api_url,
-        GroupSetup::default(),
-        &messages,
-        None,
-    );
+    let (view, mut visual, _) =
+        open_group_on(cx, &replies.api_url, GroupSetup::default(), &messages);
     submit(&mut visual, "/retry");
     replies.release();
     wait_for_idle_chat(&view, &mut visual);

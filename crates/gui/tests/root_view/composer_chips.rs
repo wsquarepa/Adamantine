@@ -1482,14 +1482,7 @@ async fn why_a_change_was_refused_during_a_round_is_said_until_one_is_stored(
     cx: &mut TestAppContext,
 ) {
     let (_runtime, replies, _data_dir) = turns_fixture(&["A1", "B1"]);
-    let (view, mut visual, _) = open_group_with(
-        cx,
-        Config::default(),
-        &replies.api_url,
-        GroupSetup::default(),
-        &[],
-        None,
-    );
+    let (view, mut visual, _) = open_group_on(cx, &replies.api_url, GroupSetup::default(), &[]);
     let refused = |visual: &VisualTestContext| {
         chips_value(&view, visual, |chips| {
             chips

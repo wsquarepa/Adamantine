@@ -405,14 +405,7 @@ async fn a_rows_preview_follows_the_partial_reply_left_by_opening_another_sessio
 #[gpui::test]
 async fn a_groups_row_previews_each_message_as_it_is_stored(cx: &mut TestAppContext) {
     let (_runtime, replies, _data_dir) = turns_fixture(&["A1", "B1"]);
-    let (view, mut visual, _) = open_group_with(
-        cx,
-        Config::default(),
-        &replies.api_url,
-        GroupSetup::default(),
-        &[],
-        None,
-    );
+    let (view, mut visual, _) = open_group_on(cx, &replies.api_url, GroupSetup::default(), &[]);
 
     send(&mut visual, "Hello");
     wait_until(&mut visual, |visual| {

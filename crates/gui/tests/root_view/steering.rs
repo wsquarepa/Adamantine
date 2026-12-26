@@ -1,6 +1,5 @@
 //! Steering a group's turns: `@Name` forced turns, `/next`, and the "Who speaks next?" banner.
 
-use adamantine_core::config::Config;
 use adamantine_core::group_chat::ChatMode;
 use adamantine_core::session::Role;
 use adamantine_gui::app_view::AppView;
@@ -68,14 +67,7 @@ async fn in_directed_mode_the_banner_asks_who_speaks_and_a_member_button_forces_
     cx: &mut TestAppContext,
 ) {
     let (_runtime, replies, _data_dir) = turns_fixture(&["Bob here."]);
-    let (view, mut visual, id) = open_group_with(
-        cx,
-        Config::default(),
-        &replies.api_url,
-        directed(),
-        &[],
-        None,
-    );
+    let (view, mut visual, id) = open_group_on(cx, &replies.api_url, directed(), &[]);
 
     send(&mut visual, "Hello both");
     wait_for_idle_chat(&view, &mut visual);
@@ -108,14 +100,7 @@ async fn while_disconnected_the_banner_stays_but_its_member_buttons_are_disabled
     cx: &mut TestAppContext,
 ) {
     let (_runtime, replies, _data_dir) = turns_fixture(&["Never asked"]);
-    let (view, mut visual, _) = open_group_with(
-        cx,
-        Config::default(),
-        &replies.api_url,
-        directed(),
-        &[],
-        None,
-    );
+    let (view, mut visual, _) = open_group_on(cx, &replies.api_url, directed(), &[]);
     send(&mut visual, "Hello both");
     wait_for_idle_chat(&view, &mut visual);
 
@@ -142,14 +127,7 @@ async fn a_round_in_which_everyone_spoke_shows_no_banner_and_next_runs_a_new_rou
     cx: &mut TestAppContext,
 ) {
     let (_runtime, replies, _data_dir) = turns_fixture(&["A1", "B1", "A2", "B2"]);
-    let (view, mut visual, id) = open_group_with(
-        cx,
-        Config::default(),
-        &replies.api_url,
-        GroupSetup::default(),
-        &[],
-        None,
-    );
+    let (view, mut visual, id) = open_group_on(cx, &replies.api_url, GroupSetup::default(), &[]);
     send(&mut visual, "Hello both");
     release_until_idle(&view, &mut visual, &replies);
     assert_eq!(stored_speakers(&id).len(), 2, "both members replied");
@@ -175,14 +153,7 @@ async fn with_everyone_muted_in_action_value_mode_the_banner_asks_who_speaks(
         members: [(0.0, f32::INFINITY), (0.0, f32::INFINITY)],
         ..GroupSetup::default()
     };
-    let (view, mut visual, id) = open_group_with(
-        cx,
-        Config::default(),
-        &replies.api_url,
-        everyone_muted,
-        &[],
-        None,
-    );
+    let (view, mut visual, id) = open_group_on(cx, &replies.api_url, everyone_muted, &[]);
     send(&mut visual, "Hello both");
     wait_for_idle_chat(&view, &mut visual);
 
@@ -197,13 +168,11 @@ async fn the_banner_stands_under_the_last_message_and_typing_moves_nothing(
     cx: &mut TestAppContext,
 ) {
     let (_runtime, replies, _data_dir) = turns_fixture(&[]);
-    let (view, mut visual, _) = open_group_with(
+    let (view, mut visual, _) = open_group_on(
         cx,
-        Config::default(),
         &replies.api_url,
         directed(),
         &[(Role::User, None, "Hi"); 20],
-        None,
     );
     let list = bounds_of(&mut visual, MESSAGE_LIST_SELECTOR);
 
@@ -231,14 +200,7 @@ async fn an_open_drawer_takes_the_banners_place_and_typing_a_message_hides_it(
     cx: &mut TestAppContext,
 ) {
     let (_runtime, replies, _data_dir) = turns_fixture(&[]);
-    let (view, mut visual, _) = open_group_with(
-        cx,
-        Config::default(),
-        &replies.api_url,
-        directed(),
-        &[],
-        None,
-    );
+    let (view, mut visual, _) = open_group_on(cx, &replies.api_url, directed(), &[]);
     send(&mut visual, "Hello both");
     wait_for_idle_chat(&view, &mut visual);
 
@@ -273,14 +235,7 @@ async fn a_mention_with_text_posts_it_under_the_plain_name_and_that_muted_member
         members: [(1.0, 0.0), (0.0, 0.5)],
         ..GroupSetup::default()
     };
-    let (view, mut visual, id) = open_group_with(
-        cx,
-        Config::default(),
-        &replies.api_url,
-        muted_bob,
-        &[],
-        None,
-    );
+    let (view, mut visual, id) = open_group_on(cx, &replies.api_url, muted_bob, &[]);
 
     type_message(&mut visual, "@b");
     assert_eq!(mentions_listed(&view, &visual), [BOB]);
@@ -316,13 +271,11 @@ async fn a_mention_with_text_posts_it_under_the_plain_name_and_that_muted_member
 #[gpui::test]
 async fn a_mention_alone_has_that_member_reply_and_posts_nothing(cx: &mut TestAppContext) {
     let (_runtime, replies, _data_dir) = turns_fixture(&["Ada again."]);
-    let (view, mut visual, id) = open_group_with(
+    let (view, mut visual, id) = open_group_on(
         cx,
-        Config::default(),
         &replies.api_url,
         directed(),
         &[(Role::User, None, "Hi")],
-        None,
     );
 
     type_message(&mut visual, "@");
@@ -365,14 +318,8 @@ async fn in_a_one_character_chat_choosing_the_mention_inserts_the_plain_name(
 #[gpui::test]
 async fn next_is_listed_in_the_command_drawer_of_a_group(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_group_with(
-        cx,
-        Config::default(),
-        "http://127.0.0.1:9/v1",
-        GroupSetup::default(),
-        &[],
-        None,
-    );
+    let (view, mut visual, _) =
+        open_group_on(cx, "http://127.0.0.1:9/v1", GroupSetup::default(), &[]);
 
     type_message(&mut visual, "/");
 
@@ -382,14 +329,7 @@ async fn next_is_listed_in_the_command_drawer_of_a_group(cx: &mut TestAppContext
 #[gpui::test]
 async fn next_is_not_listed_in_the_command_drawer_of_a_directed_group(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_group_with(
-        cx,
-        Config::default(),
-        "http://127.0.0.1:9/v1",
-        directed(),
-        &[],
-        None,
-    );
+    let (view, mut visual, _) = open_group_on(cx, "http://127.0.0.1:9/v1", directed(), &[]);
 
     type_message(&mut visual, "/");
 
@@ -449,8 +389,7 @@ async fn a_name_that_takes_the_focus_is_scrolled_into_view(cx: &mut TestAppConte
         others: &OTHERS,
         ..directed()
     };
-    let (view, mut visual, _) =
-        open_group_with(cx, Config::default(), &replies.api_url, setup, &[], None);
+    let (view, mut visual, _) = open_group_on(cx, &replies.api_url, setup, &[]);
     resize(&mut visual, NARROWEST);
     send(&mut visual, "Hello all");
     wait_for_idle_chat(&view, &mut visual);
@@ -479,8 +418,7 @@ async fn a_name_longer_than_the_banner_stays_inside_it(cx: &mut TestAppContext) 
         others: &[LONG_NAME],
         ..directed()
     };
-    let (view, mut visual, _) =
-        open_group_with(cx, Config::default(), &replies.api_url, setup, &[], None);
+    let (view, mut visual, _) = open_group_on(cx, &replies.api_url, setup, &[]);
     resize(&mut visual, NARROWEST);
     send(&mut visual, "Hello all");
     wait_for_idle_chat(&view, &mut visual);
@@ -497,13 +435,11 @@ async fn a_name_longer_than_the_banner_stays_inside_it(cx: &mut TestAppContext) 
 #[gpui::test]
 async fn next_in_a_group_reruns_the_chain_from_the_head(cx: &mut TestAppContext) {
     let (_runtime, replies, _data_dir) = turns_fixture(&["A1", "B1"]);
-    let (view, mut visual, id) = open_group_with(
+    let (view, mut visual, id) = open_group_on(
         cx,
-        Config::default(),
         &replies.api_url,
         GroupSetup::default(),
         &[(Role::User, None, "Hi")],
-        None,
     );
 
     submit(&mut visual, "/next");
@@ -519,14 +455,8 @@ async fn next_in_a_group_reruns_the_chain_from_the_head(cx: &mut TestAppContext)
 #[gpui::test]
 async fn the_mention_drawer_announces_each_row_and_which_one_enter_takes(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_group_with(
-        cx,
-        Config::default(),
-        "http://127.0.0.1:9/v1",
-        GroupSetup::default(),
-        &[],
-        None,
-    );
+    let (view, mut visual, _) =
+        open_group_on(cx, "http://127.0.0.1:9/v1", GroupSetup::default(), &[]);
 
     type_message(&mut visual, "@");
 
@@ -562,14 +492,8 @@ async fn up_and_down_wrap_through_the_mention_drawer_escape_closes_it_and_a_clic
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_group_with(
-        cx,
-        Config::default(),
-        "http://127.0.0.1:9/v1",
-        GroupSetup::default(),
-        &[],
-        None,
-    );
+    let (view, mut visual, _) =
+        open_group_on(cx, "http://127.0.0.1:9/v1", GroupSetup::default(), &[]);
     let selected = |view: &Entity<AppView>, visual: &VisualTestContext| {
         drawer_options(view, visual)
             .into_iter()
@@ -606,14 +530,7 @@ async fn up_and_down_wrap_through_the_mention_drawer_escape_closes_it_and_a_clic
 #[gpui::test]
 async fn a_refused_forced_send_comes_back_with_its_mention_chip(cx: &mut TestAppContext) {
     let (_runtime, replies, _data_dir) = turns_fixture(&[]);
-    let (view, mut visual, id) = open_group_with(
-        cx,
-        Config::default(),
-        &replies.api_url,
-        GroupSetup::default(),
-        &[],
-        None,
-    );
+    let (view, mut visual, id) = open_group_on(cx, &replies.api_url, GroupSetup::default(), &[]);
     type_message(&mut visual, "@b");
     press_enter(&mut visual);
     visual.run_until_parked();
@@ -656,13 +573,11 @@ fn backend_counting_bobs_turns(runtime: &Runtime) -> MockServer {
 #[gpui::test]
 async fn a_draft_that_names_a_member_is_counted_as_that_members_turn(cx: &mut TestAppContext) {
     let (_runtime, server, _data_dir) = server_fixture(backend_counting_bobs_turns);
-    let (view, mut visual, _) = open_group_with(
+    let (view, mut visual, _) = open_group_on(
         cx,
-        Config::default(),
         &mock_backend_url(&server),
         GroupSetup::default(),
         &[(Role::User, None, "Hi")],
-        None,
     );
     wait_for_strip(&view, &mut visual, |strip| strip_count(strip) == Some(1));
 

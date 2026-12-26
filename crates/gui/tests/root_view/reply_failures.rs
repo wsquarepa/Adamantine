@@ -4,7 +4,6 @@
 use std::ops::ControlFlow;
 use std::time::Duration;
 
-use adamantine_core::config::Config;
 use adamantine_core::session::Role;
 use adamantine_gui::app_view::{
     AppView, FEEDBACK_DETAILS_SELECTOR, FEEDBACK_REPORT_COPY_SELECTOR, FEEDBACK_REPORT_SELECTOR,
@@ -167,14 +166,8 @@ async fn a_members_reply_that_breaks_off_is_kept_under_their_name_and_retry_asks
 ) {
     let (_runtime, server, _data_dir) =
         failing_once_fixture("Half a", SERVER_ERROR, &["Whole", "More"]);
-    let (view, mut visual, id) = open_group_with(
-        cx,
-        Config::default(),
-        &mock_backend_url(&server),
-        GroupSetup::default(),
-        &[],
-        None,
-    );
+    let (view, mut visual, id) =
+        open_group_on(cx, &mock_backend_url(&server), GroupSetup::default(), &[]);
 
     send_message(&view, &mut visual, "Hello both");
 
@@ -202,14 +195,8 @@ async fn a_members_reply_that_breaks_off_is_kept_under_their_name_and_retry_asks
 #[gpui::test]
 async fn a_members_reply_that_cannot_be_stored_keeps_their_name(cx: &mut TestAppContext) {
     let (_runtime, server, _data_dir) = streaming_backend_fixture("Half a");
-    let (view, mut visual, _) = open_group_with(
-        cx,
-        Config::default(),
-        &mock_backend_url(&server),
-        GroupSetup::default(),
-        &[],
-        None,
-    );
+    let (view, mut visual, _) =
+        open_group_on(cx, &mock_backend_url(&server), GroupSetup::default(), &[]);
     refuse_replies();
 
     send_message(&view, &mut visual, "Hello both");
