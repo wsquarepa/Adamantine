@@ -8,7 +8,8 @@
 //!
 //! Steps, and what a kill or a power cut after each one leaves:
 //!
-//! 1. Derive the new key set. Nothing is written; the old passkey opens everything.
+//! 1. Derive the new key set, and stop when the file of a full backup to re-wrap is missing
+//!    ([`require_full_backups`]). Nothing is written; the old passkey opens everything.
 //! 2. Take a backup point with the old key set, as `backup` asks (ADR-0024). If it fails the
 //!    change stops there and the error is returned; nothing else was written.
 //! 3. Write a journal naming both backup keys, then re-wrap each chain's key under the new one in
@@ -43,7 +44,7 @@ use std::path::Path;
 
 use adamantine_backup::BackupError;
 use adamantine_backup::kill_point;
-use adamantine_backup::rekey::{prepare_rekey, settle_rekey};
+use adamantine_backup::rekey::{prepare_rekey, require_full_backups, settle_rekey};
 use adamantine_backup::snapshot::{Snapshot, create_snapshot};
 use adamantine_core::config::BackupConfig;
 use adamantine_core::crypto::{CryptoError, KeySet};
@@ -160,6 +161,8 @@ pub fn change_passkey(
         return Err(PasskeyChangeError::UnchangedPasskey);
     }
 
+    require_full_backups(path, current)
+        .map_err(|source| PasskeyChangeError::BackupRewrap(Box::new(source)))?;
     let backup = create_snapshot(path, Some(current), backup)
         .map_err(|source| PasskeyChangeError::Backup(Box::new(source)))?;
     if let Err(source) = prepare_rekey(path, current, &new_keys) {
@@ -201,9 +204,9 @@ fn undo_rewrap(path: &Path, current: &KeySet) {
 #[cfg(test)]
 mod tests {
     use std::fs::File;
-    use std::path::Path;
+    use std::path::{Path, PathBuf};
 
-    use adamantine_backup::index::KeyStatus;
+    use adamantine_backup::index::{KeyStatus, load_index};
     use adamantine_backup::kill_point::recording::{State, states_during};
     use adamantine_backup::rekey::journal_path;
     use adamantine_backup::snapshot::create_snapshot;
@@ -214,8 +217,10 @@ mod tests {
 
     use super::{CleanupFailure, PasskeyChangeError, change_passkey, verify_current_passkey};
     use crate::backup_points::list_backup_points;
+    use crate::backup_rebuild::{Rebuild, rebuild_backup_index};
     use crate::backup_restore::restore_backup;
     use crate::data_dir::{self, UnlockError, set_up_passkey, set_up_plaintext};
+    use crate::operation_progress::OperationProgress;
     use crate::remembered_device::{self, CredentialStore, Gate, InMemoryCredentialStore};
     use adamantine_storage::db::Database;
 
@@ -558,6 +563,76 @@ mod tests {
         );
         drop(db);
         assert!(data_dir::unlock(dir.path(), passkey(OLD)).is_ok());
+    }
+
+    /// The files of `dir` and what they hold; a folder in place of a file holds nothing.
+    fn files(dir: &Path) -> Vec<(PathBuf, Option<Vec<u8>>)> {
+        let mut files: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .map(|path| (path.clone(), std::fs::read(path).ok()))
+            .collect();
+        files.sort();
+        files
+    }
+
+    #[test]
+    fn a_missing_full_backup_stops_the_change_before_it_writes_until_the_index_is_rebuilt() {
+        let (dir, mut db, keys) = encrypted_dir();
+        create_snapshot(dir.path(), Some(&keys), &BACKUP).unwrap();
+        let backups = dir.path().join("backups");
+        let index = load_index(&backups.join("index.json")).unwrap();
+        let full = backups.join(&index.entries[0].filename);
+        std::fs::remove_file(&full).unwrap();
+        let before = files(&backups);
+
+        let error = change_passkey(dir.path(), &mut db, &keys, passkey(NEW), &BACKUP, None)
+            .err()
+            .expect("the full backup is missing");
+
+        assert!(files(&backups) == before, "the backups are as they were");
+        assert_eq!(
+            error_chain(&error),
+            format!(
+                "The backups could not be re-wrapped, so nothing was changed: the full backup {} \
+                 is missing; put it back, or use Rebuild index (`admc recover rebuild-index`) to \
+                 go on without it, then try again",
+                full.display()
+            )
+        );
+
+        let progress = OperationProgress::default();
+        let Rebuild::Ready(rebuilt) =
+            rebuild_backup_index(dir.path(), Some(&keys), &progress).unwrap()
+        else {
+            panic!("the rebuild was not cancelled");
+        };
+        rebuilt.save().unwrap();
+        change_passkey(dir.path(), &mut db, &keys, passkey(NEW), &BACKUP, None).unwrap();
+    }
+
+    #[test]
+    fn a_full_backup_that_is_there_and_cannot_be_read_is_not_called_missing() {
+        let (dir, mut db, keys) = encrypted_dir();
+        create_snapshot(dir.path(), Some(&keys), &BACKUP).unwrap();
+        let backups = dir.path().join("backups");
+        let index = load_index(&backups.join("index.json")).unwrap();
+        let full = backups.join(&index.entries[0].filename);
+        std::fs::remove_file(&full).unwrap();
+        std::fs::create_dir(&full).unwrap();
+
+        let error = change_passkey(dir.path(), &mut db, &keys, passkey(NEW), &BACKUP, None)
+            .err()
+            .expect("the full backup cannot be read");
+
+        let said = error_chain(&error);
+        assert!(
+            said.contains(&format!(
+                "a backup file could not be read: {}",
+                full.display()
+            )),
+            "{said}"
+        );
     }
 
     #[test]

@@ -203,7 +203,7 @@ On first launch you choose a passkey, or go on without encryption. **There is no
 
 **Remember on this device**, on the unlock screen, stores the key set in the system credential store, so the next launch does not ask. Settings › Data & security forgets the device, and can require [OS sign-in](configuration.md#os-re-authentication) before the key is used.
 
-**Change passkey**, there too, takes a backup point first and forgets the remembered device. Use **Cancel** or Escape to leave the form before submitting. A change that was interrupted is finished after you next unlock. When its journal matches neither the current passkey nor the one before it, a notification that stays leads to Data & security, which shows the steps to fix it by hand. Until then Change passkey and everything under [Backups](#backups) except Export database are unavailable, and the hourly and closing backups are skipped.
+**Change passkey**, there too, takes a backup point first and forgets the remembered device. Use **Cancel** or Escape to leave the form before submitting. When the file of a full backup is missing, the change stops before anything is written and names the file: put it back, or use [Rebuild index](#backups) to go on without the points that need it. A change that was interrupted is finished after you next unlock. When its journal matches neither the current passkey nor the one before it, a notification that stays leads to Data & security, which shows the steps to fix it by hand. Until then Change passkey and everything under [Backups](#backups) except Export database are unavailable, and the hourly and closing backups are skipped.
 
 ## Backups
 

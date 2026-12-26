@@ -85,12 +85,43 @@ fn read_journal(backups_dir: &Path) -> Result<Option<RekeyJournal>> {
         })
 }
 
+/// Errors with [`BackupError::MissingFullBackup`] for the first chain under `keys` whose base file is
+/// missing, and with [`BackupError::Io`] when that cannot be found out. [`prepare_rekey`] refuses
+/// such a chain too; a caller that writes something before it asks here first. Writes nothing.
+///
+/// An index that cannot be loaded is left for the next step that opens it to report.
+pub fn require_full_backups(data_dir: &Path, keys: &KeySet) -> Result<()> {
+    let backups_dir = data_dir.join("backups");
+    load_index(&backups_dir.join("index.json")).map_or(Ok(()), |index| {
+        let fingerprint = compute_kek_fingerprint(keys.backup_key());
+        require_bases_under(&backups_dir, &index, &fingerprint)
+    })
+}
+
+fn require_bases_under(backups_dir: &Path, index: &BackupIndex, fingerprint: &str) -> Result<()> {
+    index
+        .entries
+        .iter()
+        .filter(|entry| is_base_under(entry, fingerprint))
+        .try_for_each(|entry| {
+            let path = backups_dir.join(&entry.filename);
+            match path.try_exists() {
+                Ok(true) => Ok(()),
+                Ok(false) => Err(BackupError::MissingFullBackup { path }),
+                Err(source) => Err(BackupError::io("a backup file could not be read", &path)(
+                    source,
+                )),
+            }
+        })
+}
+
 /// Re-wraps the key of every chain under `old_keys` in its base file's header, after writing the
 /// journal. The caller must then rekey the database and call [`settle_rekey`], with the new
 /// keys once the database has changed and with the old ones when it has not.
 ///
-/// Errors when the index, a base file or the journal cannot be read or written. An error before
-/// the journal is written has changed nothing.
+/// Errors with [`BackupError::MissingFullBackup`] when a base file is missing, and when the index, a
+/// base file or the journal cannot be read or written. An error before the journal is written has
+/// changed nothing.
 pub fn prepare_rekey(data_dir: &Path, old_keys: &KeySet, new_keys: &KeySet) -> Result<()> {
     let backups_dir = data_dir.join("backups");
     let index_path = backups_dir.join("index.json");
@@ -102,6 +133,7 @@ pub fn prepare_rekey(data_dir: &Path, old_keys: &KeySet, new_keys: &KeySet) -> R
     let new_kek = new_keys.backup_key();
     let index = open_index(&index_path, Some(old_keys))?;
     let old_fp = compute_kek_fingerprint(old_kek);
+    require_bases_under(&backups_dir, &index, &old_fp)?;
     let rewraps = index
         .entries
         .iter()

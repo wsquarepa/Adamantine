@@ -242,6 +242,14 @@ pub enum BackupError {
     WrappedDekTooLarge { len: usize },
 
     // ---- rekey ----
+    /// The file of a full backup is missing whose key a passkey change must move to the new passkey.
+    /// Nobody can tell whether it is lost for good, so the chain is not left behind silently.
+    #[error(
+        "the full backup {path} is missing; put it back, or use Rebuild index (`admc recover \
+         rebuild-index`) to go on without it, then try again"
+    )]
+    MissingFullBackup { path: PathBuf },
+
     /// The header of an active base holds another key than the index.
     #[error(
         "the key in the file of the full backup {id} is not the one in the backup index; \
