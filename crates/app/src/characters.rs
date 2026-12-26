@@ -452,15 +452,6 @@ pub struct PersonaUsage {
     pub is_default: bool,
 }
 
-/// What deleting a persona changed.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PersonaDeletion {
-    /// How many chats used it, which keep its name.
-    pub chats: usize,
-    /// Whether it was the default persona, which `config.toml` no longer names.
-    pub default_cleared: bool,
-}
-
 /// Why a persona's usage could not be read, or the persona could not be deleted.
 #[derive(Debug, thiserror::Error)]
 pub enum PersonaDeleteError {
@@ -519,14 +510,11 @@ pub fn delete_persona(
     db: &mut Database,
     config_path: &Path,
     id: &PersonaId,
-) -> Result<PersonaDeletion, PersonaDeleteError> {
+) -> Result<(), PersonaDeleteError> {
     let chats = db.delete_persona(id).map_err(SessionStoreError::from)?;
     let default_cleared = clear_default_persona(config_path, id)?;
     tracing::info!(%id, chats, default_cleared, "characters.delete_persona");
-    Ok(PersonaDeletion {
-        chats,
-        default_cleared,
-    })
+    Ok(())
 }
 
 /// Stops the config at `config_path` naming `id` the default persona, writing it only when it
@@ -1318,13 +1306,7 @@ pub(crate) mod tests {
                 .is_default
         );
 
-        assert_eq!(
-            delete_persona(&mut db, &config_path, &other).expect("deleted"),
-            PersonaDeletion {
-                chats: 1,
-                default_cleared: false
-            }
-        );
+        delete_persona(&mut db, &config_path, &other).expect("deleted");
         assert_eq!(
             adamantine_config::load_at(&config_path)
                 .expect("config loads")
@@ -1332,13 +1314,7 @@ pub(crate) mod tests {
             Some(me.clone()),
             "another persona's deletion leaves the default"
         );
-        assert_eq!(
-            delete_persona(&mut db, &config_path, &me).expect("deleted"),
-            PersonaDeletion {
-                chats: 2,
-                default_cleared: true
-            }
-        );
+        delete_persona(&mut db, &config_path, &me).expect("deleted");
 
         for (chat, expected) in chats.iter().zip([&me, &me, &other]) {
             assert_eq!(
