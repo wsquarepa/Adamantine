@@ -148,9 +148,9 @@ pub(crate) fn has_database(path: &Path) -> Result<bool, InspectError> {
 #[derive(Debug, Error)]
 #[error(
     "the data directory {} has .salt, but data.db is missing or empty and there are no backups. \
-     Put data.db back if you still have it. To start fresh, use another, empty data directory, or \
-     move .salt and data.db out of this one first",
-    .path.display()
+     Put data.db back if you still have it. To start fresh, {}",
+    .path.display(),
+    start_elsewhere(".salt and data.db")
 )]
 pub struct SaltWithoutDatabase {
     pub(crate) path: PathBuf,
@@ -193,7 +193,7 @@ impl DatabaseLost {
         let advice = if exists(&path.join(SALT_FILE))? {
             "Keep the .salt file, because no backup opens without it".to_owned()
         } else {
-            format!("To start fresh, {}", start_elsewhere(path))
+            format!("To start fresh, {}", start_elsewhere(BACKUPS_FOLDER))
         };
         Ok(Some(Self {
             path: path.to_path_buf(),
@@ -203,11 +203,15 @@ impl DatabaseLost {
     }
 }
 
-/// How to begin again without the backups of the directory `path`, which it must not lose.
-fn start_elsewhere(path: &Path) -> String {
+const BACKUPS_FOLDER: &str = "the backups folder";
+
+/// How to begin again without `files`, which the directory must not lose. Moving only them out
+/// would not do: a `--data` directory that then holds a `config.toml` and no data is refused as a
+/// foreign one.
+fn start_elsewhere(files: &str) -> String {
     format!(
-        "use another, empty data directory, or move the folder {} out of this one first",
-        path.join("backups").display()
+        "use another, empty data directory, or move everything, {files} included, out of this one \
+         first"
     )
 }
 
@@ -217,11 +221,10 @@ fn start_elsewhere(path: &Path) -> String {
 #[derive(Debug, Error)]
 #[error(
     "{cause}. If you have no copy of the .salt file, you can start fresh: {}",
-    start_elsewhere(.path)
+    start_elsewhere(BACKUPS_FOLDER)
 )]
 pub struct SaltLost {
     cause: String,
-    path: PathBuf,
 }
 
 impl SaltLost {
@@ -274,10 +277,7 @@ impl SaltLost {
                  under Encrypted for them, and `{restore}` brings one back"
             ));
         }
-        Ok(Some(Self {
-            cause,
-            path: path.to_path_buf(),
-        }))
+        Ok(Some(Self { cause }))
     }
 
     /// What is wrong, how to put it right, and how to bring back a backup that opens without the
@@ -823,6 +823,7 @@ mod tests {
         dev_build_refuses_default_data_dir, discard_partial_setup, open_data_dir, open_plaintext,
         set_up_passkey, set_up_plaintext, unlock,
     };
+    use crate::data_dir_validation::{DataDirContents, validate_data_dir};
     use crate::writer_lock::{WriterLock, WriterLockError};
 
     const PASSKEY: &str = "correct horse battery staple";
@@ -930,7 +931,10 @@ mod tests {
                 let message = error.to_string();
                 let directory = dir.path().display().to_string();
                 assert!(message.contains(&directory), "{message}");
-                assert!(message.contains("move .salt and data.db out"), "{message}");
+                assert!(
+                    message.contains(".salt and data.db included, out of this"),
+                    "{message}"
+                );
             }
             assert!(!fs::exists(&database).unwrap() || fs::read(&database).unwrap().is_empty());
         }
@@ -946,10 +950,9 @@ mod tests {
         let expected = format!(
             "{} is missing, and no encrypted backup opens without it, whatever the passkey; put it \
              back from a copy of the data directory, then try again. If you have no copy of the \
-             .salt file, you can start fresh: use another, empty data directory, or move the folder \
-             {} out of this one first",
-            salt.display(),
-            backups.display()
+             .salt file, you can start fresh: use another, empty data directory, or move \
+             everything, the backups folder included, out of this one first",
+            salt.display()
         );
         let assert_refused = |state: &str| {
             let error = classify(dir.path()).expect_err(state);
@@ -1084,9 +1087,9 @@ mod tests {
         let expected = format!(
             "the database in {} is missing or empty, but there are backups of it: `{command} list` \
              shows the backups and `{command} restore <id>` brings one back. To start fresh, use \
-             another, empty data directory, or move the folder {} out of this one first",
-            dir.path().display(),
-            backups.display()
+             another, empty data directory, or move everything, the backups folder included, out of \
+             this one first",
+            dir.path().display()
         );
 
         fs::write(&database, "").unwrap();
@@ -1098,6 +1101,46 @@ mod tests {
 
         fs::remove_dir_all(&backups).unwrap();
         assert_eq!(classify(dir.path()).unwrap(), DataDirState::FirstRun);
+    }
+
+    /// With only the named files out, what is left would be refused as a foreign directory.
+    #[test]
+    fn a_directory_emptied_as_each_refusal_says_can_be_set_up_again() {
+        let salt_alone = tempfile::tempdir().unwrap();
+        fs::write(salt_alone.path().join(".salt"), [0; 16]).unwrap();
+        fs::write(salt_alone.path().join("data.db"), "").unwrap();
+        let database_lost = tempfile::tempdir().unwrap();
+        drop(set_up_plaintext(database_lost.path()).unwrap());
+        create_snapshot(database_lost.path(), None, &BackupConfig::default()).unwrap();
+        fs::remove_file(database_lost.path().join("data.db")).unwrap();
+        let salt_lost = encrypted_directory_with_a_backup();
+        for lost in ["data.db", ".salt"] {
+            fs::remove_file(salt_lost.path().join(lost)).unwrap();
+        }
+
+        for (dir, named) in [
+            (salt_alone, ".salt and data.db"),
+            (database_lost, "the backups folder"),
+            (salt_lost, "the backups folder"),
+        ] {
+            fs::write(dir.path().join("config.toml"), "").unwrap();
+            let message = open_data_dir(dir.path()).unwrap_err().to_string();
+            let advice = format!("or move everything, {named} included, out of this one first");
+            assert!(message.contains(&advice), "{message}");
+
+            let aside = tempfile::tempdir().unwrap();
+            for entry in fs::read_dir(dir.path()).unwrap() {
+                let entry = entry.unwrap();
+                fs::rename(entry.path(), aside.path().join(entry.file_name())).unwrap();
+            }
+
+            assert_eq!(
+                validate_data_dir(dir.path(), false).unwrap(),
+                DataDirContents::Fresh,
+                "{named}"
+            );
+            set_up_passkey(dir.path(), passkey(PASSKEY)).unwrap();
+        }
     }
 
     #[test]

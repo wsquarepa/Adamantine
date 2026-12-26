@@ -402,7 +402,10 @@ mod tests {
 
                 let message = failure.message;
                 assert!(message.contains("Put data.db back"), "{message}");
-                assert!(message.contains("move .salt and data.db out"), "{message}");
+                assert!(
+                    message.contains(".salt and data.db included, out of this"),
+                    "{message}"
+                );
             }
         }
     }
