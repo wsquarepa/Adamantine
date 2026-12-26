@@ -1168,6 +1168,29 @@ fn an_empty_passkey_is_refused_before_a_directory_is_created_with_it() {
 }
 
 #[test]
+fn an_empty_passkey_variable_counts_as_unset_with_no_encrypt() {
+    let dir = common::temp_dir();
+    drop(adamantine_storage::db::Database::open(&dir.path().join("data.db"), None).unwrap());
+    let select = |flag: Option<&str>| {
+        std::process::Command::new(common::client_bin())
+            .arg("-d")
+            .arg(dir.path())
+            .args(flag)
+            .args(["--no-encrypt", "db", "sql", "select 1"])
+            .env("ADAMANTINE_PASSKEY", "")
+            .output()
+            .unwrap()
+    };
+
+    let with_variable = select(None);
+    let with_flag = select(Some("--passkey="));
+
+    let stderr = String::from_utf8_lossy(&with_variable.stderr);
+    assert!(with_variable.status.success(), "{stderr}");
+    assert_eq!(with_flag.status.code(), Some(2));
+}
+
+#[test]
 fn passkey_is_rejected_for_plaintext_data_directory() {
     let dir = common::temp_dir();
     let sessions_dir = dir.path().join("sessions");

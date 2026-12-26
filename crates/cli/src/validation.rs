@@ -27,24 +27,26 @@ use crate::exit::ExitError;
 use crate::os_reauth::NoTerminalAuthenticator;
 
 /// Takes the passkey out of `args`. An empty one is refused here as well as in [`derive_keys`], while
-/// the flag or the variable it came from can still be named and nothing has been created.
+/// the flag or the variable it came from can still be named and nothing has been created. An empty
+/// variable is unset for `--no-encrypt`, which needs no passkey.
 pub(crate) fn validate_passkey_argument(
     args: &mut Args,
     source: Option<ValueSource>,
 ) -> Result<Option<Zeroizing<String>>, clap::Error> {
     let passkey = args.passkey.take().map(Zeroizing::new);
     if args.data.is_some() {
-        if !args.no_encrypt && passkey.as_ref().is_some_and(|passkey| passkey.is_empty()) {
-            let given_by = match source {
-                Some(ValueSource::CommandLine) => "--passkey",
-                _ => "ADAMANTINE_PASSKEY",
-            };
-            return Err(Args::command().error(
-                ErrorKind::InvalidValue,
-                format!("the passkey given by {given_by} is empty"),
-            ));
+        if passkey.as_ref().is_none_or(|passkey| !passkey.is_empty()) {
+            return Ok(passkey);
         }
-        return Ok(passkey);
+        let given_by = match source {
+            Some(ValueSource::CommandLine) => "--passkey",
+            _ if args.no_encrypt => return Ok(None),
+            _ => "ADAMANTINE_PASSKEY",
+        };
+        return Err(Args::command().error(
+            ErrorKind::InvalidValue,
+            format!("the passkey given by {given_by} is empty"),
+        ));
     }
     if source == Some(ValueSource::CommandLine) {
         return Err(Args::command().error(
