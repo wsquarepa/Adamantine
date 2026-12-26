@@ -22,6 +22,7 @@ use adamantine_storage::db::{
 };
 use anyhow::{Context, Result};
 use clap::{CommandFactory, error::ErrorKind, parser::ValueSource};
+use rusqlite::ErrorCode;
 use zeroize::Zeroizing;
 
 use crate::cli::Args;
@@ -329,7 +330,8 @@ fn consult_remembered(
 /// Reads the schema version of the database at `path`, which only the right `key` does. The ordinary
 /// open leaves the files of a write-ahead log behind, so it is used only when another program has the
 /// database open, and to say better why it cannot be read. It says nothing of the key while an
-/// interrupted change waits to be undone, so the file is then read as it is.
+/// interrupted change waits to be undone, so the file is then read as it is. `SQLite` may find it
+/// malformed in that state, which still takes the right key.
 fn read_version(path: &Path, key: &DerivedKey) -> Result<(), DbError> {
     suppress_sqlcipher_log();
     let version_in = |connection| schema_version(&connection).map(drop);
@@ -338,7 +340,14 @@ fn read_version(path: &Path, key: &DerivedKey) -> Result<(), DbError> {
         .or_else(
             |_| match Database::open_read_only_allowing_older(path, Some(key)) {
                 Err(DbError::InterruptedChange { .. }) => {
-                    connect_to_file_alone(path, Some(key)).and_then(version_in)
+                    match connect_to_file_alone(path, Some(key)).and_then(version_in) {
+                        Err(error)
+                            if error.sqlite_error_code() == Some(ErrorCode::DatabaseCorrupt) =>
+                        {
+                            Ok(())
+                        }
+                        read => read,
+                    }
                 }
                 opened => opened.map(drop),
             },
