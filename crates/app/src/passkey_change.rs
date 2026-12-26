@@ -8,7 +8,8 @@
 //!
 //! Steps, and what a kill or a power cut after each one leaves:
 //!
-//! 1. Derive the new key set, and stop when the file of a full backup to re-wrap is missing
+//! 1. Derive the new key set, and stop when a full backup would be left under the old passkey: its
+//!    file is missing, or the index does not know it or that it is under that passkey
 //!    ([`require_full_backups`]). Nothing is written; the old passkey opens everything.
 //! 2. Take a backup point with the old key set, as `backup` asks (ADR-0024). If it fails the
 //!    change stops there and the error is returned; nothing else was written.
@@ -225,7 +226,7 @@ mod tests {
     use adamantine_backup::index::{BackupEntry, BackupIndex, KeyStatus, load_index, save_index};
     use adamantine_backup::kill_point::recording::{State, states_during};
     use adamantine_backup::rekey::journal_path;
-    use adamantine_backup::snapshot::create_snapshot;
+    use adamantine_backup::snapshot::{create_snapshot, rebuild_index};
     use adamantine_backup::verify::verify_chain;
     use adamantine_core::config::BackupConfig;
     use adamantine_core::crypto::KeySet;
@@ -671,6 +672,43 @@ mod tests {
                 .all(|point| point.key_status == KeyStatus::Current),
             "{points:?}"
         );
+    }
+
+    #[test]
+    fn a_full_backup_the_index_wrongly_calls_one_of_an_earlier_passkey_stops_the_change() {
+        let (dir, mut db, keys) = encrypted_dir();
+        create_snapshot(dir.path(), Some(&keys), &BACKUP).unwrap();
+        db.execute_batch("CREATE TABLE second(x)").unwrap();
+        create_snapshot(dir.path(), Some(&keys), &BACKUP).unwrap();
+        let backups = dir.path().join("backups");
+        // What a rebuild under another passkey makes of the index.
+        let another = super::derive_for_directory(dir.path(), passkey("another")).unwrap();
+        std::fs::remove_file(backups.join("index.json")).unwrap();
+        let (index, _) = rebuild_index(&backups, Some(&another)).unwrap();
+        save_index(&backups.join("index.json"), &index).unwrap();
+        let before = files(&backups);
+
+        let error = change_passkey(dir.path(), &mut db, &keys, passkey(NEW), &BACKUP, None)
+            .err()
+            .expect("the current passkey opens the full backup");
+
+        assert!(files(&backups) == before, "the backups are as they were");
+        assert_eq!(
+            error_chain(&error),
+            format!(
+                "The backups could not be re-wrapped, so nothing was changed: the current passkey \
+                 opens the full backup {}, but the backup index does not say so; use Rebuild index \
+                 (`admc recover rebuild-index`), then try again",
+                index.entries[0].id
+            )
+        );
+        rebuild_and_save(dir.path(), &keys);
+        let changed =
+            change_passkey(dir.path(), &mut db, &keys, passkey(NEW), &BACKUP, None).unwrap();
+        drop(db);
+        for entry in &index.entries {
+            restore_backup(dir.path(), &entry.id, Some(&changed.keys), None).unwrap();
+        }
     }
 
     #[test]

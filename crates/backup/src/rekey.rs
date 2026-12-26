@@ -77,8 +77,9 @@ fn read_journal(backups_dir: &Path) -> Result<Option<RekeyJournal>> {
 }
 
 /// Errors when a passkey change would leave a chain behind under the passkey of `keys`: with
-/// [`BackupError::MissingFullBackup`] for the first one whose base file is missing, and with
-/// [`BackupError::UnlistedFullBackup`] for an encrypted base file that the index does not know,
+/// [`BackupError::MissingFullBackup`] for one whose base file is missing, with
+/// [`BackupError::UnrecognizedFullBackup`] for one that the index has under an unknown passkey, and
+/// with [`BackupError::UnlistedFullBackup`] for an encrypted base file that the index does not know,
 /// whatever its passkey. A base that the last rebuild could not use is known. Errors with
 /// [`BackupError::Io`] when that cannot be found out. A caller asks this before it writes anything.
 /// Writes nothing.
@@ -89,8 +90,7 @@ pub fn require_full_backups(data_dir: &Path, keys: &KeySet) -> Result<()> {
     let Ok(index) = load_index(&backups_dir.join("index.json")) else {
         return Ok(());
     };
-    let fingerprint = compute_kek_fingerprint(keys.backup_key());
-    require_bases_under(&backups_dir, &index, &fingerprint)?;
+    require_bases_under(&backups_dir, &index, keys.backup_key())?;
     for id in backup_file_ids(&backups_dir)? {
         if index.find_entry(&id).is_none()
             && !index.unusable.contains(&id)
@@ -102,30 +102,40 @@ pub fn require_full_backups(data_dir: &Path, keys: &KeySet) -> Result<()> {
     Ok(())
 }
 
-fn require_bases_under(backups_dir: &Path, index: &BackupIndex, fingerprint: &str) -> Result<()> {
-    index
-        .entries
-        .iter()
-        .filter(|entry| is_base_under(entry, fingerprint))
-        .try_for_each(|entry| {
+/// Errors for the first base of `index` that a change from the backup key `kek` would leave behind.
+fn require_bases_under(backups_dir: &Path, index: &BackupIndex, kek: &[u8; 32]) -> Result<()> {
+    let fingerprint = compute_kek_fingerprint(kek);
+    for entry in &index.entries {
+        if is_base_under(entry, &fingerprint) {
             let path = backups_dir.join(&entry.filename);
-            match path.try_exists() {
-                Ok(true) => Ok(()),
-                Ok(false) => Err(BackupError::MissingFullBackup { path }),
-                Err(source) => Err(BackupError::io("a backup file could not be read", &path)(
-                    source,
-                )),
+            let found = path
+                .try_exists()
+                .map_err(BackupError::io("a backup file could not be read", &path))?;
+            if !found {
+                return Err(BackupError::MissingFullBackup { path });
             }
-        })
+        }
+        // It has no content hash either, so only a rebuild can make it one of this passkey.
+        if entry.kek_fingerprint == Some(FingerprintField::Unknown)
+            && let Some(wrapped) = &entry.wrapped_dek
+            && unwrap_dek(wrapped, kek).is_ok()
+        {
+            return Err(BackupError::UnrecognizedFullBackup {
+                id: entry.id.clone(),
+            });
+        }
+    }
+    Ok(())
 }
 
 /// Re-wraps the key of every chain under `old_keys` in its base file's header, after writing the
 /// journal. The caller must then rekey the database and call [`settle_rekey`], with the new
 /// keys once the database has changed and with the old ones when it has not.
 ///
-/// Errors with [`BackupError::MissingFullBackup`] when a base file is missing, and when the index, a
-/// base file or the journal cannot be read or written. An error before the journal is written has
-/// changed nothing.
+/// Errors with [`BackupError::MissingFullBackup`] when a base file is missing, with
+/// [`BackupError::UnrecognizedFullBackup`] when the index does not know that `old_keys` open one, and
+/// when the index, a base file or the journal cannot be read or written. An error before the journal
+/// is written has changed nothing.
 pub fn prepare_rekey(data_dir: &Path, old_keys: &KeySet, new_keys: &KeySet) -> Result<()> {
     let backups_dir = data_dir.join("backups");
     let index_path = backups_dir.join("index.json");
@@ -137,7 +147,7 @@ pub fn prepare_rekey(data_dir: &Path, old_keys: &KeySet, new_keys: &KeySet) -> R
     let new_kek = new_keys.backup_key();
     let index = open_index(&index_path, Some(old_keys))?;
     let old_fp = compute_kek_fingerprint(old_kek);
-    require_bases_under(&backups_dir, &index, &old_fp)?;
+    require_bases_under(&backups_dir, &index, old_kek)?;
     let rewraps = index
         .entries
         .iter()

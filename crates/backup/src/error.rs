@@ -283,6 +283,14 @@ pub enum BackupError {
     )]
     UnlistedFullBackup { path: PathBuf },
 
+    /// The index has a full backup under an unknown passkey, as a rebuild under another one leaves it,
+    /// but the current passkey opens it. A passkey change would leave it under the old one.
+    #[error(
+        "the current passkey opens the full backup {id}, but the backup index does not say so; use \
+         Rebuild index (`admc recover rebuild-index`), then try again"
+    )]
+    UnrecognizedFullBackup { id: String },
+
     /// The header of an active base holds another key than the index.
     #[error(
         "the key in the file of the full backup {id} is not the one in the backup index; \
