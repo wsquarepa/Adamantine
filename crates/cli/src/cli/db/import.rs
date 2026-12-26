@@ -15,7 +15,7 @@ use anyhow::{Context, Result};
 
 use crate::data_dir::{head_with_the_way_back, warn_full_backup_lost};
 use crate::exit::ExitError;
-use crate::interactive::{DefaultAnswer, ask};
+use crate::interactive::ask;
 use crate::recover::require_listed_backups;
 
 pub fn run(data_dir: &Path, keys: Option<&KeySet>, yes: bool, path: &Path) -> Result<()> {
@@ -59,7 +59,7 @@ pub fn run(data_dir: &Path, keys: Option<&KeySet>, yes: bool, path: &Path) -> Re
             db_path.display(),
             path.display()
         );
-        if !ask(&prompt, DefaultAnswer::No)? {
+        if !ask(&prompt)? {
             return Err(ExitError::Declined.into());
         }
     }

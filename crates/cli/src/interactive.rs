@@ -158,40 +158,23 @@ pub fn confirm(prompt: &str, default: bool) -> Result<Option<bool>> {
     })
 }
 
-/// The answer a question takes for an empty line or the end of input.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DefaultAnswer {
-    Yes,
-    No,
+/// Whether `line` says yes: `y` or `yes` in any case.
+fn is_yes(line: &str) -> bool {
+    let answer = line.trim();
+    answer.eq_ignore_ascii_case("y") || answer.eq_ignore_ascii_case("yes")
 }
 
-impl DefaultAnswer {
-    fn hint(self) -> &'static str {
-        match self {
-            Self::Yes => "[Y/n]",
-            Self::No => "[y/N]",
-        }
-    }
-
-    /// Whether `line` says yes: `y` or `yes` in any case, or nothing when that is the default.
-    fn accepts(self, line: &str) -> bool {
-        match line.trim() {
-            "" => self == Self::Yes,
-            answer => answer.eq_ignore_ascii_case("y") || answer.eq_ignore_ascii_case("yes"),
-        }
-    }
-}
-
-/// Asks `question` on stderr and reads one line from stdin, also when that is no terminal. Errors
-/// when the question cannot be shown or the answer cannot be read.
-pub fn ask(question: &str, default: DefaultAnswer) -> Result<bool> {
-    eprint!("{question} {} ", default.hint());
+/// Asks `question` on stderr and reads one line from stdin, also when that is no terminal. An empty
+/// line and the end of the input say no. Errors when the question cannot be shown or the answer
+/// cannot be read.
+pub fn ask(question: &str) -> Result<bool> {
+    eprint!("{question} [y/N] ");
     io::stderr().flush().context("failed to flush stderr")?;
     let mut line = String::new();
     io::stdin()
         .read_line(&mut line)
         .context("failed to read the answer")?;
-    Ok(default.accepts(&line))
+    Ok(is_yes(&line))
 }
 
 /// First index shown in the [`arrow_select`] viewport, given the current selection.
@@ -254,17 +237,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_answer_is_yes_spelled_out_or_the_default() {
-        for (line, yes_by_default, no_by_default) in [
-            ("y\n", true, true),
-            (" YES \r\n", true, true),
-            ("n\n", false, false),
-            ("yep\n", false, false),
-            ("\n", true, false),
-            ("", true, false),
+    fn only_y_and_yes_in_any_case_say_yes() {
+        for (line, yes) in [
+            ("y\n", true),
+            (" YES \r\n", true),
+            ("n\n", false),
+            ("yep\n", false),
+            ("\n", false),
+            ("", false),
         ] {
-            let accepted = [DefaultAnswer::Yes, DefaultAnswer::No].map(|d| d.accepts(line));
-            assert_eq!(accepted, [yes_by_default, no_by_default], "{line:?}");
+            assert_eq!(is_yes(line), yes, "{line:?}");
         }
     }
 

@@ -8,13 +8,13 @@ use anyhow::Result;
 use super::DbContext;
 use crate::data_dir::head_with_the_way_back;
 use crate::exit::ExitError;
-use crate::interactive::{DefaultAnswer, ask};
+use crate::interactive::ask;
 
 pub fn run(ctx: &DbContext, yes: bool, path: &Path) -> Result<()> {
     refuse_source_as_destination(&ctx.db_path, path)?;
     if path.exists() && !yes {
         let prompt = format!("Overwrite {}?", path.display());
-        if !ask(&prompt, DefaultAnswer::No)? {
+        if !ask(&prompt)? {
             return Err(ExitError::Declined.into());
         }
     }

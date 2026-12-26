@@ -22,7 +22,7 @@ use zeroize::Zeroizing;
 
 use crate::cli::RecoverCommand;
 use crate::exit::ExitError;
-use crate::interactive::{DefaultAnswer, ask};
+use crate::interactive::ask;
 use crate::time::format_relative;
 use crate::validation;
 
@@ -66,7 +66,7 @@ pub fn run(
                 .find(|point| point.id == *id)
                 .ok_or_else(|| ExitError::refused(format!("backup id not found: {id}")))?;
             print_restore_target(&point);
-            if !*yes && !ask("Continue?", DefaultAnswer::No)? {
+            if !*yes && !ask("Continue?")? {
                 println!("Aborted.");
                 tracing::info!(
                     phase = "aborted",
