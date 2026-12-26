@@ -20,6 +20,8 @@ use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
 use serde_json::{Map, Value};
 use tokio::sync::mpsc::error::TrySendError;
 
+use crate::export_file::not_a_windows_device;
+
 /// The folder of custom themes inside a data directory.
 const THEMES_DIR: &str = "themes";
 const THEME_FILE_EXTENSION: &str = "json";
@@ -1003,12 +1005,12 @@ fn pretty_json(set: Map<String, Value>) -> Vec<u8> {
 }
 
 /// The slug the file of a theme called `name` is named with: its ASCII letters and digits in
-/// lowercase, runs of anything else as one hyphen, or "theme" when that leaves nothing. The file
-/// name is never used to find a theme.
+/// lowercase, runs of anything else as one hyphen, or "theme" when that leaves nothing, and a `_`
+/// after a name Windows reserves for a device. The file name is never used to find a theme.
 fn theme_file_slug(name: &str) -> String {
     match slugify(name) {
         slug if slug.is_empty() => "theme".to_owned(),
-        slug => slug,
+        slug => not_a_windows_device(&slug),
     }
 }
 
@@ -1247,6 +1249,17 @@ mod tests {
         assert!(touched(event(write, data_dir.join("config.toml")), &folder).is_none());
         assert!(touched(event(write, child), &folder) == Some(Touched::File));
         assert!(touched(event(write, folder.clone()), &folder) == Some(Touched::Folder));
+    }
+
+    #[test]
+    fn a_theme_file_never_has_the_name_of_a_windows_device() {
+        for (name, file) in [
+            ("Con", "con_.json"),
+            ("COM1!", "com1_.json"),
+            ("Console", "console.json"),
+        ] {
+            assert_eq!(theme_file_name(&theme_file_slug(name), 1), file, "{name}");
+        }
     }
 
     #[test]

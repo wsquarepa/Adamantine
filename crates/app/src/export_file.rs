@@ -94,15 +94,21 @@ pub(crate) fn export_file_name(name: &str, fallback_stem: &str, extension: &str)
     if stem.is_empty() {
         return format!("{fallback_stem}.{extension}");
     }
+    format!("{}.{extension}", not_a_windows_device(stem))
+}
+
+/// `stem`, a file name without its extension, with a `_` after the part before its first dot
+/// where Windows reserves that part for a device.
+pub(crate) fn not_a_windows_device(stem: &str) -> String {
     let (device, rest) = stem.split_at(stem.find('.').unwrap_or(stem.len()));
     let device = device.trim_end();
     if WINDOWS_RESERVED_NAMES
         .iter()
         .any(|reserved| device.eq_ignore_ascii_case(reserved))
     {
-        format!("{device}_{rest}.{extension}")
+        format!("{device}_{rest}")
     } else {
-        format!("{stem}.{extension}")
+        stem.to_owned()
     }
 }
 
