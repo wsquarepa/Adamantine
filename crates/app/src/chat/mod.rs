@@ -2418,7 +2418,7 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn a_reply_that_breaks_off_and_cannot_be_stored_comes_back_with_both_reasons() {
-        let mut store = store();
+        let store = store();
         let server = mock_completions(ResponseTemplate::new(200).set_body_string(concat!(
             "data: {\"choices\":[{\"text\":\"partial\"}]}\n\n",
             "data: {\"error\":{\"message\":\"model failed\"}}\n\n",
@@ -2444,15 +2444,7 @@ pub(crate) mod tests {
         let message = error.described(request.as_deref(), FrontEnd::Admc);
         assert!(message.contains("injected reply failure"), "{message}");
         assert!(message.contains("model failed"), "{message}");
-        store
-            .reader
-            .execute_batch("DROP TRIGGER fail_replies;")
-            .expect("the failure is removed");
-        store_unsaved_reply(&mut store.reader, &reply).expect("the reply is stored");
-        assert_eq!(
-            contents(&stored(&store))[1],
-            (Role::Assistant, "partial".to_owned())
-        );
+        assert_eq!(reply.text(), "partial");
     }
 
     #[tokio::test]
@@ -2664,71 +2656,6 @@ pub(crate) mod tests {
          BEGIN SELECT RAISE(ABORT, 'injected head failure'); END;";
 
     #[tokio::test]
-    async fn a_reply_that_cannot_be_stored_leaves_the_session_untouched_so_retry_adds_one_reply() {
-        let store = store();
-        let (stalled_url, _closed) = stalled_stream(&["partial"]).await;
-        let stop = StopHandle::default();
-        let mut running = start(
-            &context(&store, &stalled_url),
-            &store.session_id,
-            say("Hello"),
-            stop.clone(),
-        );
-        assert_shown(
-            next_event(&mut running).await,
-            Some(TurnEvent::Token("partial".to_owned())),
-        );
-        store
-            .reader
-            .execute_batch(FAIL_HEAD_UPDATES)
-            .expect("the failure is injected");
-
-        stop.stop();
-        let terminal = next_event(&mut running).await;
-
-        assert!(
-            matches!(
-                terminal,
-                Some(TurnEvent::Ended(TurnEnd::StorageFailed { .. }))
-            ),
-            "{terminal:?}"
-        );
-        let session = stored(&store);
-        assert_eq!(
-            contents(&session),
-            [(Role::User, "Hello".to_owned())],
-            "no node is left behind by the failed write"
-        );
-        assert_eq!(session.tree.head(), Some(0));
-        store
-            .reader
-            .execute_batch("DROP TRIGGER fail_head_updates;")
-            .expect("the failure is removed");
-
-        let server =
-            mock_completions(ResponseTemplate::new(200).set_body_string(sse_body(&["Done"]))).await;
-        let mut retried = start(
-            &context(&store, &api_url(&server)),
-            &store.session_id,
-            ANSWER,
-            StopHandle::default(),
-        );
-        let events = all_events(&mut retried).await;
-
-        assert!(
-            matches!(events.last(), Some(TurnEvent::Ended(TurnEnd::HandedBack))),
-            "{events:?}"
-        );
-        assert_eq!(
-            contents(&stored(&store)),
-            [
-                (Role::User, "Hello".to_owned()),
-                (Role::Assistant, "Done".to_owned())
-            ]
-        );
-    }
-
-    #[tokio::test]
     async fn a_reply_that_could_not_be_stored_is_stored_as_it_arrived_once_storage_works() {
         let mut store = store();
         let (stalled_url, _closed) = stalled_stream(&["partial"]).await;
@@ -2749,6 +2676,13 @@ pub(crate) mod tests {
         else {
             panic!("the reply is not stored");
         };
+        let session = stored(&store);
+        assert_eq!(
+            contents(&session),
+            [(Role::User, "Hello".to_owned())],
+            "no node is left behind by the failed write"
+        );
+        assert_eq!(session.tree.head(), Some(0));
         store
             .reader
             .execute_batch("DROP TRIGGER fail_head_updates;")
