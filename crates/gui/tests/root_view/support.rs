@@ -3457,6 +3457,7 @@ pub(crate) fn import_view(
 }
 
 /// Waits for the Import view to read its files and returns its rows.
+#[track_caller]
 pub(crate) fn import_rows(
     view: &Entity<AppView>,
     visual: &mut VisualTestContext,
