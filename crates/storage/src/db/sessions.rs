@@ -1809,8 +1809,8 @@ mod tests {
         let second = tree.push(Some(root), second);
         let follow_up = message_at(Role::User, "Follow up", "2026-01-01T00:00:03Z");
         let follow_up = tree.push(Some(second), follow_up);
-        // A fork off the branch of the head, where the later reply is the one chosen: loading can
-        // tell this choice from nothing else.
+        // A fork off the branch of the head, where the later reply is the one chosen: only
+        // the stored preferred child says so.
         let earlier = message_at(Role::User, "Earlier", "2026-01-01T00:00:04Z");
         tree.push(Some(first), earlier);
         let chosen = message_at(Role::User, "Chosen", "2026-01-01T00:00:05Z");

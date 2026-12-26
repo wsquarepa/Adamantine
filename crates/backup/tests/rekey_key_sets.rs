@@ -17,7 +17,9 @@ use adamantine_backup::restore::restore_to_point;
 use adamantine_backup::snapshot::{
     Snapshot, Taken, create_snapshot, create_snapshot_if_changed, rebuild_index,
 };
-use adamantine_backup::test_support::{assert_not_locked_out, key_set, rekey_database};
+use adamantine_backup::test_support::{
+    assert_not_locked_out, key_set, open_database, rekey_database,
+};
 use adamantine_backup::verify::verify_chain;
 use adamantine_core::config::BackupConfig;
 use adamantine_core::crypto::KeySet;
@@ -26,11 +28,9 @@ use adamantine_core::crypto::KeySet;
 fn directory_with_a_base() -> (tempfile::TempDir, KeySet) {
     let dir = tempfile::tempdir().unwrap();
     let old_keys = key_set(dir.path(), "old-passkey");
-    let conn = rusqlite::Connection::open(dir.path().join("data.db")).unwrap();
-    conn.execute_batch(&old_keys.db_key().key_pragma()).unwrap();
-    conn.execute_batch("CREATE TABLE notes (value TEXT); INSERT INTO notes VALUES ('preserved');")
+    open_database(&dir.path().join("data.db"), Some(&old_keys))
+        .execute_batch("CREATE TABLE notes (value TEXT); INSERT INTO notes VALUES ('preserved');")
         .unwrap();
-    drop(conn);
     create_snapshot(dir.path(), Some(&old_keys), &BackupConfig::default()).unwrap();
     (dir, old_keys)
 }
@@ -123,11 +123,9 @@ fn directory_with_three_points() -> (tempfile::TempDir, KeySet, KeySet) {
         ..BackupConfig::default()
     };
     for _ in 0..2 {
-        let conn = rusqlite::Connection::open(dir.path().join("data.db")).unwrap();
-        conn.execute_batch(&old.db_key().key_pragma()).unwrap();
-        conn.execute_batch("INSERT INTO notes VALUES ('another');")
+        open_database(&dir.path().join("data.db"), Some(&old))
+            .execute_batch("INSERT INTO notes VALUES ('another');")
             .unwrap();
-        drop(conn);
         create_snapshot(dir.path(), Some(&old), &one_diff_for_each_base).unwrap();
     }
     let index = load_index(&dir.path().join("backups/index.json")).unwrap();
