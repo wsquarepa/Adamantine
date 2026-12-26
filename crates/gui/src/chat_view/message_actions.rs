@@ -15,6 +15,7 @@ use gpui_component::{ActiveTheme as _, Disableable as _, Selectable as _, Sizabl
 use gpui_kit_assets::IconName;
 
 use super::enter::Blocked;
+use super::message_list::RowMessage;
 use super::message_row;
 use super::row_edit::Editing;
 use super::summary_row::summary_regenerate_selector;
@@ -257,6 +258,9 @@ fn offered_actions(row: RowKind<'_>, state: ActionState) -> Vec<Offered> {
 
 /// The group of the context menu that lists the files of a message.
 const ATTACHMENTS_LABEL: &str = "Attachments";
+
+/// What the chat view says when an entry is chosen from the menu of a message it no longer shows.
+pub const MESSAGE_GONE: &str = "That message is no longer shown, so nothing was done.";
 
 impl ChatView {
     /// The names of the files of row `index`, which its context menu lists under
@@ -503,6 +507,9 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let Some(message) = self.row_message(index) else {
+            return;
+        };
         let view = cx.weak_entity();
         let raw_shown = self.raw_state(index).is_some();
         let mut actions = self.message_actions(index);
@@ -518,14 +525,16 @@ impl ChatView {
         let mut items: Vec<PopupMenuItem> = actions
             .into_iter()
             .map(|Offered { action, runs }| {
-                let view = view.clone();
+                let (view, message) = (view.clone(), message.clone());
                 PopupMenuItem::new(action.name())
                     .disabled(runs.is_err())
                     .checked(action == MessageAction::Raw && raw_shown)
                     .on_click(move |_, window, cx| {
                         // A chat view that is gone has no message left to act on.
                         view.update(cx, |view, cx| {
-                            view.run_message_action(index, action, window, cx);
+                            if let Some(index) = view.menu_row(&message, cx) {
+                                view.run_message_action(index, action, window, cx);
+                            }
                         })
                         .ok();
                     })
@@ -552,18 +561,20 @@ impl ChatView {
             items.push(PopupMenuItem::separator());
             items.push(PopupMenuItem::label(ATTACHMENTS_LABEL));
             items.extend(files.into_iter().enumerate().map(|(chip, name)| {
-                let view = view.clone();
+                let (view, message) = (view.clone(), message.clone());
                 PopupMenuItem::new(name).on_click(move |_, window, cx| {
                     // A chat view that is gone has no file left to show.
                     view.update(cx, |view, cx| {
-                        view.open_menu_attachment(index, chip, window, cx);
+                        if let Some(index) = view.menu_row(&message, cx) {
+                            view.open_menu_attachment(index, chip, window, cx);
+                        }
                     })
                     .ok();
                 })
             }));
         }
         let after_code = items.split_off(code_at);
-        let code_entries = self.code_copy_entries(index, cx);
+        let code_entries = self.code_copy_entries(index, message, cx);
         self.row_menu.update(cx, |menu, cx| {
             menu.open_with(
                 position,
@@ -576,6 +587,21 @@ impl ChatView {
                 cx,
             );
         });
+    }
+
+    /// The row that the entries of a menu opened on `message` act on. There is none once the
+    /// message is no longer shown, which a note says.
+    pub(super) fn menu_row(
+        &mut self,
+        message: &RowMessage,
+        cx: &mut Context<Self>,
+    ) -> Option<usize> {
+        let row = self.row_showing(message, cx);
+        if row.is_none() {
+            tracing::warn!("chat_view.menu_message_gone");
+            self.show_note(MESSAGE_GONE, cx);
+        }
+        row
     }
 
     /// Where a menu opened by key goes: the top left corner of row `index`, or of the part of

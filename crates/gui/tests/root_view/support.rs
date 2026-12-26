@@ -44,13 +44,13 @@ use adamantine_core::persona::PersonaId;
 use adamantine_core::preset::DEEPSEEK_REASONING_PRESET_ID;
 use adamantine_core::regex_rules::{RegexRule, Scope, Target as RuleTarget};
 use adamantine_core::sampling::{DEFAULT_SAMPLING_PRESET_ID, SamplingParams};
-use adamantine_core::session::{Role, Session};
+use adamantine_core::session::{NodeId, Role, Session};
 use adamantine_gui::app_view::{
     AppView, BackendState, FeedbackText, OPEN_COMMAND_DRAWER_KEYS, OPEN_SETTINGS_KEYS, Screen,
     observe_feedback_text, observe_path_reveals,
 };
 use adamantine_gui::chat_view::{
-    ATTACH_SELECTOR, COMPOSER_SELECTOR, ChatView, ChatViewEvent, DRAWER_SELECTOR,
+    ATTACH_SELECTOR, COMPOSER_SELECTOR, ChatMessage, ChatView, ChatViewEvent, DRAWER_SELECTOR,
     MESSAGE_LIST_SELECTOR, NEW_MACRO_LABEL, START_CHARACTER_SELECTOR, ViewedAttachment,
     author_selector, body_selector, header_portrait_selector, shown_actions_selector,
     timestamp_selector,
@@ -2344,6 +2344,34 @@ pub(crate) fn branch_labels(
             .map(|message| message.branch_label())
             .collect()
     })
+}
+
+/// Shows the open session again with its messages changed by `change`, as after something stored.
+pub(crate) fn show_changed(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    change: impl FnOnce(&mut Vec<ChatMessage>),
+) {
+    let chat = view.read_with(visual, |view, _| view.chat().clone());
+    visual.update(|window, cx| {
+        chat.update(cx, |chat, cx| {
+            let mut session = chat.shown().expect("a session is open").clone();
+            change(&mut session.messages);
+            chat.show(Some(session), window, cx);
+        });
+    });
+    draw_again(visual);
+}
+
+/// Shows the open session again with a Summary put in above its first message.
+pub(crate) fn put_in_a_summary(view: &Entity<AppView>, visual: &mut VisualTestContext) {
+    show_changed(view, visual, |messages| {
+        let mut summary = messages[0].clone();
+        summary.node_id = Some(NodeId::MAX);
+        summary.role = Role::Summary;
+        summary.attachments.clear();
+        messages.insert(0, summary);
+    });
 }
 
 pub(crate) fn shown_texts(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<String> {

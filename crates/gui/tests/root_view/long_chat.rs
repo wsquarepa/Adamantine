@@ -7,9 +7,9 @@ use adamantine_core::regex_rules::Target as RuleTarget;
 use adamantine_core::session::Role;
 use adamantine_gui::app_view::AppView;
 use adamantine_gui::chat_view::{
-    ACTIVE_TICK_SELECTOR, ChatMessage, EDITOR_SELECTOR, MESSAGE_LIST_SELECTOR,
-    PROMPT_GROUP_SELECTOR, attachment_chip_selector, body_selector, message_selector,
-    prompt_tick_selector, raw_selector, raw_toggle_selector,
+    ACTIVE_TICK_SELECTOR, EDITOR_SELECTOR, MESSAGE_LIST_SELECTOR, PROMPT_GROUP_SELECTOR,
+    attachment_chip_selector, body_selector, message_selector, prompt_tick_selector, raw_selector,
+    raw_toggle_selector,
 };
 use gpui::{
     Bounds, Entity, Modifiers, MouseButton, Pixels, ScrollDelta, ScrollEvent, TestAppContext,
@@ -215,23 +215,6 @@ fn rows_in_view(visual: &mut VisualTestContext, count: usize) -> Vec<(usize, Pix
         .filter(|(_, row)| row.bottom() > list.top() && row.top() < list.bottom())
         .map(|(index, row)| (index, row.top()))
         .collect()
-}
-
-/// Shows the open session again with its messages changed by `change`, as after something stored.
-fn show_changed(
-    view: &Entity<AppView>,
-    visual: &mut VisualTestContext,
-    change: impl FnOnce(&mut Vec<ChatMessage>),
-) {
-    let chat = view.read_with(visual, |view, _| view.chat().clone());
-    visual.update(|window, cx| {
-        chat.update(cx, |chat, cx| {
-            let mut session = chat.shown().expect("a session is open").clone();
-            change(&mut session.messages);
-            chat.show(Some(session), window, cx);
-        });
-    });
-    draw_again(visual);
 }
 
 /// Scrolls up to the first of `count` messages, and fails once a step of the wheel moves a message

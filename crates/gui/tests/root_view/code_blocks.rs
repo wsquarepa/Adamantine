@@ -309,10 +309,9 @@ async fn choosing_the_copy_code_of_a_block_the_message_lost_says_so_and_copies_n
     keys(&mut visual, "shift-f10");
 
     // The row is replaced under the open menu by one without the block.
-    let chat = view.read_with(&visual, |view, _| view.chat().clone());
-    let mut replaced = chat.read_with(&visual, |chat, _| chat.shown().cloned().expect("a session"));
-    replaced.messages[1].text = "No code here".to_owned();
-    visual.update(|window, cx| chat.update(cx, |chat, cx| chat.show(Some(replaced), window, cx)));
+    show_changed(&view, &mut visual, |messages| {
+        messages[1].text = "No code here".to_owned();
+    });
     assert!(menu_is_open(&mut visual));
     // Retry, Copy, then Copy code.
     choose_from_menu(&mut visual, 3);
@@ -320,6 +319,21 @@ async fn choosing_the_copy_code_of_a_block_the_message_lost_says_so_and_copies_n
     assert_eq!(chat_note(&view, &visual).as_deref(), Some(CODE_BLOCK_GONE));
     assert_eq!(clipboard_text(&mut visual).as_deref(), Some("before"));
     assert_eq!(copied_bounds(&mut visual), None);
+}
+
+#[gpui::test]
+async fn the_menus_copy_code_copies_from_its_message_once_a_summary_is_put_in_above(
+    cx: &mut TestAppContext,
+) {
+    let (_data_dir, view, mut visual) = open_reply(cx, ONE_BLOCK);
+    focus_message(&mut visual, 1);
+    keys(&mut visual, "shift-f10");
+
+    put_in_a_summary(&view, &mut visual);
+    // Retry, Copy, then Copy code.
+    choose_from_menu(&mut visual, 3);
+
+    assert_eq!(clipboard_text(&mut visual).as_deref(), Some("ls -la"));
 }
 
 #[gpui::test]

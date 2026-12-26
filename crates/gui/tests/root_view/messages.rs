@@ -5,11 +5,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use adamantine_core::config::Config;
-use adamantine_core::session::Role;
+use adamantine_core::session::{NodeId, Role};
 use adamantine_gui::app_view::AppView;
 use adamantine_gui::chat_view::{
     COMPOSER_SELECTOR, DOCK_SELECTOR, DRAFT_SELECTOR, EDIT_CANCEL_SELECTOR, EDIT_SAVE_SELECTOR,
-    EDITOR_SELECTOR, MESSAGE_COLUMN_SELECTOR, MESSAGE_LIST_SELECTOR, MessageHeader,
+    EDITOR_SELECTOR, MESSAGE_COLUMN_SELECTOR, MESSAGE_GONE, MESSAGE_LIST_SELECTOR, MessageHeader,
     PORTRAIT_VIEWER_FAILURE_SELECTOR, PORTRAIT_VIEWER_SELECTOR, SAVE_UNSAVED_SELECTOR,
     STOP_SELECTOR, UNSAVED_DRAFT_SELECTOR, body_selector, copy_selector, edit_selector,
     fork_selector, header_portrait_selector, message_selector, raw_toggle_selector,
@@ -216,6 +216,22 @@ async fn a_messages_action_pill_and_menu_both_fork_it(cx: &mut TestAppContext) {
     choose_from_menu(&mut visual, 3);
     let from_menu = wait_for_fork(&view, &mut visual, &id);
     assert_eq!(stored_messages(&from_menu), owned(&FOUR_MESSAGES[..1]));
+}
+
+#[gpui::test]
+async fn fork_from_a_menu_open_as_a_summary_is_put_in_above_ends_with_its_message(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual, id) = open_chat(cx, "http://127.0.0.1:9/v1", &FOUR_MESSAGES);
+    focus_message(&mut visual, 2);
+    keys(&mut visual, "shift-f10");
+
+    put_in_a_summary(&view, &mut visual);
+    choose_from_menu(&mut visual, 3);
+
+    let fork = wait_for_fork(&view, &mut visual, &id);
+    assert_eq!(stored_messages(&fork), owned(&FOUR_MESSAGES[..3]));
 }
 
 #[gpui::test]
@@ -1356,6 +1372,51 @@ async fn the_menu_of_a_row_that_goes_away_closes_and_leaves_the_list_focused(
     assert!(!menu_is_open(&mut visual));
     keys(&mut visual, "down");
     assert_eq!(rows_showing_actions(&mut visual, 2), [0]);
+}
+
+#[gpui::test]
+async fn a_menu_whose_message_gave_way_to_another_version_says_so_and_copies_nothing(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual, _) = open_chat(cx, "http://127.0.0.1:9/v1", &FOUR_MESSAGES);
+    focus_message(&mut visual, 1);
+    keys(&mut visual, "shift-f10");
+    forget_clipboard(&mut visual);
+
+    show_changed(&view, &mut visual, |messages| {
+        messages[1].node_id = Some(NodeId::MAX);
+        messages[1].text = "Another answer".to_owned();
+    });
+    // Retry, then Copy.
+    choose_from_menu(&mut visual, 2);
+
+    assert_eq!(clipboard_text(&mut visual), None);
+    assert_eq!(chat_note(&view, &visual).as_deref(), Some(MESSAGE_GONE));
+}
+
+#[gpui::test]
+async fn the_menu_opened_on_a_streaming_reply_copies_it_once_it_is_stored(cx: &mut TestAppContext) {
+    let runtime = Runtime::new().expect("test runtime starts");
+    let stream = ScriptedStream::start(&runtime, vec![phase(&["Partial"]), phase(&[" and whole"])]);
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
+    type_message(&mut visual, "Go");
+    press_enter(&mut visual);
+    wait_for_draft(&view, &mut visual, "Partial");
+    focus_message(&mut visual, 1);
+    keys(&mut visual, "shift-f10");
+
+    stream.release();
+    wait_for_draft(&view, &mut visual, "Partial and whole");
+    stream.release();
+    wait_for_idle_chat(&view, &mut visual);
+    choose_from_menu(&mut visual, 1);
+
+    assert_eq!(
+        clipboard_text(&mut visual).as_deref(),
+        Some("Partial and whole")
+    );
 }
 
 #[gpui::test]

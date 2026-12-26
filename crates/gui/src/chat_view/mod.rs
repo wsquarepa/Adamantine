@@ -68,6 +68,7 @@ pub(crate) use self::file_rows::token_count;
 pub use self::file_rows::{AttachedFile, attachment_chip_selector, attachment_chip_size_selector};
 use self::held_row::{Place, Reveal};
 pub(crate) use self::in_flight::InFlight;
+pub use self::message_actions::MESSAGE_GONE;
 use self::message_list::{MessageList, Painted, RowKey};
 use self::pending_attachments::PendingAttachments;
 pub(crate) use self::pending_write::{PendingWrite, WriteDone};

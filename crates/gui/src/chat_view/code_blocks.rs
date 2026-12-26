@@ -8,6 +8,7 @@ use gpui::{App, ClipboardItem, Context, WeakEntity, Window};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 
 use super::ChatView;
+use super::message_list::RowMessage;
 use crate::code_block_header::{CodeBlockHeader, code_block_copy_label};
 use crate::copy_feedback::{CopyState, confirm};
 use crate::markdown::{CodeBlockSource, code_blocks};
@@ -100,21 +101,27 @@ impl ChatView {
             .collect()
     }
 
-    /// Adds to a menu the entries that copy the code of row `index`: "Copy code" for one block,
-    /// a "Copy code" submenu of every block for several.
+    /// Adds to a menu the entries that copy the code of `message`, now in row `index`: "Copy code"
+    /// for one block, a "Copy code" submenu of every block for several.
     pub(super) fn code_copy_entries(
         &self,
         index: usize,
+        message: RowMessage,
         cx: &Context<Self>,
     ) -> impl FnOnce(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
         let view = cx.weak_entity();
         let choices = code_copy_choices(&self.code_blocks(index));
         move |menu, window, cx| match choices.as_slice() {
             [] => menu,
-            [(label, start)] => menu.item(copy_block_item(label, view, index, *start)),
+            [(label, start)] => menu.item(copy_block_item(label, view, message, *start)),
             _ => menu.submenu(COPY_CODE_LABEL, window, cx, move |submenu, _, _| {
                 choices.iter().fold(submenu, |submenu, (label, start)| {
-                    submenu.item(copy_block_item(label, view.clone(), index, *start))
+                    submenu.item(copy_block_item(
+                        label,
+                        view.clone(),
+                        message.clone(),
+                        *start,
+                    ))
                 })
             }),
         }
@@ -210,12 +217,14 @@ fn update_chat(
 fn copy_block_item(
     label: &str,
     view: WeakEntity<ChatView>,
-    index: usize,
+    message: RowMessage,
     start: usize,
 ) -> PopupMenuItem {
     PopupMenuItem::new(label.to_owned()).on_click(move |_, _: &mut Window, cx: &mut App| {
         update_chat(&view, cx, |view, cx| {
-            view.copy_current_code(index, start, cx)
+            if let Some(index) = view.menu_row(&message, cx) {
+                view.copy_current_code(index, start, cx);
+            }
         });
     })
 }

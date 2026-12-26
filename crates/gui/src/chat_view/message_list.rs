@@ -48,6 +48,23 @@ pub(super) struct RowKey {
     role: Role,
 }
 
+/// The message of a row, to know it by once the rows have moved.
+#[derive(Clone)]
+pub(super) struct RowMessage {
+    /// `None` for one that was not stored, which is known by the row it keeps once it is.
+    node: Option<NodeId>,
+    row: FocusHandle,
+}
+
+impl Row {
+    fn shows(&self, message: &RowMessage) -> bool {
+        match message.node {
+            Some(node) => self.key.node == Some(node),
+            None => self.focus == message.row,
+        }
+    }
+}
+
 /// For each of the `new` rows, first to last, which of the `old` ones it goes on as. A row goes on
 /// with its message. Of the messages between two that stay, each takes the row that was in its
 /// place, as another version of a message does, or a message that has been stored since. A new
@@ -355,6 +372,24 @@ impl ChatView {
             role: message.role,
         });
         stored.chain(draft)
+    }
+
+    /// The message of row `index`, as last drawn.
+    pub(super) fn row_message(&self, index: usize) -> Option<RowMessage> {
+        self.open.rows.get(index).map(|row| RowMessage {
+            node: row.key.node,
+            row: row.focus.clone(),
+        })
+    }
+
+    /// The row that shows `message` now, if one does.
+    pub(super) fn row_showing(
+        &mut self,
+        message: &RowMessage,
+        cx: &mut Context<Self>,
+    ) -> Option<usize> {
+        self.sync_rows(cx);
+        self.open.rows.iter().position(|row| row.shows(message))
     }
 
     /// For each row to draw, which of the rows there are now it goes on as, or `None` when these

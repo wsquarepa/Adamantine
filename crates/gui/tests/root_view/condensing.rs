@@ -243,11 +243,7 @@ async fn a_summary_put_in_above_does_not_move_the_reader(cx: &mut TestAppContext
     assert!(before.iter().any(Option::is_some));
     assert_eq!(rows(&mut visual, 0)[..2], [None, None], "out of view");
 
-    held.release();
-    wait_until(&mut visual, |visual| {
-        chat_value(&view, visual, |chat, _| chat.unsent_count() > 0)
-    });
-    draw_again(&mut visual);
+    show_the_summary(&held, &view, &mut visual);
 
     assert_eq!(rows(&mut visual, 3), before);
 }
@@ -275,14 +271,37 @@ async fn a_message_changed_before_a_summary_is_put_in_above_it_stays_in_place(
     draw_again(&mut visual);
     let before = place(&mut visual, asked);
 
-    held.release();
-    wait_until(&mut visual, |visual| {
-        chat_value(&view, visual, |chat, _| chat.unsent_count() > 0)
-    });
-    draw_again(&mut visual);
+    show_the_summary(&held, &view, &mut visual);
 
     assert_eq!(shown_texts(&view, &visual)[asked + 1], "Tell me a story");
     assert_eq!(place(&mut visual, asked + 1), before);
+}
+
+#[gpui::test]
+async fn a_message_menu_open_as_a_summary_is_put_in_above_acts_on_its_message(
+    cx: &mut TestAppContext,
+) {
+    let WaitingSend {
+        runtime: _runtime,
+        held,
+        view,
+        mut visual,
+        _data_dir,
+        ..
+    } = WaitingSend::condensing(cx);
+    wait_for_idle_chat(&view, &mut visual);
+    let asked = 2;
+    focus_message(&mut visual, asked);
+    keys(&mut visual, "shift-f10");
+
+    show_the_summary(&held, &view, &mut visual);
+    assert_eq!(shown_texts(&view, &visual)[asked + 1], "Tell me a story");
+    // A user message's entries are Copy, Edit, Fork and Raw.
+    choose_from_menu(&mut visual, 1);
+    assert_eq!(
+        clipboard_text(&mut visual).as_deref(),
+        Some("Tell me a story")
+    );
 }
 
 #[gpui::test]
@@ -423,6 +442,15 @@ async fn stop_while_a_send_waits_cancels_condensing_and_sends(cx: &mut TestAppCo
 #[gpui::test]
 async fn escape_while_a_send_waits_cancels_condensing_and_sends(cx: &mut TestAppContext) {
     cancelling_a_waiting_send_sends_without_a_summary(cx, |visual| keys(visual, "escape"));
+}
+
+/// Lets the summary asked for be answered and waits until its row is drawn.
+fn show_the_summary(held: &HeldSummaries, view: &Entity<AppView>, visual: &mut VisualTestContext) {
+    held.release();
+    wait_until(visual, |visual| {
+        chat_value(view, visual, |chat, _| chat.unsent_count() > 0)
+    });
+    draw_again(visual);
 }
 
 /// A chat whose second message waits for the condensing after the first reply, held on its

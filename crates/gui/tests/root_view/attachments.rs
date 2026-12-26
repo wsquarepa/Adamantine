@@ -948,6 +948,26 @@ async fn the_message_menu_lists_its_files_under_attachments_and_each_opens_the_v
     );
 }
 
+#[gpui::test]
+async fn a_message_menu_opens_the_file_of_its_message_once_a_summary_is_put_in_above(
+    cx: &mut TestAppContext,
+) {
+    let runtime = Runtime::new().expect("test runtime starts");
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual, _server) = open_chat_with_stored_file(cx, &runtime, "zebra zebra");
+    focus_message(&mut visual, 0);
+    press(&mut visual, "shift-f10");
+
+    put_in_a_summary(&view, &mut visual);
+    // Copy, Edit, Fork, Raw and Export as, then the file.
+    choose_from_menu(&mut visual, 6);
+
+    assert_eq!(
+        viewed(&view, &visual).map(|viewed| viewed.name).as_deref(),
+        Some("notes.md")
+    );
+}
+
 fn message_focused(view: &Entity<AppView>, visual: &mut VisualTestContext, row: usize) -> bool {
     let chat = view.read_with(visual, |view, _| view.chat().clone());
     visual.update(|window, cx| chat.read(cx).message_focused(row, window))
