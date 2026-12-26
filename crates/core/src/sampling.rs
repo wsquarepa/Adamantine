@@ -42,8 +42,9 @@ impl Default for SamplingParams {
     }
 }
 
-/// Optional per-field overrides from CLI flags or config, merged onto `SamplingParams` defaults.
-#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+/// Optional per-field overrides from CLI flags or an imported preset file, merged onto
+/// [`SamplingParams`].
+#[derive(Debug, Default, Clone, PartialEq, Deserialize)]
 pub struct SamplingOverrides {
     pub temperature: Option<f64>,
     pub top_k: Option<i64>,
@@ -52,12 +53,6 @@ pub struct SamplingOverrides {
     pub repeat_last_n: Option<i64>,
     pub repeat_penalty: Option<f64>,
     pub max_tokens: Option<i64>,
-}
-
-impl SamplingOverrides {
-    pub fn is_empty(&self) -> bool {
-        self == &Self::default()
-    }
 }
 
 impl SamplingParams {

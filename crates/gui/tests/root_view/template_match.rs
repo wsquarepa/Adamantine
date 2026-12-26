@@ -673,9 +673,7 @@ async fn the_match_behaviour_select_saves_the_choice(cx: &mut TestAppContext) {
 async fn forget_clears_the_dismissed_templates_and_the_count_follows(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let dir = adamantine_config::data_dir();
-    let db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let db = set_up_plaintext(&dir).expect("plaintext database is created");
     db.record_template_dismissal("first").expect("dismissed");
     db.record_template_dismissal("second").expect("dismissed");
     drop(db);

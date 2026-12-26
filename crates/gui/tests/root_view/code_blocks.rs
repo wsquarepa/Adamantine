@@ -59,9 +59,7 @@ fn open_reply(
 /// A plaintext start-up whose only card has `first_message`.
 fn library_with_first_message(first_message: &str) -> Startup {
     let dir = adamantine_config::data_dir();
-    let db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let db = set_up_plaintext(&dir).expect("plaintext database is created");
     let card = serde_json::json!({"name": "Coder", "description": "d", "first_mes": first_message});
     import_card(&db, &card.to_string());
     drop(db);

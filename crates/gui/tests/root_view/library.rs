@@ -1147,7 +1147,7 @@ async fn deleting_the_last_row_shown_from_its_details_in_a_narrow_window_goes_to
     let _data_dir = isolated_data_dir();
     let dir = adamantine_config::data_dir();
     let prompt = Uuid::new_v4();
-    let db = set_up_plaintext(&dir).unwrap().database;
+    let db = set_up_plaintext(&dir).unwrap();
     let book = db
         .insert_worldbook(&WorldBook {
             name: "Only".to_owned(),
@@ -1591,9 +1591,7 @@ async fn library_does_not_read_a_picture_that_is_already_shown(cx: &mut TestAppC
 /// Two personas in no session, so that only the Library reads the picture Grace has.
 fn pictured_persona_startup() -> Startup {
     let dir = adamantine_config::data_dir();
-    let db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let db = set_up_plaintext(&dir).expect("plaintext database is created");
     let grace = import_persona(&db, "Grace", "A compiler.");
     import_persona(&db, "Ida", "A countess.");
     db.set_persona_picture(
@@ -1688,9 +1686,7 @@ async fn library_picture_failure_after_closing_is_a_toast_with_details(cx: &mut 
 async fn library_details_of_another_card_start_at_the_top(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let dir = adamantine_config::data_dir();
-    let db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let db = set_up_plaintext(&dir).expect("plaintext database is created");
     for name in ["first", "second"] {
         let card = adamantine_core::character::CharacterCard {
             name: name.to_owned(),
@@ -1847,7 +1843,7 @@ async fn system_prompt_list_filters_and_delete_relinks_plain_and_group_sessions(
     let id = Uuid::new_v4();
     let other = Uuid::new_v4();
     let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir).unwrap().database;
+    let mut db = set_up_plaintext(&dir).unwrap();
     db.insert_system_prompt(id, "Alpha", "**Talk.**").unwrap();
     db.insert_system_prompt(other, "Zeta", "").unwrap();
     let ada = import_card(&db, ADA_CARD);

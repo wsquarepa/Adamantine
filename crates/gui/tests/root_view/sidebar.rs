@@ -122,7 +122,7 @@ async fn selecting_a_row_opens_that_session_and_remembers_it(cx: &mut TestAppCon
 async fn a_character_session_row_shows_a_two_by_three_portrait(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir).unwrap().database;
+    let mut db = set_up_plaintext(&dir).unwrap();
     let png = include_bytes!("../../../cli/tests/fixtures/ada-card.png");
     let path = dir.join("ada.png");
     std::fs::write(&path, png).unwrap();
@@ -169,7 +169,7 @@ async fn a_character_session_row_shows_a_two_by_three_portrait(cx: &mut TestAppC
 async fn a_group_row_overlaps_two_portraits_in_the_room_of_one(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir).unwrap().database;
+    let mut db = set_up_plaintext(&dir).unwrap();
     let png = include_bytes!("../../../cli/tests/fixtures/ada-card.png");
     let path = dir.join("ada.png");
     std::fs::write(&path, png).unwrap();
@@ -557,9 +557,7 @@ async fn the_plus_button_opens_the_start_screen_and_leaves_the_draft_with_its_se
 async fn a_chat_made_from_the_empty_list_leaves_the_keyboard_working(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let dir = adamantine_config::data_dir();
-    let db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let db = set_up_plaintext(&dir).expect("plaintext database is created");
     import_card(&db, ANNOTATED_ADA_CARD);
     drop(db);
     let (view, mut visual) = open_visual_app_with(cx, launch::acquire(&Target::explicit(&dir)));

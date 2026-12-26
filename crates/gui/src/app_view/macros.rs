@@ -1,4 +1,4 @@
-//! Macros for the composer: their expansion, and the Library opened at them.
+//! The expansion of the composer's Macros.
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};

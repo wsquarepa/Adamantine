@@ -52,9 +52,7 @@ const DANA_NAME: &str = "Dana";
 /// session. Returns that session's id and Warm's.
 fn wizard_startup() -> (Startup, String, Uuid) {
     let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
     import_card(&db, ANNOTATED_ADA_CARD);
     import_card(&db, BOB_CARD);
     import_persona(&db, "Charles", "An inventor of engines.");
@@ -1236,9 +1234,7 @@ async fn a_new_chat_opens_on_the_first_message_with_the_alternate_greetings_as_i
 ) {
     let _data_dir = isolated_data_dir();
     let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
     import_card(&db, GREETER_CARD);
     sessions_store::create_session(&mut db).expect("a session is created");
     drop(db);

@@ -54,26 +54,15 @@ impl Target {
     }
 }
 
-fn default_enabled() -> bool {
-    true
-}
-
 /// A rule's fields. Whether its pattern compiles is worked out from the pattern each time the
 /// rules are compiled, never stored. A rule with no scope or no target never applies.
-///
-/// Deserializes from a 3.x `[[regex]]` entry of `config.toml`, which is read only to import it
-/// into the database: a missing `enabled` means enabled, and other keys, such as 3.x's
-/// `compile_error`, are ignored.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RegexRule {
     pub name: String,
     pub pattern: String,
     pub replacement: String,
-    #[serde(default, rename = "scope")]
     pub scopes: BTreeSet<Scope>,
-    #[serde(default, rename = "target")]
     pub targets: BTreeSet<Target>,
-    #[serde(default = "default_enabled")]
     pub enabled: bool,
 }
 
@@ -245,15 +234,7 @@ pub fn apply_past<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Config;
     use crate::files::build_snapshot_body;
-
-    #[test]
-    fn config_with_no_regex_table_parses_to_empty() {
-        let toml_str = r#"api_url = "http://localhost:5001/v1""#;
-        let cfg: Config = toml::from_str(toml_str).unwrap();
-        assert!(cfg.regex.is_empty());
-    }
 
     fn rule(pattern: &str, replacement: &str, scopes: &[Scope], targets: &[Target]) -> RegexRule {
         RegexRule {
@@ -483,61 +464,5 @@ mod tests {
                 reason: SkipReason::InvalidPattern,
             }]
         );
-    }
-
-    #[test]
-    fn a_3x_entry_reads_with_enabled_by_default_and_its_compile_error_dropped() {
-        let cfg: Config = toml::from_str(
-            r#"
-            [[regex]]
-            name = "first"
-            pattern = "(unclosed"
-            replacement = "x"
-            scope = ["export", "display", "display"]
-            target = ["assistant"]
-            compile_error = "unclosed group"
-
-            [[regex]]
-            name = "second"
-            pattern = "a"
-            replacement = "b"
-            enabled = false
-            "#,
-        )
-        .unwrap();
-
-        assert_eq!(
-            cfg.regex,
-            [
-                RegexRule {
-                    name: "first".to_owned(),
-                    pattern: "(unclosed".to_owned(),
-                    replacement: "x".to_owned(),
-                    scopes: BTreeSet::from([Scope::Display, Scope::Export]),
-                    targets: BTreeSet::from([Target::Assistant]),
-                    enabled: true,
-                },
-                RegexRule {
-                    name: "second".to_owned(),
-                    pattern: "a".to_owned(),
-                    replacement: "b".to_owned(),
-                    scopes: BTreeSet::new(),
-                    targets: BTreeSet::new(),
-                    enabled: false,
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn a_config_is_written_without_its_regex_rules() {
-        let cfg = Config {
-            regex: vec![rule("x", "y", &[Scope::Display], &[Target::Assistant])],
-            ..Config::default()
-        };
-
-        let written = toml::to_string_pretty(&cfg).unwrap();
-
-        assert!(!written.contains("regex"), "{written}");
     }
 }

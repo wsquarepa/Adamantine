@@ -830,9 +830,7 @@ pub(crate) fn startup_with_prompts() -> (Startup, String, Uuid) {
 /// [`startup_with_prompts`] whose session was created with the card named `character`.
 fn startup_with_prompts_for(character: Option<&str>) -> (Startup, String, Uuid) {
     let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
     let cards = [ADA_CARD, GRACE_CARD, MARGARET_CARD].map(|card| import_card(&db, card));
     let muse = Uuid::new_v4();
     db.insert_system_prompt(muse, "Muse", MUSE_BODY)
@@ -1156,9 +1154,7 @@ async fn edit_character_in_the_prompt_menu_says_when_its_card_was_deleted_since(
 async fn a_group_chat_says_each_speakers_card_may_override_the_prompt(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
     for card in [ADA_CARD, GRACE_CARD] {
         import_card(&db, card);
     }
@@ -1457,9 +1453,7 @@ async fn a_depth_outside_0_to_999_shows_an_error_and_is_not_stored(cx: &mut Test
 async fn a_one_character_session_shows_its_cards_note_read_only(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
     for card in [ADA_CARD, CORA_CARD] {
         import_card(&db, card);
     }
@@ -1495,9 +1489,7 @@ async fn a_one_character_session_shows_its_cards_note_read_only(cx: &mut TestApp
 async fn a_group_chat_says_each_speakers_card_note_is_added_on_their_turn(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
     for card in [ADA_CARD, CORA_CARD] {
         import_card(&db, card);
     }

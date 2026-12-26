@@ -307,9 +307,8 @@ async fn a_passkey_change_interrupted_after_the_rekey_is_finished_right_after_un
     let feedback = capture_feedback(cx);
     let _data_dir = isolated_data_dir();
     let dir = adamantine_config::data_dir();
-    let (database, keys) =
+    let (mut database, keys) =
         set_up_passkey(&dir, passkey(PASSKEY)).expect("encrypted database is created");
-    let mut database = database.database;
     back_up_now(&dir, Some(&keys), &BackupConfig::default()).expect("a point is taken");
     let new_keys = derived_keys(NEW_PASSKEY);
     adamantine_backup::rekey::prepare_rekey(&dir, &keys, &new_keys).expect("the change begins");
@@ -641,7 +640,7 @@ async fn the_chat_keeps_working_with_the_new_keys_after_the_passkey_changes(
     let (db, _keys) =
         adamantine_app::data_dir::unlock(&adamantine_config::data_dir(), passkey(NEW_PASSKEY))
             .expect("the new passkey unlocks");
-    let stored = sessions_store::open_session(&db.database, &id).expect("the session opens");
+    let stored = sessions_store::open_session(&db, &id).expect("the session opens");
     assert_eq!(
         stored.tree.nodes().len(),
         2,

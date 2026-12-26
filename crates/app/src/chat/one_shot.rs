@@ -909,39 +909,6 @@ mod tests {
         assert_eq!(reply.message.content, "the color red");
     }
 
-    #[tokio::test]
-    async fn a_one_shot_turn_that_is_not_stored_applies_the_databases_rules_and_never_the_configs()
-    {
-        let server = replying(&["ok"]).await;
-        let mut db = Database::open_in_memory().unwrap();
-        regex_rules::create(
-            &db,
-            &rule("secret", "[redacted]", Scope::PromptSend, Target::User),
-        )
-        .unwrap();
-        let config = Config {
-            api_url: Some(api_url(&server)),
-            regex: vec![rule("colour", "color", Scope::PromptSend, Target::User)],
-            ..Config::default()
-        };
-
-        run(
-            &config,
-            SaveMode::None,
-            &mut db,
-            CliOverrides::default(),
-            None,
-        )
-        .await
-        .unwrap();
-
-        assert!(
-            prompt_sent(&server).await.contains("the [redacted] colour"),
-            "{}",
-            prompt_sent(&server).await
-        );
-    }
-
     /// Runs a one-shot turn that starts a stored chat with the characters named `names`, and
     /// returns the stored session.
     async fn chat_started_with(db: &mut Database, names: &[&str]) -> Session {

@@ -5,7 +5,7 @@
 
 use adamantine_core::macros::{Macro, check_macro_name};
 use adamantine_core::text::folded_name;
-use rusqlite::{Connection, OptionalExtension, Row, ffi, params};
+use rusqlite::{OptionalExtension, Row, ffi, params};
 
 use super::{Database, is_constraint};
 use crate::error::{DbError, ObjectKind, Result, query_error};
@@ -47,16 +47,6 @@ fn require_macro(changed: usize, name: &str) -> Result<()> {
     Ok(())
 }
 
-/// Stores `stored` without checking its name against the rule, which the caller has done.
-pub(super) fn insert(conn: &Connection, stored: &Macro) -> Result<()> {
-    conn.execute(
-        "INSERT INTO macros (name, name_key, template) VALUES (?1, ?2, ?3)",
-        params![stored.name, folded_name(&stored.name), stored.template],
-    )
-    .map_err(|source| named_write_error(source, &stored.name, "insert"))?;
-    Ok(())
-}
-
 impl Database {
     /// Every Macro, ordered by name ignoring case.
     pub fn list_macros(&self) -> Result<Vec<Macro>> {
@@ -89,7 +79,13 @@ impl Database {
     /// with [`DbError::NameInUse`] when another Macro has it ignoring case.
     pub fn insert_macro(&self, stored: &Macro) -> Result<()> {
         valid_name(&stored.name)?;
-        insert(&self.conn, stored)
+        self.conn
+            .execute(
+                "INSERT INTO macros (name, name_key, template) VALUES (?1, ?2, ?3)",
+                params![stored.name, folded_name(&stored.name), stored.template],
+            )
+            .map_err(|source| named_write_error(source, &stored.name, "insert"))?;
+        Ok(())
     }
 
     /// Replaces the Macro named `name`, ignoring case, with `stored`, which may rename it.

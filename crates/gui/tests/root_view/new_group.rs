@@ -30,9 +30,7 @@ fn open_numbered_cast_app(
     characters: usize,
 ) -> (Entity<AppView>, VisualTestContext) {
     let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
     for number in 1..=characters {
         import_card(&db, &BOB_CARD.replace(BOB_NAME, &format!("C{number}")));
     }
@@ -165,9 +163,7 @@ const CAROL_NAME: &str = "Carol Shaw";
 /// and one open session, with Charles as the default persona. Returns Warm's id.
 fn open_cast_app(cx: &mut TestAppContext) -> (Entity<AppView>, VisualTestContext, Uuid) {
     let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
     import_card(&db, ANNOTATED_ADA_CARD);
     import_card(&db, BOB_CARD);
     import_card(&db, &BOB_CARD.replace(BOB_NAME, CAROL_NAME));

@@ -35,10 +35,7 @@ mod worldbooks;
 
 pub use characters::ResolvedCharacter;
 pub use library::LibraryEntry;
-pub use migrations::{
-    BASE_VERSION, CURRENT_VERSION, LegacyMacro, MACRO_IMPORT_VERSION, MigrationInputs,
-    PRESET_IMPORT_VERSION, legacy_macros,
-};
+pub use migrations::{BASE_VERSION, CURRENT_VERSION};
 pub use pictures::StoredPicture;
 pub use presets::PresetRow;
 pub use refusal::connect_without_a_trace;
@@ -225,20 +222,7 @@ impl Database {
     /// [`DbError::OlderDatabase`] when a version before 4.0.0 made it, also when it has tables and no
     /// version, and with [`DbError::SchemaNewer`] when a newer build wrote it. Only a writer, which
     /// holds the data directory's lock, may call this.
-    /// A writer must open a data directory through `adamantine_app::data_dir::open_database`:
-    /// this migrates with default [`MigrationInputs`], so a pending preset, regex rule or macro
-    /// import would be skipped for good.
     pub fn open(path: &Path, key: Option<&DerivedKey>) -> Result<Self> {
-        Self::open_with_inputs(path, key, &MigrationInputs::default())
-    }
-
-    /// Opens and migrates the main database as in [`Self::open`], giving the pending migrations
-    /// `inputs`.
-    pub fn open_with_inputs(
-        path: &Path,
-        key: Option<&DerivedKey>,
-        inputs: &MigrationInputs,
-    ) -> Result<Self> {
         suppress_sqlcipher_log();
         let encrypted = key.is_some();
         let path_str = path.display().to_string();
@@ -249,7 +233,7 @@ impl Database {
             encrypted = encrypted
             ; {
                 let (conn, _) = connect(path, key)?;
-                migrations::run_migrations_with_inputs(&conn, inputs)?;
+                migrations::run_migrations(&conn)?;
                 Ok(Self { conn, path: path.to_path_buf() })
             }
         )

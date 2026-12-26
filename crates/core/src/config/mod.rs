@@ -26,13 +26,10 @@ pub use server_template_match::ServerTemplateMatch;
 pub use unlock::UnlockConfig;
 pub use window::WindowConfig;
 
-use std::collections::HashMap;
-
 use serde::{Deserialize, Serialize};
 
 use crate::identity::migrated_id;
 use crate::persona::{PERSONA_KIND, PersonaId};
-use crate::sampling::SamplingOverrides;
 
 /// Top-level application configuration, serialized as `config.toml` in the data directory.
 /// It has no `Debug`, since its URLs can hold a password.
@@ -40,10 +37,7 @@ use crate::sampling::SamplingOverrides;
 #[serde(default)]
 pub struct Config {
     pub api_url: Option<String>,
-    /// The UUID of the context preset for new sessions; unset means Default. Like the other two
-    /// preset choices, it holds a name only until the config rewrite after the preset import has
-    /// succeeded. As a fallback for a rewrite that failed, resolving a choice at run time still
-    /// accepts a name in any case, and the legacy aliases, until the rewrite succeeds.
+    /// The UUID of the context preset for new sessions; unset means Default.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub template_preset: Option<String>,
     /// The UUID of the instruct preset; unset means Mistral V3-Tekken.
@@ -54,19 +48,11 @@ pub struct Config {
     pub reasoning_preset: Option<String>,
     #[serde(skip_serializing_if = "ServerTemplateMatch::is_default")]
     pub server_template_match: ServerTemplateMatch,
-    /// Legacy sampling settings awaiting import into the database. Until a writer imports them,
-    /// they also apply to runs that cannot read the Default sampling preset.
-    #[serde(skip_serializing_if = "SamplingOverrides::is_empty")]
-    pub sampling: SamplingOverrides,
     /// The UUIDs of the global World books, which apply to every session. A 3.x name stays here
     /// only until the config rewrite after the World book migration succeeds; each entry is
     /// resolved among the stored books by [`crate::worldinfo::configured_worldbook_id`].
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub worldbooks: Vec<String>,
-    /// The 3.x `[[regex]]` table, read only by the migration that imports it into the database
-    /// and by the config rewrite after it, which removes it. Never written.
-    #[serde(skip_serializing)]
-    pub regex: Vec<crate::regex_rules::RegexRule>,
     pub tls_skip_verify: bool,
     /// The persona new sessions start with. A 4.0 slug stays here only until the config rewrite
     /// after the Persona migration succeeds; until then it reads as the UUID that migration gave
@@ -76,10 +62,6 @@ pub struct Config {
         deserialize_with = "persona_reference"
     )]
     pub default_persona: Option<PersonaId>,
-    /// The 3.x `[macros]` table, name to template, read only by the migration that imports it
-    /// into the database and by the config rewrite after it, which removes it. Never written.
-    #[serde(skip_serializing)]
-    pub macros: HashMap<String, String>,
     pub backup: BackupConfig,
     pub summarization: SummarizationConfig,
     pub auth: Auth,

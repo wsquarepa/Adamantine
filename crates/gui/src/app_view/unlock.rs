@@ -3,8 +3,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use adamantine_app::data_dir::{
-    self, DataDirError, DataDirState, MainDatabase, OpenedDataDir, OpeningReport, UnlockError,
-    made_before_4_0_0,
+    self, DataDirError, DataDirState, OpenedDataDir, UnlockError, made_before_4_0_0,
 };
 use adamantine_app::file_summarizer::SummariesInFlight;
 use adamantine_app::passkey_sources::{self, AutomaticUnlockError, KeySource};
@@ -13,6 +12,7 @@ use adamantine_config::ConfigError;
 use adamantine_core::config::Config;
 use adamantine_core::crypto::KeySet;
 use adamantine_core::text::error_chain;
+use adamantine_storage::db::Database;
 use gpui::{App, AppContext as _, Context, Entity, Window};
 use tokio::sync::OwnedMutexGuard;
 use zeroize::Zeroizing;
@@ -37,7 +37,7 @@ enum Unlock {
     NewPasskey(Zeroizing<String>),
     /// Without encryption: [`data_dir::open_plaintext`], or [`data_dir::set_up_plaintext`] on a
     /// first run.
-    Plaintext(fn(&Path) -> Result<MainDatabase, DataDirError>),
+    Plaintext(fn(&Path) -> Result<Database, DataDirError>),
 }
 
 /// An attempt to open the directory, which lasts as long as [`AppView`] holds it. Its worker only
@@ -48,32 +48,29 @@ pub(super) struct Attempt {
 }
 
 /// The directory as a worker opens its database, with the turn to do so: an attempt given up on
-/// may still be importing what the next one would import, and report, as well.
+/// may still be setting it up.
 type Held = (Arc<OpenedDataDir>, OwnedMutexGuard<()>);
 
-/// The open database with what is read from it off the foreground, and what opening it left for
-/// the user to hear.
+/// The open database with what is read from it off the foreground.
 pub(super) struct OpenedDatabase {
     pub(super) open: OpenDirectory,
     pub(super) library: StoredLibrary,
-    pub(super) report: OpeningReport,
 }
 
 impl OpenedDatabase {
     pub(super) fn read(
         directory: Arc<OpenedDataDir>,
-        opened: MainDatabase,
+        database: Database,
         keys: Option<KeySet>,
     ) -> Self {
         Self {
-            library: read_library(&opened.database),
+            library: read_library(&database),
             open: OpenDirectory {
                 directory,
-                database: opened.database,
+                database,
                 keys,
                 file_summaries: SummariesInFlight::default(),
             },
-            report: opened.report,
         }
     }
 }
@@ -81,8 +78,8 @@ impl OpenedDatabase {
 /// What an attempt that opened the directory hands to the foreground.
 struct Unlocked {
     opened: OpenedDatabase,
-    /// `config.toml`, read once the database is open: opening it may have rewritten the preset
-    /// names the file held into identities.
+    /// `config.toml`, read once the database is open: opening it may have replaced names in the
+    /// file by identities.
     settings: Result<Config, ConfigError>,
     remembered_problem: Option<RememberedProblem>,
 }
@@ -329,8 +326,8 @@ impl AppView {
     /// then shows the layout or says on the screen that asked why it did not open.
     ///
     /// An attempt given up on before its database is opened ends there. One given up on later
-    /// shows nothing but its report, which no later open makes again: what it opened is dropped
-    /// as it ends, and the writer lock with it once nothing else holds that.
+    /// shows nothing: what it opened is dropped as it ends, and the writer lock with it once
+    /// nothing else holds that.
     fn open_directory(&mut self, how: Unlock, window: &mut Window, cx: &mut Context<Self>) {
         let Some(directory) = self.session.opening.clone() else {
             return;
@@ -360,15 +357,8 @@ impl AppView {
             };
             this.update_in(cx, |view, window, cx| {
                 if under_way.strong_count() == 0 {
-                    if let Ok(unlocked) = outcome {
-                        view.opening_reports.push(unlocked.opened.report);
-                    }
-                    match &view.screen {
-                        Screen::Main => view.report_skipped_imports(window, cx),
-                        Screen::Unlock(screen) => {
-                            screen.update(cx, |screen, cx| screen.earlier_attempt_over(cx));
-                        }
-                        Screen::FirstRun(_) | Screen::Opening | Screen::Error(_) => {}
+                    if let Screen::Unlock(screen) = &view.screen {
+                        screen.update(cx, |screen, cx| screen.earlier_attempt_over(cx));
                     }
                     return;
                 }
@@ -468,7 +458,6 @@ impl AppView {
         self.screen = Screen::Main;
         self.reopen_remembered_session(cx);
         self.focus_shown_chat(window, cx);
-        self.report_skipped_imports(window, cx);
         self.report_skipped_regex_rules(window, cx);
         self.raise_theme_toasts(window, cx);
         self.check_for_update(cx);
@@ -477,38 +466,11 @@ impl AppView {
         cx.notify();
     }
 
-    /// Puts an open database on the session, with its report to be said by
-    /// [`Self::report_skipped_imports`].
+    /// Puts an open database on the session.
     pub(super) fn take_in(&mut self, opened: OpenedDatabase) {
-        let OpenedDatabase {
-            open,
-            library,
-            report,
-        } = opened;
+        let OpenedDatabase { open, library } = opened;
         self.session.open = Some(open);
         self.session.library = Some(library);
-        self.opening_reports.push(report);
-    }
-
-    /// Reports presets left on disk, regex entries removed from the config unimported, and
-    /// macro entries renamed or removed unimported, once each.
-    pub(super) fn report_skipped_imports(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        for report in std::mem::take(&mut self.opening_reports) {
-            let OpeningReport {
-                rejected_presets,
-                unimported_regex_rules,
-                macro_migration,
-            } = report;
-            if !rejected_presets.is_empty() {
-                feedback::presets_not_imported(&rejected_presets).show(window, cx);
-            }
-            if let Some(unimported) = unimported_regex_rules {
-                feedback::regex_rules_not_imported(&unimported).show(window, cx);
-            }
-            if let Some(migration) = macro_migration {
-                feedback::macros_migrated(&migration, cx.weak_entity()).show(window, cx);
-            }
-        }
     }
 
     /// Says how many enabled regex rules the open database holds whose patterns do not compile,

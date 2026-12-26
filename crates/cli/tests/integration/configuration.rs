@@ -68,11 +68,6 @@ fn config_save_load_roundtrip() {
         worldbooks: vec!["lore.worldbook".to_owned()],
         tls_skip_verify: true,
         default_persona: Some(tester.clone()),
-        sampling: adamantine_core::sampling::SamplingOverrides {
-            temperature: Some(0.7),
-            top_k: Some(40),
-            ..Default::default()
-        },
         ..Config::default()
     };
 
@@ -87,8 +82,6 @@ fn config_save_load_roundtrip() {
     assert_eq!(loaded.worldbooks, vec!["lore.worldbook"]);
     assert!(loaded.tls_skip_verify);
     assert_eq!(loaded.default_persona, Some(tester));
-    assert_eq!(loaded.sampling.temperature, Some(0.7));
-    assert_eq!(loaded.sampling.top_k, Some(40));
 }
 
 #[test]
@@ -117,7 +110,6 @@ fn config_partial_toml() {
 
     let loaded = adamantine_config::load().unwrap();
     assert_eq!(loaded.api_url.as_deref(), Some("http://partial.test/v1"));
-    assert!(loaded.sampling.temperature.is_none());
     assert!(loaded.worldbooks.is_empty());
     assert!(!loaded.tls_skip_verify);
     assert!(loaded.default_persona.is_none());

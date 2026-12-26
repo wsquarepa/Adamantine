@@ -182,9 +182,7 @@ mod tests {
     #[test]
     fn a_point_is_taken_only_when_the_plaintext_hash_differs_from_the_newest_points() {
         let dir = tempfile::tempdir().expect("temp dir");
-        let database = set_up_plaintext(dir.path())
-            .expect("plaintext database is created")
-            .database;
+        let database = set_up_plaintext(dir.path()).expect("plaintext database is created");
         let config = BackupConfig::default();
         let points = || {
             load_index(&dir.path().join("backups").join("index.json"))

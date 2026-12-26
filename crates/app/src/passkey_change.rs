@@ -236,8 +236,8 @@ mod tests {
 
     fn encrypted_dir() -> (tempfile::TempDir, Database, super::KeySet) {
         let dir = tempfile::tempdir().unwrap();
-        let (opened, keys) = set_up_passkey(dir.path(), passkey(OLD)).unwrap();
-        (dir, opened.database, keys)
+        let (database, keys) = set_up_passkey(dir.path(), passkey(OLD)).unwrap();
+        (dir, database, keys)
     }
 
     #[test]
@@ -575,7 +575,7 @@ mod tests {
     #[test]
     fn a_plaintext_directory_has_no_passkey_to_change() {
         let dir = tempfile::tempdir().unwrap();
-        let mut db = set_up_plaintext(dir.path()).unwrap().database;
+        let mut db = set_up_plaintext(dir.path()).unwrap();
         let (_other, _db, keys) = encrypted_dir();
 
         let error = change_passkey(dir.path(), &mut db, &keys, passkey(NEW), &BACKUP, None)

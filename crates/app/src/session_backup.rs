@@ -77,7 +77,6 @@ mod tests {
         assert_eq!((end_session(), points()), (SessionBackup::Unchanged, 1));
 
         opened
-            .database
             .insert_persona(&PersonaFile {
                 name: "Alice".to_owned(),
                 persona: "curious".to_owned(),

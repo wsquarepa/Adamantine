@@ -1,11 +1,10 @@
 //! Opening the data directory: unlock, askpass, first run, the writer lock, refused
 //! directories and what start-up reports once the database is open.
 
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
+#[cfg(unix)]
 use std::path::PathBuf;
-use std::rc::Rc;
 #[cfg(unix)]
 use std::sync::Arc;
 use std::time::Duration;
@@ -24,12 +23,8 @@ use adamantine_core::config::{BackupConfig, Config};
 use adamantine_core::crypto::DerivedKey;
 #[cfg(unix)]
 use adamantine_gui::app_view::REMEMBERED_DEVICE_SETTINGS_SELECTOR;
-use adamantine_gui::app_view::{
-    AppView, FEEDBACK_DETAILS_SELECTOR, FEEDBACK_REVEAL_SELECTOR, FeedbackText,
-    MACROS_MIGRATED_SELECTOR, Screen, observe_path_reveals,
-};
+use adamantine_gui::app_view::{AppView, FeedbackText, Screen};
 use adamantine_gui::launch::{self, Args, Failure, Startup, Target};
-use adamantine_gui::library::NEW_SELECTOR;
 use adamantine_gui::panes::CHAT_SELECTOR;
 use adamantine_gui::screens::{
     ERROR_SELECTOR, ERROR_TITLE_SELECTOR, FIRST_RUN_ERROR_SELECTOR, FIRST_RUN_FORM_SELECTOR,
@@ -829,8 +824,7 @@ fn wait_without_window(cx: &mut TestAppContext, done: impl Fn() -> bool) {
     panic!("the app did not settle within {WAIT_STEPS} polls");
 }
 
-/// The length of the database file, which [`leave_unimportable_presets_for_the_next_open`] leaves
-/// empty for the next open to fill.
+/// The length of the database file, which [`empty_the_database`] leaves for the next open to fill.
 #[cfg(unix)]
 fn database_length() -> u64 {
     std::fs::metadata(adamantine_config::data_dir().join("data.db"))
@@ -838,16 +832,40 @@ fn database_length() -> u64 {
         .len()
 }
 
+/// Empties the database file, which the next open then sets up. The salt, so the keys, stay as
+/// they were.
+#[cfg(unix)]
+fn empty_the_database() {
+    std::fs::write(adamantine_config::data_dir().join("data.db"), b"")
+        .expect("the database is emptied");
+}
+
+/// Holds the unlock that opens the database as it goes on to read `config.toml`.
+#[cfg(unix)]
+fn hold_the_opening() -> HeldFile {
+    let config = adamantine_config::config_path();
+    std::fs::write(&config, "").expect("the config is written");
+    HeldFile::new(config)
+}
+
+/// Gives every later reader of `config.toml` a file, since a held file can be read once. It is
+/// written past the config's write lock, which the held reader may have.
+#[cfg(unix)]
+fn let_others_read_the_config() {
+    let config = adamantine_config::config_path();
+    std::fs::remove_file(&config).expect("the file is taken away");
+    std::fs::write(config, "").expect("the config is written");
+}
+
 #[cfg(unix)]
 #[gpui::test]
 async fn an_askpass_that_answers_after_the_user_typed_instead_changes_nothing(
     cx: &mut TestAppContext,
 ) {
-    let feedback = capture_feedback(cx);
     for late_answer in ["echo 'too late' >&2\nexit 1", &format!("echo '{PASSKEY}'")] {
         let _data_dir = isolated_data_dir();
         let startup = encrypted_dir_startup();
-        leave_unimportable_presets_for_the_next_open();
+        empty_the_database();
         let askpass = HungAskpass::then(late_answer);
         let (window, view) = open_app_with_askpass(
             cx,
@@ -888,7 +906,6 @@ async fn an_askpass_that_answers_after_the_user_typed_instead_changes_nothing(
         visual.simulate_input(PASSKEY);
         visual.simulate_keystrokes("enter");
         wait_for_layout(&view, &mut visual);
-        assert_unimported_presets_are_named(&mut visual, &feedback);
         close_app(window, view, visual, cx);
     }
 }
@@ -900,7 +917,7 @@ async fn an_askpass_that_answers_after_the_window_closed_leaves_the_directory_to
 ) {
     let data_dir = isolated_data_dir();
     let startup = encrypted_dir_startup();
-    leave_unimportable_presets_for_the_next_open();
+    empty_the_database();
     let askpass = HungAskpass::then(&format!("echo '{PASSKEY}'"));
     let (window, view) = open_app_with_askpass(
         cx,
@@ -925,23 +942,23 @@ async fn an_askpass_that_answers_after_the_window_closed_leaves_the_directory_to
 }
 
 /// The unlock is given up on while it opens the database, which cannot be interrupted. The next one
-/// must not import, and report, the same files beside it.
+/// waits until that has ended.
 #[cfg(unix)]
 #[gpui::test]
-async fn an_unlock_given_up_on_as_it_opens_the_database_reports_once_and_frees_the_lock(
+async fn an_unlock_given_up_on_as_it_opens_the_database_shows_nothing_and_frees_the_lock(
     cx: &mut TestAppContext,
 ) {
     for typed_meanwhile in [true, false] {
         let feedback = capture_feedback(cx);
         let data_dir = isolated_data_dir();
         let startup = encrypted_dir_startup();
-        leave_unimportable_presets_for_the_next_open();
-        let mut held = HeldFile::new(data_dir.path().join(UNIMPORTABLE_PRESETS[0].0));
+        let mut held = hold_the_opening();
         let tools = tempfile::tempdir().expect("askpass dir");
         let program = askpass_script(tools.path(), &format!("echo '{PASSKEY}'"));
         let (window, view) = open_app_with_askpass(cx, Config::default(), startup, Some(program));
         let mut visual = VisualTestContext::from_window(window.into(), cx);
         wait_until(&mut visual, |_| held.has_reader());
+        let_others_read_the_config();
         click(&mut visual, TYPE_PASSKEY_SELECTOR);
         visual.simulate_input(PASSKEY);
         let turns = view.read_with(&visual, |view, _| view.opening_turns());
@@ -968,7 +985,6 @@ async fn an_unlock_given_up_on_as_it_opens_the_database_reports_once_and_frees_t
             visual.simulate_keystrokes("enter");
         }
         wait_for_layout(&view, &mut visual);
-        assert_unimported_presets_are_named(&mut visual, &feedback);
         close_app(window, view, visual, cx);
         WriterLock::acquire(data_dir.path()).expect("the lock is free again");
     }
@@ -979,14 +995,14 @@ async fn an_unlock_given_up_on_as_it_opens_the_database_reports_once_and_frees_t
 async fn an_unlock_that_outlives_the_window_keeps_the_lock_until_it_ends(cx: &mut TestAppContext) {
     let data_dir = isolated_data_dir();
     let startup = encrypted_dir_startup();
-    leave_unimportable_presets_for_the_next_open();
-    let mut held = HeldFile::new(data_dir.path().join(UNIMPORTABLE_PRESETS[0].0));
+    let mut held = hold_the_opening();
     let (window, view) = open_app_with(cx, Config::default(), startup);
     let mut visual = VisualTestContext::from_window(window.into(), cx);
     visual.run_until_parked();
     visual.simulate_input(PASSKEY);
     visual.simulate_keystrokes("enter");
     wait_until(&mut visual, |_| held.has_reader());
+    let_others_read_the_config();
     close_app(window, view, visual, cx);
 
     let while_opening = WriterLock::acquire(data_dir.path());
@@ -1258,176 +1274,6 @@ async fn an_unlock_event_that_arrives_while_an_attempt_runs_is_ignored(cx: &mut 
     assert_eq!(rendered(&mut visual, UNLOCK_SELECTOR), None);
 }
 
-const UNIMPORTABLE_PRESETS: [(&str, &str); 2] = [
-    ("presets/instruct/Broken.json", "{ not json"),
-    ("presets/template/Nameless.json", r#"{"story_string":""}"#),
-];
-
-/// Turns the data directory back into one whose preset import is still pending, with two preset
-/// files that the import cannot take. An empty database file is one no migration has run on, and
-/// the salt, so the keys, stay as they were.
-fn leave_unimportable_presets_for_the_next_open() {
-    let dir = adamantine_config::data_dir();
-    std::fs::write(dir.join("data.db"), b"").expect("the database is emptied");
-    for (file, contents) in UNIMPORTABLE_PRESETS {
-        let path = dir.join(file);
-        std::fs::create_dir_all(path.parent().expect("a preset file is in a folder"))
-            .expect("the preset folder is made");
-        std::fs::write(path, contents).expect("the preset file is written");
-    }
-}
-
-/// One sticky toast counts the files and Details names each file and its problem.
-fn assert_unimported_presets_are_named(
-    visual: &mut VisualTestContext,
-    feedback: &RefCell<Vec<FeedbackText>>,
-) {
-    let expected = [
-        "Broken.json",
-        "line 1",
-        "Nameless.json",
-        "missing field `name`",
-    ];
-    advance_feedback_clock(visual, Duration::from_secs(60));
-    assert_eq!(toast_count(visual), 1);
-    assert_toast_text(feedback, "2 files stay on disk.");
-    click(visual, FEEDBACK_DETAILS_SELECTOR);
-    assert_report_text(feedback, "Preset files were not imported", &expected);
-    assert_toast_stays(visual);
-    for (file, _) in UNIMPORTABLE_PRESETS {
-        assert!(adamantine_config::data_dir().join(file).exists(), "{file}");
-    }
-}
-
-#[gpui::test]
-async fn unlocking_with_a_passkey_names_the_preset_files_that_were_not_imported(
-    cx: &mut TestAppContext,
-) {
-    let feedback = capture_feedback(cx);
-    let _data_dir = isolated_data_dir();
-    let startup = encrypted_dir_startup();
-    leave_unimportable_presets_for_the_next_open();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
-
-    visual.simulate_input(PASSKEY);
-    visual.simulate_keystrokes("enter");
-    wait_for_layout(&view, &mut visual);
-
-    assert_unimported_presets_are_named(&mut visual, &feedback);
-}
-
-#[gpui::test]
-async fn a_remembered_device_unlock_names_the_preset_files_that_were_not_imported(
-    cx: &mut TestAppContext,
-) {
-    let feedback = capture_feedback(cx);
-    let _data_dir = isolated_data_dir();
-    let store = in_memory_store();
-    let (window, view, mut visual) = open_with_store(cx, encrypted_dir_startup(), &store, None);
-    wait_until(&mut visual, |visual| is_idle(&view, visual));
-    unlock_remembering(&view, &mut visual);
-    close_app(window, view, visual, cx);
-    leave_unimportable_presets_for_the_next_open();
-
-    let (_window, view, mut visual) = relaunch_with_store(cx, &store);
-    wait_for_layout(&view, &mut visual);
-
-    assert_unimported_presets_are_named(&mut visual, &feedback);
-}
-
-#[gpui::test]
-async fn a_regex_table_added_after_the_import_is_saved_beside_the_config_and_named_in_a_sticky_toast(
-    cx: &mut TestAppContext,
-) {
-    let feedback = capture_feedback(cx);
-    let revealed = Rc::new(RefCell::new(Vec::<PathBuf>::new()));
-    let observed = revealed.clone();
-    cx.update(|cx| {
-        observe_path_reveals(cx, move |path| observed.borrow_mut().push(path.to_owned()))
-    });
-    let _data_dir = isolated_data_dir();
-    let startup = plaintext_startup();
-    let directory = adamantine_config::data_dir();
-    let config = directory.join("config.toml");
-    let table =
-        "# added late\n[[regex]]\nname = \"late\"\npattern = \"colour\"\nreplacement = \"color\"\n";
-    std::fs::write(&config, table).expect("the config is written");
-
-    let (view, mut visual) = open_visual_app_with(cx, startup);
-    wait_for_layout(&view, &mut visual);
-
-    let saved: Vec<PathBuf> = std::fs::read_dir(&directory)
-        .expect("the data directory is listed")
-        .map(|entry| entry.expect("an entry is read").path())
-        .filter(|path| {
-            path.file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with("regex-rules-not-imported-"))
-        })
-        .collect();
-    let [file] = saved.as_slice() else {
-        panic!("expected one file for the removed entries, found {saved:?}");
-    };
-    assert_eq!(
-        std::fs::read_to_string(file).expect("the saved entries are read"),
-        table
-    );
-    advance_feedback_clock(&visual, Duration::from_secs(60));
-    assert_eq!(toast_count(&mut visual), 1);
-    assert_toast_mentions(
-        &feedback,
-        &[
-            r#"late: "colour" → "color""#,
-            "Library › Regex rules",
-            &file.display().to_string(),
-        ],
-    );
-    click(&mut visual, FEEDBACK_REVEAL_SELECTOR);
-    assert_eq!(revealed.borrow().as_slice(), std::slice::from_ref(file));
-    assert_toast_stays(&mut visual);
-    assert_eq!(
-        std::fs::read_to_string(&config).expect("the config is read"),
-        ""
-    );
-}
-
-#[gpui::test]
-async fn a_macro_table_added_after_the_import_is_named_in_a_sticky_toast_that_opens_macros(
-    cx: &mut TestAppContext,
-) {
-    let feedback = capture_feedback(cx);
-    let _data_dir = isolated_data_dir();
-    let startup = plaintext_startup();
-    let config = adamantine_config::data_dir().join("config.toml");
-    std::fs::write(&config, "[macros]\nlate = \"Say {{1}}\"\n").expect("the config is written");
-
-    let (view, mut visual) = open_visual_app_with(cx, startup);
-    wait_for_layout(&view, &mut visual);
-
-    assert_eq!(
-        std::fs::read_to_string(&config).expect("the config is read"),
-        ""
-    );
-    advance_feedback_clock(&visual, Duration::from_secs(60));
-    assert_eq!(toast_count(&mut visual), 1);
-    assert_toast_mentions(
-        &feedback,
-        &[
-            r#"Macro "late" (template "Say {{1}}") was removed from config.toml without being imported"#,
-        ],
-    );
-    click(&mut visual, MACROS_MIGRATED_SELECTOR);
-    assert!(view.read_with(&visual, |view, cx| {
-        view.library()
-            .is_some_and(|library| library.read(cx).filter_label() == "Filter macros")
-    }));
-    assert_toast_stays(&mut visual);
-
-    click(&mut visual, NEW_SELECTOR);
-    click(&mut visual, MACROS_MIGRATED_SELECTOR);
-    assert_toast_text(&feedback, "Could not open Macros");
-}
-
 #[gpui::test]
 async fn plaintext_startup_shows_busy_until_the_database_opens(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
@@ -1469,18 +1315,4 @@ async fn plaintext_startup_shows_busy_until_the_database_opens(cx: &mut TestAppC
     let mut visual = VisualTestContext::from_window(window.into(), cx);
     wait_for_layout(&view, &mut visual);
     assert!(view.read_with(&visual, |view, _| view.database().is_some()));
-}
-
-#[gpui::test]
-async fn opening_a_plaintext_directory_names_the_preset_files_that_were_not_imported(
-    cx: &mut TestAppContext,
-) {
-    let feedback = capture_feedback(cx);
-    let _data_dir = isolated_data_dir();
-    let startup = plaintext_startup();
-    leave_unimportable_presets_for_the_next_open();
-
-    let (_view, mut visual) = open_visual_app_with(cx, startup);
-
-    assert_unimported_presets_are_named(&mut visual, &feedback);
 }

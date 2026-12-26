@@ -19,29 +19,22 @@ mod v16;
 mod v17;
 mod v18;
 mod v19;
-mod v20;
 mod v21;
 mod v22;
 mod v23;
-mod v25;
 mod v26;
 mod v27;
 mod v6;
 mod v7;
 mod v9;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use adamantine_core::identity::migrated_id;
-use adamantine_core::preset::PresetFiles;
-use adamantine_core::regex_rules::RegexRule;
-use adamantine_core::sampling::SamplingParams;
 use adamantine_core::text::{error_chain, first_free_name, folded_name};
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 use crate::error::{Result, query_error};
-
-pub use v25::{LegacyMacro, legacy_macros};
 
 pub const CURRENT_VERSION: i64 = 30;
 
@@ -54,28 +47,7 @@ pub const BASE_VERSION: i64 = 30;
 /// another references.
 const FOREIGN_KEYS_OFF_IN: [i64; 3] = [v14::VERSION, v19::VERSION, v26::VERSION];
 
-/// The migration that imports the preset files: [`MigrationInputs::preset_files`] only reaches a
-/// database whose schema is older than this.
-pub const PRESET_IMPORT_VERSION: i64 = v16::VERSION;
-
-/// The migration that creates the macro table and imports [`MigrationInputs::macros`] into it.
-pub const MACRO_IMPORT_VERSION: i64 = v25::VERSION;
-
-/// What the migrations take from outside the database. Every migration is handed all of it.
-#[derive(Debug, Default, Clone)]
-pub struct MigrationInputs {
-    /// Seeds the Default sampling preset.
-    pub sampling: SamplingParams,
-    /// The user's preset files, imported into the preset tables.
-    pub preset_files: PresetFiles,
-    /// The `[[regex]]` entries of `config.toml`, in order, imported into the regex rule table.
-    pub regex_rules: Vec<RegexRule>,
-    /// The 3.x `[macros]` table of `config.toml`, name to template, imported into the macro
-    /// table.
-    pub macros: HashMap<String, String>,
-}
-
-type Migration = fn(&Connection, &MigrationInputs) -> Result<()>;
+type Migration = fn(&Connection) -> Result<()>;
 
 /// What a migration does.
 enum Step {
@@ -103,10 +75,10 @@ const MIGRATIONS: &[(i64, Step)] = &[
         ),
     ),
     (5, sql(sql_steps::V5, "failed to run migration v5")),
-    (6, Step::Code(|conn, _| v6::migrate(conn))),
-    (7, Step::Code(|conn, _| v7::migrate(conn))),
+    (6, Step::Code(v6::migrate)),
+    (7, Step::Code(v7::migrate)),
     (8, sql(sql_steps::V8, "failed to run migration v8")),
-    (9, Step::Code(|conn, _| v9::migrate(conn))),
+    (9, Step::Code(v9::migrate)),
     (
         10,
         sql(
@@ -114,8 +86,8 @@ const MIGRATIONS: &[(i64, Step)] = &[
             "failed to rebuild dismissed_template_prompts with NOT NULL constraint",
         ),
     ),
-    (11, Step::Code(|conn, _| v11::migrate(conn))),
-    (12, Step::Code(|conn, _| v12::migrate(conn))),
+    (11, Step::Code(v11::migrate)),
+    (12, Step::Code(v12::migrate)),
     (
         13,
         sql(
@@ -124,15 +96,18 @@ const MIGRATIONS: &[(i64, Step)] = &[
         ),
     ),
     (v14::VERSION, Step::Code(v14::migrate)),
-    (v15::VERSION, Step::Code(|conn, _| v15::migrate(conn))),
+    (v15::VERSION, Step::Code(v15::migrate)),
     (v16::VERSION, Step::Code(v16::migrate)),
-    (v17::VERSION, Step::Code(|conn, _| v17::migrate(conn))),
-    (v18::VERSION, Step::Code(|conn, _| v18::migrate(conn))),
-    (v19::VERSION, Step::Code(|conn, _| v19::migrate(conn))),
-    (v20::VERSION, Step::Code(v20::migrate)),
-    (v21::VERSION, Step::Code(|conn, _| v21::migrate(conn))),
-    (v22::VERSION, Step::Code(|conn, _| v22::migrate(conn))),
-    (v23::VERSION, Step::Code(|conn, _| v23::migrate(conn))),
+    (v17::VERSION, Step::Code(v17::migrate)),
+    (v18::VERSION, Step::Code(v18::migrate)),
+    (v19::VERSION, Step::Code(v19::migrate)),
+    (
+        20,
+        sql(sql_steps::V20, "failed to create the regex rule table"),
+    ),
+    (v21::VERSION, Step::Code(v21::migrate)),
+    (v22::VERSION, Step::Code(v22::migrate)),
+    (v23::VERSION, Step::Code(v23::migrate)),
     (
         24,
         sql(
@@ -140,9 +115,9 @@ const MIGRATIONS: &[(i64, Step)] = &[
             "failed to drop the instruct preset name sessions stored",
         ),
     ),
-    (v25::VERSION, Step::Code(v25::migrate)),
-    (v26::VERSION, Step::Code(|conn, _| v26::migrate(conn))),
-    (v27::VERSION, Step::Code(|conn, _| v27::migrate(conn))),
+    (25, sql(sql_steps::V25, "failed to create the macro table")),
+    (v26::VERSION, Step::Code(v26::migrate)),
+    (v27::VERSION, Step::Code(v27::migrate)),
     (
         28,
         sql(
@@ -170,11 +145,11 @@ fn run_step(conn: &Connection, version: i64) -> Result<()> {
         .iter()
         .find(|(target, _)| *target == version)
         .expect("a migration is stamped with this version");
-    step.run(version, conn, &MigrationInputs::default())
+    step.run(version, conn)
 }
 
 impl Step {
-    fn run(&self, version: i64, conn: &Connection, inputs: &MigrationInputs) -> Result<()> {
+    fn run(&self, version: i64, conn: &Connection) -> Result<()> {
         match self {
             Self::Sql { sql, context } => {
                 let phase = format!("v{version}");
@@ -182,19 +157,12 @@ impl Step {
                     conn.execute_batch(sql).map_err(query_error(context))
                 })
             }
-            Self::Code(migrate) => migrate(conn, inputs),
+            Self::Code(migrate) => migrate(conn),
         }
     }
 }
 
 pub fn run_migrations(conn: &Connection) -> Result<()> {
-    run_migrations_with_inputs(conn, &MigrationInputs::default())
-}
-
-pub(super) fn run_migrations_with_inputs(
-    conn: &Connection,
-    inputs: &MigrationInputs,
-) -> Result<()> {
     adamantine_core::timed_result!(tracing::Level::INFO, "db.migrate", ; {
         let version = schema_version(conn)?.unwrap_or(0);
 
@@ -202,7 +170,7 @@ pub(super) fn run_migrations_with_inputs(
         for (target, step) in MIGRATIONS {
             let target = *target;
             if version < target {
-                let apply = || apply_migration(conn, target, |conn| step.run(target, conn, inputs));
+                let apply = || apply_migration(conn, target, |conn| step.run(target, conn));
                 if FOREIGN_KEYS_OFF_IN.contains(&target) {
                     without_foreign_keys(conn, apply)?;
                 } else {
@@ -371,7 +339,7 @@ mod tests {
     use rusqlite::Connection;
 
     use super::run_migrations;
-    use super::{CURRENT_VERSION, MIGRATIONS, MigrationInputs};
+    use super::{CURRENT_VERSION, MIGRATIONS};
     use crate::error::query_error;
 
     #[test]
@@ -1032,8 +1000,7 @@ mod tests {
         conn.execute_batch("CREATE TABLE schema_version (version INTEGER NOT NULL);")
             .unwrap();
         for (target, step) in super::MIGRATIONS.iter().filter(|(v, _)| *v <= version) {
-            step.run(*target, conn, &MigrationInputs::default())
-                .unwrap();
+            step.run(*target, conn).unwrap();
             conn.execute(
                 "INSERT INTO schema_version (version) VALUES (?1)",
                 rusqlite::params![target],

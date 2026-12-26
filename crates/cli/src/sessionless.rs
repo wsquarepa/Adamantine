@@ -10,7 +10,7 @@ use adamantine_app::remembered_device;
 use adamantine_core::config::Config;
 use adamantine_core::crypto::DerivedKey;
 use adamantine_core::sampling::{
-    DEFAULT_SAMPLING_PRESET_ID, DEFAULT_SAMPLING_PRESET_NAME, SamplingOverrides, SamplingParams,
+    DEFAULT_SAMPLING_PRESET_ID, DEFAULT_SAMPLING_PRESET_NAME, SamplingParams,
 };
 use adamantine_core::text::error_chain;
 use adamantine_storage::db::Database;
@@ -34,10 +34,8 @@ enum Lookup {
 /// What a run without a session renders and samples with, before its command-line flags.
 pub(crate) struct Sessionless {
     /// A database in memory (see [`Database::open_in_memory`]) that holds only what the turn
-    /// reads. Its Default sampling preset is that of the stored database when that could be read,
-    /// else the `[sampling]` settings still awaiting import in the config, else the built-in
-    /// values. Its regex rules are those of the stored database when that could be read, else
-    /// none: the config's `[[regex]]` table is only a migration input.
+    /// reads. Its Default sampling preset and its regex rules are those of the stored database
+    /// when that could be read, else the built-in values and no rules.
     pub(crate) database: Database,
     /// The preset library of the stored database when it could be read, else the built-ins.
     pub(crate) presets: PresetLibrary,
@@ -68,36 +66,34 @@ pub(crate) fn resolve(
         }
         None => Lookup::Locked,
     };
-    if config.sampling.is_empty() && matches!(lookup, Lookup::Locked) {
+    if matches!(lookup, Lookup::Locked) {
         eprintln!(
             "Warning: using built-in sampling because the Default preset is in the encrypted database."
         );
     }
-    sessionless(lookup, &config.sampling)
+    sessionless(lookup)
 }
 
 fn warn_lookup_failed(error: &anyhow::Error) {
     eprintln!("Warning: the stored presets and regex rules were not read: {error:#}");
 }
 
-fn sessionless(lookup: Lookup, unimported: &SamplingOverrides) -> Result<Sessionless> {
+fn sessionless(lookup: Lookup) -> Result<Sessionless> {
     let not_upgraded = matches!(lookup, Lookup::NotUpgraded);
     let stored = match lookup {
         Lookup::Read(stored) => *stored,
         Lookup::NotUpgraded | Lookup::Unavailable | Lookup::Locked => StoredPresets {
-            sampling: SamplingParams::default().with_overrides(unimported),
+            sampling: SamplingParams::default(),
             library: PresetLibrary::builtin(),
             regex_rules: Vec::new(),
         },
     };
     let database = Database::open_in_memory()?;
-    database
-        .save_sampling_preset(
-            DEFAULT_SAMPLING_PRESET_ID,
-            DEFAULT_SAMPLING_PRESET_NAME,
-            &stored.sampling,
-        )
-        .context("the [sampling] settings in config.toml cannot be used")?;
+    database.save_sampling_preset(
+        DEFAULT_SAMPLING_PRESET_ID,
+        DEFAULT_SAMPLING_PRESET_NAME,
+        &stored.sampling,
+    )?;
     for rule in &stored.regex_rules {
         regex_rules::create(&database, rule)?;
     }
@@ -118,7 +114,7 @@ fn look_up(sources: UnlockSources<'_>, data_dir: &Path, remember_device: bool) -
     if !exists(&data_dir.join(".salt"))? {
         return Ok(match read_with_key(&database, None)? {
             StoredRead::Presets(stored) => Lookup::Read(stored),
-            StoredRead::NotImported => Lookup::NotUpgraded,
+            StoredRead::NotMigrated => Lookup::NotUpgraded,
             StoredRead::WrongKey => Lookup::Unavailable,
         });
     }
@@ -127,7 +123,7 @@ fn look_up(sources: UnlockSources<'_>, data_dir: &Path, remember_device: bool) -
         match remembered_device::recall(sources.store, sources.os_check(), data_dir, &salt) {
             Ok(Some(keys)) => match read_with_key(&database, Some(keys.db_key()))? {
                 StoredRead::Presets(stored) => return Ok(Lookup::Read(stored)),
-                StoredRead::NotImported => return Ok(Lookup::NotUpgraded),
+                StoredRead::NotMigrated => return Ok(Lookup::NotUpgraded),
                 StoredRead::WrongKey => eprintln!(
                     "Warning: Remembered device not used: the remembered keys do not open this database"
                 ),
@@ -165,7 +161,7 @@ fn read_with_askpass(
     };
     match read {
         StoredRead::Presets(stored) => Ok(Lookup::Read(stored)),
-        StoredRead::NotImported => Ok(Lookup::NotUpgraded),
+        StoredRead::NotMigrated => Ok(Lookup::NotUpgraded),
         StoredRead::WrongKey => anyhow::bail!(
             "the passkey from the program named by ADAMANTINE_ASKPASS does not open {}",
             database.display()
@@ -190,6 +186,7 @@ mod tests {
     use adamantine_app::data_dir::{set_up_passkey, set_up_plaintext};
     use adamantine_app::os_reauth::ScriptedAuthenticator;
     use adamantine_app::remembered_device::{Gate, InMemoryCredentialStore};
+    use adamantine_core::preset::InstructPreset;
     use adamantine_core::regex_rules::{RegexRule, Scope, Target};
     use adamantine_storage::db::migrations::rewind::stamp_newer_schema;
     use zeroize::Zeroizing;
@@ -218,20 +215,25 @@ mod tests {
         gate: Gate,
     ) -> (tempfile::TempDir, Config) {
         let dir = tempfile::tempdir().unwrap();
-        let instruct = dir.path().join("presets").join("instruct");
-        std::fs::create_dir_all(&instruct).unwrap();
-        std::fs::write(instruct.join("Mine.json"), r#"{"name":"Mine"}"#).unwrap();
-        let (opened, keys) =
+        let (database, keys) =
             set_up_passkey(dir.path(), Zeroizing::new("test-passkey".to_owned())).unwrap();
-        opened
-            .database
+        database
             .save_sampling_preset(
                 DEFAULT_SAMPLING_PRESET_ID,
                 DEFAULT_SAMPLING_PRESET_NAME,
                 &stored(),
             )
             .unwrap();
-        drop(opened);
+        database
+            .insert_preset(
+                uuid::Uuid::new_v4(),
+                &InstructPreset {
+                    name: "Mine".to_owned(),
+                    ..InstructPreset::default()
+                },
+            )
+            .unwrap();
+        drop(database);
         remembered_device::remember_directory(store, dir.path(), &keys, gate).unwrap();
         let mut config = Config::default();
         config.unlock.remember_device = true;
@@ -337,22 +339,18 @@ mod tests {
     }
 
     #[test]
-    fn a_readable_default_directory_gives_its_stored_regex_rules_and_never_the_configs() {
+    fn a_readable_default_directory_gives_its_stored_regex_rules() {
         let dir = tempfile::tempdir().unwrap();
-        let db = set_up_plaintext(dir.path()).unwrap().database;
+        let db = set_up_plaintext(dir.path()).unwrap();
         regex_rules::create(&db, &rule("stored")).unwrap();
         drop(db);
-        let config = Config {
-            regex: vec![rule("config")],
-            ..Config::default()
-        };
         let store = InMemoryCredentialStore::new();
         let authenticator = ScriptedAuthenticator::passing();
 
         let resolved = resolve(
             sources(&store, &authenticator, true),
             Some(dir.path()),
-            &config,
+            &Config::default(),
         )
         .unwrap();
 
@@ -363,15 +361,16 @@ mod tests {
     }
 
     #[test]
-    fn a_locked_directory_gives_no_regex_rules_not_even_the_configs() {
-        let config = Config {
-            regex: vec![rule("config")],
-            ..Config::default()
-        };
+    fn a_locked_directory_gives_no_regex_rules() {
         let store = InMemoryCredentialStore::new();
         let authenticator = ScriptedAuthenticator::passing();
 
-        let resolved = resolve(sources(&store, &authenticator, true), None, &config).unwrap();
+        let resolved = resolve(
+            sources(&store, &authenticator, true),
+            None,
+            &Config::default(),
+        )
+        .unwrap();
 
         assert_eq!(regex_rules::rules(&resolved.database).unwrap(), []);
     }

@@ -3,7 +3,6 @@
 
 mod context;
 mod diagnostic;
-mod import;
 mod instruct;
 pub mod matching;
 mod reasoning;
@@ -17,10 +16,6 @@ use crate::config::Config;
 
 pub use context::{ContextPreset, ContextVars};
 pub use diagnostic::{Diagnostic, Severity, blocks_save};
-pub use import::{
-    PRESET_FOLDERS, PresetFileError, PresetFiles, PresetScan, PresetScanError, RejectedPresetFile,
-    imported_rows, scan_preset_files,
-};
 pub use instruct::{InstructPreset, StopSequence};
 pub use reasoning::ReasoningPreset;
 
@@ -86,8 +81,7 @@ pub enum PresetKind {
 }
 
 impl PresetKind {
-    /// The kind's name, which also names it in the UUIDs the preset file import derives (see
-    /// [`crate::identity::migrated_id`]), so it never changes.
+    /// The kind's name.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Instruct => "instruct",

@@ -836,7 +836,7 @@ async fn before_the_macros_are_read_the_drawer_says_so_and_then_lists_them(
     let _data_dir = isolated_data_dir();
     let dir = adamantine_config::data_dir();
     let (opened, _) = set_up_passkey(&dir, passkey("drawer")).expect("the database is created");
-    insert_macro(&opened.database, "greet", "Hello");
+    insert_macro(&opened, "greet", "Hello");
     drop(opened);
     let startup = launch::acquire(&Target::explicit(&dir));
     let (view, mut visual) = open_visual_app_with(cx, startup);

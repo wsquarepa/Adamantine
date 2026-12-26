@@ -12,8 +12,8 @@ use adamantine_app::settings::Environment;
 use adamantine_core::config::{Config, ThemeChoice};
 use adamantine_gui::app_view::{
     BackendState, FEEDBACK_CLOSE_SELECTOR, FEEDBACK_MESSAGE_SELECTOR, FEEDBACK_TOAST_SELECTOR,
-    MACROS_MIGRATED_SELECTOR, ModelStatus, Quit, REMEMBERED_DEVICE_SETTINGS_SELECTOR,
-    TOGGLE_SIDEBAR_KEYS, TOGGLE_SIDEBAR_SELECTOR, ToggleSidebar, WORDMARK_SELECTOR,
+    ModelStatus, Quit, REMEMBERED_DEVICE_SETTINGS_SELECTOR, TOGGLE_SIDEBAR_KEYS,
+    TOGGLE_SIDEBAR_SELECTOR, ToggleSidebar, WORDMARK_SELECTOR,
 };
 use adamantine_gui::chat_view::{SEND_SELECTOR, START_CHARACTER_SELECTOR};
 use adamantine_gui::confirm::UNSAVED_DISCARD_SELECTOR;
@@ -207,18 +207,18 @@ async fn a_notification_leaves_the_sidebar_free_in_a_narrow_window(cx: &mut Test
 
 #[gpui::test]
 async fn a_notification_with_a_long_text_keeps_its_button_in_a_low_window(cx: &mut TestAppContext) {
+    const OPEN_THEMES: &str = "theme-fallback-open-themes";
     let _data_dir = isolated_data_dir();
-    let startup = plaintext_startup();
-    let macros = "[macros]\none = \"Say {{1}}\"\ntwo = \"Say {{1}}\"\nthree = \"Say {{1}}\"\n";
-    std::fs::write(adamantine_config::config_path(), macros).expect("the config is written");
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let mut config = Config::default();
+    config.appearance.theme = custom(&"Missing theme ".repeat(60));
+    let (view, mut visual) = open_visual_app_with_config(cx, config, plaintext_startup());
     wait_for_layout(&view, &mut visual);
     advance_feedback_clock(&visual, Duration::from_secs(1));
 
     resize(&mut visual, (MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT));
 
     let card = bounds_of(&mut visual, FEEDBACK_TOAST_SELECTOR);
-    let button = bounds_of(&mut visual, MACROS_MIGRATED_SELECTOR);
+    let button = bounds_of(&mut visual, OPEN_THEMES);
     assert!(card.bottom() < px(MIN_WINDOW_HEIGHT), "{card:?}");
     assert_eq!(button.intersect(&card), button, "{card:?}");
     let text = |visual: &mut VisualTestContext| bounds_of(visual, FEEDBACK_MESSAGE_SELECTOR);
@@ -230,7 +230,7 @@ async fn a_notification_with_a_long_text_keeps_its_button_in_a_low_window(cx: &m
     });
     visual.run_until_parked();
     assert!(text(&mut visual).bottom() <= button.top());
-    assert_eq!(bounds_of(&mut visual, MACROS_MIGRATED_SELECTOR), button);
+    assert_eq!(bounds_of(&mut visual, OPEN_THEMES), button);
 
     let scrolled = text(&mut visual);
     // The notification's close button is the last tab stop of the window.

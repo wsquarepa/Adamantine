@@ -1,14 +1,9 @@
-//! Opening the main database: as a writer, with what its migrations could not do said on stderr,
-//! or read-only without the writer lock.
+//! Opening the main database: as a writer, or read-only without the writer lock.
 
 use std::path::Path;
 
-use adamantine_app::data_dir::{DatabaseLost, OpeningReport, SaltLost, cli_command, damage_advice};
-use adamantine_app::macro_migration::MacroMigrationReport;
-use adamantine_app::unimported_regex::UnimportedRegexRules;
+use adamantine_app::data_dir::{DatabaseLost, SaltLost, cli_command, damage_advice};
 use adamantine_core::crypto::DerivedKey;
-use adamantine_core::preset::RejectedPresetFile;
-use adamantine_core::text::error_chain;
 use adamantine_storage::db::Database;
 use anyhow::{Context, Result};
 use zeroize::Zeroizing;
@@ -16,14 +11,12 @@ use zeroize::Zeroizing;
 use crate::cli::Args;
 use crate::validation::{self, KeyUse, UnlockSources};
 
-/// Opens the database of `data_dir` as [`adamantine_app::data_dir::open_database`] does, and
-/// says on stderr what the open left out. Call [`require_not_lost`] first, before a passkey is
-/// asked for. Errors with what [`head_with_the_way_back`] makes of the open's error.
+/// Opens the database of `data_dir` as [`adamantine_app::data_dir::open_database`] does. Call
+/// [`require_not_lost`] first, before a passkey is asked for. Errors with what
+/// [`head_with_the_way_back`] makes of the open's error.
 pub(crate) fn open_database(data_dir: &Path, key: Option<&DerivedKey>) -> Result<Database> {
-    let opened = adamantine_app::data_dir::open_database(data_dir, key)
-        .map_err(|error| head_with_the_way_back(data_dir, error.into()))?;
-    warn_skipped_imports(&opened.report);
-    Ok(opened.database)
+    adamantine_app::data_dir::open_database(data_dir, key)
+        .map_err(|error| head_with_the_way_back(data_dir, error.into()))
 }
 
 /// Opens the database of `data_dir` through a read-only connection. Errors as
@@ -67,58 +60,6 @@ pub(crate) fn warn_full_backup_lost(data_dir: &Path) {
          `{} recover verify` to see which backups are lost",
         cli_command(data_dir)
     );
-}
-
-/// Names on stderr each preset file the import left on disk, each `[[regex]]` entry removed
-/// from `config.toml` without being imported, and each `[macros]` entry the import renamed or
-/// that was removed without being imported. Every writing open of the database can be the one
-/// that did any of these, so every such open must pass its report here.
-pub(crate) fn warn_skipped_imports(report: &OpeningReport) {
-    warn_rejected_presets(&report.rejected_presets);
-    warn_unimported_regex_rules(report.unimported_regex_rules.as_ref());
-    for line in report
-        .macro_migration
-        .iter()
-        .flat_map(MacroMigrationReport::lines)
-    {
-        eprintln!("Warning: {line}");
-    }
-}
-
-fn warn_unimported_regex_rules(report: Option<&UnimportedRegexRules>) {
-    match report {
-        None => {}
-        Some(UnimportedRegexRules::Saved { rules, file }) => {
-            for rule in rules {
-                eprintln!(
-                    "Warning: regex rule {:?} (pattern {:?}, replacement {:?}) was removed from \
-                     config.toml without being imported: regex rules are kept in the database \
-                     now, so add it again in the desktop app's Library",
-                    rule.name, rule.pattern, rule.replacement
-                );
-            }
-            eprintln!(
-                "Warning: the removed [[regex]] entries are saved in {}",
-                file.display()
-            );
-        }
-        Some(UnimportedRegexRules::Kept { rules, error }) => eprintln!(
-            "Warning: {} [[regex]] entries stay in config.toml because their text could not be \
-             saved first: {}",
-            rules.len(),
-            error_chain(error)
-        ),
-    }
-}
-
-fn warn_rejected_presets(rejected_presets: &[RejectedPresetFile]) {
-    for rejected in rejected_presets {
-        eprintln!(
-            "Warning: preset file {} was not imported and stays on disk: {}",
-            rejected.path.display(),
-            error_chain(&rejected.reason)
-        );
-    }
 }
 
 /// Opens the existing database of the data directory through a read-only connection, in

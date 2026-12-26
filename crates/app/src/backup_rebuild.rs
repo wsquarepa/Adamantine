@@ -399,7 +399,6 @@ mod tests {
             derive_key_set(Zeroizing::new("new".to_owned()), &salt).expect("the keys derive");
         prepare_rekey(dir.path(), &old_keys, &new_keys).expect("the headers are re-wrapped");
         opened
-            .database
             .rekey(old_keys.db_key(), new_keys.db_key())
             .expect("the database is rekeyed");
 

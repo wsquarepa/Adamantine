@@ -9,11 +9,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use adamantine_core::text::error_chain;
+use adamantine_storage::db::Database;
 use thiserror::Error;
 use zeroize::Zeroizing;
 
 use crate::askpass::{self, AskpassError};
-use crate::data_dir::{self, MainDatabase, UnlockError, made_before_4_0_0};
+use crate::data_dir::{self, UnlockError, made_before_4_0_0};
 use crate::os_reauth::OsAuthenticator;
 use crate::remembered_device::{self, CredentialStore, RememberedDeviceError};
 use adamantine_core::crypto::KeySet;
@@ -121,11 +122,7 @@ impl KeySource {
     }
 
     /// Opens the database of `path` with the `keys` this source gave.
-    fn open(
-        &self,
-        path: &Path,
-        keys: KeySet,
-    ) -> Result<(MainDatabase, KeySet), AutomaticUnlockError> {
+    fn open(&self, path: &Path, keys: KeySet) -> Result<(Database, KeySet), AutomaticUnlockError> {
         data_dir::unlock_with_keys(path, keys).map_err(|error| match (self, error) {
             (Self::RememberedDevice { .. }, error) => remembered_device::unlock_error(error).into(),
             (Self::Askpass { .. }, UnlockError::WrongPasskey) => AutomaticUnlockError::WrongPasskey,
@@ -153,7 +150,7 @@ pub fn obtain_passkey(
 
 /// An encrypted directory opened by a source, and the sources tried before it that failed.
 pub struct AutomaticUnlock<G> {
-    pub database: MainDatabase,
+    pub database: Database,
     pub keys: KeySet,
     /// Why earlier sources were not used, for the caller to show: nothing else would.
     pub skipped: Vec<AutomaticUnlockError>,

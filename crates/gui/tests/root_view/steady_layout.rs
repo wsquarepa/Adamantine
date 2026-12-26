@@ -60,9 +60,7 @@ pub(crate) fn open_tree(
     fill: impl FnOnce(&mut MessageTree),
 ) -> (Entity<AppView>, VisualTestContext) {
     let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
     let characters = names.iter().map(|name| {
         CharacterAttachment::new(import_card(&db, &format!("{{\"name\": \"{name}\"}}")))
     });

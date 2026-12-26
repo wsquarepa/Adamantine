@@ -168,10 +168,7 @@ fn dev_gate_failure() -> Failure {
 /// which file, and the fix.
 fn config_failure(error: &ConfigError) -> Failure {
     let fix = match error {
-        ConfigError::RemovedKeys { .. } => "Edit the file as described, then start the app again.",
-        ConfigError::Parse { .. }
-        | ConfigError::LegacyRegex { .. }
-        | ConfigError::LegacyMacros { .. } => {
+        ConfigError::Parse { .. } => {
             "Correct the file, or move it aside to start from the defaults, then start the app again."
         }
         ConfigError::Read { .. } => "Make the file readable, then start the app again.",
@@ -310,12 +307,11 @@ mod tests {
         }
     }
 
-    /// Writes `contents` as the directory's `config.toml`, launches, and returns the failure the
-    /// error screen shows and the path of the file.
-    fn launch_with_config(contents: &str) -> (super::Failure, std::path::PathBuf) {
+    #[test]
+    fn a_config_that_does_not_parse_opens_the_error_screen_with_its_position_and_the_fix() {
         let dir = set_up_directory();
         let config_path = dir.path().join("config.toml");
-        std::fs::write(&config_path, contents).unwrap();
+        std::fs::write(&config_path, "[api\n").unwrap();
 
         let launch = prepare(&explicit(&dir), "unknown", None)
             .expect("a config that does not load opens the error screen");
@@ -325,33 +321,9 @@ mod tests {
         };
         assert_eq!(
             std::fs::read_to_string(&config_path).unwrap(),
-            contents,
+            "[api\n",
             "the file is left as the user wrote it"
         );
-        (failure, config_path)
-    }
-
-    #[test]
-    fn a_config_with_removed_keys_opens_the_error_screen_naming_the_keys_to_delete() {
-        let (failure, config_path) = launch_with_config("theme = \"dark\"\n");
-
-        assert!(
-            failure.message.contains(&config_path.display().to_string()),
-            "{}",
-            failure.message
-        );
-        assert!(
-            failure.message.contains("'theme'") && failure.message.contains("delete it"),
-            "{}",
-            failure.message
-        );
-        assert_eq!(failure.retry, None);
-    }
-
-    #[test]
-    fn a_config_that_does_not_parse_opens_the_error_screen_with_its_position_and_the_fix() {
-        let (failure, config_path) = launch_with_config("[api\n");
-
         let mut parts = failure.message.split("\n\n");
         let problem = parts.next().unwrap();
         assert!(
@@ -362,6 +334,7 @@ mod tests {
         assert_eq!(parts.next(), Some(&*config_path.display().to_string()));
         let advice = parts.next().unwrap();
         assert!(advice.starts_with("Correct the file"), "{advice}");
+        assert_eq!(failure.retry, None);
     }
 
     #[test]

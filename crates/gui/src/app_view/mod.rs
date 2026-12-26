@@ -56,7 +56,7 @@ use std::sync::Arc;
 
 use adamantine_app::backup_points::IndexUnavailable;
 use adamantine_app::conversation_export::RangeEnd;
-use adamantine_app::data_dir::{OpenedDataDir, OpeningReport};
+use adamantine_app::data_dir::OpenedDataDir;
 use adamantine_app::data_operation::DataOperations;
 use adamantine_app::display::DisplaySettings;
 use adamantine_app::file_summarizer::SummariesInFlight;
@@ -83,9 +83,8 @@ pub use self::database_loan::LOAN_PROGRESS_SELECTOR;
 pub use self::feedback::{
     BACKUP_INDEX_SETTINGS_SELECTOR, FEEDBACK_CLOSE_SELECTOR, FEEDBACK_DETAILS_SELECTOR,
     FEEDBACK_MESSAGE_SELECTOR, FEEDBACK_REPORT_COPY_SELECTOR, FEEDBACK_REPORT_SELECTOR,
-    FEEDBACK_REVEAL_SELECTOR, FEEDBACK_TOAST_SELECTOR, FeedbackText, MACROS_MIGRATED_SELECTOR,
-    REGEX_RULES_SKIPPED_SELECTOR, REMEMBERED_DEVICE_SETTINGS_SELECTOR, observe_feedback_text,
-    observe_path_reveals,
+    FEEDBACK_REVEAL_SELECTOR, FEEDBACK_TOAST_SELECTOR, FeedbackText, REGEX_RULES_SKIPPED_SELECTOR,
+    REMEMBERED_DEVICE_SETTINGS_SELECTOR, observe_feedback_text, observe_path_reveals,
 };
 use self::hourly_backup::HourlyBackupTimer;
 use self::message_search::MessageToReveal;
@@ -240,8 +239,6 @@ pub struct AppView {
     /// wizard, which chooses what is made there.
     modals: Vec<OpenModal>,
     remembered_device_problem: Option<unlock::RememberedProblem>,
-    /// What opening the database left for the user to hear and they have not been told yet.
-    opening_reports: Vec<OpeningReport>,
     /// Reads or changes what the open Settings' OS sign-in row shows. Replacing it drops what
     /// the one before would still have shown.
     os_sign_in_work: Option<Task<()>>,
@@ -442,7 +439,6 @@ impl AppView {
             server_template: ServerTemplate::default(),
             modals: Vec::new(),
             remembered_device_problem: None,
-            opening_reports: Vec::new(),
             os_sign_in_work: None,
             os_sign_in: OsSignIn::default(),
             attempt: None,

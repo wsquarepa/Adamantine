@@ -173,7 +173,7 @@ fn encrypted_startup() -> Startup {
     let dir = adamantine_config::data_dir();
     let (mut opened, _) =
         set_up_passkey(&dir, passkey(PASSKEY)).expect("encrypted database is created");
-    prepare_database(&mut opened.database);
+    prepare_database(&mut opened);
     drop(opened);
     launch::acquire(&Target::explicit(&dir))
 }

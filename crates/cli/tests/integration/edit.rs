@@ -35,7 +35,7 @@ fn data_dir() -> (tempfile::TempDir, PathBuf) {
     let dir = common::temp_dir();
     let data = dir.path().join("my data");
     std::fs::create_dir(&data).unwrap();
-    let db = set_up_plaintext(&data).unwrap().database;
+    let db = set_up_plaintext(&data).unwrap();
     for name in ["Ada", "Bob"] {
         db.insert_character(&common::simple_character(name, "A mathematician."))
             .unwrap();

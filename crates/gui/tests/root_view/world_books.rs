@@ -140,9 +140,7 @@ const ALPHA_LORE: &str = "ALPHA-ONE";
 
 fn world_books_startup() -> (Startup, Books) {
     let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
     import_card(&db, ADA_CARD);
     let alpha = store_book(
         &db,
@@ -486,9 +484,7 @@ async fn deleting_a_book_asks_with_its_counts_and_removes_it_from_every_chat_and
 async fn after_deleting_the_last_book_the_keys_still_reach_the_library(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let dir = adamantine_config::data_dir();
-    let db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let db = set_up_plaintext(&dir).expect("plaintext database is created");
     let only = store_book(&db, "Only", Vec::new());
     drop(db);
     let startup = launch::acquire(&Target::explicit(&dir));

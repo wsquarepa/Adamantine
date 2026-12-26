@@ -22,7 +22,6 @@ use clap::{CommandFactory, error::ErrorKind, parser::ValueSource};
 use zeroize::Zeroizing;
 
 use crate::cli::Args;
-use crate::data_dir::warn_skipped_imports;
 use crate::os_reauth::NoTerminalAuthenticator;
 
 pub(crate) fn validate_passkey_argument(
@@ -246,13 +245,10 @@ fn consult_remembered(
     }
     if matches!(key_use, KeyUse::WriteDatabase) {
         return match remembered_device::unlock(sources.store, sources.os_check(), data_dir) {
-            Ok((opened, keys)) => {
-                warn_skipped_imports(&opened.report);
-                Ok(Remembered::Keys(ResolvedKeys {
-                    keys,
-                    database: Some(opened.database),
-                }))
-            }
+            Ok((database, keys)) => Ok(Remembered::Keys(ResolvedKeys {
+                keys,
+                database: Some(database),
+            })),
             Err(RememberedDeviceError::Unlock(error))
                 if is_newer_schema(&error) || made_before_4_0_0(&error).is_some() =>
             {

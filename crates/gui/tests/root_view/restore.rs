@@ -893,9 +893,8 @@ async fn replacing_the_database_from_a_file_backs_up_first_and_reloads_under_the
     let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
     let dir = adamantine_config::data_dir();
-    let (database, keys) =
+    let (mut database, keys) =
         set_up_passkey(&dir, passkey(PASSKEY)).expect("encrypted database is created");
-    let mut database = database.database;
     let id = adamantine_core::session::generate_session_id();
     database
         .insert_session(&id, &adamantine_core::session::Session::default(), None)

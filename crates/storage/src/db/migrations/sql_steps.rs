@@ -160,9 +160,29 @@ pub(super) const V13: &str = "ALTER TABLE characters ADD COLUMN creator_notes TE
          ALTER TABLE characters ADD COLUMN picture_png BLOB;
          ALTER TABLE personas ADD COLUMN picture_png BLOB;";
 
+/// v20 adds the regex rules: a table holding the one ordered list.
+pub(super) const V20: &str = "CREATE TABLE regex_rules (
+            id TEXT PRIMARY KEY NOT NULL,
+            position INTEGER NOT NULL UNIQUE,
+            name TEXT NOT NULL,
+            pattern TEXT NOT NULL,
+            replacement TEXT NOT NULL,
+            scopes TEXT NOT NULL,
+            targets TEXT NOT NULL,
+            enabled INTEGER NOT NULL
+        );";
+
 /// v24 drops `sessions.template`, an instruct preset name that no prompt read: instruct presets are
 /// global, not linked from sessions (ADR-0029).
 pub(super) const V24: &str = "ALTER TABLE sessions DROP COLUMN template;";
+
+/// v25 adds the Macros (ADR-0021): a table keyed by the folded name.
+pub(super) const V25: &str = "CREATE TABLE macros (
+            name TEXT NOT NULL,
+            name_key TEXT NOT NULL,
+            template TEXT NOT NULL
+        );
+        CREATE UNIQUE INDEX idx_macros_name_key ON macros(name_key);";
 
 /// v28 drops `sessions.character_id`, a copy of the one cast row of a one-character session, so
 /// that `session_characters` alone holds a session's characters.

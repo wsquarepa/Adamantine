@@ -85,10 +85,8 @@ pub struct ChatContext {
     /// The active Context preset, whose story string renders the system block.
     pub context_preset: ContextPreset,
     pub sampling_overrides: SamplingOverrides,
-    /// The config's `worldbooks` entries, naming the global World books, which apply to every
-    /// session ahead of a session's own. They are UUIDs once the config rewrite after the World
-    /// book migration has succeeded; until then a 3.x name can only be resolved against the
-    /// stored books, so they are resolved when the turn's prompt is loaded.
+    /// The config's `worldbooks` entries: the global World books, which apply to every session
+    /// ahead of a session's own. They are resolved when the turn's prompt is loaded.
     pub worldbooks: Vec<String>,
     /// The regex rules stored in the database, in order, read for each turn. Those of
     /// the scope "sent to the model" rewrite the text sent.
@@ -1711,7 +1709,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_turn_context_holds_the_rules_stored_in_the_database_and_none_from_the_config() {
+    fn a_turn_context_holds_the_rules_stored_in_the_database() {
         let store = store();
         let stored_rule = RegexRule {
             name: "stored".to_owned(),
@@ -1722,14 +1720,8 @@ pub(crate) mod tests {
             enabled: false,
         };
         crate::regex_rules::create(&store.reader, &stored_rule).expect("rule is stored");
-        let config_path = store.path.with_file_name("config.toml");
-        std::fs::write(
-            &config_path,
-            "[[regex]]\nname = \"config\"\npattern = \"c\"\nreplacement = \"d\"\n",
-        )
-        .expect("config is written");
         let connection = ChatConnection {
-            config_path,
+            config_path: store.path.with_file_name("config.toml"),
             presets: Arc::new(PresetLibrary::builtin()),
             client: ApiClient::new("http://127.0.0.1:9/v1", false, Auth::None),
             sampling_overrides: SamplingOverrides::default(),

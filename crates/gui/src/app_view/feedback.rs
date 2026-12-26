@@ -3,11 +3,6 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
-use adamantine_app::macro_migration::MacroMigrationReport;
-use adamantine_app::unimported_regex::UnimportedRegexRules;
-use adamantine_core::preset::RejectedPresetFile;
-use adamantine_core::regex_rules::RegexRule;
-use adamantine_core::text::error_chain;
 use gpui::{
     Anchor, AnyWindowHandle, App, AppContext as _, ClickEvent, Context, FocusHandle, Global,
     InteractiveElement as _, IntoElement, ParentElement as _, Rems, ScrollHandle, SharedString,
@@ -18,7 +13,7 @@ use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::dialog::DialogId;
 use gpui_component::notification::{Notification, NotificationType as Level};
 use gpui_component::{
-    ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _, Theme, WindowExt as _, h_flex,
+    ActiveTheme as _, Icon, IconName, Sizable as _, Theme, WindowExt as _, h_flex,
     scroll::ScrollableElement as _, v_flex,
 };
 
@@ -41,7 +36,6 @@ pub const FEEDBACK_REPORT_COPY_SELECTOR: &str = "feedback-report-copy";
 pub const REMEMBERED_DEVICE_SETTINGS_SELECTOR: &str = "remembered-device-settings";
 pub const BACKUP_INDEX_SETTINGS_SELECTOR: &str = "backup-index-settings";
 pub const REGEX_RULES_SKIPPED_SELECTOR: &str = "regex-rules-skipped";
-pub const MACROS_MIGRATED_SELECTOR: &str = "macros-migrated";
 
 /// Said when a backup found the last full one lost.
 pub(crate) const TAKEN_IN_FULL: &str = "A new full backup was taken, because the last one cannot \
@@ -279,8 +273,8 @@ impl ToastAction {
     }
 }
 
-/// A toast as plain data, which [`Toast::show`] raises. Its `level` picks the icon, `heading`
-/// goes above `message`, and a toast with an `id` replaces the one of that name already shown.
+/// A toast as plain data, which [`Toast::show`] raises. Its `level` picks the icon, and a toast
+/// with an `id` replaces the one of that name already shown.
 ///
 /// A toast goes once its action has opened what it leads to, over which it would lie, unless its
 /// text is needed after that. An error or a warning stays until then or until it is closed. Any
@@ -288,7 +282,6 @@ impl ToastAction {
 /// [`ACTION_STAYS`] when it has an action.
 pub(crate) struct Toast {
     level: Level,
-    heading: Option<&'static str>,
     message: SharedString,
     id: Option<&'static str>,
     action: Option<ToastAction>,
@@ -338,17 +331,9 @@ impl Toast {
     fn new(level: Level, message: impl Into<SharedString>) -> Self {
         Self {
             level,
-            heading: None,
             message: message.into(),
             id: None,
             action: None,
-        }
-    }
-
-    fn heading(self, heading: &'static str) -> Self {
-        Self {
-            heading: Some(heading),
-            ..self
         }
     }
 
@@ -451,10 +436,6 @@ impl Toast {
             .min_h_0()
             .overflow_y_scroll()
             .track_scroll(scroll)
-            .children(
-                self.heading
-                    .map(|heading| div().font_semibold().child(heading)),
-            )
             .child(
                 div()
                     .debug_selector(|| FEEDBACK_MESSAGE_SELECTOR.to_owned())
@@ -610,81 +591,6 @@ pub(super) fn import_ended(
         details,
         shown,
     ))
-}
-
-/// A sticky count with a report naming each preset file left on disk and why, which stays while
-/// the user sets them right.
-pub(super) fn presets_not_imported(rejected: &[RejectedPresetFile]) -> Toast {
-    const TITLE: &str = "Preset files were not imported";
-    let files: Vec<String> = rejected
-        .iter()
-        .map(|file| format!("{}: {}", file.path.display(), error_chain(&file.reason)))
-        .collect();
-    let summary = match rejected.len() {
-        1 => "1 file stays on disk.".to_owned(),
-        count => format!("{count} files stay on disk."),
-    };
-    let report = format!("{summary}\n{}", files.join("\n"));
-    Toast::new(Level::Error, summary)
-        .heading(TITLE)
-        .action(ToastAction::details(TITLE, report.into()).keeps_toast())
-}
-
-/// One sticky failure toast that names every `[[regex]]` entry removed from `config.toml` without
-/// being imported, with what it takes to add it again. When their text was saved to a file, the
-/// toast names it and offers Show in folder; when it could not be, the entries stay in
-/// `config.toml` and the toast says why.
-pub(super) fn regex_rules_not_imported(report: &UnimportedRegexRules) -> Toast {
-    let listing = |rules: &[RegexRule]| {
-        rules
-            .iter()
-            .map(|rule| format!("{}: {:?} → {:?}", rule.name, rule.pattern, rule.replacement))
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
-    match report {
-        UnimportedRegexRules::Saved { rules, file } => Toast::new(
-            Level::Error,
-            format!(
-                "Regex rules live in the database now, so these [[regex]] entries were removed \
-                 from config.toml without being imported. Their original text is saved in {}. \
-                 Add them again in Library › Regex rules.\n{}",
-                file.display(),
-                listing(rules)
-            ),
-        )
-        .heading("Regex rules were removed from config.toml")
-        .action(ToastAction::show_in_folder(file.clone())),
-        UnimportedRegexRules::Kept { rules, error } => Toast::new(
-            Level::Error,
-            format!(
-                "Regex rules live in the database now, so these [[regex]] entries in config.toml \
-                 are not applied, and they stay there because their text could not be saved \
-                 first: {}\n{}",
-                error_chain(error),
-                listing(rules)
-            ),
-        )
-        .heading("Regex rules could not be saved"),
-    }
-}
-
-/// One sticky toast that names every `[macros]` entry the import renamed and every entry removed
-/// from `config.toml` without being imported, with an action that opens Library › Macros, where
-/// the user goes by what the toast says.
-pub(super) fn macros_migrated(report: &MacroMigrationReport, view: WeakEntity<AppView>) -> Toast {
-    Toast::new(Level::Warning, report.lines().join("\n"))
-        .heading("Macros were renamed or not imported")
-        .action(
-            ToastAction::opens_list(
-                view,
-                MACROS_MIGRATED_SELECTOR,
-                "Open Macros",
-                Kind::Macro,
-                "Could not open Macros",
-            )
-            .keeps_toast(),
-        )
 }
 
 /// The toast for `count` enabled regex rules whose patterns do not compile and so are skipped,

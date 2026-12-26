@@ -1,5 +1,5 @@
 //! v16 moves the instruct, context and reasoning presets into the database: one table per kind,
-//! holding the built-ins and the user's imported preset files.
+//! holding the built-ins.
 //!
 //! The rows are written as this schema had them, with the fields v23 drops left blank: nothing
 //! reads those fields before v23 drops them.
@@ -7,17 +7,16 @@
 use adamantine_core::preset::{
     ContextPreset, DEFAULT_CONTEXT_PRESET_ID, DEFAULT_INSTRUCT_PRESET_ID, InstructPreset,
     OFF_REASONING_PRESET_ID, ReasoningPreset, Stored, builtin_context_presets,
-    builtin_instruct_presets, builtin_reasoning_presets, imported_rows,
+    builtin_instruct_presets, builtin_reasoning_presets,
 };
 use rusqlite::{Connection, params};
 use uuid::Uuid;
 
-use super::MigrationInputs;
 use crate::error::{DbError, Result, query_error};
 
 pub(super) const VERSION: i64 = 16;
 
-pub(super) fn migrate(conn: &Connection, inputs: &MigrationInputs) -> Result<()> {
+pub(super) fn migrate(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "CREATE TABLE instruct_presets (
             id TEXT PRIMARY KEY NOT NULL,
@@ -59,14 +58,13 @@ pub(super) fn migrate(conn: &Connection, inputs: &MigrationInputs) -> Result<()>
     keep_default(conn, "context", DEFAULT_CONTEXT_PRESET_ID)?;
     keep_default(conn, "reasoning", OFF_REASONING_PRESET_ID)?;
 
-    let files = &inputs.preset_files;
-    for row in imported_rows(builtin_instruct_presets(), files.instruct.clone()) {
+    for row in builtin_instruct_presets() {
         insert_instruct(conn, &row)?;
     }
-    for row in imported_rows(builtin_context_presets(), files.context.clone()) {
+    for row in builtin_context_presets() {
         insert_context(conn, &row)?;
     }
-    for row in imported_rows(builtin_reasoning_presets(), files.reasoning.clone()) {
+    for row in builtin_reasoning_presets() {
         insert_reasoning(conn, &row)?;
     }
     Ok(())
@@ -158,11 +156,11 @@ fn keep_default(conn: &Connection, kind: &str, id: Uuid) -> Result<()> {
 mod tests {
     use adamantine_core::preset::{
         ContextPreset, DEFAULT_CONTEXT_PRESET_ID, DEFAULT_INSTRUCT_PRESET_ID, InstructPreset,
-        NamedPreset, OFF_REASONING_PRESET_ID, PresetFiles, ReasoningPreset, StopSequence, Stored,
-        builtin_context_presets, builtin_instruct_presets, builtin_reasoning_presets, find_by_name,
+        NamedPreset, OFF_REASONING_PRESET_ID, ReasoningPreset, Stored, builtin_context_presets,
+        builtin_instruct_presets, builtin_reasoning_presets,
     };
 
-    use crate::db::{Database, MigrationInputs};
+    use crate::db::Database;
 
     fn sorted_by_name<T: NamedPreset>(mut rows: Vec<Stored<T>>) -> Vec<Stored<T>> {
         rows.sort_by(|a, b| a.preset.name().cmp(b.preset.name()));
@@ -186,62 +184,6 @@ mod tests {
         assert_eq!(
             db.list_presets::<ReasoningPreset>().unwrap(),
             sorted_by_name(builtin_reasoning_presets())
-        );
-    }
-
-    #[test]
-    fn imported_files_become_rows_and_a_built_in_name_keeps_its_identity() {
-        let dir = tempfile::tempdir().unwrap();
-        let shadow = InstructPreset {
-            name: "chatml".to_owned(),
-            input_sequence: "<shadow>".to_owned(),
-            stop_sequence: StopSequence::Single("</s>".to_owned()),
-            ..InstructPreset::default()
-        };
-        let own = InstructPreset {
-            name: "My own".to_owned(),
-            stop_sequence: StopSequence::Multiple(vec!["a".to_owned(), "b".to_owned()]),
-            sequences_as_stop_strings: true,
-            ..InstructPreset::default()
-        };
-        let inputs = MigrationInputs {
-            preset_files: PresetFiles {
-                instruct: vec![shadow.clone(), own.clone()],
-                reasoning: vec![ReasoningPreset {
-                    name: "Quiet".to_owned(),
-                    prefix: "<q>".to_owned(),
-                    suffix: "</q>".to_owned(),
-                }],
-                ..PresetFiles::default()
-            },
-            ..MigrationInputs::default()
-        };
-
-        let db = Database::open_with_inputs(&dir.path().join("data.db"), None, &inputs).unwrap();
-
-        let instruct = db.list_presets::<InstructPreset>().unwrap();
-        assert_eq!(instruct.len(), builtin_instruct_presets().len() + 1);
-        let built_in_id = find_by_name(&builtin_instruct_presets(), "ChatML")
-            .unwrap()
-            .id;
-        let shadowed = instruct.iter().find(|row| row.id == built_in_id).unwrap();
-        assert_eq!(
-            shadowed.preset,
-            InstructPreset {
-                name: "ChatML".to_owned(),
-                ..shadow
-            }
-        );
-        let imported = instruct
-            .iter()
-            .find(|row| row.preset.name == "My own")
-            .unwrap();
-        assert_eq!(imported.preset, own);
-        assert!(
-            db.list_presets::<ReasoningPreset>()
-                .unwrap()
-                .iter()
-                .any(|row| row.preset.name == "Quiet" && row.preset.prefix == "<q>")
         );
     }
 

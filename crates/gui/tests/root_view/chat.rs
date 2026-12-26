@@ -1427,9 +1427,8 @@ async fn each_turn_renders_the_linked_prompt_and_the_card_as_they_are_now(cx: &m
     let server = chat_server(&runtime);
     let _data_dir = isolated_data_dir();
     let dir = adamantine_config::data_dir();
-    let mut db = adamantine_app::data_dir::set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let mut db =
+        adamantine_app::data_dir::set_up_plaintext(&dir).expect("plaintext database is created");
     db.update_system_prompt(ASSISTANT_SYSTEM_PROMPT_ID, "Assistant", "Be brief.")
         .expect("Assistant is edited");
     db.update_system_prompt(ROLEPLAY_SYSTEM_PROMPT_ID, "Roleplay", "Be vivid.")

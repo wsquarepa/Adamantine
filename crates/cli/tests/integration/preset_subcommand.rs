@@ -787,7 +787,7 @@ fn edit_refuses_a_locked_preset_without_opening_the_editor() {
 #[test]
 fn forget_dismissals_clears_every_dismissed_template_and_says_how_many() {
     let dir = common::temp_dir();
-    let db = set_up_plaintext(dir.path()).unwrap().database;
+    let db = set_up_plaintext(dir.path()).unwrap();
     db.record_template_dismissal("first").unwrap();
     db.record_template_dismissal("second").unwrap();
     drop(db);

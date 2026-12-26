@@ -13,11 +13,11 @@ Every session links to a sampling preset through `sessions.sampling_preset_id`, 
 Numbered migrations, shared by `admc` and run on the main connection (ADR-0002), do all of this, each step inside its migration's transaction:
 
 - creates the tables and seeds the built-ins;
-- imports every `presets/{instruct,template,reasoning}/*.json` file under a new UUID, named by its file stem, which is the identity the file had. A file whose stem matches a built-in's name replaces that built-in row's content and keeps its fixed UUID, because today such a file shadows the built-in;
-- seeds Default sampling from `config.toml [sampling]`;
 - backfills every session to Default sampling.
 
-After the migrations commit, `config.toml` is rewritten atomically: preset names become UUIDs (legacy aliases resolved once), and `[sampling]` is dropped. The imported files are then deleted. A file that does not parse is left in place and named in a warning, never silently dropped. If the config rewrite fails, the next start finds names where UUIDs belong and runs the same name-to-UUID step again; that step changes nothing once the rewrite has succeeded.
+After the migrations commit, `config.toml` is rewritten atomically: preset names become UUIDs (legacy aliases resolved once). If the config rewrite fails, the next start finds names where UUIDs belong and runs the same name-to-UUID step again; that step changes nothing once the rewrite has succeeded.
+
+Nothing outside the database is imported: files in a `presets/` directory and a `[sampling]` table in `config.toml` are ignored and left as they are.
 
 ## Consequences
 

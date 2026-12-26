@@ -1430,9 +1430,7 @@ async fn the_viewer_keeps_no_summary_room_for_a_draft_with_no_session(cx: &mut T
 async fn the_viewer_keeps_no_summary_room_without_a_connection(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
     let mut session = Session::default();
     let snapshot = build_snapshot_body("notes.md", STORED_TEXT);
     let file = session

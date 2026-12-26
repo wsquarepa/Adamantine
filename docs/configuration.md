@@ -1,6 +1,6 @@
 # Configuration
 
-Settings live in `<data_dir>/config.toml`. The desktop app writes the file from Settings, saving each value as soon as you enter it and keeping the saved one when it refuses what you typed. Edit the file by hand only while Adamantine Chat is not running. Every key is optional, and the values shown below are the defaults unless a comment says otherwise. `admc` flags override some of them for one run; see the [CLI Reference](cli.md).
+Settings live in `<data_dir>/config.toml`. The desktop app writes the file from Settings, saving each value as soon as you enter it and keeping the saved one when it refuses what you typed. Edit the file by hand only while Adamantine Chat is not running. Every key is optional, one that Adamantine Chat does not know is ignored, and the values shown below are the defaults unless a comment says otherwise. `admc` flags override some of them for one run; see the [CLI Reference](cli.md).
 
 ## Data Directory
 
@@ -130,8 +130,7 @@ Each session uses the parameters of its linked sampling preset, which is Default
 An `admc` run with no saved session takes the parameters you leave unspecified from the first of these that applies:
 
 1. The Default preset, when the database can be read without asking for a passkey: a plaintext directory, or an encrypted one whose key comes from the remembered device or from `ADAMANTINE_ASKPASS`. Reading never creates, upgrades or writes the database.
-2. The `[sampling]` section an earlier version left in `config.toml`, until it is imported.
-3. The built-in values.
+2. The built-in values.
 
 Looking for the preset never stops a run. A problem, such as an askpass program that fails, is a warning on stderr.
 
@@ -305,13 +304,3 @@ Windows Hello accepts whatever Hello sign-in you have set up: a PIN, a fingerpri
 - **In a script,** meaning whenever stdin is not a terminal (a pipe, a redirect, cron, CI), `admc` never runs the check, so it cannot raise a desktop prompt or wait for one. Give a script `ADAMANTINE_ASKPASS` or a passkey, or leave OS sign-in off for a directory a script opens unattended.
 - **On Linux,** the desktop's polkit agent answers. Without one, as over SSH, polkit's text agent `pkttyagent` asks for the password in the terminal. Over SSH that needs a logind session, which the usual login through `pam_systemd` provides; some containers and SSH servers have none. Without that session or `pkttyagent`, the check is reported unavailable.
 - **On Windows,** the prompt is owned by the console window, or by the foreground window when there is none. If neither can be found, the check is reported unavailable rather than showing a prompt no window owns.
-
-## Settings From Earlier Versions
-
-Versions before 4.0 kept presets in `<data_dir>/presets/` and sampling, regex rules and macros in `config.toml`. The desktop app or a writing `admc` command imports them once, then removes them from disk; the [4.0.0 release notes](release-notes/4.0.0.md) list each step. From then on these live in the database, so edit them in the Library or with `admc preset`.
-
-### Regex Rules
-
-A `[[regex]]` or `[macros]` table added to the file after that is removed without being imported, and each entry the database does not already hold is reported, by `admc` on stderr and by the desktop app in a notification. The rules of a `[[regex]]` table are first saved as you wrote them to `regex-rules-not-imported-<UTC date and time>.toml` beside `config.toml`. If that file cannot be written, the table stays in `config.toml` and the next start tries again.
-
-A config file that still has the top-level `theme` or `[theme_colors]` setting fails to load with an error naming the key. Delete it and use `[appearance] theme`.

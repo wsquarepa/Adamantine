@@ -669,9 +669,7 @@ pub(crate) fn stored_sessions() -> Vec<SessionSummary> {
 /// first, as `(name, message count)`. Returns the ids in the same order.
 pub(crate) fn seeded_startup(seeds: &[(&str, usize)]) -> (Startup, Vec<String>) {
     let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
     let ids = seeds
         .iter()
         .map(|(name, messages)| {
@@ -1634,9 +1632,7 @@ fn open_chat_prepared(
     prepare: impl FnOnce(&Database),
 ) -> (Entity<AppView>, VisualTestContext, String) {
     let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
     let mut session = adamantine_core::session::Session::default();
     let mut parent = None;
     for (role, text) in messages {
@@ -2065,9 +2061,7 @@ pub(crate) fn startup_with_chosen_roles(
     persona: Option<&str>,
 ) -> (Startup, String) {
     let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
     let ada = import_card(&db, ADA_CARD);
     let bob = import_card(&db, BOB_CARD);
     let charles = import_persona(&db, "Charles", "An inventor of engines.");
@@ -2881,9 +2875,7 @@ pub(crate) const ANNOTATED_ADA_CARD: &str = r#"{
 /// Charles (in one chat). Returns the id of a session of Ada's.
 pub(crate) fn library_startup() -> (Startup, String) {
     let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
     let ada = import_card(&db, ANNOTATED_ADA_CARD);
     import_card(&db, BOB_CARD);
     let charles = import_persona(&db, "Charles", "An inventor of engines.");
@@ -3026,9 +3018,7 @@ pub(crate) fn store_preset(db: &Database, name: &str, temperature: f64) -> Uuid 
 /// A plaintext start-up with one stored session and a preset "Creative" at temperature 1.3.
 pub(crate) fn startup_with_preset() -> (Startup, String, Uuid) {
     let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
     let creative = store_preset(&db, "Creative", 1.3);
     let session = adamantine_core::session::Session::default();
     let id = adamantine_core::session::generate_session_id();
@@ -3042,9 +3032,7 @@ pub(crate) fn startup_with_preset() -> (Startup, String, Uuid) {
 /// A start-up over a plaintext database that `prepare` has changed first.
 pub(crate) fn startup_after(prepare: impl FnOnce(&mut Database)) -> Startup {
     let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
     prepare(&mut db);
     drop(db);
     launch::acquire(&Target::explicit(&dir))
@@ -3904,9 +3892,7 @@ pub(crate) fn open_group_with(
     theme: Option<Value>,
 ) -> (Entity<AppView>, VisualTestContext, String) {
     let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
     let ada = import_card(&db, ADA_CARD);
     let bob = import_card(&db, BOB_CARD);
     let charles = import_persona(&db, "Charles", "An inventor of engines.");

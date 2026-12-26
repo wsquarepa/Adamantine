@@ -61,34 +61,6 @@ fn require_rule(changed: usize, id: Uuid) -> Result<()> {
     Ok(())
 }
 
-/// Inserts the rule `id` at `position`, or after the last rule when `position` is `None`.
-pub(super) fn insert(
-    conn: &Connection,
-    id: Uuid,
-    position: Option<i64>,
-    rule: &RegexRule,
-) -> Result<()> {
-    let (scopes, targets) = encode_sets(id, rule)?;
-    conn.execute(
-        "INSERT INTO regex_rules
-             (id, position, name, pattern, replacement, scopes, targets, enabled)
-         VALUES (?1, COALESCE(?2, (SELECT COALESCE(MAX(position) + 1, 0) FROM regex_rules)),
-                 ?3, ?4, ?5, ?6, ?7, ?8)",
-        params![
-            id.to_string(),
-            position,
-            rule.name,
-            rule.pattern,
-            rule.replacement,
-            scopes,
-            targets,
-            rule.enabled,
-        ],
-    )
-    .map_err(write_error(id, "insert"))?;
-    Ok(())
-}
-
 fn ordered_ids(conn: &Connection) -> Result<Vec<Uuid>> {
     let mut statement = conn.prepare("SELECT id FROM regex_rules ORDER BY position")?;
     Ok(statement
@@ -131,7 +103,25 @@ impl Database {
 
     /// Stores `rule` under `id` after the last rule.
     pub fn append_regex_rule(&self, id: Uuid, rule: &RegexRule) -> Result<()> {
-        insert(&self.conn, id, None, rule)
+        let (scopes, targets) = encode_sets(id, rule)?;
+        self.conn
+            .execute(
+                "INSERT INTO regex_rules
+                     (id, position, name, pattern, replacement, scopes, targets, enabled)
+                 VALUES (?1, (SELECT COALESCE(MAX(position) + 1, 0) FROM regex_rules),
+                         ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    id.to_string(),
+                    rule.name,
+                    rule.pattern,
+                    rule.replacement,
+                    scopes,
+                    targets,
+                    rule.enabled,
+                ],
+            )
+            .map_err(write_error(id, "insert"))?;
+        Ok(())
     }
 
     /// Replaces every field of the rule `id`, keeping its place. Errors with

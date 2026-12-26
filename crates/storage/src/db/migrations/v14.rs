@@ -1,14 +1,15 @@
 //! v14 adds sampling presets and links all sessions to the seeded Default row.
 
-use adamantine_core::sampling::{DEFAULT_SAMPLING_PRESET_ID, DEFAULT_SAMPLING_PRESET_NAME};
+use adamantine_core::sampling::{
+    DEFAULT_SAMPLING_PRESET_ID, DEFAULT_SAMPLING_PRESET_NAME, SamplingParams,
+};
 use rusqlite::{Connection, params};
 
-use super::MigrationInputs;
 use crate::error::{Result, query_error};
 
 pub(super) const VERSION: i64 = 14;
 
-pub(super) fn migrate(conn: &Connection, inputs: &MigrationInputs) -> Result<()> {
+pub(super) fn migrate(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "CREATE TABLE sampling_presets (
             id TEXT PRIMARY KEY NOT NULL,
@@ -24,7 +25,7 @@ pub(super) fn migrate(conn: &Connection, inputs: &MigrationInputs) -> Result<()>
     )
     .map_err(query_error("failed to create sampling presets"))?;
 
-    let sampling = &inputs.sampling;
+    let sampling = SamplingParams::default();
     conn.execute(
         "INSERT INTO sampling_presets
              (id, name, temperature, top_k, top_p, min_p, repeat_last_n, repeat_penalty, max_tokens)

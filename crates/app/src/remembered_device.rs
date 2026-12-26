@@ -39,11 +39,12 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use adamantine_config::ConfigError;
 use adamantine_core::crypto::{CryptoError, KEY_SET_BYTES, KeySet, SALT_LEN};
 use adamantine_core::text::error_chain;
+use adamantine_storage::db::Database;
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 use zeroize::Zeroizing;
 
-use crate::data_dir::{self, DataDirError, MainDatabase, UnlockError};
+use crate::data_dir::{self, DataDirError, UnlockError};
 use crate::os_reauth::{self, OsAuthenticator, OsReauthError};
 
 /// The service name every entry is stored under.
@@ -477,7 +478,7 @@ pub fn unlock(
     store: &dyn CredentialStore,
     authenticator: &dyn OsAuthenticator,
     path: &Path,
-) -> Result<(MainDatabase, KeySet), RememberedDeviceError> {
+) -> Result<(Database, KeySet), RememberedDeviceError> {
     let keys = remembered_keys(store, authenticator, path)?;
     data_dir::unlock_with_keys(path, keys).map_err(unlock_error)
 }

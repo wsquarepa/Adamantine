@@ -7,6 +7,7 @@ use adamantine_app::sessions_store::NewChat;
 use adamantine_cli::cli::{Args, Command};
 use adamantine_core::author_note::AuthorNote;
 use adamantine_core::group_chat::CharacterAttachment;
+use adamantine_core::preset::InstructPreset;
 use adamantine_core::regex_rules::{RegexRule, Scope, Target};
 use adamantine_core::sampling::{
     DEFAULT_SAMPLING_PRESET_ID, DEFAULT_SAMPLING_PRESET_NAME, SamplingParams,
@@ -1249,42 +1250,12 @@ fn encrypted_directory_with_default(dir: &std::path::Path, params: &SamplingPara
     )
     .unwrap();
     opened
-        .database
         .save_sampling_preset(
             DEFAULT_SAMPLING_PRESET_ID,
             DEFAULT_SAMPLING_PRESET_NAME,
             params,
         )
         .unwrap();
-}
-
-#[tokio::test]
-async fn a_run_without_a_session_on_a_locked_directory_prefers_unimported_config_sampling() {
-    let data = tempfile::tempdir().unwrap();
-    encrypted_directory_with_default(
-        data.path(),
-        &SamplingParams {
-            temperature: 0.11,
-            ..SamplingParams::default()
-        },
-    );
-    std::fs::write(
-        data.path().join("config.toml"),
-        "[sampling]\ntemperature = 0.5\ntop_k = 12\n",
-    )
-    .unwrap();
-
-    let mut command = std::process::Command::new(common::client_bin());
-    command
-        .arg("-d")
-        .arg(data.path())
-        .args(["--top-k", "3"])
-        .env_remove("ADAMANTINE_PASSKEY")
-        .env_remove("ADAMANTINE_ASKPASS");
-    let (stderr, body) = send_one_message(command).await;
-
-    assert_eq!(temperature_and_top_k(&body), (0.5, 3));
-    assert!(!stderr.contains(LOCKED_PRESET_NOTICE), "stderr: {stderr}");
 }
 
 #[tokio::test]
@@ -1363,21 +1334,21 @@ fn a_plaintext_default_directory_names_the_flags_that_open_it() {
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn config_sampling_keeps_applying_after_its_import_into_a_plaintext_directory() {
+async fn a_run_without_a_session_reads_the_stored_default_and_leaves_the_directory_unchanged() {
     let home = tempfile::tempdir().unwrap();
     let data = home.path().join("adamantine");
     std::fs::create_dir(&data).unwrap();
-    std::fs::write(data.join("config.toml"), "[sampling]\ntemperature = 0.5\n").unwrap();
-    let before_import = send_one_message(default_directory_run(home.path())).await;
-    assert_eq!(temperature_and_top_k(&before_import.1), (0.5, 40));
-    assert!(!data.join("data.db").exists());
-
-    drop(adamantine_app::data_dir::set_up_plaintext(&data).unwrap());
-    assert!(
-        !std::fs::read_to_string(data.join("config.toml"))
-            .unwrap()
-            .contains("sampling")
-    );
+    adamantine_app::data_dir::set_up_plaintext(&data)
+        .unwrap()
+        .save_sampling_preset(
+            DEFAULT_SAMPLING_PRESET_ID,
+            DEFAULT_SAMPLING_PRESET_NAME,
+            &SamplingParams {
+                temperature: 0.5,
+                ..SamplingParams::default()
+            },
+        )
+        .unwrap();
     let database = std::fs::read(data.join("data.db")).unwrap();
     let mut command = default_directory_run(home.path());
     command.args(["--top-k", "7"]);
@@ -1545,16 +1516,21 @@ async fn a_run_without_a_session_says_why_it_did_not_read_an_older_database() {
     clippy::unwrap_used,
     reason = "a test helper fails the test when its fixture cannot be built or observed"
 )]
-fn write_preset_file(data: &std::path::Path, folder: &str, stem: &str, json: &str) {
-    let folder = data.join("presets").join(folder);
-    std::fs::create_dir_all(&folder).unwrap();
-    std::fs::write(folder.join(format!("{stem}.json")), json).unwrap();
-    // An empty file is a database no migration has run on, which marks the directory as one of
-    // ours.
-    let database = data.join("data.db");
-    if !database.exists() {
-        std::fs::write(database, "").unwrap();
-    }
+fn directory_with_my_template() -> tempfile::TempDir {
+    let data = tempfile::tempdir().unwrap();
+    adamantine_app::data_dir::set_up_plaintext(data.path())
+        .unwrap()
+        .insert_preset(
+            uuid::Uuid::new_v4(),
+            &InstructPreset {
+                name: "My Template".to_owned(),
+                input_sequence: "<mine>".to_owned(),
+                output_sequence: "<reply>".to_owned(),
+                ..InstructPreset::default()
+            },
+        )
+        .unwrap();
+    data
 }
 
 fn plaintext_run(data: &std::path::Path) -> std::process::Command {
@@ -1568,14 +1544,8 @@ fn plaintext_run(data: &std::path::Path) -> std::process::Command {
 }
 
 #[tokio::test]
-async fn the_template_flag_names_an_imported_preset() {
-    let data = tempfile::tempdir().unwrap();
-    write_preset_file(
-        data.path(),
-        "instruct",
-        "My Template",
-        r#"{"name":"ignored","input_sequence":"<mine>","output_sequence":"<reply>"}"#,
-    );
+async fn the_template_flag_names_a_stored_preset() {
+    let data = directory_with_my_template();
 
     let mut command = plaintext_run(data.path());
     command.args(["-t", "My Template"]);
@@ -1590,8 +1560,7 @@ async fn the_template_flag_names_an_imported_preset() {
 
 #[test]
 fn the_template_flag_refuses_a_name_in_another_case() {
-    let data = tempfile::tempdir().unwrap();
-    write_preset_file(data.path(), "instruct", "My Template", r#"{"name":"x"}"#);
+    let data = directory_with_my_template();
 
     let output = plaintext_run(data.path())
         .args(["-t", "my template", "--api-url", "http://127.0.0.1:9/v1"])
@@ -1611,8 +1580,7 @@ fn the_template_flag_refuses_a_name_in_another_case() {
 
 #[test]
 fn an_unknown_template_name_fails_and_lists_the_valid_names() {
-    let data = tempfile::tempdir().unwrap();
-    write_preset_file(data.path(), "instruct", "My Template", r#"{"name":"x"}"#);
+    let data = directory_with_my_template();
 
     let output = plaintext_run(data.path())
         .args(["-t", "llama2", "--api-url", "http://127.0.0.1:9/v1"])
@@ -1633,61 +1601,26 @@ fn an_unknown_template_name_fails_and_lists_the_valid_names() {
 }
 
 #[tokio::test]
-async fn importing_preset_files_rewrites_the_config_and_names_the_unreadable_ones() {
+async fn unknown_settings_and_files_in_a_presets_folder_change_nothing_and_are_left_alone() {
     let data = tempfile::tempdir().unwrap();
-    write_preset_file(
-        data.path(),
-        "instruct",
-        "My Template",
-        r#"{"name":"x","input_sequence":"<mine>"}"#,
-    );
-    write_preset_file(data.path(), "reasoning", "Broken", "{ not json");
-    std::fs::write(
-        data.path().join("config.toml"),
-        "# keep me\ninstruct_preset = \"my template\" # and me\nreasoning_preset = \"OFF\"\n",
-    )
-    .unwrap();
+    drop(Database::open(&data.path().join("data.db"), None).unwrap());
+    let config = data.path().join("config.toml");
+    let settings = "theme = \"dark\"\n\n[theme_colors]\ndimmed = \"gray\"\n\n\
+                    [files]\nsummarize_mode = \"eager\"\n\n[sampling]\ntemperature = 0.5\n\n\
+                    [[regex]]\nname = \"shout\"\npattern = \"hello\"\nreplacement = \"HELLO\"\n\
+                    scope = [\"prompt_send\"]\ntarget = [\"user\"]\n\n[macros]\ntwo = 2\n";
+    std::fs::write(&config, settings).unwrap();
+    let preset = data.path().join("presets/instruct/ChatML.json");
+    std::fs::create_dir_all(preset.parent().unwrap()).unwrap();
+    std::fs::write(&preset, "{ not json").unwrap();
 
     let (stderr, body) = send_one_message(plaintext_run(data.path())).await;
 
-    assert!(
-        body["prompt"].as_str().unwrap().contains("<mine>hello"),
-        "{body}"
-    );
-    let broken = data.path().join("presets/reasoning/Broken.json");
-    assert!(
-        stderr.contains(&broken.display().to_string()),
-        "stderr: {stderr}"
-    );
-    let warning = stderr
-        .lines()
-        .find(|line| line.contains("was not imported and stays on disk"))
-        .unwrap();
-    assert!(
-        warning.contains("the file is not a valid preset"),
-        "{warning}"
-    );
-    assert_eq!(
-        warning.matches("key must be a string").count(),
-        1,
-        "{warning}"
-    );
-    assert!(broken.exists());
-    assert!(
-        !data
-            .path()
-            .join("presets/instruct/My Template.json")
-            .exists()
-    );
-    let config = std::fs::read_to_string(data.path().join("config.toml")).unwrap();
-    assert!(config.starts_with("# keep me\n"), "{config}");
-    assert!(config.contains("# and me"), "{config}");
-    assert!(!config.contains("my template"), "{config}");
-    assert!(!config.contains("OFF"), "{config}");
-    for line in config.lines().filter(|line| line.contains("_preset = ")) {
-        let value = line.split('"').nth(1).unwrap();
-        uuid::Uuid::parse_str(value).unwrap();
-    }
+    assert!(!stderr.contains("Warning"), "stderr: {stderr}");
+    assert_eq!(temperature_and_top_k(&body), (0.8, 40));
+    assert_eq!(body["prompt"], "[INST]hello[/INST]", "{body}");
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), settings);
+    assert_eq!(std::fs::read_to_string(&preset).unwrap(), "{ not json");
 }
 
 #[tokio::test]
@@ -1711,107 +1644,6 @@ async fn a_configured_preset_that_is_not_stored_warns_and_the_run_uses_the_defau
         "stderr: {stderr}"
     );
     assert_eq!(body["prompt"], "[INST]hello[/INST]", "{body}");
-}
-
-#[tokio::test]
-async fn a_regex_table_added_after_the_import_is_saved_beside_the_config_and_named_on_stderr() {
-    let data = tempfile::tempdir().unwrap();
-    drop(adamantine_app::data_dir::set_up_plaintext(data.path()).unwrap());
-    let table = "# added late\n[[regex]]\nname = \"late\"\npattern = \"colour\"\n\
-                 replacement = \"color\"\n";
-    std::fs::write(data.path().join("config.toml"), table).unwrap();
-
-    let (stderr, _body) = send_one_message(plaintext_run(data.path())).await;
-
-    let saved: Vec<_> = std::fs::read_dir(data.path())
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| {
-            path.file_name()
-                .unwrap()
-                .to_string_lossy()
-                .starts_with("regex-rules-not-imported-")
-        })
-        .collect();
-    let [file] = saved.as_slice() else {
-        panic!("expected one saved file, found {saved:?}; stderr: {stderr}");
-    };
-    assert_eq!(std::fs::read_to_string(file).unwrap(), table);
-    assert!(
-        stderr.contains(&format!(
-            "the removed [[regex]] entries are saved in {}",
-            file.display()
-        )),
-        "stderr: {stderr}"
-    );
-    assert_eq!(
-        std::fs::read_to_string(data.path().join("config.toml")).unwrap(),
-        ""
-    );
-}
-
-#[test]
-fn a_writing_run_imports_the_config_macros_once_and_names_each_rename_on_stderr() {
-    let data = tempfile::tempdir().unwrap();
-    // An empty file is a database that a writing run has yet to create.
-    std::fs::write(data.path().join("data.db"), "").unwrap();
-    let config = data.path().join("config.toml");
-    std::fs::write(
-        &config,
-        "tls_skip_verify = false # kept\n[macros]\ntr = \"Translate {{1}}\"\n\
-         TR = \"{{0}} stays invalid\"\n\"two  words\" = \"{{}}\"\n\"\" = \"nameless\"\n",
-    )
-    .unwrap();
-    let run = |command: &[&str]| {
-        let output = plaintext_run(data.path()).args(command).output().unwrap();
-        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-        assert!(output.status.success(), "{command:?}: {stderr}");
-        (String::from_utf8_lossy(&output.stdout).into_owned(), stderr)
-    };
-
-    let (_, stderr) = run(&["db", "sql", "--write", "SELECT 1;"]);
-
-    assert_eq!(
-        std::fs::read_to_string(&config).unwrap(),
-        "tls_skip_verify = false # kept\n"
-    );
-    let renames: Vec<&str> = stderr
-        .lines()
-        .filter(|line| line.starts_with("Warning: Macro "))
-        .collect();
-    assert_eq!(
-        renames,
-        [
-            r#"Warning: Macro "" was imported as "macro": a macro needs a name"#,
-            r#"Warning: Macro "tr" was imported as "tr-2": an earlier macro has that name, ignoring case"#,
-            r#"Warning: Macro "two  words" was imported as "two-words": a macro name cannot contain whitespace"#,
-        ],
-        "stderr: {stderr}"
-    );
-    let (rows, _) = run(&[
-        "db",
-        "sql",
-        "SELECT name || '=' || template AS row FROM macros ORDER BY name_key;",
-    ]);
-    let rows: Vec<&str> = rows
-        .lines()
-        .filter(|line| line.contains('='))
-        .map(str::trim_end)
-        .collect();
-    assert_eq!(
-        rows,
-        [
-            "macro=nameless",
-            "TR={{0}} stays invalid",
-            "tr-2=Translate {{1}}",
-            "two-words={{}}",
-        ]
-    );
-    let (_, stderr) = run(&["db", "sql", "--write", "SELECT 1;"]);
-    assert!(
-        !stderr.contains("Macro"),
-        "a second run reports again: {stderr}"
-    );
 }
 
 #[tokio::test]

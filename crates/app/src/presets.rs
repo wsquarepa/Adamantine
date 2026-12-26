@@ -338,7 +338,7 @@ pub struct StoredPresets {
 pub enum StoredRead {
     Presets(Box<StoredPresets>),
     /// No writer has migrated the database far enough to hold the presets.
-    NotImported,
+    NotMigrated,
     /// The supplied key does not open the database.
     WrongKey,
 }
@@ -354,7 +354,7 @@ pub fn read_stored(database_path: &Path, key: Option<&DerivedKey>) -> Result<Sto
             library: PresetLibrary::load(&db)?,
             regex_rules: regex_rules::rules(&db)?,
         }))),
-        Err(DbError::SchemaOutdated { .. }) => Ok(StoredRead::NotImported),
+        Err(DbError::SchemaOutdated { .. }) => Ok(StoredRead::NotMigrated),
         Err(error) if key.is_some() && is_not_a_database(&error) => Ok(StoredRead::WrongKey),
         Err(error) => Err(error),
     }

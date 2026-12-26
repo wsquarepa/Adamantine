@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use adamantine_app::data_dir::{DataDirError, UnlockError, read_salt, set_up_passkey};
+use adamantine_app::data_dir::{UnlockError, read_salt, set_up_passkey};
 use adamantine_app::os_reauth::{OsAuthenticator, OsReauthError, ScriptedAuthenticator};
 use adamantine_app::passkey_sources::{AutomaticUnlockError, key_sources, unlock_automatically};
 use adamantine_app::remembered_device::{
@@ -22,6 +22,7 @@ use adamantine_app::remembered_device::{
 };
 use adamantine_core::crypto::KeySet;
 use adamantine_core::text::error_chain;
+use adamantine_storage::db::migrations::rewind::stamp_newer_schema;
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 use tracing_subscriber::layer::{Context, Layer, SubscriberExt as _};
@@ -44,6 +45,15 @@ fn encrypted_dir(passkey: &str) -> Directory {
     let dir = tempfile::tempdir().unwrap();
     let (_database, keys) = set_up_passkey(dir.path(), Zeroizing::new(passkey.to_owned())).unwrap();
     Directory { dir, keys }
+}
+
+/// Makes `directory` one whose database only a newer build opens.
+fn make_newer(directory: &Directory) {
+    let connection = rusqlite::Connection::open(directory.path().join("data.db")).unwrap();
+    connection
+        .execute_batch(&directory.keys.db_key().key_pragma())
+        .unwrap();
+    stamp_newer_schema(&connection).unwrap();
 }
 
 fn remembered(store: &InMemoryCredentialStore, directory: &Directory) {
@@ -102,30 +112,6 @@ fn a_remembered_entry_unlocks_the_directory_without_a_passkey() {
         keys.to_bytes().as_slice(),
         directory.keys.to_bytes().as_slice()
     );
-}
-
-#[test]
-fn opening_a_remembered_directory_reports_the_preset_files_it_could_not_import() {
-    let directory = encrypted_dir(PASSKEY);
-    let store = InMemoryCredentialStore::new();
-    remembered(&store, &directory);
-    // An empty database file is one that no migration has run on.
-    fs::write(directory.path().join("data.db"), b"").unwrap();
-    let broken = directory.path().join("presets/instruct/Broken.json");
-    fs::create_dir_all(broken.parent().unwrap()).unwrap();
-    fs::write(&broken, "{ not json").unwrap();
-
-    let (opened, _keys) =
-        unlock(&store, &ScriptedAuthenticator::passing(), directory.path()).unwrap();
-
-    let rejected: Vec<_> = opened
-        .report
-        .rejected_presets
-        .iter()
-        .map(|file| &file.path)
-        .collect();
-    assert_eq!(rejected, [&broken]);
-    assert!(broken.is_file());
 }
 
 #[test]
@@ -361,16 +347,14 @@ fn a_directory_that_cannot_be_opened_is_reported_as_the_remembered_devices_failu
     let directory = encrypted_dir(PASSKEY);
     let store = InMemoryCredentialStore::new();
     remembered(&store, &directory);
-    // A database no migration has run on makes opening read config.toml, which does not parse.
-    fs::write(directory.path().join("data.db"), b"").unwrap();
-    fs::write(directory.path().join("config.toml"), "api_url = [broken").unwrap();
+    make_newer(&directory);
 
     let error = unlock_error(&store, &directory);
 
     assert!(
         matches!(
             error,
-            RememberedDeviceError::Unlock(UnlockError::Directory(DataDirError::Config(_)))
+            RememberedDeviceError::Unlock(UnlockError::Storage { .. })
         ),
         "{error:?}"
     );
@@ -379,7 +363,11 @@ fn a_directory_that_cannot_be_opened_is_reported_as_the_remembered_devices_failu
         message.starts_with("Remembered device not used: "),
         "{message}"
     );
-    assert_eq!(message.matches("config.toml").count(), 1, "{message}");
+    assert_eq!(
+        message.matches("update the app to open it").count(),
+        1,
+        "{message}"
+    );
 }
 
 #[test]
@@ -562,9 +550,7 @@ fn the_os_check_runs_before_the_database_is_opened() {
     let directory = encrypted_dir(PASSKEY);
     let store = InMemoryCredentialStore::new();
     remembered_with(&store, &directory, Gate::Gated);
-    // A database no migration has run on makes opening read config.toml, which does not parse.
-    fs::write(directory.path().join("data.db"), b"").unwrap();
-    fs::write(directory.path().join("config.toml"), "api_url = [broken").unwrap();
+    make_newer(&directory);
 
     let denied = ScriptedAuthenticator::failing(OsReauthError::Denied);
     let refused = gated_unlock_error(&store, &denied, &directory);

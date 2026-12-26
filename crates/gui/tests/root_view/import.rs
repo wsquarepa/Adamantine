@@ -1699,9 +1699,7 @@ async fn replace_is_offered_against_a_stored_item_and_asks_naming_the_sessions_t
 
 fn startup_with_a_persona_named_like_the_built_in_system_prompt() -> Startup {
     let dir = adamantine_config::data_dir();
-    let db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let db = set_up_plaintext(&dir).expect("plaintext database is created");
     import_persona(&db, "Assistant", "A helper.");
     drop(db);
     launch::acquire(&Target::explicit(&dir))
@@ -1784,9 +1782,7 @@ async fn a_confirmed_replace_backs_up_then_overwrites_the_stored_item_in_place(
 /// A plaintext start-up whose one session is Ada's with the persona Charles.
 fn startup_with_ada_and_charles() -> Startup {
     let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
     import_card(&db, ANNOTATED_ADA_CARD);
     import_persona(&db, "Charles", "An inventor of engines.");
     sessions_store::create_chat(

@@ -5,7 +5,6 @@
 
 #![deny(clippy::print_stdout, clippy::print_stderr)]
 
-use std::collections::HashMap;
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -13,7 +12,6 @@ use std::time::Instant;
 
 use adamantine_core::config::Config;
 use adamantine_core::redact::serde_message;
-use adamantine_core::regex_rules::RegexRule;
 use adamantine_core::text::error_chain;
 use toml_edit::{DocumentMut, Item, Table, TableLike, Value};
 
@@ -47,32 +45,12 @@ pub enum ConfigError {
         /// it holds the text of the file, which can hold credentials.
         message: String,
     },
-    /// The config file still has a setting that was removed in 4.0.
-    #[error("{}", removed_keys_message(path, keys))]
-    RemovedKeys {
-        path: PathBuf,
-        keys: Vec<&'static str>,
-    },
     /// The config could not be parsed as an editable TOML document.
     #[error("failed to parse editable config at {path}, line {line}, column {column}: {message}")]
     RewriteParse {
         path: PathBuf,
         line: usize,
         column: usize,
-        /// As in [`ConfigError::Parse`].
-        message: String,
-    },
-    /// The 3.x `[[regex]]` table is not a list of valid rules.
-    #[error("the [[regex]] table of {path} is not a list of valid 3.x regex rules: {message}")]
-    LegacyRegex {
-        path: PathBuf,
-        /// As in [`ConfigError::Parse`].
-        message: String,
-    },
-    /// The 3.x `[macros]` table is not a table of names to template strings.
-    #[error("the [macros] table of {path} is not a table of 3.x macros: {message}")]
-    LegacyMacros {
-        path: PathBuf,
         /// As in [`ConfigError::Parse`].
         message: String,
     },
@@ -86,46 +64,6 @@ pub enum ConfigError {
         #[source]
         source: adamantine_core::crypto::CryptoError,
     },
-}
-
-/// The key of the 3.x regex rule table, which 4.0 moved into the database.
-pub const LEGACY_REGEX_KEY: &str = "regex";
-
-/// The key of the 3.x macro table, which 4.0 moved into the database.
-pub const LEGACY_MACROS_KEY: &str = "macros";
-
-/// Top-level keys that 4.0 removed, replaced by `[appearance] theme`.
-const REMOVED_KEYS: [&str; 2] = ["theme", "theme_colors"];
-
-/// Settings 4.0 removed without a replacement, as `(table, key)`: an existing value is ignored
-/// on read and dropped on the next save.
-const DROPPED_KEYS: [(&str, &str); 1] = [("files", "summarize_mode")];
-
-fn removed_keys_message(path: &Path, keys: &[&str]) -> String {
-    let (subject, verb, pronoun) = match keys {
-        [only] => (format!("'{only}' setting"), "was", "it"),
-        _ => (
-            format!("'{}' settings", keys.join("' and '")),
-            "were",
-            "them",
-        ),
-    };
-    format!(
-        "{}: the {subject} {verb} removed in 4.0; delete {pronoun} and use [appearance] theme = \"default\" | \"light\" | \"dark\"",
-        path.display()
-    )
-}
-
-/// Returns the removed top-level keys present in `contents`. Syntax errors yield an empty list:
-/// the strict parse that follows reports them with their line and column.
-fn find_removed_keys(contents: &str) -> Vec<&'static str> {
-    let Ok(table) = toml::from_str::<toml::Table>(contents) else {
-        return Vec::new();
-    };
-    REMOVED_KEYS
-        .into_iter()
-        .filter(|key| table.contains_key(*key))
-        .collect()
 }
 
 /// Directory name appended to the platform data directory when no override is set.
@@ -223,14 +161,6 @@ pub fn load_at(path: &Path) -> Result<Config, ConfigError> {
         Ok(contents) => {
             let read_elapsed_ms = read_start.elapsed().as_secs_f64() * 1000.0;
             tracing::info!(phase = "read", result = "ok", path = %path.display(), bytes = contents.len(), elapsed_ms = read_elapsed_ms, "config.load");
-            let removed_keys = find_removed_keys(&contents);
-            if !removed_keys.is_empty() {
-                tracing::warn!(phase = "parse", result = "removed_keys", path = %path.display(), keys = ?removed_keys, "config.load");
-                return Err(ConfigError::RemovedKeys {
-                    path: path.to_path_buf(),
-                    keys: removed_keys,
-                });
-            }
             let parse_start = Instant::now();
             match toml::from_str(&contents) {
                 Ok(cfg) => {
@@ -364,7 +294,6 @@ fn save_unlocked(path: &Path, cfg: &Config) -> Result<(), ConfigError> {
             let new = toml::Table::try_from(cfg).map_err(ConfigError::Serialize)?;
             let formatted = parse_document(path, &serialized)?;
             merge_config(document.as_table_mut(), &old, &new, formatted.as_table());
-            drop_removed_settings(&mut document);
             document.to_string()
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => serialized,
@@ -396,14 +325,6 @@ fn save_unlocked(path: &Path, cfg: &Config) -> Result<(), ConfigError> {
                 .map_err(|source| ConfigError::Write { path: path.to_path_buf(), source })
         }
     )
-}
-
-fn drop_removed_settings(document: &mut DocumentMut) {
-    for (table, key) in DROPPED_KEYS {
-        if let Some(table) = document.get_mut(table).and_then(Item::as_table_like_mut) {
-            table.remove(key);
-        }
-    }
 }
 
 fn parse_document(path: &Path, contents: &str) -> Result<DocumentMut, ConfigError> {
@@ -502,69 +423,6 @@ pub fn rewrite_config(
     Ok(())
 }
 
-/// The 3.x `[[regex]]` entries of `document`, the config at `path`, in order, or `None` when it
-/// has none. Only the config rewrite after the regex rule import reads them, to remove them.
-/// Errors with [`ConfigError::LegacyRegex`] when an entry is not a valid 3.x rule.
-pub fn legacy_regex_rules(
-    path: &Path,
-    document: &DocumentMut,
-) -> Option<Result<Vec<RegexRule>, ConfigError>> {
-    let table = document.get(LEGACY_REGEX_KEY)?;
-    let mut alone = DocumentMut::new();
-    alone.insert(LEGACY_REGEX_KEY, table.clone());
-    Some(
-        toml::from_str::<Config>(&alone.to_string())
-            .map(|config| config.regex)
-            .map_err(|source| ConfigError::LegacyRegex {
-                path: path.to_path_buf(),
-                message: serde_message(source.message()),
-            }),
-    )
-}
-
-/// The 3.x `[macros]` table of `document`, the config at `path`, name to template, or `None`
-/// when it has none. Only the config rewrite after the macro import reads it, to remove it.
-/// Errors with [`ConfigError::LegacyMacros`] when it is not a table of strings.
-pub fn legacy_macro_table(
-    path: &Path,
-    document: &DocumentMut,
-) -> Option<Result<HashMap<String, String>, ConfigError>> {
-    let table = document.get(LEGACY_MACROS_KEY)?;
-    let mut alone = DocumentMut::new();
-    alone.insert(LEGACY_MACROS_KEY, table.clone());
-    Some(
-        toml::from_str::<Config>(&alone.to_string())
-            .map(|config| config.macros)
-            .map_err(|source| ConfigError::LegacyMacros {
-                path: path.to_path_buf(),
-                message: serde_message(source.message()),
-            }),
-    )
-}
-
-/// The text of the 3.x `[[regex]]` entries of `document` whose zero-based position in the table
-/// `keep` accepts, each as the user wrote it, comments and formatting included. `None` when the
-/// document has no such table.
-pub fn legacy_regex_text(
-    document: &DocumentMut,
-    mut keep: impl FnMut(usize) -> bool,
-) -> Option<String> {
-    let mut table = document.get(LEGACY_REGEX_KEY)?.clone();
-    let mut position = 0;
-    let mut next = || {
-        position += 1;
-        keep(position - 1)
-    };
-    if let Some(tables) = table.as_array_of_tables_mut() {
-        tables.retain(|_| next());
-    } else if let Some(array) = table.as_array_mut() {
-        array.retain(|_| next());
-    }
-    let mut alone = DocumentMut::new();
-    alone.insert(LEGACY_REGEX_KEY, table);
-    Some(alone.to_string())
-}
-
 /// Replaces the string under `key` with what `replacement` returns for it, keeping the comments
 /// around the value. Returns whether it changed. A missing key, a value that is not a string, and
 /// a `None` from `replacement` all leave the document as it is.
@@ -624,7 +482,7 @@ mod tests {
         let original = "# server\napi_url  =  'http://localhost:5001/v1' # endpoint\n\
                         tls_skip_verify = false # local server\n\
                         future_key = 'keep'\n\
-                        default_persona = 'ada'\n\
+                        default_persona = '86e96f1f-b3a5-516e-a143-a804a939a200'\n\
                         \n# backup policy\n[backup]\nkeep_all_days  =  +5 # days\n";
         std::fs::write(&path, original).unwrap();
         let mut config = load_at(&path).unwrap();
@@ -638,7 +496,10 @@ mod tests {
             std::fs::read_to_string(&path).unwrap(),
             original
                 .replace("= false", "= true")
-                .replace("default_persona = 'ada'\n", "")
+                .replace(
+                    "default_persona = '86e96f1f-b3a5-516e-a143-a804a939a200'\n",
+                    ""
+                )
                 .replace("+5", "9")
         );
     }
@@ -668,81 +529,6 @@ mod tests {
             load_at(&path).unwrap().backup.keep_all_days,
             start + WRITERS * EDITS_EACH
         );
-    }
-
-    #[test]
-    fn a_summarize_mode_loads_ignored_and_is_dropped_on_the_next_save() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("config.toml");
-        std::fs::write(
-            &path,
-            "[files]\nsummarize_mode = \"eager\" # 3.x\nsummary_prompt = 'Be brief.'\n",
-        )
-        .unwrap();
-
-        let config = load_at(&path).unwrap();
-        save_at(&path, &config).unwrap();
-
-        assert_eq!(config.files.summary_prompt, "Be brief.");
-        assert_eq!(
-            std::fs::read_to_string(&path).unwrap(),
-            "[files]\nsummary_prompt = 'Be brief.'\n"
-        );
-    }
-
-    #[test]
-    fn save_keeps_the_regex_table_the_database_has_yet_to_import() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("config.toml");
-        let original = "tls_skip_verify = false\n\n[[regex]]\nname = \"colour\"\n\
-                        pattern = \"colour\"\nreplacement = \"color\"\n\
-                        scope = [\"prompt_recv\"]\ntarget = [\"assistant\"]\n";
-        std::fs::write(&path, original).unwrap();
-        let mut config = load_at(&path).unwrap();
-        assert_eq!(config.regex.len(), 1);
-        config.tls_skip_verify = true;
-
-        save_at(&path, &config).unwrap();
-
-        assert_eq!(
-            std::fs::read_to_string(&path).unwrap(),
-            original.replace("= false", "= true")
-        );
-    }
-
-    #[test]
-    fn save_keeps_the_macro_table_the_database_has_yet_to_import_even_from_a_default_config() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("config.toml");
-        let original = "[macros]\ntr = \"Translate {{1}}\"\n";
-        std::fs::write(&path, original).unwrap();
-        let config = Config {
-            tls_skip_verify: true,
-            ..Config::default()
-        };
-
-        save_at(&path, &config).unwrap();
-
-        assert_eq!(
-            std::fs::read_to_string(&path).unwrap(),
-            format!("tls_skip_verify = true\n{original}")
-        );
-    }
-
-    #[test]
-    fn legacy_regex_text_keeps_the_chosen_entries_as_written() {
-        let document: DocumentMut = "name = 'x'\n\n# first\n[[regex]]\nname = 'a'  # one\n\n\
-             # second\n[[regex]]\nname = 'b'\n\n[[regex]]\nname = 'c'\n"
-            .parse()
-            .unwrap();
-
-        let text = legacy_regex_text(&document, |position| position != 0).unwrap();
-
-        assert_eq!(
-            text,
-            "\n# second\n[[regex]]\nname = 'b'\n\n[[regex]]\nname = 'c'\n"
-        );
-        assert_eq!(legacy_regex_text(&DocumentMut::new(), |_| true), None);
     }
 
     #[test]
@@ -846,62 +632,6 @@ mod tests {
         );
         assert!(!chain.contains("hunter2"), "{chain}");
         assert!(!format!("{error:?}").contains("hunter2"), "{error:?}");
-    }
-
-    #[test]
-    fn load_rejects_removed_theme_keys_naming_each() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("config.toml");
-        let migration = "and use [appearance] theme = \"default\" | \"light\" | \"dark\"";
-        for (contents, keys, expected_keys) in [
-            (
-                "theme = \"dark\"\n",
-                vec!["theme"],
-                "the 'theme' setting was removed in 4.0; delete it",
-            ),
-            (
-                "[theme_colors]\nborder_focused = \"cyan\"\n",
-                vec!["theme_colors"],
-                "the 'theme_colors' setting was removed in 4.0; delete it",
-            ),
-            (
-                "theme = \"dark\"\n[theme_colors]\ndimmed = \"gray\"\n",
-                vec!["theme", "theme_colors"],
-                "the 'theme' and 'theme_colors' settings were removed in 4.0; delete them",
-            ),
-        ] {
-            std::fs::write(&path, contents).unwrap();
-
-            let error = load_at(&path).map(drop).unwrap_err();
-            let ConfigError::RemovedKeys {
-                path: error_path,
-                keys: found,
-            } = &error
-            else {
-                panic!("expected a removed-keys error, got {error:?}");
-            };
-            assert_eq!(error_path, &path);
-            assert_eq!(found, &keys);
-            assert_eq!(
-                error.to_string(),
-                format!("{}: {expected_keys} {migration}", path.display())
-            );
-            assert_eq!(std::fs::read_to_string(&path).unwrap(), contents);
-        }
-    }
-
-    #[test]
-    fn load_reports_a_syntax_error_before_removed_keys() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("config.toml");
-        std::fs::write(&path, "theme = \"dark\"\ntls_skip_verify = nope\n").unwrap();
-
-        let error = load_at(&path).map(drop).unwrap_err();
-
-        assert!(
-            matches!(error, ConfigError::Parse { line: 2, .. }),
-            "{error:?}"
-        );
     }
 
     #[test]

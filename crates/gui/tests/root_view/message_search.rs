@@ -76,9 +76,7 @@ fn seeded_with<'a>(
     build: impl FnOnce(&Database) -> Vec<(&'a str, Session)>,
 ) -> (Startup, Vec<String>) {
     let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
+    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
     let sessions = build(&db);
     let ids = sessions
         .into_iter()

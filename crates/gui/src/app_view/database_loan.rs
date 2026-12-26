@@ -272,6 +272,5 @@ impl AppView {
             self.publish_personas(&modal, cx);
             self.read_dismissed_templates(cx);
         }
-        self.report_skipped_imports(window, cx);
     }
 }
