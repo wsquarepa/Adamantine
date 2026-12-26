@@ -1,5 +1,6 @@
 //! Importing files by drop or dialog, and replacing stored items.
 
+#[cfg(unix)]
 use std::time::Duration;
 
 use adamantine_app::data_operation::DataOperation;
