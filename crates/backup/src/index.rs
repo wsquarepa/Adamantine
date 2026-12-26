@@ -476,11 +476,11 @@ pub fn holds_encrypted_base(backups_dir: &Path) -> Result<bool> {
 ///
 /// Rejects empty strings, path separators, parent-directory references, absolute paths, and
 /// ASCII control characters so that `Path::join(&name)` cannot escape the backups directory
-/// and filenames cannot inject terminal escape sequences into rebuild warnings.
+/// and filenames cannot inject terminal escape sequences into rebuild warnings. A colon is
+/// rejected on every platform: on Windows it names a drive or a second stream of a file.
 pub fn is_safe_backup_filename(name: &str) -> bool {
     !name.is_empty()
-        && !name.contains('/')
-        && !name.contains('\\')
+        && !name.contains(['/', '\\', ':'])
         && name != "."
         && name != ".."
         && !std::path::Path::new(name).is_absolute()
@@ -752,6 +752,8 @@ mod tests {
         assert!(!is_safe_backup_filename("/etc/passwd"));
         assert!(!is_safe_backup_filename("sub/dir"));
         assert!(!is_safe_backup_filename("back\\slash"));
+        // A drive in front makes Windows leave the folder a name is joined to.
+        assert!(!is_safe_backup_filename("C:evil.bak"));
     }
 
     #[test]
