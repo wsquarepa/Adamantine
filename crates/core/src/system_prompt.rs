@@ -1,7 +1,6 @@
 //! System prompts: authored objects keyed by UUID (ADR-0018), with the built-ins Assistant and
 //! Roleplay seeded at fixed UUIDs.
 
-use serde::{Deserialize, Serialize};
 use uuid::{Uuid, uuid};
 
 /// The built-in prompt for sessions without a character.
@@ -14,7 +13,7 @@ pub const ROLEPLAY_SYSTEM_PROMPT_ID: Uuid = uuid!("aff2d5a0-cdf9-4232-894e-ff608
 pub const ROLEPLAY_SYSTEM_PROMPT_NAME: &str = "Roleplay";
 
 /// A system prompt's name and content, as a file to import carries them.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug)]
 pub struct SystemPromptFile {
     pub name: String,
     pub content: String,
