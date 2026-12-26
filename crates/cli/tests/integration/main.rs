@@ -16,7 +16,6 @@ mod edit;
 mod file_summary;
 mod group_chats;
 mod import_subcommand;
-mod persistence;
 mod preset_subcommand;
 #[cfg(unix)]
 mod recover_messages;

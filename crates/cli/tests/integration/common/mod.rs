@@ -59,11 +59,6 @@ pub fn user_msg(content: &str) -> Message {
     Message::new(Role::User, content.to_string())
 }
 
-/// Build an assistant message.
-pub fn assistant_msg(content: &str) -> Message {
-    Message::new(Role::Assistant, content.to_string())
-}
-
 /// Build a `Session` with a linear chain of messages (no branching).
 ///
 /// Messages are pushed sequentially so each is a child of the previous.

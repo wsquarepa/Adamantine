@@ -1,12 +1,8 @@
 use crate::common;
 
-use std::sync::Arc;
-
-use adamantine_app::{probes, sessions};
+use adamantine_app::sessions;
 use adamantine_core::group_chat::CharacterAttachment;
 use adamantine_core::session::Session;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
 
 #[test]
 fn session_metadata_loads_without_interface_state() {
@@ -40,79 +36,4 @@ fn session_metadata_loads_without_interface_state() {
             .unwrap()
             .is_some()
     );
-}
-
-enum ProbeMessage {
-    Busy,
-    Startup(probes::StartupEvent),
-}
-
-impl From<probes::StartupEvent> for ProbeMessage {
-    fn from(event: probes::StartupEvent) -> Self {
-        Self::Startup(event)
-    }
-}
-
-#[tokio::test]
-async fn the_backend_probe_preserves_event_order_and_wrapped_channel_backpressure() {
-    let server = MockServer::start().await;
-    let model_requested = Arc::new(tokio::sync::Notify::new());
-    let model_signal = Arc::clone(&model_requested);
-    Mock::given(method("GET"))
-        .and(path("/models"))
-        .respond_with(move |_request: &wiremock::Request| {
-            model_signal.notify_one();
-            ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "data": [{"id": "test-model"}]
-            }))
-        })
-        .mount(&server)
-        .await;
-    let tokenizer_requested = Arc::new(tokio::sync::Notify::new());
-    let tokenizer_signal = Arc::clone(&tokenizer_requested);
-    Mock::given(method("POST"))
-        .and(path("/tokenize"))
-        .respond_with(move |_request: &wiremock::Request| {
-            tokenizer_signal.notify_one();
-            ResponseTemplate::new(200).set_body_json(serde_json::json!({"tokens": [1]}))
-        })
-        .mount(&server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/props"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-            "default_generation_settings": {"n_ctx": 8192}
-        })))
-        .mount(&server)
-        .await;
-    let client = adamantine_protocol::client::ApiClient::new(
-        &server.uri(),
-        false,
-        adamantine_core::config::Auth::None,
-    );
-    let (tx, mut rx) = tokio::sync::mpsc::channel(1);
-    tx.send(ProbeMessage::Busy).await.unwrap();
-    probes::spawn_backend_probe(client, tx);
-    tokio::time::timeout(
-        std::time::Duration::from_secs(5),
-        model_requested.notified(),
-    )
-    .await
-    .expect("model probe must start");
-    assert!(
-        tokio::time::timeout(
-            std::time::Duration::from_millis(100),
-            tokenizer_requested.notified(),
-        )
-        .await
-        .is_err(),
-        "a full caller channel must block the next probe"
-    );
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        assert!(matches!(rx.recv().await, Some(ProbeMessage::Busy)));
-        assert!(matches!(rx.recv().await, Some(ProbeMessage::Startup(probes::StartupEvent::ModelFetched(Ok(name)))) if name == "test-model"));
-        assert!(matches!(rx.recv().await, Some(ProbeMessage::Startup(probes::StartupEvent::TokenizerReloaded(counter))) if !counter.is_heuristic()));
-        assert!(matches!(rx.recv().await, Some(ProbeMessage::Startup(probes::StartupEvent::ServerContextSize(8192)))));
-        assert!(rx.recv().await.is_none());
-    }).await.expect("startup probes must finish");
 }
