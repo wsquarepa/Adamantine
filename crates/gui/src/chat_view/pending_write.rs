@@ -37,8 +37,6 @@ impl PendingWrite {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::Duration;
 
     use super::*;
@@ -47,23 +45,11 @@ mod tests {
     fn a_wait_ends_only_once_the_write_is_done() {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let (done, pending) = PendingWrite::new();
-        let finished = Arc::new(AtomicBool::new(false));
-        let waiting = {
-            let finished = Arc::clone(&finished);
-            runtime.spawn_blocking(move || {
-                pending.wait();
-                finished.store(true, Ordering::SeqCst);
-            })
-        };
+        let waiting = runtime.spawn_blocking(move || pending.wait());
 
         std::thread::sleep(Duration::from_millis(50));
-        assert!(
-            !finished.load(Ordering::SeqCst),
-            "the write is still running"
-        );
+        assert!(!waiting.is_finished(), "the write is still running");
         drop(done);
         runtime.block_on(waiting).unwrap();
-
-        assert!(finished.load(Ordering::SeqCst));
     }
 }
