@@ -233,22 +233,8 @@ jobs:
 
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             TAG="${GITHUB_REF#refs/tags/}"
-            PREV_TAG=$(git describe --tags --abbrev=0 --match 'v*' "${TAG}^" 2>/dev/null || true)
+            NOTES_START="${TAG}^"
             RELEASE_NOTES="docs/release-notes/${TAG#v}.md"
-            {
-              if [[ -f "$RELEASE_NOTES" ]]; then
-                # GitHub resolves links in release notes from the repository root.
-                sed "s#](\.\./#](${REPO_URL}/blob/${TAG}/docs/#g" "$RELEASE_NOTES"
-                echo ""
-              fi
-              echo "Changes this release:"
-              echo ""
-              if [[ -n "$PREV_TAG" ]]; then
-                git log --format="$LOG_FORMAT" --invert-grep --grep="$BUMP_PATTERN" "${PREV_TAG}..${TAG}"
-              else
-                git log -1 --format="$LOG_FORMAT" "${TAG}"
-              fi
-            } > notes.md
 
             HIGHEST=$(git tag -l 'v*' | sort -V | tail -1)
             if [[ "$HIGHEST" == "$TAG" ]]; then
@@ -268,22 +254,25 @@ jobs:
               CHANNEL_TAG="$BRANCH"
               CHANNEL_TITLE="$BRANCH"
             fi
-            PREV_TAG=$(git describe --tags --abbrev=0 --match 'v*' HEAD 2>/dev/null || true)
-            {
-              echo "Changes this release:"
-              echo ""
-              if [[ -n "$PREV_TAG" ]]; then
-                git log --format="$LOG_FORMAT" --invert-grep --grep="$BUMP_PATTERN" "${PREV_TAG}..HEAD"
-              else
-                git log --format="$LOG_FORMAT" --invert-grep --grep="$BUMP_PATTERN" HEAD
-              fi
-            } > notes.md
+            NOTES_START=HEAD
 
             echo "tag=${CHANNEL_TAG}" >> "$GITHUB_OUTPUT"
             echo "title=${CHANNEL_TITLE}" >> "$GITHUB_OUTPUT"
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
             echo "make_latest=false" >> "$GITHUB_OUTPUT"
           fi
+
+          PREV_TAG=$(git describe --tags --abbrev=0 --match 'v*' "$NOTES_START" 2>/dev/null || true)
+          {
+            if [[ -f "$RELEASE_NOTES" ]]; then
+              # GitHub resolves links in release notes from the repository root.
+              sed "s#](\.\./#](${REPO_URL}/blob/${TAG}/docs/#g" "$RELEASE_NOTES"
+              echo ""
+            fi
+            echo "Changes this release:"
+            echo ""
+            git log --format="$LOG_FORMAT" --invert-grep --grep="$BUMP_PATTERN" "${PREV_TAG}..HEAD"
+          } > notes.md
 
           # GitHub refuses release notes of more than 125000 characters.
           MAX_NOTES=120000
