@@ -459,11 +459,8 @@ mod tests {
     #[test]
     fn renaming_onto_a_live_name_in_any_case_is_refused_and_names_the_holder() {
         let mut db = Database::in_memory();
-        let aria = db
-            .insert_character_with_picture(&make_card(), None)
-            .unwrap();
-        db.insert_character_with_picture(&named("Other Card"), None)
-            .unwrap();
+        let aria = db.insert_character(&make_card()).unwrap();
+        db.insert_character(&named("Other Card")).unwrap();
 
         let error = db
             .update_character(&aria, &named("  other CARD "))
@@ -481,7 +478,7 @@ mod tests {
         let db = Database::in_memory();
         let card = make_card();
 
-        let id = db.insert_character_with_picture(&card, None).unwrap();
+        let id = db.insert_character(&card).unwrap();
         let loaded = db.load_character(&id).unwrap();
 
         assert_eq!(loaded, card);
@@ -490,15 +487,9 @@ mod tests {
     #[test]
     fn live_characters_are_listed_and_found_by_name_and_deleted_ones_are_not() {
         let mut db = Database::in_memory();
-        let zara = db
-            .insert_character_with_picture(&named("Zara"), None)
-            .unwrap();
-        let aria = db
-            .insert_character_with_picture(&named(" aria "), None)
-            .unwrap();
-        let gone = db
-            .insert_character_with_picture(&named("Gone"), None)
-            .unwrap();
+        let zara = db.insert_character(&named("Zara")).unwrap();
+        let aria = db.insert_character(&named(" aria ")).unwrap();
+        let gone = db.insert_character(&named("Gone")).unwrap();
         db.conn()
             .execute(
                 "UPDATE characters SET deleted_at = 'then' WHERE id = ?1",
@@ -523,8 +514,7 @@ mod tests {
                 ..
             })
         ));
-        db.insert_character_with_picture(&named("GONE"), None)
-            .unwrap();
+        db.insert_character(&named("GONE")).unwrap();
     }
 
     #[test]
@@ -555,9 +545,7 @@ mod tests {
             db.delete_character(&aria),
             Err(DbError::NotFound { kind: ObjectKind::Character, id }) if id == aria.uuid()
         ));
-        let again = db
-            .insert_character_with_picture(&named("aria"), None)
-            .unwrap();
+        let again = db.insert_character(&named("aria")).unwrap();
         assert_eq!(
             db.resolve_character(&again).unwrap(),
             ResolvedCharacter {
@@ -571,7 +559,7 @@ mod tests {
     fn updating_a_character_renames_it_in_place() {
         let mut db = Database::in_memory();
         let card = make_card();
-        let id = db.insert_character_with_picture(&card, None).unwrap();
+        let id = db.insert_character(&card).unwrap();
 
         let mut updated = card.clone();
         updated.name = "Aria Updated".to_owned();
