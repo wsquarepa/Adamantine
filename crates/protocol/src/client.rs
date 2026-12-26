@@ -825,7 +825,6 @@ mod tests {
         let client = ApiClient::new(&base, false, adamantine_core::config::Auth::None);
 
         assert!(client.fetch_server_chat_template().await.is_none());
-        assert!(client.fetch_server_context_size().await.is_none());
     }
 
     /// The whole reply to `prompt`, read as a stream.

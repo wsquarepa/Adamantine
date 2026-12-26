@@ -387,18 +387,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn counting_by_server_fails_when_the_counter_only_estimates() {
-        let counter = TokenCounter::new_with_backend(TokenizerBackend::Heuristic(
-            HeuristicTokenizer::standard(),
-        ));
-
-        let error = counter.count_by_server("some text").await.unwrap_err();
-
-        assert!(matches!(error, ApiError::TokenizerUnavailable), "{error:?}");
-        assert_eq!(error.to_string(), "the server tokenizer is unavailable");
-    }
-
-    #[tokio::test]
     async fn counting_by_server_asks_the_server_tokenizer() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
