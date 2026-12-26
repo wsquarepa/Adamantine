@@ -1,7 +1,7 @@
 //! How a message's Markdown is read, the same for all that shows, lists or exports it.
 
 use std::ops::Range;
-use std::panic::catch_unwind;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use markdown::mdast::Node;
 use markdown::{ParseOptions, to_mdast};
@@ -35,7 +35,12 @@ pub const MAX_NESTING: usize = 50;
 /// on it, which markdown-rs does on some input. The panic hook still runs, and a slicing panic's
 /// message quotes the text.
 pub fn parse(text: &str) -> Result<Node, MarkdownError> {
-    let root = parse_at_any_depth(text)?;
+    parse_with(text, &with_block_math())
+}
+
+/// [`parse`] for a caller that reads `text` by `options` of its own.
+pub fn parse_with(text: &str, options: &ParseOptions) -> Result<Node, MarkdownError> {
+    let root = parse_unbounded(text, options)?;
     let blocks: Vec<_> = (root.children().into_iter().flatten())
         .filter(|block| is_too_deep(block))
         .filter_map(source_of)
@@ -73,12 +78,17 @@ fn take_apart(root: Node) {
 /// [`parse`] for a caller that neither reads nor drops the tree by a call for each level of it: it
 /// may nest as deep as `text` has marks.
 pub fn parse_at_any_depth(text: &str) -> Result<Node, MarkdownError> {
-    let parsed = catch_unwind(|| {
-        let mut options = ParseOptions::gfm();
-        options.constructs.math_flow = true;
-        to_mdast(text, &options)
-    });
-    match parsed {
+    parse_unbounded(text, &with_block_math())
+}
+
+fn with_block_math() -> ParseOptions {
+    let mut options = ParseOptions::gfm();
+    options.constructs.math_flow = true;
+    options
+}
+
+fn parse_unbounded(text: &str, options: &ParseOptions) -> Result<Node, MarkdownError> {
+    match catch_unwind(AssertUnwindSafe(|| to_mdast(text, options))) {
         Ok(Ok(root)) => Ok(root),
         Ok(Err(message)) => Err(MarkdownError::Refused {
             rule: *message.rule_id,

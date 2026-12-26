@@ -93,7 +93,7 @@ async fn a_reply_is_rendered_as_markdown(cx: &mut TestAppContext) {
 fn a_block_nested_too_deep_for_the_stack_is_text_and_the_others_stay_formatted(
     cx: &mut TestAppContext,
 ) {
-    const LEVELS: usize = 400;
+    const LEVELS: usize = 600;
     let runtime = Runtime::new().expect("test runtime starts");
     let server = chat_server(&runtime);
     let _data_dir = isolated_data_dir();
@@ -105,8 +105,11 @@ fn a_block_nested_too_deep_for_the_stack_is_text_and_the_others_stay_formatted(
         ("<b>*a ", " b*</b>"),
         ("<ul><li>", "</li></ul>"),
     ];
-    let deep =
-        cases.map(|(open, close)| format!("{}deep{}", open.repeat(LEVELS), close.repeat(LEVELS)));
+    let mut deep: Vec<_> = cases
+        .map(|(open, close)| format!("{}deep{}", open.repeat(LEVELS), close.repeat(LEVELS)))
+        .into();
+    // Read without inline math, the marks stand in code.
+    deep.push(format!("It costs $5 ` $ {} $5 ` $", deep[0]));
     let reply = format!("*before*\n\n{}\n\n*after*", deep.join("\n\n"));
     let messages = [(Role::Assistant, reply.as_str())];
 

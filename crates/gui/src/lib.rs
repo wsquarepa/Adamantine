@@ -49,4 +49,5 @@ pub mod startup;
 mod text_filter;
 pub mod theme;
 pub mod tokio_bridge;
+mod toolkit_reading;
 mod tooltip;

@@ -19,6 +19,7 @@ use crate::code_block_header::{CodeBlockHeader, below_the_header};
 use crate::line_breaks::keep_line_breaks;
 use crate::links::open_link;
 use crate::theme;
+use crate::toolkit_reading;
 
 // The leading element decides whether the block stays with gpui-base 1.1's HTML renderer.
 // Ceiling: elements nested inside such a block are not checked against this list, so an
@@ -382,32 +383,65 @@ pub(crate) struct PreparedMarkdown {
 ///
 /// The toolkit calls itself for each level that blocks, marks and tags nest, and a stack that
 /// overflows ends the app. So a top-level block that nests deeper than [`MAX_NESTING`] is shown as
-/// written.
-///
-/// Ceiling: the toolkit also reads inline math, which cannot be turned off, so a backtick between
-/// two dollar signs opens no code there while it can here. Marks that this reads as code are not
-/// counted. A toolkit that bounds its own calls would remove the limit.
+/// written, whether it does so here or only where the toolkit reads inline math.
 pub(crate) fn prepare(text: &str) -> PreparedMarkdown {
     let mut text = Cow::Borrowed(text);
     // Without a deep block's link definitions, marks in another block may pair up and nest deeper.
-    let read = loop {
-        match read_shallow(&text) {
-            Ok(read) => break Some(read),
+    loop {
+        let (root, literal) = match read_shallow(&text) {
+            Ok(read) => Some(read),
             Err(MarkdownError::TooDeep { blocks }) => {
                 text = Cow::Owned(with_blocks_as_written(&text, &blocks));
+                continue;
             }
             Err(error) => {
                 tracing::warn!(%error, "markdown.parse");
-                break None;
+                None
             }
         }
-    };
-    let (root, literal) = read.unzip();
-    PreparedMarkdown {
-        markdown: keep_line_breaks(&text, root.as_ref(), literal.as_deref().unwrap_or_default())
-            .into_owned(),
-        has_table: root.as_ref().is_some_and(contains_table),
+        .unzip();
+        let markdown =
+            keep_line_breaks(&text, root.as_ref(), literal.as_deref().unwrap_or_default());
+        // Without a dollar sign there is no math, and the toolkit reads the same as this did.
+        if markdown.contains('$')
+            && let Err(MarkdownError::TooDeep { blocks }) = toolkit_reading::read(&markdown)
+        {
+            let lines = same_lines(&text, &markdown, &blocks);
+            text = Cow::Owned(with_blocks_as_written(&text, &lines));
+            continue;
+        }
+        return PreparedMarkdown {
+            markdown: markdown.into_owned(),
+            has_table: root.as_ref().is_some_and(contains_table),
+        };
     }
+}
+
+/// The lines of `text` that `blocks`, bytes of `prepared` in order, stand on, as bytes of `text` in
+/// order and apart. `prepared` is `text` as [`keep_line_breaks`] returns it, line for line.
+fn same_lines(text: &str, prepared: &str, blocks: &[Range<usize>]) -> Vec<Range<usize>> {
+    let newlines_in = |text: &str| text.matches('\n').count();
+    let lines: Vec<_> = (text.split_inclusive('\n'))
+        .scan(0, |end, line| {
+            let start = *end;
+            *end += line.len();
+            Some(start..*end)
+        })
+        .collect();
+    let mut spans: Vec<Range<usize>> = Vec::new();
+    for block in blocks {
+        let first = newlines_in(&prepared[..block.start]);
+        let last = first + newlines_in(prepared[block.clone()].trim_end());
+        // A lone carriage return parts two blocks as well, and leaves them on one of these lines.
+        let start = spans
+            .last()
+            .map_or(0, |span| span.end)
+            .max(lines[first].start);
+        if start < lines[last].end {
+            spans.push(start..lines[last].end);
+        }
+    }
+    spans
 }
 
 /// The syntax tree of `text` and the spans of its inline tags that are shown as written, in order.
@@ -453,6 +487,11 @@ fn with_blocks_as_written(text: &str, blocks: &[Range<usize>]) -> String {
 /// line does not extend, so it would replace the whole reply and drop the selection in it.
 pub(crate) fn without_trailing_line_endings(text: &str) -> &str {
     text.trim_end_matches(['\r', '\n'])
+}
+
+/// How many levels nest in `block`, a top-level one, those of its HTML included.
+pub(crate) fn levels(block: &Node) -> usize {
+    collect_literal_inline_html(block, 1, &mut Vec::new())
 }
 
 /// Adds the spans of the inline tags under `node`, which is at `level`, that are shown as written,
@@ -648,7 +687,7 @@ impl MarkdownPlugin for LiteralInlineHtml {
     }
 }
 
-fn element_name(html: &str) -> Option<&str> {
+pub(crate) fn element_name(html: &str) -> Option<&str> {
     let tag = html.trim_start().strip_prefix('<')?;
     let name = tag
         .strip_prefix('/')
@@ -822,6 +861,22 @@ mod tests {
                 "{open:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_block_that_nests_too_deep_only_with_inline_math_is_escaped_alone() {
+        let deep = format!("$ ` $ {}y{} $ ` $", "*a ".repeat(60), " b*".repeat(60));
+        let text = format!("a <x>\r\n*b*\r\n\r\n{deep}\r\n\r\n*c*");
+
+        assert_eq!(
+            prepare(&text)
+                .markdown
+                .split_whitespace()
+                .collect::<Vec<_>>(),
+            format!("a \\<x\\> *b* {} *c*", literal_markdown(&deep))
+                .split_whitespace()
+                .collect::<Vec<_>>()
+        );
     }
 
     #[test]
