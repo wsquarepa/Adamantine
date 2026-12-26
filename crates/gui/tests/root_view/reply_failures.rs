@@ -498,8 +498,7 @@ async fn a_reply_that_starts_and_fails_moves_nothing_and_its_reason_covers_none_
         let (_runtime, stream, _data_dir) =
             server_fixture(|runtime| ScriptedStream::failing(runtime, vec![vec![long.clone()]]));
         let (view, mut visual, _) = open_chat(cx, &stream.api_url, &FOUR_MESSAGES);
-        visual.simulate_resize(size(px(window.0), px(window.1)));
-        draw_again(&mut visual);
+        resize(&mut visual, window);
         let list = bounds_of(&mut visual, MESSAGE_LIST_SELECTOR);
         let composer = bounds_of(&mut visual, COMPOSER_CARD_SELECTOR);
 
@@ -573,8 +572,7 @@ async fn details_scrolls_the_raw_error_under_the_words_and_copies_both(cx: &mut 
         "What went wrong",
         &[&shown, "API returned 500", body],
     );
-    visual.simulate_resize(size(px(MIN_WINDOW_WIDTH), px(MIN_WINDOW_HEIGHT)));
-    draw_again(&mut visual);
+    resize(&mut visual, NARROWEST);
     let copy = bounds_of(&mut visual, FEEDBACK_REPORT_COPY_SELECTOR);
     let text = bounds_of(&mut visual, FEEDBACK_REPORT_SELECTOR);
     assert!(text.bottom() > copy.top(), "{text:?} needs scrolling");

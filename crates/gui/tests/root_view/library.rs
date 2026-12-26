@@ -1189,8 +1189,7 @@ async fn a_persona_card_asks_before_it_is_deleted_from_its_menu(cx: &mut TestApp
 async fn the_library_filter_keeps_its_room_in_the_smallest_window(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (_view, mut visual) = open_stock_library(cx);
-    visual.simulate_resize(size(px(MIN_WINDOW_WIDTH), px(MIN_WINDOW_HEIGHT)));
-    visual.run_until_parked();
+    resize(&mut visual, NARROWEST);
 
     for (kind, beside) in [
         (Kind::Character, LIBRARY_IMPORT_SELECTOR),
@@ -2333,8 +2332,7 @@ async fn why_a_template_cannot_be_expanded_takes_the_place_of_its_help(cx: &mut 
     let below = [MACRO_EDITOR_ARGUMENTS_SELECTOR, "macro-editor-preview"];
 
     for window in [(1200., 720.), (MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)] {
-        visual.simulate_resize(size(px(window.0), px(window.1)));
-        draw_again(&mut visual);
+        resize(&mut visual, window);
         replace_template(&mut visual, "Hi.");
         let places = below.map(|field| bounds_of(&mut visual, field));
         let help = bounds_of(&mut visual, MACRO_EDITOR_TEMPLATE_HELP_SELECTOR);

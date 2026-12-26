@@ -1261,8 +1261,7 @@ async fn a_long_sampling_menu_scrolls_inside_and_keeps_new_preset_in_the_smalles
         .collect();
     let last = *stored.last().expect("presets are stored");
     let (_view, mut visual) = open_visual_app_with(cx, startup);
-    visual.simulate_resize(size(px(MIN_WINDOW_WIDTH), px(MIN_WINDOW_HEIGHT)));
-    visual.run_until_parked();
+    resize(&mut visual, NARROWEST);
 
     click(&mut visual, SAMPLING_CHIP_SELECTOR);
 
@@ -1803,8 +1802,7 @@ async fn a_refused_save_shows_the_errors_in_a_wide_window_too_low_for_them(
 ) {
     let _data_dir = isolated_data_dir();
     let (_view, mut visual) = edit_default_context(cx);
-    visual.simulate_resize(size(px(WIDE_WINDOW), px(MIN_WINDOW_HEIGHT)));
-    visual.run_until_parked();
+    resize(&mut visual, (WIDE_WINDOW, MIN_WINDOW_HEIGHT));
     click(&mut visual, CONTEXT_EDITOR_STORY_SELECTOR);
     press(&mut visual, SELECT_ALL_KEYS);
     type_text(&mut visual, "{{#if persona}}\n\n\n\n\n\n\n{{persona}}");
@@ -1871,8 +1869,7 @@ async fn a_narrow_window_sums_the_diagnostics_up_in_a_line_kept_for_them(cx: &mu
 
     for window in [(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT), (480., 360.)] {
         for expanded in [false, true] {
-            visual.simulate_resize(size(px(window.0), px(window.1)));
-            draw_again(&mut visual);
+            resize(&mut visual, window);
             click(&mut visual, CONTEXT_EDITOR_STORY_SELECTOR);
             press(&mut visual, SELECT_ALL_KEYS);
             type_text(&mut visual, "{{persona}}");
@@ -2530,8 +2527,7 @@ async fn a_value_of_line_breaks_or_spaces_says_so_beside_its_label_and_moves_not
     assert!(rendered(&mut visual, blank_note(InstructField::InputSequence)).is_none());
 
     for window in [(1200., 720.), (MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)] {
-        visual.simulate_resize(size(px(window.0), px(window.1)));
-        draw_again(&mut visual);
+        resize(&mut visual, window);
         click_in_instruct_editor(&mut visual, field);
         press(&mut visual, SELECT_ALL_KEYS);
         press(&mut visual, "backspace");

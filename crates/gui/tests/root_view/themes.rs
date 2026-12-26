@@ -1488,8 +1488,7 @@ async fn the_themes_rail_entry_scrolls_into_view_at_the_minimum_window_size(
 ) {
     let _data_dir = isolated_data_dir();
     let Opened { mut visual, .. } = open_with_theme_files(cx, Config::default(), &[]);
-    visual.simulate_resize(size(px(MIN_WINDOW_WIDTH), px(MIN_WINDOW_HEIGHT)));
-    visual.run_until_parked();
+    resize(&mut visual, NARROWEST);
     press_library_button(&mut visual);
 
     press(
@@ -1953,8 +1952,7 @@ async fn typing_into_a_derived_colour_leaves_its_input_as_it_was(cx: &mut TestAp
     let input = colour_field("foreground");
 
     for window in [(1200., 720.), (MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)] {
-        visual.simulate_resize(size(px(window.0), px(window.1)));
-        draw_again(&mut visual);
+        resize(&mut visual, window);
         set_colour(&mut visual, "foreground", "");
         let derived = bounds_of(&mut visual, input);
         type_text(&mut visual, "#");
@@ -3005,8 +3003,7 @@ async fn a_save_under_the_file_notice_says_to_keep_editing_until_that_is_pressed
         .into_iter()
         .enumerate()
     {
-        visual.simulate_resize(size(px(window.0), px(window.1)));
-        draw_again(&mut visual);
+        resize(&mut visual, window);
         let broken = "{".repeat(round + 1).into_bytes();
         save_theme_file("paper.json", broken.clone());
         wait_for_reload(&mut visual, |visual| {
@@ -3083,8 +3080,7 @@ async fn the_smallest_window_shows_the_file_notice_as_one_row_with_both_ways_out
     let _data_dir = isolated_data_dir();
     let Opened { mut visual, .. } = open_showing_paper(cx);
     edit_theme(&mut visual, "Paper");
-    visual.simulate_resize(size(px(MIN_WINDOW_WIDTH), px(MIN_WINDOW_HEIGHT)));
-    draw_again(&mut visual);
+    resize(&mut visual, NARROWEST);
     let save = bounds_of(&mut visual, EDITOR_SAVE_SELECTOR);
     let mode = bounds_of(&mut visual, THEME_EDITOR_MODE_SELECTOR);
 

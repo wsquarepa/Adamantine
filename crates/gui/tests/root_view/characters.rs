@@ -35,7 +35,6 @@ use adamantine_gui::row_menu::ROW_MENU_SELECTOR;
 use adamantine_gui::settings_modal::{DEFAULT_PERSONA_MARKER_SELECTOR, Section, section_selector};
 use adamantine_gui::sidebar::SETTINGS_BUTTON_SELECTOR;
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
-use gpui::size;
 use gpui::{App, Entity, TestAppContext, VisualTestContext, px};
 
 use crate::fake_servers::*;
@@ -1126,8 +1125,7 @@ async fn a_depth_that_cannot_be_read_takes_the_place_of_its_hint_and_save_goes_t
     edit_ada(&mut visual);
 
     for window in [(1200., 720.), (MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)] {
-        visual.simulate_resize(size(px(window.0), px(window.1)));
-        draw_again(&mut visual);
+        resize(&mut visual, window);
         click_in_page(&mut visual, CHARACTER_EDITOR_DEPTH_SELECTOR);
         press(&mut visual, SELECT_ALL_KEYS);
         type_text(&mut visual, "4");

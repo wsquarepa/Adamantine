@@ -535,8 +535,7 @@ fn open_chat_with_presets(
     let (startup, _) = startup_with_chosen_roles(&[], Some("Ada Lovelace"), Some("Charles"));
     let long = store_preset(&stored_database(), LONG_PRESET, 1.3);
     let (view, mut visual) = open_visual_app_with(cx, startup);
-    visual.simulate_resize(size(px(width), px(height)));
-    draw_again(&mut visual);
+    resize(&mut visual, (width, height));
     (view, visual, long)
 }
 
@@ -1120,8 +1119,7 @@ async fn whitespace_only_text_clears_the_note_and_the_chip_names_only_the_prompt
         "Assistant, note at depth 4"
     );
     for width in [MIN_WINDOW_WIDTH, 1200.] {
-        visual.simulate_resize(size(px(width), px(800.)));
-        draw_again(&mut visual);
+        resize(&mut visual, (width, 800.));
         assert!(rendered(&mut visual, PROMPT_NOTE_MARK_SELECTOR).is_some());
     }
 
@@ -1863,8 +1861,7 @@ async fn the_banner_replaces_a_deleted_character_by_keyboard(cx: &mut TestAppCon
         );
     }
     let (view, mut visual) = open_visual_app_with(cx, startup);
-    visual.simulate_resize(size(px(520.), px(400.)));
-    draw_again(&mut visual);
+    resize(&mut visual, (520., 400.));
     focus_composer(&mut visual);
     press(&mut visual, "shift-tab");
     activate_focused(&mut visual);

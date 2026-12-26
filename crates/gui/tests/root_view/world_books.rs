@@ -1103,8 +1103,7 @@ async fn selective_and_the_first_and_last_key_move_nothing_in_the_smallest_or_a_
     select_entry(&mut visual, 2);
     click(&mut visual, ENTRY_TITLE_SELECTOR);
     for window in [(1200., 720.), (MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)] {
-        visual.simulate_resize(size(px(window.0), px(window.1)));
-        draw_again(&mut visual);
+        resize(&mut visual, window);
         let before = places(&mut visual);
 
         click(&mut visual, ENTRY_SELECTIVE_SELECTOR);
@@ -1179,8 +1178,7 @@ async fn the_hint_and_the_number_errors_each_keep_their_own_place(cx: &mut TestA
     };
 
     for window in [(1200., 720.), (MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)] {
-        visual.simulate_resize(size(px(window.0), px(window.1)));
-        draw_again(&mut visual);
+        resize(&mut visual, window);
         show(&mut visual, ENTRY_DEPTH_SELECTOR);
         type_into(&mut visual, ENTRY_DEPTH_SELECTOR, "4");
         type_into(&mut visual, ENTRY_ORDER_SELECTOR, "first");

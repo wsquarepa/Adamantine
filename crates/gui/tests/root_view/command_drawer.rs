@@ -14,10 +14,9 @@ use adamantine_gui::composer_chips::SAMPLING_CHIP_SELECTOR;
 use adamantine_gui::keyboard::{PANE_FOCUS_KEYS, SAVE_DRAFT_KEYS};
 use adamantine_gui::panes::CHAT_SELECTOR;
 use adamantine_gui::sidebar::LIBRARY_BUTTON_SELECTOR;
-use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
+use adamantine_gui::startup::MIN_WINDOW_HEIGHT;
 use gpui::{
     Background, Bounds, ClipboardItem, Entity, Hsla, Pixels, TestAppContext, VisualTestContext, px,
-    size,
 };
 use gpui_component::Theme;
 
@@ -322,8 +321,7 @@ async fn the_drawer_highlights_the_current_row(cx: &mut TestAppContext) {
 async fn the_drawer_stays_inside_the_chat_in_the_smallest_window(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _id) = open_chat(cx, "http://127.0.0.1:9/v1", &[]);
-    visual.simulate_resize(size(px(MIN_WINDOW_WIDTH), px(MIN_WINDOW_HEIGHT)));
-    visual.run_until_parked();
+    resize(&mut visual, NARROWEST);
 
     open_drawer_with_keys(&view, &mut visual);
 
@@ -377,8 +375,7 @@ async fn a_banner_leaves_send_in_the_smallest_window_and_an_error_stays_in_the_c
 ) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _first, _second) = open_chat_with_unreadable_persona(cx);
-    visual.simulate_resize(size(px(MIN_WINDOW_WIDTH), px(MIN_WINDOW_HEIGHT)));
-    draw_again(&mut visual);
+    resize(&mut visual, NARROWEST);
     let banner = bounds_of(&mut visual, DOCKED_BANNER_SELECTOR);
     let send = bounds_of(&mut visual, SEND_SELECTOR);
     assert!(send.bottom() <= px(MIN_WINDOW_HEIGHT), "{send:?}");

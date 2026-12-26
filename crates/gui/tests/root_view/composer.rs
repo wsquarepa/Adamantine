@@ -155,8 +155,7 @@ async fn the_placeholder_ends_inside_the_field_and_its_hints_are_not_the_fields_
     let (startup, _) = startup_with_chosen_roles(&[], Some("Ada Lovelace"), None);
     let (_view, mut visual) = open_visual_app_with(cx, startup);
     for width in [MIN_WINDOW_WIDTH, 1200.] {
-        visual.simulate_resize(size(px(width), px(800.)));
-        draw_again(&mut visual);
+        resize(&mut visual, (width, 800.));
 
         let field = bounds_of(&mut visual, COMPOSER_SELECTOR);
         let line = bounds_of(&mut visual, PLACEHOLDER_SELECTOR);
@@ -180,8 +179,7 @@ async fn with_no_session_open_there_are_no_chips_and_the_footer_keeps_its_size(
     for (width, height) in [(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT), (1200., 800.)] {
         let _data_dir = isolated_data_dir();
         let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-        visual.simulate_resize(size(px(width), px(height)));
-        draw_again(&mut visual);
+        resize(&mut visual, (width, height));
         let around = |visual: &mut VisualTestContext| {
             [SEND_SELECTOR, SEND_HINT_SELECTOR].map(|selector| bounds_of(visual, selector).size)
         };

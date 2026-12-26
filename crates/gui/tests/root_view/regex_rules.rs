@@ -1105,8 +1105,7 @@ async fn a_bad_pattern_and_any_result_leave_the_form_and_the_result_box_where_th
     let places = |visual: &mut VisualTestContext| FIELDS.map(|field| bounds_of(visual, field));
 
     for window in [(1200., 720.), (MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)] {
-        visual.simulate_resize(size(px(window.0), px(window.1)));
-        draw_again(&mut visual);
+        resize(&mut visual, window);
         type_in_field(&mut visual, REGEX_EDITOR_PATTERN_SELECTOR, "");
         type_in_field(&mut visual, REGEX_EDITOR_REPLACEMENT_SELECTOR, "");
         let before = places(&mut visual);
