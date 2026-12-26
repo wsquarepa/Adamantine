@@ -206,19 +206,10 @@ impl Kind {
     }
 
     /// What the kind holds, as it is written within a sentence.
-    fn plural(self) -> &'static str {
+    fn plural(self) -> String {
         match self {
-            Self::Character => "characters",
-            Self::Persona => "personas",
-            Self::WorldBook => "World books",
-            Self::SamplingPreset => "sampling presets",
-            Self::InstructPreset => "instruct presets",
-            Self::ContextPreset => "context presets",
-            Self::ReasoningPreset => "reasoning presets",
-            Self::SystemPrompt => "system prompts",
-            Self::RegexRule => "regex rules",
-            Self::Macro => "macros",
-            Self::Theme => "themes",
+            Self::WorldBook => self.label().to_owned(),
+            _ => self.label().to_lowercase(),
         }
     }
 
@@ -964,19 +955,8 @@ impl Library {
             // reserves.
             .m(-GRID_RING)
             .on_action(cx.listener(|library, _: &EditItem, window, cx| {
-                let act = match library.browser.kind {
-                    Kind::WorldBook
-                    | Kind::SamplingPreset
-                    | Kind::InstructPreset
-                    | Kind::ContextPreset
-                    | Kind::ReasoningPreset => Act::Rename,
-                    Kind::Character
-                    | Kind::Persona
-                    | Kind::RegexRule
-                    | Kind::SystemPrompt
-                    | Kind::Macro
-                    | Kind::Theme => Act::Edit,
-                };
+                let renames = library.action(Act::Rename).is_some();
+                let act = if renames { Act::Rename } else { Act::Edit };
                 library.act(act, window, cx);
             }))
             .on_action(cx.listener(|library, _: &DeleteItem, window, cx| {
