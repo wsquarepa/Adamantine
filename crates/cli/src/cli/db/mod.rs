@@ -37,10 +37,7 @@ pub(crate) fn dispatch(
     command: &DbSubcommand,
 ) -> Result<()> {
     adamantine_storage::db::suppress_sqlcipher_log();
-    let data_dir = args
-        .data
-        .clone()
-        .unwrap_or_else(adamantine_config::data_dir);
+    let data_dir = adamantine_config::data_dir();
     let context = |passkey, key_use| resolve_context(args, &data_dir, passkey, sources, key_use);
     match command {
         DbSubcommand::Sql {

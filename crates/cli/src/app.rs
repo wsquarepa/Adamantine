@@ -215,11 +215,6 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
     }
 
     if let Some(cli::Command::Recover { command }) = &args.command {
-        let data_dir = args
-            .data
-            .as_deref()
-            .map(std::path::Path::to_path_buf)
-            .unwrap_or_else(adamantine_config::data_dir);
         let keys = resolve_recover_keys(&args, &data_dir, passkey, sources)?;
         return recover::run(
             &data_dir,

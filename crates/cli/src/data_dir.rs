@@ -68,10 +68,7 @@ pub(crate) fn open_read_only(
     passkey: Option<Zeroizing<String>>,
     sources: UnlockSources<'_>,
 ) -> Result<Database> {
-    let data_dir = args
-        .data
-        .clone()
-        .unwrap_or_else(adamantine_config::data_dir);
+    let data_dir = adamantine_config::data_dir();
     require_database(&data_dir)?;
 
     let db = if args.no_encrypt {
