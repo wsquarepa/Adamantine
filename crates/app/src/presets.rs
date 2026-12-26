@@ -70,12 +70,13 @@ impl<T: NamedPreset + Clone> Shelf<T> {
             .unwrap_or(&self.default)
     }
 
-    fn unresolved(&self, setting: &'static str, choice: Option<&str>) -> Option<UnresolvedChoice> {
-        let value = choice?;
+    /// The choice `config` holds for this kind, when it names no row here.
+    fn unresolved(&self, config: &Config) -> Option<UnresolvedChoice> {
+        let value = T::KIND.choice(config)?;
         match self.with_id(value) {
             Some(_) => None,
             None => Some(UnresolvedChoice {
-                setting,
+                setting: T::KIND.setting(),
                 value: value.to_owned(),
                 used: self.default.preset.name().to_owned(),
             }),
@@ -188,16 +189,10 @@ impl PresetLibrary {
         name: &str,
     ) -> std::result::Result<&Stored<InstructPreset>, UnknownInstructPreset> {
         find_by_name(&self.instruct.rows, name).ok_or_else(|| {
-            let mut valid: Vec<String> = self
-                .instruct
-                .rows
-                .iter()
-                .map(|row| row.preset.name.clone())
-                .collect();
-            valid.sort_by_key(|name| name.to_lowercase());
+            let options = self.instruct.options();
             UnknownInstructPreset {
                 name: name.to_owned(),
-                valid,
+                valid: options.into_iter().map(|option| option.name).collect(),
             }
         })
     }
@@ -206,18 +201,9 @@ impl PresetLibrary {
     /// context, reasoning.
     pub fn unresolved_choices(&self, config: &Config) -> Vec<UnresolvedChoice> {
         [
-            self.instruct.unresolved(
-                PresetKind::Instruct.setting(),
-                config.instruct_preset.as_deref(),
-            ),
-            self.context.unresolved(
-                PresetKind::Context.setting(),
-                config.template_preset.as_deref(),
-            ),
-            self.reasoning.unresolved(
-                PresetKind::Reasoning.setting(),
-                config.reasoning_preset.as_deref(),
-            ),
+            self.instruct.unresolved(config),
+            self.context.unresolved(config),
+            self.reasoning.unresolved(config),
         ]
         .into_iter()
         .flatten()
