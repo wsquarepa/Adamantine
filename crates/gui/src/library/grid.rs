@@ -402,7 +402,6 @@ pub(crate) fn render_card_grid<H: CardGridHost>(
     layout: Layout,
     cx: &Context<H>,
 ) -> impl IntoElement + use<H> {
-    let width = (width - RING * 2.).max(px(0.));
     let columns = column_count(width, host.card_min_width());
     let card_width = shared_width(width, columns);
     let state = host.card_grid();
@@ -452,7 +451,7 @@ pub(crate) fn render_card_grid<H: CardGridHost>(
             }
         }));
 
-    if let Some(status) = status(host, cards) {
+    if let Some(status) = status(host) {
         return grid.child(
             div()
                 .debug_selector(|| EMPTY_SELECTOR.to_owned())
@@ -501,10 +500,9 @@ pub(crate) fn render_card_grid<H: CardGridHost>(
 }
 
 /// The line the grid shows instead of cards.
-fn status<H: CardGridHost>(host: &H, cards: CardKind) -> Option<SharedString> {
+fn status<H: CardGridHost>(host: &H) -> Option<SharedString> {
     match host.stored_cards() {
         Err(error) => Some(format!("Could not read the Library: {error}").into()),
-        Ok([]) => Some(cards.kind().empty_label().into()),
         Ok(_) if host.card_grid().filtered.is_empty() => Some("No matches".into()),
         Ok(_) => None,
     }

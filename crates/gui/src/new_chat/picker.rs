@@ -410,14 +410,12 @@ impl Render for CardPicker {
         let described = self.described.as_ref().and_then(picture_request);
         request_pictures(self, described.into_iter().collect(), cx);
         let content = dialog_size(DIALOG_MINIMUM_SIZE, window, cx).width - DIALOG_BORDER * 2.;
-        // The grid's focus ring reserves space on each side, which a negative margin gives back
-        // so that the cards line up with the filter.
         let layout = Layout::of(window, cx);
         let panel = match layout {
             Layout::Wide => DETAIL_WIDTH,
             Layout::Narrow => px(0.),
         };
-        let grid = (content - panel - STEP_PADDING * 2. + GRID_RING * 2.).max(px(0.));
+        let grid = (content - panel - STEP_PADDING * 2.).max(px(0.));
         h_flex()
             .size_full()
             .items_start()
@@ -441,6 +439,8 @@ impl Render for CardPicker {
                         v_flex()
                             .flex_1()
                             .min_h_0()
+                            // Lines the cards up with the filter, outside the space their focus
+                            // ring reserves.
                             .m(-GRID_RING)
                             .child(render_card_grid(self, self.words.kind, grid, layout, cx)),
                     ),

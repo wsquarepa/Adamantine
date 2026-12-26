@@ -1,12 +1,11 @@
 //! The list of rows on show, drawn as a virtualized list box with the Library's row keys. Regex
 //! rules are drawn by [`regex_list`](super::regex_list) within the same list.
 
-use std::ops::Add;
 use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, ClickEvent, Context, Div, MouseButton, MouseDownEvent, Pixels, Point, Role,
-    SharedString, Stateful, Window, div, prelude::*, px, size,
+    SharedString, Stateful, Window, div, prelude::*, size,
 };
 use gpui_component::button::ButtonVariants as _;
 use gpui_component::input::{Escape, Input};
@@ -203,7 +202,7 @@ impl Library {
             .shown()
             .map(|item| size(width, item.height()))
             .collect();
-        let rows_height = sizes.iter().map(|size| size.height).fold(px(0.), Add::add);
+        let rows_height: Pixels = sizes.iter().map(|size| size.height).sum();
         let rows = v_virtual_list(
             cx.entity(),
             SharedString::from(format!("library-{}-rows", self.browser.kind.key())),

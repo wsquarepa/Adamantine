@@ -932,9 +932,7 @@ impl Library {
             return self.empty_kind(cx).into_any_element();
         }
         let list = match kind.cards() {
-            Some(cards) => {
-                render_card_grid(self, cards, width + GRID_RING * 2., layout, cx).into_any_element()
-            }
+            Some(cards) => render_card_grid(self, cards, width, layout, cx).into_any_element(),
             None => self.row_list(width, layout, cx),
         };
         v_flex()
