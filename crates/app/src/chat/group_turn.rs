@@ -116,38 +116,20 @@ mod tests {
     use adamantine_core::session::{Message, Role, Session};
     use adamantine_core::worldinfo::{Entry, WorldBook};
     use adamantine_storage::db::Database;
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
+    use wiremock::MockServer;
 
     use crate::chat::one_shot::{OneShotError, OneShotRequest, SaveMode, send_one_shot};
-    use crate::chat::tests::{api_url, sse_body};
+    use crate::chat::tests::{api_url, prompts_sent, replying};
     use crate::presets::PresetLibrary;
     use crate::settings::{ConnectionFlags, Environment, resolve_connection};
 
     const SESSION: &str = "group";
 
-    async fn replying(tokens: &[&str]) -> MockServer {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/v1/completions"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(sse_body(tokens)))
-            .mount(&server)
-            .await;
-        server
-    }
-
     /// The prompt of the one completion request `server` received.
     async fn request_sent(server: &MockServer) -> String {
-        let requests: Vec<_> = server
-            .received_requests()
-            .await
-            .unwrap()
-            .into_iter()
-            .filter(|request| request.url.path() == "/v1/completions")
-            .collect();
-        assert_eq!(requests.len(), 1, "one completion request");
-        let body: serde_json::Value = serde_json::from_slice(&requests[0].body).unwrap();
-        body["prompt"].as_str().unwrap().to_owned()
+        let mut prompts = prompts_sent(server).await;
+        assert_eq!(prompts.len(), 1, "one completion request");
+        prompts.remove(0)
     }
 
     struct Group {

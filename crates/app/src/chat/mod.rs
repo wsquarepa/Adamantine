@@ -882,6 +882,7 @@ fn partial_marker_len(text: &str, marker: &str) -> usize {
 pub(crate) mod tests {
     use std::collections::BTreeSet;
     use std::fmt::Debug;
+    use std::panic::Location;
     use std::path::Path;
     use std::time::Duration;
 
@@ -891,7 +892,6 @@ pub(crate) mod tests {
     use adamantine_core::persona::{PersonaFile, PersonaId};
     use adamantine_core::preset::builtin_context_presets;
     use adamantine_core::regex_rules::{Scope, Target};
-    use adamantine_core::sampling::DEFAULT_SAMPLING_PRESET_ID;
     use adamantine_core::worldinfo::{Entry, WorldBook};
     use serde_json::json;
     use tempfile::TempDir;
@@ -903,9 +903,10 @@ pub(crate) mod tests {
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
+    use crate::characters::tests::chat_with;
     use crate::chat::turn::{Ask, Storing, read_prompt, run_turn};
     use crate::prompt::Activation;
-    use crate::sessions_store::{self, NewChat};
+    use crate::sessions_store;
 
     const WAIT: Duration = Duration::from_secs(10);
 
@@ -956,6 +957,22 @@ pub(crate) mod tests {
         }
     }
 
+    /// The chat connection of the plaintext database at `database_path`, against `api_url`, with
+    /// `config.toml` beside the database.
+    pub(crate) fn connection_at(database_path: &Path, api_url: &str) -> ChatConnection {
+        ChatConnection {
+            config_path: database_path.with_file_name("config.toml"),
+            presets: Arc::new(PresetLibrary::builtin()),
+            client: ApiClient::new(api_url, false, Auth::None),
+            sampling_overrides: SamplingOverrides::default(),
+            database_path: database_path.to_owned(),
+            database_key: None,
+            server: ServerReports::default(),
+            clock: system_clock(),
+            file_summaries: SummariesInFlight::default(),
+        }
+    }
+
     fn deepseek() -> ReasoningPreset {
         ReasoningPreset {
             name: "deepseek".to_owned(),
@@ -974,7 +991,7 @@ pub(crate) mod tests {
         body
     }
 
-    async fn mock_completions(response: ResponseTemplate) -> MockServer {
+    pub(crate) async fn mock_completions(response: ResponseTemplate) -> MockServer {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
             .and(path("/v1/completions"))
@@ -982,6 +999,26 @@ pub(crate) mod tests {
             .mount(&server)
             .await;
         server
+    }
+
+    /// A server that streams `tokens` as the reply to every completion.
+    pub(crate) async fn replying(tokens: &[&str]) -> MockServer {
+        mock_completions(ResponseTemplate::new(200).set_body_string(sse_body(tokens))).await
+    }
+
+    /// The prompts the server was asked to complete, oldest first.
+    pub(crate) async fn prompts_sent(server: &MockServer) -> Vec<String> {
+        server
+            .received_requests()
+            .await
+            .expect("requests are recorded")
+            .iter()
+            .filter(|request| request.url.path() == "/v1/completions")
+            .map(|request| {
+                let body: serde_json::Value = request.body_json().expect("request body is JSON");
+                body["prompt"].as_str().expect("prompt is text").to_owned()
+            })
+            .collect()
     }
 
     pub(crate) fn api_url(server: &MockServer) -> String {
@@ -1045,6 +1082,15 @@ pub(crate) mod tests {
             seen.push(event);
         }
         seen
+    }
+
+    /// Runs the turn `ask` asks of `session_id` to its end and returns what [`all_events`] sees.
+    pub(crate) async fn finished_turn(
+        ctx: &ChatContext,
+        session_id: &str,
+        ask: Ask,
+    ) -> Vec<TurnEvent> {
+        all_events(&mut start(ctx, session_id, ask, StopHandle::default())).await
     }
 
     /// Why the turn `ask` asks of `session_id` is refused.
@@ -1135,9 +1181,7 @@ pub(crate) mod tests {
     async fn a_stopped_turns_reply_and_the_next_turns_message_are_stored_whatever_else_is() {
         let store = store();
         let (stalled, _closed) = stalled_stream(&["Half"]).await;
-        let server =
-            mock_completions(ResponseTemplate::new(200).set_body_string(sse_body(&["Whole"])))
-                .await;
+        let server = replying(&["Whole"]).await;
         let stop = StopHandle::default();
         let mut first = start(
             &context(&store, &stalled),
@@ -1192,10 +1236,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn a_streamed_reply_is_stored_before_it_is_announced() {
         let store = store();
-        let server = mock_completions(
-            ResponseTemplate::new(200).set_body_string(sse_body(&["Hello", " world"])),
-        )
-        .await;
+        let server = replying(&["Hello", " world"]).await;
         let mut running = start(
             &context(&store, &api_url(&server)),
             &store.session_id,
@@ -1235,26 +1276,6 @@ pub(crate) mod tests {
         );
     }
 
-    /// The prompt the server receives for one message sent in `session_id` under `ctx`, whose
-    /// API URL is replaced by a fresh mock server's.
-    async fn sent_prompt(ctx: ChatContext, session_id: &str) -> String {
-        let server =
-            mock_completions(ResponseTemplate::new(200).set_body_string(sse_body(&["ok"]))).await;
-        let ctx = ChatContext {
-            client: ApiClient::new(&api_url(&server), false, Auth::None),
-            ..ctx
-        };
-        let mut running = start(&ctx, session_id, say("Hello."), StopHandle::default());
-        all_events(&mut running).await;
-        let requests = server
-            .received_requests()
-            .await
-            .expect("requests are recorded");
-        let body: serde_json::Value =
-            serde_json::from_slice(&requests[0].body).expect("request body is JSON");
-        body["prompt"].as_str().expect("prompt is text").to_owned()
-    }
-
     fn insert_persona(store: &Store, name: &str, description: &str) -> PersonaId {
         store
             .reader
@@ -1272,7 +1293,7 @@ pub(crate) mod tests {
         let session_id = sessions_store::create_session_with(&mut store.reader, Some(&charles))
             .expect("plain session is created");
 
-        let prompt = sent_prompt(context(&store, "http://unused"), &session_id).await;
+        let prompt = prompt_sent(&store, &session_id, "Hello.", |_| {}).await;
 
         assert_eq!(
             prompt.matches("An inventor of engines.").count(),
@@ -1291,10 +1312,9 @@ pub(crate) mod tests {
         let without_persona = sessions_store::create_session_with(&mut store.reader, None)
             .expect("session without a persona is created");
 
-        let ctx = context(&store, "http://unused");
         assert_eq!(
-            sent_prompt(ctx.clone(), &with_persona).await,
-            sent_prompt(ctx, &without_persona).await
+            prompt_sent(&store, &with_persona, "Hello.", |_| {}).await,
+            prompt_sent(&store, &without_persona, "Hello.", |_| {}).await
         );
     }
 
@@ -1306,17 +1326,16 @@ pub(crate) mod tests {
             ..ada()
         };
         let session_id = character_session(&mut store, &card);
-        let ctx = ChatContext {
-            context_preset: ContextPreset {
+
+        let prompt = prompt_sent(&store, &session_id, "Hello.", |ctx| {
+            ctx.context_preset = ContextPreset {
                 story_string:
                     "[{{wi_before}}][{{wi_after}}][{{mes_examples}}][{{wiBefore}}][{{wiAfter}}]"
                         .to_owned(),
                 ..ContextPreset::default()
-            },
-            ..context(&store, "http://unused")
-        };
-
-        let prompt = sent_prompt(ctx, &session_id).await;
+            };
+        })
+        .await;
 
         assert!(
             prompt.contains("[][][<START>\nAda Lovelace: Good day.][][]"),
@@ -1337,17 +1356,8 @@ pub(crate) mod tests {
                 })
                 .expect("card is stored")
         });
-        let session_id = sessions_store::create_chat(
-            &mut store.reader,
-            &NewChat {
-                character: &ada,
-                persona: None,
-                sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
-            },
-        )
-        .expect("session is created");
-        let server =
-            mock_completions(ResponseTemplate::new(200).set_body_string(sse_body(&["ok"]))).await;
+        let session_id = chat_with(&mut store.reader, &ada, None);
+        let server = replying(&["ok"]).await;
         let ctx = context(&store, &api_url(&server));
         crate::characters::delete_character(&mut store.reader, &ada).expect("card is deleted");
 
@@ -1372,66 +1382,43 @@ pub(crate) mod tests {
                 .is_empty(),
             "nothing is stored"
         );
-        let mut without_character = start(
-            &ctx,
-            &store.session_id,
-            say("Anyone?"),
-            StopHandle::default(),
-        );
-        all_events(&mut without_character).await;
+        finished_turn(&ctx, &store.session_id, say("Anyone?")).await;
 
         crate::characters::replace_deleted_character(&mut store.reader, &session_id, &bob)
             .expect("the chat is relinked");
-        let mut running = start(&ctx, &session_id, say("Hello?"), StopHandle::default());
-        all_events(&mut running).await;
+        finished_turn(&ctx, &session_id, say("Hello?")).await;
 
-        let requests = server
-            .received_requests()
-            .await
-            .expect("requests are recorded");
-        assert_eq!(requests.len(), 2);
-        let body: serde_json::Value =
-            serde_json::from_slice(&requests[1].body).expect("request body is JSON");
-        let prompt = body["prompt"].as_str().expect("prompt is text");
+        let prompts = prompts_sent(&server).await;
+        assert_eq!(prompts.len(), 2);
+        let prompt = &prompts[1];
         assert!(prompt.contains("Bob is here."), "prompt: {prompt}");
         assert!(!prompt.contains("Ada"), "prompt: {prompt}");
     }
 
     /// Sends `text` in `session_id` with a context `configure` adjusts and returns the prompt the
     /// server received.
-    async fn prompt_sent(
+    #[track_caller]
+    fn prompt_sent(
         store: &Store,
         session_id: &str,
         text: &str,
         configure: impl FnOnce(&mut ChatContext),
-    ) -> String {
-        let server =
-            mock_completions(ResponseTemplate::new(200).set_body_string(sse_body(&["ok"]))).await;
-        let mut ctx = context(store, &api_url(&server));
-        configure(&mut ctx);
-        let mut running = start(&ctx, session_id, say(text), StopHandle::default());
-        all_events(&mut running).await;
-        let requests = server
-            .received_requests()
-            .await
-            .expect("requests are recorded");
-        let body: serde_json::Value =
-            serde_json::from_slice(&requests[0].body).expect("request body is JSON");
-        body["prompt"].as_str().expect("prompt is text").to_owned()
+    ) -> impl Future<Output = String> {
+        let caller = Location::caller();
+        async move {
+            let server = replying(&["ok"]).await;
+            let mut ctx = context(store, &api_url(&server));
+            configure(&mut ctx);
+            finished_turn(&ctx, session_id, say(text)).await;
+            let sent = prompts_sent(&server).await.into_iter().next();
+            sent.unwrap_or_else(|| panic!("{caller}: no prompt was sent"))
+        }
     }
 
     /// Stores `card` and a session with it, and returns the session's id.
     fn character_session(store: &mut Store, card: &CharacterCard) -> String {
         let character = store.reader.insert_character(card).expect("card is stored");
-        sessions_store::create_chat(
-            &mut store.reader,
-            &NewChat {
-                character: &character,
-                persona: None,
-                sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
-            },
-        )
-        .expect("session is created")
+        chat_with(&mut store.reader, &character, None)
     }
 
     fn ada() -> CharacterCard {
@@ -1494,17 +1481,7 @@ pub(crate) mod tests {
             enabled: false,
         };
         crate::regex_rules::create(&store.reader, &stored_rule).expect("rule is stored");
-        let connection = ChatConnection {
-            config_path: store.path.with_file_name("config.toml"),
-            presets: Arc::new(PresetLibrary::builtin()),
-            client: ApiClient::new("http://127.0.0.1:9/v1", false, Auth::None),
-            sampling_overrides: SamplingOverrides::default(),
-            database_path: store.path.clone(),
-            database_key: None,
-            server: ServerReports::default(),
-            clock: system_clock(),
-            file_summaries: SummariesInFlight::default(),
-        };
+        let connection = connection_at(&store.path, "http://127.0.0.1:9/v1");
 
         let context = connection.read_context().expect("the context is read");
 
@@ -1565,20 +1542,11 @@ pub(crate) mod tests {
                 Message::new(Role::Assistant, "an old colour".to_owned()),
             ],
         );
-        let server = mock_completions(
-            ResponseTemplate::new(200).set_body_string(sse_body(&["the col", "our red"])),
-        )
-        .await;
+        let server = replying(&["the col", "our red"]).await;
         let mut ctx = context(&store, &api_url(&server));
         ctx.regex = vec![american_spelling()];
 
-        let mut running = start(
-            &ctx,
-            &store.session_id,
-            say("which colour?"),
-            StopHandle::default(),
-        );
-        let events = all_events(&mut running).await;
+        let events = finished_turn(&ctx, &store.session_id, say("which colour?")).await;
 
         assert!(
             matches!(events.last(), Some(TurnEvent::Ended(TurnEnd::HandedBack))),
@@ -1636,19 +1604,11 @@ pub(crate) mod tests {
                 &mut store,
                 vec![Message::new(Role::Assistant, original.to_owned())],
             );
-            let server =
-                mock_completions(ResponseTemplate::new(200).set_body_string(sse_body(&[arrived])))
-                    .await;
+            let server = replying(&[arrived]).await;
             let mut ctx = context(&store, &api_url(&server));
             ctx.regex = vec![american_spelling()];
 
-            let mut running = start(
-                &ctx,
-                &store.session_id,
-                Ask::Continue,
-                StopHandle::default(),
-            );
-            all_events(&mut running).await;
+            finished_turn(&ctx, &store.session_id, Ask::Continue).await;
 
             assert_eq!(
                 contents(&stored(&store)),
@@ -1663,9 +1623,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn a_reply_the_receive_rules_empty_is_not_stored() {
         let store = store();
-        let server =
-            mock_completions(ResponseTemplate::new(200).set_body_string(sse_body(&["<junk>"])))
-                .await;
+        let server = replying(&["<junk>"]).await;
         let mut ctx = context(&store, &api_url(&server));
         ctx.regex = vec![rule(
             "<junk>",
@@ -1674,10 +1632,10 @@ pub(crate) mod tests {
             &[Target::Assistant],
         )];
 
-        let mut running = start(&ctx, &store.session_id, say("Hello"), StopHandle::default());
-
         assert_shown(
-            all_events(&mut running).await.last(),
+            finished_turn(&ctx, &store.session_id, say("Hello"))
+                .await
+                .last(),
             Some(&TurnEvent::Ended(TurnEnd::ReplyRemovedByRules)),
         );
         assert_eq!(
@@ -1722,21 +1680,11 @@ pub(crate) mod tests {
             &mut store,
             vec![Message::new(Role::Assistant, "Once upon".to_owned())],
         );
-        let server = mock_completions(
-            ResponseTemplate::new(200)
-                .set_body_string(sse_body(&["<think>\nplan\n</think>", " a time"])),
-        )
-        .await;
+        let server = replying(&["<think>\nplan\n</think>", " a time"]).await;
         let mut ctx = context(&store, &api_url(&server));
         ctx.reasoning_preset = Some(deepseek());
 
-        let mut running = start(
-            &ctx,
-            &store.session_id,
-            Ask::Continue,
-            StopHandle::default(),
-        );
-        let events = all_events(&mut running).await;
+        let events = finished_turn(&ctx, &store.session_id, Ask::Continue).await;
 
         let streamed: String = events
             .iter()
@@ -1760,27 +1708,16 @@ pub(crate) mod tests {
             &mut store,
             vec![Message::new(Role::System, snapshot.clone())],
         );
-        let server =
-            mock_completions(ResponseTemplate::new(200).set_body_string(sse_body(&["ok"]))).await;
-        let mut ctx = context(&store, &api_url(&server));
-        ctx.regex = vec![rule(
-            "colour",
-            "color",
-            &[Scope::PromptSend],
-            &[Target::System, Target::User],
-        )];
 
-        let mut running = start(
-            &ctx,
-            &store.session_id,
-            say("read the colour chart"),
-            StopHandle::default(),
-        );
-        all_events(&mut running).await;
-
-        let requests = server.received_requests().await.unwrap();
-        let body: serde_json::Value = serde_json::from_slice(&requests[0].body).unwrap();
-        let prompt = body["prompt"].as_str().unwrap();
+        let prompt = prompt_sent(&store, &store.session_id, "read the colour chart", |ctx| {
+            ctx.regex = vec![rule(
+                "colour",
+                "color",
+                &[Scope::PromptSend],
+                &[Target::System, Target::User],
+            )];
+        })
+        .await;
         assert!(prompt.contains(&snapshot), "{prompt}");
         assert!(prompt.contains("read the color chart"), "{prompt}");
     }
@@ -1811,9 +1748,7 @@ pub(crate) mod tests {
                 ],
             })
             .expect("World book is stored");
-        let server =
-            mock_completions(ResponseTemplate::new(200).set_body_string(sse_body(&["o", "k"])))
-                .await;
+        let server = replying(&["o", "k"]).await;
         let mut ctx = context(&store, &api_url(&server));
         // Only the newest padded message fits beside the question, so the oldest, which names
         // the lighthouse, is left out; a trial render that kept it activated that entry.
@@ -1845,13 +1780,7 @@ pub(crate) mod tests {
             .iter()
             .filter(|event| matches!(event, TurnEvent::PromptSent { .. }));
         assert_eq!(reports.count(), 1, "{events:?}");
-        let requests = server
-            .received_requests()
-            .await
-            .expect("requests are recorded");
-        let body: serde_json::Value =
-            serde_json::from_slice(&requests[0].body).expect("request body is JSON");
-        let prompt = body["prompt"].as_str().expect("prompt is text");
+        let prompt = &prompts_sent(&server).await[0];
         assert!(prompt.contains("HARBOUR-LORE"), "prompt: {prompt}");
         assert!(!prompt.contains("LIGHTHOUSE-LORE"), "prompt: {prompt}");
     }
@@ -2013,9 +1942,8 @@ pub(crate) mod tests {
             let server = mock_completions(ResponseTemplate::new(200).set_body_string(body)).await;
             let mut ctx = context(&store, &api_url(&server));
             ctx.reasoning_preset = reasoning;
-            let mut running = start(&ctx, &store.session_id, say("Hello"), StopHandle::default());
 
-            let events = all_events(&mut running).await;
+            let events = finished_turn(&ctx, &store.session_id, say("Hello")).await;
 
             let Some(TurnEvent::Ended(TurnEnd::Failed { failure, node_id })) = events.last() else {
                 panic!("the failure is reported: {events:?}");
@@ -2044,9 +1972,8 @@ pub(crate) mod tests {
             .execute_batch(FAIL_REPLIES)
             .expect("the failure is injected");
         let ctx = context(&store, &api_url(&server));
-        let mut running = start(&ctx, &store.session_id, say("Hello"), StopHandle::default());
 
-        let mut events = all_events(&mut running).await;
+        let mut events = finished_turn(&ctx, &store.session_id, say("Hello")).await;
 
         let Some(TurnEvent::Ended(TurnEnd::StorageFailed {
             error,
@@ -2109,19 +2036,13 @@ pub(crate) mod tests {
             .mount(&server)
             .await;
         let ctx = context(&store, &api_url(&server));
-        let mut failed = start(
-            &ctx,
-            &store.session_id,
-            say("Are you there?"),
-            StopHandle::default(),
-        );
+        let failed = finished_turn(&ctx, &store.session_id, say("Are you there?")).await;
         assert!(matches!(
-            all_events(&mut failed).await.as_slice(),
+            failed.as_slice(),
             [TurnEvent::Ended(TurnEnd::Failed { node_id: None, .. })]
         ));
 
-        let mut retried = start(&ctx, &store.session_id, ANSWER, StopHandle::default());
-        let events = all_events(&mut retried).await;
+        let events = finished_turn(&ctx, &store.session_id, ANSWER).await;
 
         assert!(
             matches!(events.last(), Some(TurnEvent::Ended(TurnEnd::HandedBack))),
@@ -2141,14 +2062,11 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn an_empty_completion_leaves_the_user_message_available_to_retry() {
         let store = store();
-        let server =
-            mock_completions(ResponseTemplate::new(200).set_body_string(sse_body(&[]))).await;
+        let server = replying(&[]).await;
         let ctx = context(&store, &api_url(&server));
 
-        let mut running = start(&ctx, &store.session_id, say("Hello"), StopHandle::default());
-
         assert_shown(
-            &all_events(&mut running).await,
+            &finished_turn(&ctx, &store.session_id, say("Hello")).await,
             &[TurnEvent::Ended(TurnEnd::EmptyReply)],
         );
         let session = stored(&store);
@@ -2163,19 +2081,11 @@ pub(crate) mod tests {
             &mut store,
             vec![Message::new(Role::Assistant, "Welcome.".to_owned())],
         );
-        let server =
-            mock_completions(ResponseTemplate::new(200).set_body_string(sse_body(&[]))).await;
+        let server = replying(&[]).await;
         let ctx = context(&store, &api_url(&server));
 
-        let mut running = start(
-            &ctx,
-            &store.session_id,
-            Ask::Continue,
-            StopHandle::default(),
-        );
-
         assert_shown(
-            &all_events(&mut running).await,
+            &finished_turn(&ctx, &store.session_id, Ask::Continue).await,
             &[TurnEvent::Ended(TurnEnd::EmptyReply)],
         );
         let session = stored(&store);
@@ -2198,20 +2108,12 @@ pub(crate) mod tests {
         );
         let before = stored(&store);
         let original = before.tree.node(before.tree.head().unwrap()).unwrap();
-        let server =
-            mock_completions(ResponseTemplate::new(200).set_body_string(sse_body(&[" a time"])))
-                .await;
+        let server = replying(&[" a time"]).await;
         let mut ctx = context(&store, &api_url(&server));
         ctx.instruct_preset.output_suffix = "</reply>".to_owned();
         ctx.reasoning_preset = Some(deepseek());
 
-        let mut running = start(
-            &ctx,
-            &store.session_id,
-            Ask::Continue,
-            StopHandle::default(),
-        );
-        let events = all_events(&mut running).await;
+        let events = finished_turn(&ctx, &store.session_id, Ask::Continue).await;
 
         let [
             TurnEvent::Token(fragment),
@@ -2233,9 +2135,7 @@ pub(crate) mod tests {
         assert_eq!(after.tree.siblings_of(*node_id), [original.id, *node_id]);
         assert_eq!(after.tree.head(), Some(*node_id));
 
-        let requests = server.received_requests().await.unwrap();
-        let body: serde_json::Value = serde_json::from_slice(&requests[0].body).unwrap();
-        let prompt = body["prompt"].as_str().unwrap();
+        let prompt = &prompts_sent(&server).await[0];
         assert!(prompt.ends_with("Once upon"), "{prompt}");
         assert!(!prompt.ends_with("</reply>"), "{prompt}");
     }
@@ -2243,15 +2143,13 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn retry_needs_a_branch_that_ends_with_a_user_message() {
         let store = store();
-        let server =
-            mock_completions(ResponseTemplate::new(200).set_body_string(sse_body(&["Hi"]))).await;
+        let server = replying(&["Hi"]).await;
         let ctx = context(&store, &api_url(&server));
         assert!(matches!(
             refusal(&ctx, &store.session_id, ANSWER).await,
             ChatError::NothingToRetry
         ));
-        let mut answered = start(&ctx, &store.session_id, say("Hello"), StopHandle::default());
-        all_events(&mut answered).await;
+        finished_turn(&ctx, &store.session_id, say("Hello")).await;
 
         assert!(matches!(
             refusal(&ctx, &store.session_id, ANSWER).await,
@@ -2320,16 +2218,11 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn a_reply_is_split_into_reasoning_and_answer() {
         let store = store();
-        let server = mock_completions(
-            ResponseTemplate::new(200)
-                .set_body_string(sse_body(&["plan A", "\n</thi", "nk>", "Answer"])),
-        )
-        .await;
+        let server = replying(&["plan A", "\n</thi", "nk>", "Answer"]).await;
         let mut ctx = context(&store, &api_url(&server));
         ctx.reasoning_preset = Some(deepseek());
-        let mut running = start(&ctx, &store.session_id, say("Why?"), StopHandle::default());
 
-        let events = all_events(&mut running).await;
+        let events = finished_turn(&ctx, &store.session_id, say("Why?")).await;
 
         assert!(
             matches!(
@@ -2357,19 +2250,11 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn a_stream_drops_only_one_line_break_after_an_echoed_reasoning_prefix() {
         let store = store();
-        let server = mock_completions(ResponseTemplate::new(200).set_body_string(sse_body(&[
-            "<thi",
-            "nk>\r",
-            "\n\n  plan",
-            "</think>",
-            "Answer",
-        ])))
-        .await;
+        let server = replying(&["<thi", "nk>\r", "\n\n  plan", "</think>", "Answer"]).await;
         let mut ctx = context(&store, &api_url(&server));
         ctx.reasoning_preset = Some(deepseek());
-        let mut running = start(&ctx, &store.session_id, say("Why?"), StopHandle::default());
 
-        let events = all_events(&mut running).await;
+        let events = finished_turn(&ctx, &store.session_id, say("Why?")).await;
 
         assert!(
             matches!(
@@ -2389,8 +2274,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn blank_messages_and_unknown_sessions_are_refused_before_any_request() {
         let store = store();
-        let server =
-            mock_completions(ResponseTemplate::new(200).set_body_string(sse_body(&["x"]))).await;
+        let server = replying(&["x"]).await;
         let ctx = context(&store, &api_url(&server));
 
         let blank = refusal(&ctx, &store.session_id, say("  \n ")).await;

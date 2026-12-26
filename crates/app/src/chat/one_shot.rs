@@ -827,18 +827,8 @@ mod tests {
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
-    use crate::chat::tests::{api_url, sse_body};
+    use crate::chat::tests::{api_url, replying, sse_body};
     use crate::settings::{ConnectionFlags, Environment, resolve_connection};
-
-    async fn replying(tokens: &[&str]) -> MockServer {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/v1/completions"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(sse_body(tokens)))
-            .mount(&server)
-            .await;
-        server
-    }
 
     async fn run(
         config: &Config,

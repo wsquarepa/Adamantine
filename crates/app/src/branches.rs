@@ -260,19 +260,16 @@ pub fn edit_reply(
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
-    use serde_json::Value;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use super::*;
+    use crate::chat::ChatContext;
     use crate::chat::tests::{
-        self, Store, all_events, api_url, contents, context, refusal, sse_body, start, store,
-        stored,
+        self, Store, api_url, contents, context, finished_turn, prompts_sent, refusal, sse_body,
+        store, stored,
     };
     use crate::chat::turn::{Ask, TurnEvent};
-    use crate::chat::{ChatContext, StopHandle};
 
     /// Serves one reply per request, in the order given.
     async fn replies(texts: &[&str]) -> MockServer {
@@ -290,8 +287,7 @@ mod tests {
 
     /// Runs the turn `ask` asks and returns the reply it stored.
     async fn reply_to(ctx: &ChatContext, store: &Store, ask: Ask) -> NodeId {
-        let mut running = start(ctx, &store.session_id, ask, StopHandle::default());
-        let events = all_events(&mut running).await;
+        let events = finished_turn(ctx, &store.session_id, ask).await;
         events
             .iter()
             .find_map(|event| match event {
@@ -314,26 +310,6 @@ mod tests {
         }
     }
 
-    async fn prompts(server: &MockServer) -> Vec<String> {
-        server
-            .received_requests()
-            .await
-            .expect("requests are recorded")
-            .iter()
-            .map(|request| {
-                let body: Value = serde_json::from_slice(&request.body).expect("body is JSON");
-                body["prompt"].as_str().expect("prompt is text").to_owned()
-            })
-            .collect()
-    }
-
-    fn reload(path: &Path, session_id: &str) -> Session {
-        Database::open(path, None)
-            .expect("database opens")
-            .load_session(session_id)
-            .expect("session loads")
-    }
-
     #[tokio::test]
     async fn retrying_a_reply_adds_a_sibling_and_keeps_the_old_reply() {
         let store = store();
@@ -343,7 +319,7 @@ mod tests {
 
         let second = reply_to(&ctx, &store, Ask::RetryReply(reply)).await;
 
-        let session = reload(&store.path, &store.session_id);
+        let session = stored(&store);
         assert_eq!(
             contents(&session),
             [
@@ -355,7 +331,7 @@ mod tests {
         assert_eq!(session.tree.head(), Some(second));
         assert_eq!(siblings(&session, reply).expect("node exists"), (0, 2));
         assert_eq!(siblings(&session, second).expect("node exists"), (1, 2));
-        let prompts = prompts(&server).await;
+        let prompts = prompts_sent(&server).await;
         assert_eq!(prompts[0], prompts[1], "the same prompt is asked again");
     }
 
@@ -369,11 +345,11 @@ mod tests {
 
         let regenerated = reply_to(&ctx, &store, Ask::RetryReply(first_reply)).await;
 
-        let prompts = prompts(&server).await;
+        let prompts = prompts_sent(&server).await;
         assert!(prompts[2].contains("Opening question"), "{}", prompts[2]);
         assert!(!prompts[2].contains("Follow-up question"), "{}", prompts[2]);
         assert!(!prompts[2].contains("alpha"), "{}", prompts[2]);
-        let session = reload(&store.path, &store.session_id);
+        let session = stored(&store);
         assert_eq!(session.tree.node_count(), 5, "the old branch stays");
         assert_eq!(session.tree.current_branch_ids(), [0, regenerated]);
         assert_eq!(
@@ -416,13 +392,13 @@ mod tests {
         let reply = reply_to(&ctx, &store, edit(2, "Change the subject")).await;
         let new_user = 4;
 
-        let prompts = prompts(&server).await;
+        let prompts = prompts_sent(&server).await;
         assert!(prompts[2].contains("Opening question"), "{}", prompts[2]);
         assert!(prompts[2].contains("alpha"), "{}", prompts[2]);
         assert!(prompts[2].contains("Change the subject"), "{}", prompts[2]);
         assert!(!prompts[2].contains("Tell me more"), "{}", prompts[2]);
         assert!(!prompts[2].contains("beta"), "{}", prompts[2]);
-        let session = reload(&store.path, &store.session_id);
+        let session = stored(&store);
         assert_eq!(
             contents(&session),
             [
@@ -449,7 +425,7 @@ mod tests {
         reply_to(&ctx, &store, edit(0, "Better opening")).await;
         let new_root = 2;
 
-        let session = reload(&store.path, &store.session_id);
+        let session = stored(&store);
         assert_eq!(siblings(&session, 0).expect("node exists"), (0, 2));
         assert_eq!(siblings(&session, new_root).expect("node exists"), (1, 2));
         assert_eq!(session.tree.current_branch_ids().len(), 2);
@@ -471,7 +447,7 @@ mod tests {
         )
         .expect("edit is stored");
 
-        let session = reload(&store.path, &store.session_id);
+        let session = stored(&store);
         assert_eq!(
             contents(&session),
             [
@@ -482,7 +458,11 @@ mod tests {
         );
         assert_eq!(session.tree.head(), Some(node_id));
         assert_eq!(siblings(&session, node_id).expect("node exists"), (1, 2));
-        assert_eq!(prompts(&server).await.len(), 1, "no second request is made");
+        assert_eq!(
+            prompts_sent(&server).await.len(),
+            1,
+            "no second request is made"
+        );
     }
 
     #[tokio::test]
@@ -511,7 +491,7 @@ mod tests {
                 (Role::Assistant, "gamma".to_owned())
             ]
         );
-        assert!(!prompts(&server).await[2].contains("They opened."));
+        assert!(!prompts_sent(&server).await[2].contains("They opened."));
         session
             .tree
             .node(second_reply)
@@ -570,7 +550,7 @@ mod tests {
             Err(ChatError::EmptyMessage)
         ));
         assert_eq!(stored(&store).tree.node_count(), 3);
-        assert_eq!(prompts(&server).await.len(), 1);
+        assert_eq!(prompts_sent(&server).await.len(), 1);
     }
 
     #[tokio::test]
@@ -581,11 +561,10 @@ mod tests {
         let first_reply = say(&ctx, &store, "Opening question").await;
         let deep_reply = say(&ctx, &store, "Tell me more").await;
         let regenerated = reply_to(&ctx, &store, Ask::RetryReply(first_reply)).await;
-        let session_id = store.session_id.clone();
 
         let previous = switch_branch(
             &mut store.reader,
-            &session_id,
+            &store.session_id,
             regenerated,
             Direction::Previous,
         )
@@ -595,21 +574,23 @@ mod tests {
             previous, deep_reply,
             "the branch's own continuation is shown"
         );
-        let session = reload(&store.path, &session_id);
+        let session = stored(&store);
         assert_eq!(session.tree.head(), Some(deep_reply));
         assert_eq!(
             session.tree.current_branch_ids(),
             [0, first_reply, 2, deep_reply]
         );
 
-        let next = switch_branch(&mut store.reader, &session_id, first_reply, Direction::Next)
-            .expect("there is a next sibling");
+        let next = switch_branch(
+            &mut store.reader,
+            &store.session_id,
+            first_reply,
+            Direction::Next,
+        )
+        .expect("there is a next sibling");
 
         assert_eq!(next, regenerated);
-        assert_eq!(
-            reload(&store.path, &session_id).tree.head(),
-            Some(regenerated)
-        );
+        assert_eq!(stored(&store).tree.head(), Some(regenerated));
     }
 
     #[tokio::test]
@@ -621,16 +602,15 @@ mod tests {
         say(&ctx, &store, "Tell me more").await;
         let edited_reply = reply_to(&ctx, &store, edit(2, "Change the subject")).await;
         let edited_user = 4;
-        let session_id = store.session_id.clone();
 
         let old_head = switch_branch(
             &mut store.reader,
-            &session_id,
+            &store.session_id,
             edited_user,
             Direction::Previous,
         )
         .expect("there is a previous sibling");
-        let back = switch_branch(&mut store.reader, &session_id, 2, Direction::Next)
+        let back = switch_branch(&mut store.reader, &store.session_id, 2, Direction::Next)
             .expect("there is a next sibling");
 
         assert_eq!(old_head, 3);
@@ -643,21 +623,20 @@ mod tests {
         let server = replies(&["alpha", "beta"]).await;
         let ctx = context(&store, &api_url(&server));
         let reply = say(&ctx, &store, "Hello").await;
-        let session_id = store.session_id.clone();
 
         assert!(matches!(
-            switch_branch(&mut store.reader, &session_id, reply, Direction::Next),
+            switch_branch(&mut store.reader, &store.session_id, reply, Direction::Next),
             Err(ChatError::NoSibling { node_id: 1, .. })
         ));
         assert!(matches!(
-            switch_branch(&mut store.reader, &session_id, 99, Direction::Next),
+            switch_branch(&mut store.reader, &store.session_id, 99, Direction::Next),
             Err(ChatError::NodeNotFound { id: 99 })
         ));
         assert!(matches!(
             switch_branch(&mut store.reader, "no-such-session", reply, Direction::Next),
             Err(ChatError::SessionNotFound { .. })
         ));
-        assert_eq!(reload(&store.path, &session_id).tree.head(), Some(reply));
+        assert_eq!(stored(&store).tree.head(), Some(reply));
     }
 
     #[tokio::test]
@@ -668,10 +647,9 @@ mod tests {
         let first_reply = say(&ctx, &store, "Opening question").await;
         say(&ctx, &store, "Tell me more").await;
         let regenerated = reply_to(&ctx, &store, Ask::RetryReply(first_reply)).await;
-        let session_id = store.session_id.clone();
         switch_branch(
             &mut store.reader,
-            &session_id,
+            &store.session_id,
             regenerated,
             Direction::Previous,
         )
@@ -679,7 +657,7 @@ mod tests {
 
         say(&ctx, &store, "And then").await;
 
-        let prompts = prompts(&server).await;
+        let prompts = prompts_sent(&server).await;
         let last = &prompts[3];
         let positions: Vec<usize> = [
             "Opening question",

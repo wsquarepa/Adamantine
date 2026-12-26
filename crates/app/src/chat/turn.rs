@@ -926,30 +926,20 @@ async fn reading<T: Send + 'static>(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use adamantine_core::character::{CharacterCard, CharacterId};
-    use adamantine_core::config::Auth;
     use adamantine_core::group_chat::{ActionValueSnapshot, CharacterAttachment, ChatMode};
-    use adamantine_core::sampling::SamplingOverrides;
     use adamantine_core::session::{Message, Role, Session};
-    use adamantine_protocol::client::ApiClient;
     use adamantine_storage::db::{Database, SessionChanges};
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
+    use wiremock::{MockServer, ResponseTemplate};
 
     use super::*;
     use crate::chat::failure::FrontEnd;
     use crate::chat::tests::{
-        ANSWER, FAIL_HEAD_UPDATES, FAIL_REPLIES, all_events, api_url, assert_shown, context_at,
-        next_event, refusal, say, sse_body, stalled_stream, start, turn,
+        ANSWER, FAIL_HEAD_UPDATES, FAIL_REPLIES, all_events, api_url, assert_shown, connection_at,
+        context_at, finished_turn, mock_completions, next_event, prompts_sent, refusal, replying,
+        say, stalled_stream, start, turn,
     };
-    use crate::chat::{
-        ChatConnection, ChatContext, ChatError, ServerReports, StopHandle, store_unsaved_reply,
-        system_clock,
-    };
-    use crate::file_summarizer::SummariesInFlight;
-    use crate::presets::PresetLibrary;
+    use crate::chat::{ChatContext, ChatError, StopHandle, store_unsaved_reply};
     use crate::settings::{Environment, NumberSetting, SettingChange, write_settings};
 
     const SESSION: &str = "group";
@@ -1058,30 +1048,6 @@ mod tests {
         Group { _dir: dir, db, ids }
     }
 
-    async fn replying(tokens: &[&str]) -> MockServer {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/v1/completions"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(sse_body(tokens)))
-            .mount(&server)
-            .await;
-        server
-    }
-
-    async fn prompts_sent(server: &MockServer) -> Vec<String> {
-        server
-            .received_requests()
-            .await
-            .unwrap()
-            .iter()
-            .filter(|request| request.url.path() == "/v1/completions")
-            .map(|request| {
-                let body: serde_json::Value = request.body_json().unwrap();
-                body["prompt"].as_str().unwrap().to_owned()
-            })
-            .collect()
-    }
-
     async fn completions(server: &MockServer) -> usize {
         prompts_sent(server).await.len()
     }
@@ -1089,12 +1055,21 @@ mod tests {
     /// Runs the turn `ask` asks of the group against `ctx`, to its end. The events leave out the
     /// reports of the prompts sent.
     async fn run(ctx: &ChatContext, ask: Ask) -> Vec<TurnEvent> {
-        all_events(&mut start(ctx, SESSION, ask, StopHandle::default())).await
+        finished_turn(ctx, SESSION, ask).await
     }
 
     /// Reads `events` until a fragment of a reply arrives.
     async fn first_token(events: &mut mpsc::Receiver<TurnEvent>) {
         while !matches!(next_event(events).await, Some(TurnEvent::Token(_))) {}
+    }
+
+    /// Posting `text` without attachments for `speaker` to answer.
+    fn say_to(speaker: CharacterId, text: &str) -> Ask {
+        Ask::Send {
+            text: text.to_owned(),
+            attachments: Vec::new(),
+            speaker: Some(speaker),
+        }
     }
 
     fn speakers(events: &[TurnEvent]) -> Vec<&str> {
@@ -1228,11 +1203,7 @@ mod tests {
             let mut ctx = group.ctx(&api_url(&server));
             ctx.summarization.trigger_percent = 10;
             ctx.summarization.keep_last = 1;
-            let mention = Ask::Send {
-                text: "And you?".to_owned(),
-                attachments: Vec::new(),
-                speaker: Some(group.id("Bob")),
-            };
+            let mention = say_to(group.id("Bob"), "And you?");
 
             // Each has Bob reply.
             for (asked, ask) in [
@@ -1252,18 +1223,13 @@ mod tests {
 
     #[tokio::test]
     async fn every_reply_goes_under_the_message_it_answers_wherever_the_head_was_moved_to() {
-        let forced = |speaker| Ask::Send {
-            text: "Hello".to_owned(),
-            attachments: Vec::new(),
-            speaker: Some(speaker),
-        };
         for chain in [false, true] {
             let group = group(ChatMode::ActionValue, &[(1.0, 0.0), (1.0, 0.5)], &[]);
             let server = replying(&["Hi."]).await;
             let ask = if chain {
                 say("Hello")
             } else {
-                forced(group.id("Bob"))
+                say_to(group.id("Bob"), "Hello")
             };
             let lane = SessionLane::default();
             let held = lane.lock().await;
@@ -1297,25 +1263,6 @@ mod tests {
         }
     }
 
-    /// The context of the group's next turn once `change` is saved from Settings, read back from
-    /// `config.toml` as the desktop app reads it.
-    fn ctx_after_saving(group: &Group, api_url: &str, change: SettingChange) -> ChatContext {
-        let config_path = group.db.path().with_file_name("config.toml");
-        write_settings(&config_path, &Environment::default(), &[change]).unwrap();
-        let connection = ChatConnection {
-            config_path,
-            presets: Arc::new(PresetLibrary::builtin()),
-            client: ApiClient::new(api_url, false, Auth::None),
-            sampling_overrides: SamplingOverrides::default(),
-            database_path: group.db.path().to_owned(),
-            database_key: None,
-            server: ServerReports::default(),
-            clock: system_clock(),
-            file_summaries: SummariesInFlight::default(),
-        };
-        connection.read_context().unwrap()
-    }
-
     #[tokio::test]
     async fn a_cap_saved_from_settings_ends_the_next_chain() {
         let group = group(
@@ -1324,11 +1271,12 @@ mod tests {
             &[],
         );
         let server = replying(&["Hi."]).await;
-        let ctx = ctx_after_saving(
-            &group,
-            &api_url(&server),
-            SettingChange::Number(NumberSetting::MaxConsecutiveReplies, "2".to_owned()),
-        );
+        // The next turn's context, with the cap saved from Settings and read back from
+        // `config.toml` as the desktop app reads it.
+        let connection = connection_at(group.db.path(), &api_url(&server));
+        let cap = SettingChange::Number(NumberSetting::MaxConsecutiveReplies, "2".to_owned());
+        write_settings(&connection.config_path, &Environment::default(), &[cap]).unwrap();
+        let ctx = connection.read_context().unwrap();
 
         let events = run(&ctx, say("Hello")).await;
 
@@ -1435,15 +1383,9 @@ mod tests {
         );
         let server = replying(&["Hi."]).await;
 
-        let events = run(
-            &group.ctx(&api_url(&server)),
-            Ask::Send {
-                text: "Alice?".to_owned(),
-                attachments: Vec::new(),
-                speaker: Some(group.id("Alice")),
-            },
-        )
-        .await;
+        let ask = say_to(group.id("Alice"), "Alice?");
+
+        let events = run(&group.ctx(&api_url(&server)), ask).await;
 
         assert_eq!(speakers(&events), ["Alice"]);
         assert!(matches!(end(&events), TurnEnd::HandedBack), "{events:?}");
@@ -1468,16 +1410,9 @@ mod tests {
             ))
             .unwrap();
 
-        let refused = refusal(
-            &group.ctx("http://127.0.0.1:9/v1"),
-            SESSION,
-            Ask::Send {
-                text: "Bob?".to_owned(),
-                attachments: Vec::new(),
-                speaker: Some(bob),
-            },
-        )
-        .await;
+        let ctx = group.ctx("http://127.0.0.1:9/v1");
+
+        let refused = refusal(&ctx, SESSION, say_to(bob, "Bob?")).await;
 
         assert!(matches!(refused, ChatError::Storage(_)), "{refused:?}");
         assert!(group.branch().is_empty(), "{:?}", group.branch());
@@ -1628,13 +1563,11 @@ mod tests {
                 text: "Other question".to_owned(),
                 attachments: Vec::new(),
             };
-            let bob = || Some(group.id("Bob"));
-            let forced = Ask::Send {
-                text: "Hello".to_owned(),
-                attachments: Vec::new(),
-                speaker: bob(),
+            let bob = || group.id("Bob");
+            let forced = say_to(bob(), "Hello");
+            let answered = Ask::Answer {
+                speaker: Some(bob()),
             };
-            let answered = Ask::Answer { speaker: bob() };
             let retry = Ask::RetryReply(answer);
             [
                 say("Hello"),
@@ -1667,11 +1600,8 @@ mod tests {
                         all_events(&mut running).await;
                     }
                     CutShort::Failed => {
-                        let server = MockServer::start().await;
-                        Mock::given(method("POST"))
-                            .respond_with(ResponseTemplate::new(200).set_body_string(BROKEN_OFF))
-                            .mount(&server)
-                            .await;
+                        let response = ResponseTemplate::new(200).set_body_string(BROKEN_OFF);
+                        let server = mock_completions(response).await;
                         run(&group.ctx(&api_url(&server)), ask.clone()).await;
                     }
                     CutShort::NotStored => {
@@ -1715,12 +1645,7 @@ mod tests {
             (broken_off, Some("Half a"), [1.0, 0.5]),
         ] {
             let group = group(ChatMode::ActionValue, &[(1.0, 0.0), (1.0, 0.5)], &[]);
-            let server = MockServer::start().await;
-            Mock::given(method("POST"))
-                .and(path("/v1/completions"))
-                .respond_with(response)
-                .mount(&server)
-                .await;
+            let server = mock_completions(response).await;
 
             let events = run(&group.ctx(&api_url(&server)), say("Hello")).await;
 
@@ -1885,11 +1810,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_reply_by_a_deleted_member_is_neither_retried_nor_continued() {
-        let group = group(
-            ChatMode::RoundRobin,
-            &[(0.5, 0.0), (0.5, 0.0), (0.5, 0.0)],
-            &[],
-        );
+        let group = group(ChatMode::RoundRobin, &[(0.5, 0.0); 3], &[]);
         let server = replying(&["Hi."]).await;
         let ctx = group.ctx(&api_url(&server));
         run(&ctx, say("Hello")).await;
@@ -2035,11 +1956,7 @@ mod tests {
         db.insert_session("solo", &Session::default(), None)
             .unwrap();
         let ctx = group.ctx("http://127.0.0.1:9/v1");
-        let to = |name: &str| Ask::Send {
-            text: "You?".to_owned(),
-            attachments: Vec::new(),
-            speaker: Some(group.id(name)),
-        };
+        let to = |name: &str| say_to(group.id(name), "You?");
 
         let solo = refusal(&ctx, "solo", to("Alice")).await;
         let outsider = refusal(&ctx, SESSION, to("Carol")).await;

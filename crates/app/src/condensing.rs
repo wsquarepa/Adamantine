@@ -544,10 +544,9 @@ impl CondensePlan {
 
 #[cfg(test)]
 mod tests {
-    use serde_json::{Value, json};
+    use serde_json::json;
     use tokio::sync::mpsc::error::TryRecvError;
-    use wiremock::matchers::{method, path};
-    use wiremock::{Mock, MockServer, ResponseTemplate};
+    use wiremock::{MockServer, ResponseTemplate};
 
     use adamantine_core::character::{CharacterCard, CharacterId};
     use adamantine_core::files::build_snapshot_body;
@@ -561,8 +560,8 @@ mod tests {
     use super::*;
     use crate::chat::SessionLane;
     use crate::chat::tests::{
-        ANSWER, Store, all_events, api_url, context, next_event, request_received, say, sse_body,
-        stalled_stream, start, store, stored, turn,
+        ANSWER, Store, all_events, api_url, context, mock_completions, next_event, prompts_sent,
+        request_received, say, sse_body, stalled_stream, start, store, stored, turn,
     };
     use crate::chat::turn::{TurnEnd, TurnEvent, run_turn};
 
@@ -600,30 +599,8 @@ mod tests {
     }
 
     async fn summarizing_server(summary: &str) -> MockServer {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/v1/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_json(json!({ "choices": [{ "text": summary }] })),
-            )
-            .mount(&server)
-            .await;
-        server
-    }
-
-    /// The prompts the server was asked to complete.
-    async fn prompts(server: &MockServer) -> Vec<String> {
-        server
-            .received_requests()
-            .await
-            .expect("requests are recorded")
-            .iter()
-            .map(|request| {
-                let body: Value = request.body_json().expect("the request is JSON");
-                body["prompt"].as_str().expect("a prompt").to_owned()
-            })
-            .collect()
+        let body = json!({ "choices": [{ "text": summary }] });
+        mock_completions(ResponseTemplate::new(200).set_body_json(body)).await
     }
 
     /// A context whose prompt of six [`long`] messages is over its trigger, keeping two units.
@@ -638,17 +615,7 @@ mod tests {
     #[tokio::test]
     async fn crossing_the_trigger_splices_a_summary_above_the_kept_units_for_every_branch_below() {
         let mut store = store();
-        let ids = store_branch(
-            &mut store,
-            vec![
-                long(Role::User, "apple"),
-                long(Role::Assistant, "banana"),
-                long(Role::User, "cherry"),
-                long(Role::Assistant, "date"),
-                long(Role::User, "elder"),
-                long(Role::Assistant, "fig"),
-            ],
-        );
+        let ids = store_branch(&mut store, six_turns());
         let grape = Message::new(Role::User, "grape".to_owned());
         let under = Under::Message(Some(ids[3]));
         let other_branch = store
@@ -687,7 +654,7 @@ mod tests {
             session.tree.current_branch_ids(),
             [ids[0], ids[1], ids[2], ids[3], summary, ids[4], ids[5]]
         );
-        let prompts = prompts(&server).await;
+        let prompts = prompts_sent(&server).await;
         assert_eq!(prompts.len(), 1);
         assert!(prompts[0].contains("User: apple") && prompts[0].contains("Assistant: date"));
         assert!(!prompts[0].contains("elder") && !prompts[0].contains("grape"));
@@ -744,7 +711,7 @@ mod tests {
         let node = session.tree.node(summary).expect("the summary is stored");
         assert_eq!(node.parent, Some(ids[2]));
         assert_eq!(node.children, [ids[3]]);
-        let prompts = prompts(&server).await;
+        let prompts = prompts_sent(&server).await;
         assert_eq!(
             prompts.len(),
             2,
@@ -781,7 +748,7 @@ mod tests {
             session.tree.node(summary).expect("stored").parent,
             Some(ids[5])
         );
-        let prompt = &prompts(&server).await[0];
+        let prompt = &prompts_sent(&server).await[0];
         assert!(prompt.contains("Previous summary: They met at the market.\nUser: apple"));
         assert!(!prompt.contains("ancient") && !prompt.contains("elder"));
     }
@@ -800,7 +767,7 @@ mod tests {
         assert_eq!(condensed(&store, &off).await, Condensed::NotNeeded);
 
         assert_eq!(stored(&store).tree.node_count(), 6);
-        assert!(prompts(&server).await.is_empty());
+        assert!(prompts_sent(&server).await.is_empty());
     }
 
     #[tokio::test]
@@ -1064,12 +1031,8 @@ mod tests {
     async fn a_failed_or_empty_summary_is_an_error_and_stores_nothing() {
         let mut store = store();
         store_branch(&mut store, six_turns());
-        let failing = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/v1/completions"))
-            .respond_with(ResponseTemplate::new(500).set_body_string("model crashed"))
-            .mount(&failing)
-            .await;
+        let crashed = ResponseTemplate::new(500).set_body_string("model crashed");
+        let failing = mock_completions(crashed).await;
         let empty = summarizing_server(" \n ").await;
 
         let failed = condense_if_due(
@@ -1253,7 +1216,7 @@ mod tests {
             shown.starts_with("the server that gives the replies could not count"),
             "{shown}"
         );
-        assert!(prompts(&summarizing).await.is_empty());
+        assert!(prompts_sent(&summarizing).await.is_empty());
     }
 
     #[tokio::test]
@@ -1282,7 +1245,7 @@ mod tests {
         assert_eq!(node.parent, Some(ids[1]));
         assert_eq!(node.children, [ids[2]]);
         assert_eq!(session.tree.head(), Some(ids[5]));
-        let prompt = &prompts(&server).await[0];
+        let prompt = &prompts_sent(&server).await[0];
         assert!(prompt.contains("User: apple") && prompt.contains("Assistant: banana"));
         assert!(!prompt.contains("cherry") && !prompt.contains("fig"));
     }
@@ -1291,16 +1254,10 @@ mod tests {
     async fn a_reply_that_streamed_while_condensing_stored_its_summary_is_stored_below_it() {
         let mut store = store();
         store_branch(&mut store, six_turns());
-        let chat_server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/v1/completions"))
-            .respond_with(
-                ResponseTemplate::new(200)
-                    .set_body_string(sse_body(&["The end."]))
-                    .set_delay(std::time::Duration::from_millis(500)),
-            )
-            .mount(&chat_server)
-            .await;
+        let slow = ResponseTemplate::new(200)
+            .set_body_string(sse_body(&["The end."]))
+            .set_delay(std::time::Duration::from_millis(500));
+        let chat_server = mock_completions(slow).await;
         let summarizing = summarizing_server("They traded fruit.").await;
         let mut ctx = condensing_context(&store, &chat_server);
         ctx.summarization.api_url = Some(api_url(&summarizing));
@@ -1407,7 +1364,7 @@ mod tests {
             .await
             .expect("the text is made again");
 
-        let prompts = prompts(&server).await;
+        let prompts = prompts_sent(&server).await;
         assert_eq!(prompts[0], prompts[1]);
         let (conversation, _) = prompts[0]
             .split_once("--- END CONVERSATION ---")
