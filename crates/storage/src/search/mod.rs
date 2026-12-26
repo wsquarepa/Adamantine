@@ -314,8 +314,6 @@ fn match_or_db_error(err: rusqlite::Error) -> SearchError {
     SearchError::Db(err)
 }
 
-pub use adamantine_core::text::strip_terminal_controls;
-
 #[cfg(test)]
 mod executor_tests {
     use super::*;

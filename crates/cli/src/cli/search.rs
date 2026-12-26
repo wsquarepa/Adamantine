@@ -1,12 +1,12 @@
 //! `admc search <query>`: full-text search across every stored message.
 
-use adamantine_core::text::{error_chain, folds_to_space};
+use adamantine_core::text::{error_chain, folds_to_space, strip_terminal_controls};
 use std::error::Error;
 use std::io::{self, IsTerminal, Write};
 
 use adamantine_storage::search::{
     self, HIGHLIGHT_END, HIGHLIGHT_START, HighlightSegment, SearchError, query as search_query,
-    query::CompileError, strip_terminal_controls,
+    query::CompileError,
 };
 use anyhow::{Context, Result};
 use time::format_description::well_known::Rfc3339;
