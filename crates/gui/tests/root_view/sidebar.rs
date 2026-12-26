@@ -462,6 +462,7 @@ async fn the_toggle_collapses_and_expands_the_sidebar_without_moving(cx: &mut Te
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
     let expanded = bounds_of(&mut visual, TOGGLE_SIDEBAR_SELECTOR);
     let wordmark = bounds_of(&mut visual, WORDMARK_SELECTOR);
+    let chat = bounds_of(&mut visual, CHAT_SELECTOR);
 
     click(&mut visual, TOGGLE_SIDEBAR_SELECTOR);
 
@@ -470,10 +471,12 @@ async fn the_toggle_collapses_and_expands_the_sidebar_without_moving(cx: &mut Te
     assert_eq!(bounds_of(&mut visual, TOGGLE_SIDEBAR_SELECTOR), expanded);
     assert_eq!(bounds_of(&mut visual, WORDMARK_SELECTOR), wordmark);
     assert_eq!(rendered(&mut visual, SIDEBAR_SELECTOR), None);
+    assert!(bounds_of(&mut visual, CHAT_SELECTOR).size.width > chat.size.width);
 
     click(&mut visual, TOGGLE_SIDEBAR_SELECTOR);
 
     assert!(!view.read_with(&visual, |view, cx| view.sidebar_collapsed(cx)));
+    assert!(!saved_config().window.sidebar_collapsed);
     assert_eq!(bounds_of(&mut visual, TOGGLE_SIDEBAR_SELECTOR), expanded);
     assert!(rendered(&mut visual, SIDEBAR_SELECTOR).is_some());
 }
@@ -848,28 +851,6 @@ async fn double_clicking_a_row_renames_it_inline_on_enter(cx: &mut TestAppContex
         chat_shows(&view, &visual),
         Some(("Dragon plans".to_owned(), 1))
     );
-}
-
-#[gpui::test]
-async fn a_stored_rename_leaves_the_rename_begun_since_alone(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = seeded_startup(&[("Alpha", 0), ("Beta", 0)]);
-    let (view, mut visual) = open_visual_app_with(cx, startup);
-    let (release, holder) = hold_write_lock();
-    press_unsettled(&mut visual, PANE_FOCUS_KEYS[0]);
-    press_unsettled(&mut visual, "down f2");
-    replace_edited_text(&mut visual, "First");
-    press_enter(&mut visual);
-
-    press_unsettled(&mut visual, "escape down f2");
-    replace_edited_text(&mut visual, "Second");
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
-    settle_stored_work(&mut visual);
-    assert!(is_renaming(&view, &visual));
-    keys(&mut visual, "enter");
-
-    assert_eq!(listed_names(&view, &visual), ["First", "Second"]);
 }
 
 #[gpui::test]

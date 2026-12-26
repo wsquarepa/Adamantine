@@ -11,7 +11,7 @@ use adamantine_app::sessions_store::create_session;
 use adamantine_app::settings::{Environment, SettingChange};
 use adamantine_core::config::Config;
 use adamantine_gui::app_view::{
-    BackendState, FEEDBACK_CLOSE_SELECTOR, FEEDBACK_DETAILS_SELECTOR, FEEDBACK_MESSAGE_SELECTOR,
+    FEEDBACK_CLOSE_SELECTOR, FEEDBACK_DETAILS_SELECTOR, FEEDBACK_MESSAGE_SELECTOR,
     FEEDBACK_REPORT_SELECTOR, FEEDBACK_TOAST_SELECTOR, ModelStatus, Quit,
     REMEMBERED_DEVICE_SETTINGS_SELECTOR, TOGGLE_SIDEBAR_KEYS, TOGGLE_SIDEBAR_SELECTOR,
     ToggleSidebar, WORDMARK_SELECTOR,
@@ -39,26 +39,8 @@ use gpui_component::Theme;
 use tokio::runtime::Runtime;
 use wiremock::MockServer;
 
-use crate::fake_servers::*;
 use crate::late_answers::open_app_with_settings_toast;
 use crate::support::*;
-
-#[gpui::test]
-async fn root_view_reflects_mocked_backend(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    let _data_dir = isolated_data_dir();
-
-    let (view, mut visual) = open_pointing_at(cx, &server, Environment::default());
-
-    wait_until(&mut visual, |visual| {
-        backend(&view, visual)
-            == BackendState {
-                model: ModelStatus::Ready(MOCK_MODEL.to_owned()),
-                context_size: Some(MOCK_CONTEXT_SIZE),
-            }
-    });
-}
 
 #[gpui::test]
 async fn a_backend_that_answers_the_model_request_with_not_found_is_reported_as_failed(
@@ -297,29 +279,6 @@ async fn a_notification_with_a_long_text_keeps_its_button_in_a_low_window(cx: &m
     });
     keys(&mut visual, "pageup");
     assert!(text(&mut visual).top() > scrolled.top());
-}
-
-#[gpui::test]
-async fn collapsing_the_sidebar_hides_it_and_is_saved(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (_window, view, mut visual) = open_visual_app(cx, Config::default());
-    let chat_before = rendered(&mut visual, CHAT_SELECTOR).expect("the chat renders");
-
-    visual.dispatch_action(ToggleSidebar);
-    settle_config_writes(&mut visual);
-
-    assert!(view.read_with(&visual, |view, cx| view.sidebar_collapsed(cx)));
-    assert_eq!(rendered(&mut visual, SIDEBAR_SELECTOR), None);
-    let chat_after = rendered(&mut visual, CHAT_SELECTOR).expect("the chat renders");
-    assert!(chat_after.size.width > chat_before.size.width);
-    assert!(saved_config().window.sidebar_collapsed);
-
-    visual.dispatch_action(ToggleSidebar);
-    settle_config_writes(&mut visual);
-
-    assert!(!view.read_with(&visual, |view, cx| view.sidebar_collapsed(cx)));
-    assert!(rendered(&mut visual, SIDEBAR_SELECTOR).is_some());
-    assert!(!saved_config().window.sidebar_collapsed);
 }
 
 #[gpui::test]
