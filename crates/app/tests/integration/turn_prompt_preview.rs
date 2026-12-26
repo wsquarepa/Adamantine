@@ -161,8 +161,8 @@ fn the_current_chat_renders_with_the_instruct_draft_and_what_is_composed() {
 }
 
 #[test]
-fn the_sample_conversation_renders_its_character_persona_and_system_prompt() {
-    let data = data_dir(&[]);
+fn the_sample_conversation_ignores_the_session_open_and_marks_the_presets_text() {
+    let data = data_dir(&["Hi there", "Hello"]);
 
     let shown = preview(
         &data,
@@ -190,18 +190,6 @@ fn the_sample_conversation_renders_its_character_persona_and_system_prompt() {
          interesting ways.</a>\
          <u>Show me the strangest one.</u><a>"
     );
-}
-
-#[test]
-fn story_string_literals_and_sequences_are_marked_as_the_presets() {
-    let data = data_dir(&[]);
-
-    let shown = preview(
-        &data,
-        &PreviewSource::Sample,
-        PresetDraft::Instruct(Box::new(tagged_instruct())),
-    );
-
     // The Default story string ends each field it shows with a line break, and trims the last.
     assert_eq!(
         preset_texts(&shown),
@@ -303,22 +291,4 @@ fn a_reasoning_draft_with_only_a_prefix_splits_nothing() {
          again.*She unrolls a yellowed chart across the table.* This one. Look at the bay."
     );
     assert_eq!(reply.thought_seconds, None);
-}
-
-#[test]
-fn the_sample_conversation_ignores_the_session_open() {
-    let data = data_dir(&["Hi there", "Hello"]);
-
-    let shown = preview(
-        &data,
-        &PreviewSource::Sample,
-        PresetDraft::Instruct(Box::new(tagged_instruct())),
-    );
-
-    assert!(!text(&shown).contains("Hi there"), "{}", text(&shown));
-    assert!(
-        text(&shown).ends_with("<u>Show me the strangest one.</u><a>"),
-        "{}",
-        text(&shown)
-    );
 }
