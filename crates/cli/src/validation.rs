@@ -158,6 +158,18 @@ impl<'a> UnlockSources<'a> {
             self.interactive(),
         )
     }
+
+    /// [`Self::read_current_passkey`] for a command that may create the database of `data_dir`: the
+    /// terminal prompt asks for a new passkey when nothing there can check it (see
+    /// [`can_check_passkey`]).
+    pub(crate) fn read_database_passkey(&self, data_dir: &Path) -> Result<Zeroizing<String>> {
+        let asks_at_terminal = self.askpass_program.is_none() && self.interactive();
+        if asks_at_terminal && !can_check_passkey(data_dir)? {
+            read_new_passkey()
+        } else {
+            self.read_current_passkey(data_dir)
+        }
+    }
 }
 
 /// Asks for a passkey nobody supplied: the askpass program when one is set, else the terminal.
@@ -412,9 +424,9 @@ pub(crate) fn automatic_keys(
     })
 }
 
-/// Finds a supplied passkey, a remembered device, askpass or a terminal prompt, in that order. The
-/// prompt asks for a new passkey when nothing in the directory can check it (see
-/// [`can_check_passkey`]). Errors without asking for anything when it has a database and no `.salt`.
+/// Finds a supplied passkey, a remembered device, askpass or a terminal prompt, in that order (see
+/// [`UnlockSources::read_database_passkey`]). Errors without asking for anything when the directory
+/// has a database and no `.salt`.
 fn find_key_source(
     sources: UnlockSources<'_>,
     data_dir: &Path,
@@ -428,13 +440,9 @@ fn find_key_source(
     if let Some(resolved) = remembered_keys(sources, data_dir, key_use)? {
         return Ok(KeySource::Remembered(resolved));
     }
-    let asks_at_terminal = sources.askpass_program.is_none() && sources.interactive();
-    let passkey = if asks_at_terminal && !can_check_passkey(data_dir)? {
-        read_new_passkey()
-    } else {
-        sources.read_current_passkey(data_dir)
-    };
-    passkey.map(KeySource::Passkey)
+    sources
+        .read_database_passkey(data_dir)
+        .map(KeySource::Passkey)
 }
 
 /// Resolves the database key alone, from the first source [`find_key_source`] finds. Errors as it

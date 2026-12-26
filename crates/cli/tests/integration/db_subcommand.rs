@@ -1566,55 +1566,80 @@ fn a_passkey_that_nothing_can_check_is_typed_twice_beside_a_salt_too() {
     let data_dir = base.path().join(adamantine_config::DATA_DIR_NAME);
     std::fs::create_dir(&data_dir).unwrap();
     let database = data_dir.join("data.db");
-    let mut admc = Command::new(client_bin());
-    admc.args(["db", "import", "--yes", copy.to_str().unwrap()]);
-    let at_terminal = |answers: &[(&str, &str)]| {
-        let mut import = owning_its_terminal(&admc);
-        import
-            .env("HOME", base.path())
+    let import = ["db", "import", "--yes", copy.to_str().unwrap()];
+    let at_terminal = |arguments: &[&str], answers: &[(&str, &str)]| {
+        let mut admc = Command::new(client_bin());
+        admc.args(arguments);
+        let mut admc = owning_its_terminal(&admc);
+        admc.env("HOME", base.path())
             .env("XDG_DATA_HOME", base.path())
             .env("ADAMANTINE_DEV_DEFAULT_DATA_DIR", "1");
-        common::answer_at_terminal(import, answers)
+        common::answer_at_terminal(admc, answers)
     };
-    let mistyped = [
-        ("New passkey: ", "right\n"),
-        ("Repeat passkey: ", "rihgt\n"),
-    ];
+    let refuses_the_mistyped = |arguments: &[&str]| {
+        let mistyped = [
+            ("New passkey: ", "right\n"),
+            ("Repeat passkey: ", "rihgt\n"),
+        ];
+        let (code, screen) = at_terminal(arguments, &mistyped);
 
-    // A backup from before the directory was encrypted opens with any passkey.
-    for backed_up in [false, true] {
-        if backed_up {
-            std::fs::remove_file(data_dir.join(".salt")).unwrap();
-            common::seed_persona_db(&database);
-            create_snapshot(&data_dir, None, &BackupConfig::default()).unwrap();
-            std::fs::remove_file(&database).unwrap();
-        }
-        std::fs::write(data_dir.join(".salt"), [0; 16]).unwrap();
-
-        let (code, screen) = at_terminal(&mistyped);
-
-        assert_eq!(code, Some(2), "{screen}");
+        assert_eq!(code, Some(2), "{arguments:?}: {screen}");
         assert!(screen.contains("the passkeys do not match"), "{screen}");
         assert!(!database.exists(), "{screen}");
-    }
+    };
 
+    let salt = data_dir.join(".salt");
+    std::fs::write(&salt, [0; 16]).unwrap();
+    refuses_the_mistyped(&import);
+
+    // A backup from before the directory was encrypted opens with any passkey.
+    std::fs::remove_file(&salt).unwrap();
+    common::seed_persona_db(&database);
+    create_snapshot(&data_dir, None, &BackupConfig::default()).unwrap();
+    let index = data_dir.join("backups/index.json");
+    let id = adamantine_backup::index::load_index(&index)
+        .unwrap()
+        .entries[0]
+        .id
+        .clone();
+    std::fs::remove_file(&database).unwrap();
+    std::fs::write(&salt, [0; 16]).unwrap();
+    let restore = ["recover", "restore", "--yes", &id];
     let twice = [
         ("New passkey: ", "right\n"),
         ("Repeat passkey: ", "right\n"),
     ];
-    let (code, screen) = at_terminal(&twice);
+    refuses_the_mistyped(&["recover"]);
+    for arguments in [&import, &restore] {
+        refuses_the_mistyped(arguments);
+        let (code, screen) = at_terminal(arguments, &twice);
+        assert_eq!(code, Some(0), "{screen}");
+        Database::open(
+            &database,
+            Some(common::key_set(&data_dir, "right").db_key()),
+        )
+        .unwrap();
+        std::fs::remove_file(&database).unwrap();
+    }
+    // It creates no database.
+    let (code, screen) = at_terminal(&["recover", "list"], &[("Passkey: ", "rihgt\n")]);
+    assert_eq!(code, Some(0), "{screen}");
+    assert!(!screen.contains("New passkey"), "{screen}");
+
+    let (code, screen) = at_terminal(&import, &twice);
     assert_eq!(code, Some(0), "{screen}");
     let keys = common::key_set(&data_dir, "right");
     create_snapshot(&data_dir, Some(&keys), &BackupConfig::default()).unwrap();
     std::fs::remove_file(&database).unwrap();
-
-    let (code, screen) = at_terminal(&[("Passkey: ", "rihgt\n")]);
-    assert_eq!(code, Some(1), "{screen}");
-    assert!(!screen.contains("New passkey"), "{screen}");
-    assert!(
-        screen.contains("wrong passkey: it opens no backup"),
-        "{screen}"
-    );
+    for arguments in [&import, &restore] {
+        let (code, screen) = at_terminal(arguments, &[("Passkey: ", "rihgt\n")]);
+        assert_eq!(code, Some(1), "{screen}");
+        assert!(!screen.contains("New passkey"), "{screen}");
+        assert!(
+            screen.contains("wrong passkey: it opens no backup"),
+            "{screen}"
+        );
+    }
 }
 
 /// `admc db import` of `copy` into the directory `data_dir` with a passkey.

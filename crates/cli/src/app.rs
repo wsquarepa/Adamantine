@@ -584,7 +584,17 @@ fn resolve_recover_keys(
     if let Some(keys) = validation::automatic_keys(sources, data_dir, KeyUse::KeysOnly)? {
         return Ok(Some(keys.keys));
     }
-    let entered = sources.read_current_passkey(data_dir)?;
+    let may_restore = matches!(
+        args.command,
+        Some(cli::Command::Recover {
+            command: None | Some(cli::RecoverCommand::Restore { .. })
+        })
+    );
+    let entered = if may_restore {
+        sources.read_database_passkey(data_dir)?
+    } else {
+        sources.read_current_passkey(data_dir)?
+    };
     Ok(Some(validation::derive_keys(
         data_dir,
         entered,
