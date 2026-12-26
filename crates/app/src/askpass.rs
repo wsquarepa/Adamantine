@@ -3,7 +3,6 @@
 //! The program named by [`ASKPASS_ENV`] is run with no arguments and no stdin; the prompt to show
 //! the user is in [`PROMPT_ENV`]. What it prints to stdout is the passkey.
 
-use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
@@ -11,11 +10,9 @@ use std::process::{Command, ExitStatus, Stdio};
 use thiserror::Error;
 use zeroize::Zeroizing;
 
-/// Names the executable that prints the passkey.
 pub const ASKPASS_ENV: &str = "ADAMANTINE_ASKPASS";
 
-/// Carries the prompt text to the askpass program.
-pub const PROMPT_ENV: &str = "ADAMANTINE_ASKPASS_PROMPT";
+const PROMPT_ENV: &str = "ADAMANTINE_ASKPASS_PROMPT";
 
 pub const PASSKEY_PROMPT: &str = "Adamantine Chat passkey";
 pub const ARCHIVED_PASSKEY_PROMPT: &str = "Adamantine Chat archived passkey";
@@ -59,15 +56,11 @@ fn stderr_suffix(stderr: &str) -> String {
     }
 }
 
-/// The askpass program named by [`ASKPASS_ENV`] in `value`, which is the variable's value as
-/// read once at start-up. An empty value counts as unset.
-pub fn program_from_value(value: Option<OsString>) -> Option<PathBuf> {
-    value.filter(|value| !value.is_empty()).map(PathBuf::from)
-}
-
-/// Reads [`ASKPASS_ENV`] from the process environment.
+/// Reads [`ASKPASS_ENV`] from the process environment. An empty value counts as unset.
 pub fn program_from_env() -> Option<PathBuf> {
-    program_from_value(std::env::var_os(ASKPASS_ENV))
+    std::env::var_os(ASKPASS_ENV)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
 }
 
 /// Runs `program` with `prompt` in [`PROMPT_ENV`] and returns what it printed to stdout minus
