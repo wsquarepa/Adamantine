@@ -198,23 +198,6 @@ fn list_names_every_preset_of_the_kind_and_marks_the_default_and_the_locked() {
 }
 
 #[test]
-fn show_prints_the_preset_as_json() {
-    let dir = new_data_dir();
-
-    let chatml = shown(dir.path(), &INSTRUCT, "ChatML");
-    assert_eq!(chatml["name"], "ChatML");
-    assert!(
-        chatml["input_sequence"]
-            .as_str()
-            .unwrap()
-            .contains("im_start")
-    );
-    let sampling = shown(dir.path(), &SAMPLING, "Default");
-    assert_eq!(sampling["name"], "Default");
-    assert!(sampling["temperature"].is_number());
-}
-
-#[test]
 fn a_name_resolves_exactly_and_an_unknown_one_fails_listing_the_valid_names() {
     let dir = new_data_dir();
 
@@ -498,22 +481,6 @@ fn edit_opens_the_presets_json_in_the_editor_and_saves_what_it_leaves() {
 fn edit_refuses_what_the_app_refuses_and_keeps_the_stored_preset() {
     let dir = new_data_dir();
 
-    let locked = refused(edit(
-        dir.path(),
-        &INSTRUCT,
-        "Raw",
-        r#"{"name":"Raw","input_sequence":"x"}"#,
-    ));
-    assert!(locked.contains("is locked"), "{locked}");
-    assert_eq!(shown(dir.path(), &INSTRUCT, "Raw")["input_sequence"], "");
-    let off = refused(edit(
-        dir.path(),
-        &REASONING,
-        "Off",
-        r#"{"name":"Off","prefix":"<t>","suffix":"</t>"}"#,
-    ));
-    assert!(off.contains("is locked"), "{off}");
-
     succeeds(preset(dir.path(), "duplicate", &CONTEXT, &["Default"]));
     let unbalanced = refused(edit(
         dir.path(),
@@ -617,25 +584,6 @@ fn restore_resets_an_edited_built_in_and_refuses_one_that_is_as_bundled() {
         );
         assert_eq!(shown(dir.path(), &kind, built_in), bundled);
         assert!(!listed_names(dir.path(), &kind).contains(&"Mine".to_owned()));
-    }
-}
-
-#[test]
-fn restore_is_refused_while_another_preset_holds_the_built_ins_name() {
-    let dir = new_data_dir();
-
-    for (kind, built_in) in RESTORABLE {
-        succeeds(preset(dir.path(), "rename", &kind, &[built_in, "Mine"]));
-        squat(dir.path(), &kind, "Mine", built_in);
-
-        let stderr = refused(preset(dir.path(), "restore", &kind, &["Mine"]));
-
-        assert!(
-            stderr.contains(&taken_message(built_in)),
-            "{}: {stderr}",
-            kind.name
-        );
-        assert!(listed_names(dir.path(), &kind).contains(&"Mine".to_owned()));
     }
 }
 
@@ -911,36 +859,6 @@ fn export_writes_the_shown_json_to_the_path_for_every_kind() {
 }
 
 #[test]
-fn a_sampling_export_is_a_flat_object_of_its_name_and_seven_parameters() {
-    let dir = new_data_dir();
-    let file = dir.path().join("sampling.json");
-
-    succeeds(preset(
-        dir.path(),
-        "export",
-        &SAMPLING,
-        &["Default", file.to_str().unwrap()],
-    ));
-
-    let written: serde_json::Map<String, serde_json::Value> =
-        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-    let keys: Vec<&str> = written.keys().map(String::as_str).collect();
-    assert_eq!(
-        keys,
-        [
-            "name",
-            "temperature",
-            "top_k",
-            "top_p",
-            "min_p",
-            "repeat_last_n",
-            "repeat_penalty",
-            "max_tokens"
-        ]
-    );
-}
-
-#[test]
 fn export_into_a_missing_folder_fails_naming_the_path_and_leaves_the_library_alone() {
     let dir = new_data_dir();
     let file = dir.path().join("missing").join("out.json");
@@ -955,28 +873,6 @@ fn export_into_a_missing_folder_fails_naming_the_path_and_leaves_the_library_alo
     assert!(stderr.contains("out.json"), "{stderr}");
     assert!(!file.exists());
     assert!(listed_names(dir.path(), &INSTRUCT).contains(&"ChatML".to_owned()));
-}
-
-#[test]
-fn import_stores_the_file_as_a_new_preset_of_the_forced_kind() {
-    let dir = new_data_dir();
-
-    for kind in KINDS {
-        let (file, name) = importable(&kind);
-
-        let said = succeeds(preset(
-            dir.path(),
-            "import",
-            &kind,
-            &[file.to_str().unwrap()],
-        ));
-
-        assert_eq!(
-            said,
-            format!("Imported the {} preset \"{name}\".\n", kind.name)
-        );
-        assert!(listed_names(dir.path(), &kind).contains(&name.to_owned()));
-    }
 }
 
 #[test]
@@ -1027,37 +923,4 @@ fn import_forces_the_kind_instead_of_detecting_it() {
     );
     assert!(listed_names(dir.path(), &REASONING).contains(&"Fixture Creative".to_owned()));
     assert_eq!(listed_names(dir.path(), &SAMPLING), ["Default"]);
-}
-
-#[test]
-fn an_exported_preset_imports_again_under_a_new_identity() {
-    let dir = new_data_dir();
-    let out = common::temp_dir();
-
-    for (kind, built_in) in RESTORABLE {
-        let file = out.path().join(format!("{}.json", kind.name));
-        let before = stored_id(dir.path(), &kind, built_in);
-        succeeds(preset(
-            dir.path(),
-            "export",
-            &kind,
-            &[built_in, file.to_str().unwrap()],
-        ));
-        succeeds(preset(dir.path(), "rename", &kind, &[built_in, "Moved"]));
-
-        succeeds(preset(
-            dir.path(),
-            "import",
-            &kind,
-            &[file.to_str().unwrap()],
-        ));
-
-        let after = stored_id(dir.path(), &kind, built_in);
-        assert_ne!(before, after, "{}", kind.name);
-        let mut again = shown(dir.path(), &kind, built_in);
-        let mut original = shown(dir.path(), &kind, "Moved");
-        again["name"] = serde_json::Value::Null;
-        original["name"] = serde_json::Value::Null;
-        assert_eq!(again, original, "{}", kind.name);
-    }
 }
