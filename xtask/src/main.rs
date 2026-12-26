@@ -8,7 +8,7 @@
 //! - `cargo xtask ci test-archive <file.tar.zst>` — the rest of the suite for a machine that only
 //!   builds the tests: runs the doctests and writes every other test to a nextest archive.
 //! - `cargo xtask lint` — only the repository rules in [`lint`].
-//! - `cargo xtask release X.Y.Z` — bump the workspace version in `Cargo.toml`.
+//! - `cargo xtask release X.Y.Z` — bump the workspace version in `Cargo.toml` and `Cargo.lock`.
 
 use std::env;
 use std::fs::{File, OpenOptions};
@@ -32,7 +32,7 @@ fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("ci") => Suite::parse(&args[1..]).and_then(ci),
         Some("lint") => lint::lint(&workspace_root()),
-        Some("release") => release(args.get(1).map(String::as_str)),
+        Some("release") => release(&workspace_root(), args.get(1).map(String::as_str)),
         _ => {
             eprintln!("usage: cargo xtask <ci [static|test-archive FILE]|lint|release X.Y.Z>");
             return ExitCode::FAILURE;
@@ -324,17 +324,32 @@ fn write_log(log: &Arc<Mutex<File>>, bytes: &[u8]) -> Result<(), String> {
         .map_err(|err| format!("failed writing to ci log: {err}"))
 }
 
-fn release(version: Option<&str>) -> Result<(), String> {
+/// Bumps the version of the workspace at `root` in `Cargo.toml` and `Cargo.lock`. Errors if `version`
+/// is missing or malformed, or if either file cannot be updated.
+fn release(root: &Path, version: Option<&str>) -> Result<(), String> {
     let version = version.ok_or("release requires a version, e.g. `cargo xtask release 3.2.0`")?;
     validate_version(version)?;
-    let manifest = workspace_root().join("Cargo.toml");
+    let manifest = root.join("Cargo.toml");
     let contents = std::fs::read_to_string(&manifest)
         .map_err(|err| format!("failed to read {}: {err}", manifest.display()))?;
     let updated = replace_workspace_version(&contents, version)?;
     std::fs::write(&manifest, updated)
         .map_err(|err| format!("failed to write {}: {err}", manifest.display()))?;
+    let status = cargo_command()
+        .args(["update", "--workspace", "--offline"])
+        .current_dir(root)
+        .status()
+        .map_err(|err| format!("failed to spawn `cargo update`: {err}"))?;
+    if !status.success() {
+        return Err(format!(
+            "Cargo.toml has version {version}, but `cargo update --workspace --offline` failed to \
+             bring Cargo.lock in line ({status})"
+        ));
+    }
     println!("Bumped workspace version to {version}.");
-    println!("Next: commit the bump, then `git tag v{version} && git push origin v{version}`.");
+    println!(
+        "Next: commit Cargo.toml and Cargo.lock, then `git tag v{version} && git push origin v{version}`."
+    );
     Ok(())
 }
 
@@ -384,7 +399,7 @@ fn replace_workspace_version(contents: &str, version: &str) -> Result<String, St
 #[cfg(test)]
 mod tests {
     use super::{
-        Suite, cargo_command, ci_log_path, create_ci_log, replace_workspace_version,
+        Suite, cargo_command, ci_log_path, create_ci_log, release, replace_workspace_version,
         validate_version,
     };
 
@@ -475,6 +490,30 @@ mod tests {
         assert!(out.contains("version = \"2.3.4\""));
         assert!(out.contains("edition = \"2024\""));
         assert!(out.contains("serde = \"1\""));
+    }
+
+    #[test]
+    fn a_release_bumps_the_lock_file_with_the_manifest() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path();
+        let write = |path: &str, text: &str| std::fs::write(root.join(path), text).unwrap();
+        std::fs::create_dir_all(root.join("member/src")).unwrap();
+        write(
+            "Cargo.toml",
+            "[workspace]\nmembers = [\"member\"]\nresolver = \"3\"\n\n[workspace.package]\nversion = \"1.0.0\"\n",
+        );
+        write(
+            "member/Cargo.toml",
+            "[package]\nname = \"member\"\nversion.workspace = true\nedition = \"2024\"\n",
+        );
+        write("member/src/lib.rs", "");
+        write(
+            "Cargo.lock",
+            "version = 4\n\n[[package]]\nname = \"member\"\nversion = \"1.0.0\"\n",
+        );
+        release(root, Some("1.2.3")).unwrap();
+        let lock = std::fs::read_to_string(root.join("Cargo.lock")).unwrap();
+        assert!(lock.contains("version = \"1.2.3\""), "{lock}");
     }
 
     #[test]
