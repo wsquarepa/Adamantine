@@ -23,6 +23,7 @@ use clap::CommandFactory;
 use zeroize::Zeroizing;
 
 use crate::cli::RecoverCommand;
+use crate::exit::ExitError;
 use crate::interactive::{DefaultAnswer, ask};
 use crate::time::format_relative;
 use crate::validation;
@@ -75,7 +76,7 @@ pub fn run(
                     result = "skipped",
                     "recover.restore"
                 );
-                return Ok(());
+                return Err(ExitError::Declined.into());
             }
             recovery.restore(&point, archived_passkey)
         }
@@ -105,6 +106,8 @@ struct Recovery<'a> {
 }
 
 impl Recovery<'_> {
+    /// Offers one action after the other until the user leaves. An action that fails is reported and
+    /// followed by the next choice; a declined question ends the menu with [`ExitError::Declined`].
     fn menu(&self) -> Result<()> {
         tracing::debug!(phase = "start", "recover.interactive");
         const ITEMS: &[&str] = &[
@@ -141,6 +144,9 @@ impl Recovery<'_> {
                 _ => unreachable!("select returned an out-of-range index"),
             };
             if let Err(err) = outcome {
+                if matches!(err.downcast_ref(), Some(ExitError::Declined)) {
+                    return Err(err);
+                }
                 eprintln!("error: {err:#}");
             }
 
@@ -172,7 +178,7 @@ impl Recovery<'_> {
         );
         let Some(true) = crate::interactive::confirm(&prompt, false)? else {
             println!("Cancelled.");
-            return Ok(());
+            return Err(ExitError::Declined.into());
         };
         self.restore(&point, None)
     }

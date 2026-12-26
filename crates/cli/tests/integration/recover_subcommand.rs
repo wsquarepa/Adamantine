@@ -1395,6 +1395,98 @@ fn recover_verify_asks_askpass_for_the_current_and_the_archived_passkey() {
     );
 }
 
+/// A plaintext directory with one backup, whose database has changed since, and the backup's id.
+#[cfg(target_os = "linux")]
+#[expect(
+    clippy::unwrap_used,
+    reason = "test helper: a failed setup step should panic at its call site"
+)]
+fn directory_changed_since_its_backup() -> (tempfile::TempDir, String) {
+    let dir = common::temp_dir();
+    let db_path = dir.path().join("data.db");
+    drop(Database::open(&db_path, None).unwrap());
+    create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
+    common::seed_persona_db(&db_path);
+    let index = load_index(&dir.path().join("backups/index.json")).unwrap();
+    (dir, index.entries[0].id.clone())
+}
+
+/// Every file of `data_dir` but the lock files.
+#[cfg(target_os = "linux")]
+fn data_files(data_dir: &Path) -> BTreeMap<std::path::PathBuf, (std::fs::Permissions, Vec<u8>)> {
+    let mut files = common::files_below(data_dir);
+    files.retain(|path, _| !path.ends_with(".lock") && !path.ends_with(".lock.pid"));
+    files
+}
+
+#[cfg(target_os = "linux")]
+fn recover_at_terminal(
+    data_dir: &Path,
+    arguments: &[&str],
+    answers: &[(&str, &str)],
+) -> (Option<i32>, String) {
+    let mut command = Command::new(client_bin());
+    command
+        .arg("-d")
+        .arg(data_dir)
+        .args(["--no-encrypt", "recover"])
+        .args(arguments);
+    common::answer_at_terminal(command, answers)
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_declined_restore_exits_with_2_and_changes_nothing() {
+    let (dir, id) = directory_changed_since_its_backup();
+    let before = data_files(dir.path());
+
+    let (code, screen) =
+        recover_at_terminal(dir.path(), &["restore", &id], &[("Continue? [y/N]", "n\n")]);
+
+    assert_eq!(code, Some(2), "{screen}");
+    assert!(screen.contains("Aborted."), "{screen}");
+    assert!(data_files(dir.path()) == before);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_declined_restore_ends_the_recover_menu_with_2_and_changes_nothing() {
+    let (dir, _) = directory_changed_since_its_backup();
+    let before = data_files(dir.path());
+
+    let (code, screen) = recover_at_terminal(
+        dir.path(),
+        &[],
+        &[
+            ("What would you like to do?", "\r"),
+            ("Select a backup to restore", "\r"),
+            ("This overwrites the live database.", "n"),
+        ],
+    );
+
+    assert_eq!(code, Some(2), "{screen}");
+    assert!(screen.contains("Cancelled."), "{screen}");
+    assert!(data_files(dir.path()) == before);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn leaving_the_pickers_of_the_recover_menu_exits_with_0() {
+    let (dir, _) = directory_changed_since_its_backup();
+
+    let (code, screen) = recover_at_terminal(
+        dir.path(),
+        &[],
+        &[
+            ("What would you like to do?", "\r"),
+            ("Select a backup to restore", "\x1b"),
+            ("What would you like to do?", "\x1b"),
+        ],
+    );
+
+    assert_eq!(code, Some(0), "{screen}");
+}
+
 #[test]
 fn a_backup_made_before_4_0_0_is_refused_and_leaves_the_directory_as_it_was() {
     let dir = common::temp_dir();

@@ -188,6 +188,67 @@ pub fn copy_executable(source: &Path, destination: &Path) {
     );
 }
 
+/// Runs `command` at a terminal and types each of `answers`, which name the text to wait for first.
+/// Returns the exit code and everything the terminal showed. Panics, after killing the command, when
+/// it prints nothing for half a minute, as it does at a question without an answer.
+#[cfg(target_os = "linux")]
+pub fn answer_at_terminal(
+    mut command: std::process::Command,
+    answers: &[(&str, &str)],
+) -> (Option<i32>, String) {
+    use rustix::pty::{OpenptFlags, grantpt, ioctl_tiocgptpeer, openpt, unlockpt};
+    use std::io::{Read as _, Write as _};
+
+    let flags = OpenptFlags::RDWR | OpenptFlags::NOCTTY;
+    let controller = openpt(flags).expect("open a pseudoterminal");
+    grantpt(&controller).expect("grant the pseudoterminal");
+    unlockpt(&controller).expect("unlock the pseudoterminal");
+    let terminal = ioctl_tiocgptpeer(&controller, flags).expect("open the terminal");
+    let mut child = command
+        .env("TERM", "xterm")
+        .stdin(terminal.try_clone().unwrap())
+        .stdout(terminal.try_clone().unwrap())
+        .stderr(terminal)
+        .spawn()
+        .expect("spawn the command");
+    // The terminal ends when its last copy is closed, and `command` holds some.
+    drop(command);
+
+    let mut keyboard = std::fs::File::from(controller);
+    let mut screen = keyboard.try_clone().unwrap();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut buffer = [0; 4096];
+        while let Ok(read @ 1..) = screen.read(&mut buffer) {
+            if sender.send(buffer[..read].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
+    let mut shown = Vec::new();
+    let mut answered = 0;
+    let mut answers = answers.iter().peekable();
+    loop {
+        match receiver.recv_timeout(std::time::Duration::from_secs(30)) {
+            Ok(bytes) => shown.extend(bytes),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                child.kill().expect("kill the command");
+                child.wait().expect("collect the command");
+                panic!("still running: {}", String::from_utf8_lossy(&shown));
+            }
+        }
+        if let Some((_, answer)) = answers
+            .next_if(|(question, _)| String::from_utf8_lossy(&shown[answered..]).contains(question))
+        {
+            answered = shown.len();
+            keyboard.write_all(answer.as_bytes()).unwrap();
+        }
+    }
+    let code = child.wait().expect("collect the command").code();
+    (code, String::from_utf8_lossy(&shown).into_owned())
+}
+
 /// Seed a fresh plain-text database with the given (display_name, role, content) rows.
 ///
 /// Opens `Database` first to run migrations, drops it, then inserts rows via a raw
