@@ -240,29 +240,6 @@ async fn a_partial_reply_that_cannot_be_stored_is_offered_to_save(cx: &mut TestA
     );
 }
 
-/// Runs one task at a time until the chat shows the stored reply to its one message, and checks
-/// after each that the reply is drawn, which stands in for every frame a user could see.
-fn assert_drawn_until_stored(view: &Entity<AppView>, visual: &mut VisualTestContext, reply: &str) {
-    for _ in 0..WAIT_STEPS {
-        let (drawn, stored) = chat_value(view, visual, |chat, cx| {
-            let stored = chat.messages().iter().all(|it| it.node_id.is_some());
-            let drawn = chat
-                .rendered_draft_text(cx)
-                .or_else(|| chat.rendered_text(1, cx));
-            (drawn, stored && chat.messages().len() == 2)
-        });
-        let drawn = drawn.expect("the row is drawn");
-        assert_eq!(drawn.trim_end(), reply, "stored: {stored}");
-        if !visual.executor().tick() {
-            if stored {
-                return;
-            }
-            std::thread::sleep(WAIT_STEP);
-        }
-    }
-    panic!("the reply was not stored within {WAIT_STEPS} steps");
-}
-
 #[gpui::test]
 async fn a_long_reply_stays_drawn_while_it_is_stored(cx: &mut TestAppContext) {
     // Longer than the markdown view parses before the next frame.
@@ -284,7 +261,10 @@ async fn a_long_reply_stays_drawn_while_it_is_stored(cx: &mut TestAppContext) {
             stream.release();
         }
 
-        assert_drawn_until_stored(&view, &mut visual, &reply);
+        // The one message and its reply, both stored.
+        assert_drawn_until(&view, &mut visual, &reply, |chat| {
+            chat.messages().len() == 2 && chat.messages().iter().all(|it| it.node_id.is_some())
+        });
     }
 }
 

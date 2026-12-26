@@ -104,33 +104,6 @@ fn assert_line_stands_between(visual: &mut VisualTestContext, above: usize, summ
     );
 }
 
-/// Runs one task at a time until a Summary is shown, and checks after each that the last row reads
-/// `reply`, which stands in for every frame a user could see.
-fn assert_drawn_until_condensed(
-    view: &Entity<AppView>,
-    visual: &mut VisualTestContext,
-    reply: &str,
-) {
-    for _ in 0..WAIT_STEPS {
-        let (drawn, condensed) = chat_value(view, visual, |chat, cx| {
-            let last = chat.messages().len() - 1;
-            let drawn = chat
-                .rendered_draft_text(cx)
-                .or_else(|| chat.rendered_text(last, cx));
-            (drawn, chat.unsent_count() > 0)
-        });
-        let drawn = drawn.expect("the row is drawn");
-        assert_eq!(drawn.trim_end(), reply, "condensed: {condensed}");
-        if !visual.executor().tick() {
-            if condensed {
-                return;
-            }
-            std::thread::sleep(WAIT_STEP);
-        }
-    }
-    panic!("no summary was shown within {WAIT_STEPS} steps");
-}
-
 #[gpui::test]
 async fn the_rows_under_a_new_summary_keep_their_focus_and_text(cx: &mut TestAppContext) {
     let runtime = Runtime::new().expect("test runtime starts");
@@ -164,7 +137,7 @@ async fn the_rows_under_a_new_summary_keep_their_focus_and_text(cx: &mut TestApp
             held.release();
         }
 
-        assert_drawn_until_condensed(&view, &mut visual, &reply);
+        assert_drawn_until(&view, &mut visual, &reply, |chat| chat.unsent_count() > 0);
 
         let chat = view.read_with(&visual, |view, _| view.chat().clone());
         let focused = visual.update(|window, cx| {

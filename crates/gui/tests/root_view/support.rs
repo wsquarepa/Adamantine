@@ -797,6 +797,35 @@ pub(crate) fn step_until(
     panic!("not reached within {WAIT_STEPS} steps");
 }
 
+/// Runs one task at a time until `done` holds and no task is left, and checks after each that the
+/// last row reads `reply`, which stands in for every frame a user could see.
+#[track_caller]
+pub(crate) fn assert_drawn_until(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    reply: &str,
+    done: impl Fn(&ChatView) -> bool,
+) {
+    for _ in 0..WAIT_STEPS {
+        let (drawn, reached) = chat_value(view, visual, |chat, cx| {
+            let last = chat.messages().len() - 1;
+            let drawn = chat
+                .rendered_draft_text(cx)
+                .or_else(|| chat.rendered_text(last, cx));
+            (drawn, done(chat))
+        });
+        let drawn = drawn.expect("the row is drawn");
+        assert_eq!(drawn.trim_end(), reply, "reached: {reached}");
+        if !visual.executor().tick() {
+            if reached {
+                return;
+            }
+            std::thread::sleep(WAIT_STEP);
+        }
+    }
+    panic!("not reached within {WAIT_STEPS} steps");
+}
+
 /// Runs one task at a time until a dialog is open, then draws the frame it opened in, without
 /// running anything more.
 #[track_caller]
