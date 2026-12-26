@@ -244,23 +244,27 @@ fn import_does_not_replace_an_older_database_whatever_the_passkey() {
         std::fs::copy(running.path().join(file), dir.path().join(file)).unwrap();
     }
     let before = common::files_below(dir.path());
-    let import = |passkey| {
+    let import = |passkey, flags: &[&str]| {
         Command::new(client_bin())
             .args(["-d", dir.path().to_str().unwrap(), "--passkey", passkey])
-            .args(["db", "import", "--yes", copy.to_str().unwrap()])
+            .args(["db", "import", copy.to_str().unwrap()])
+            .args(flags)
+            .stdin(Stdio::null())
             .output()
             .expect("spawn client")
     };
 
-    let refused = import("test-passkey");
+    for flags in [&["--yes"][..], &[]] {
+        let refused = import("test-passkey", flags);
 
-    let stderr = String::from_utf8_lossy(&refused.stderr);
-    assert_eq!(stderr, made_before_4_0_0(&dir.path().join("data.db")));
-    assert_eq!(refused.status.code(), Some(3));
-    let after = common::files_below(dir.path());
-    assert!(after == before, "{:?}", after.keys());
+        let stderr = String::from_utf8_lossy(&refused.stderr);
+        assert_eq!(stderr, made_before_4_0_0(&dir.path().join("data.db")));
+        assert_eq!(refused.status.code(), Some(3));
+        let after = common::files_below(dir.path());
+        assert!(after == before, "{:?}", after.keys());
+    }
 
-    let mistyped = import("a typo");
+    let mistyped = import("a typo", &[]);
 
     assert_eq!(mistyped.status.code(), Some(1));
     let after = common::files_below(dir.path());

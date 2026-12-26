@@ -180,6 +180,29 @@ fn refuse_older_database(
     }
 }
 
+fn has_database(live: &Path) -> Result<bool, DatabaseReplaceError> {
+    holds_database(live).map_err(|source| DatabaseReplaceError::FindDatabase {
+        path: live.to_path_buf(),
+        source,
+    })
+}
+
+/// The checks [`replace_database`] starts with, for a caller that asks before it replaces: that of
+/// the copy ([`check_copy_version`]), then that of the live database, whose file may be missing or
+/// empty. The caller holds the writer lock.
+pub fn check_replacement(
+    data_dir: &Path,
+    keys: Option<&KeySet>,
+    copy: &Path,
+) -> Result<(), DatabaseReplaceError> {
+    check_copy_version(copy)?;
+    let live = data_dir.join(DATABASE_FILE);
+    if has_database(&live)? {
+        refuse_older_database(&live, keys.map(KeySet::db_key))?;
+    }
+    Ok(())
+}
+
 /// Replaces the database of `data_dir` with the plaintext copy at `copy`, stored under `keys`
 /// (`None` keeps a plaintext data directory plaintext). The caller holds the writer lock and has
 /// no connection to the database open.
@@ -202,17 +225,9 @@ pub fn replace_database(
     copy: &Path,
     backup_config: &BackupConfig,
 ) -> Result<Option<Snapshot>, DatabaseReplaceError> {
-    check_copy_version(copy)?;
+    check_replacement(data_dir, keys, copy)?;
     let live = data_dir.join(DATABASE_FILE);
-    let has_database =
-        holds_database(&live).map_err(|source| DatabaseReplaceError::FindDatabase {
-            path: live.clone(),
-            source,
-        })?;
-    if has_database {
-        refuse_older_database(&live, keys.map(KeySet::db_key))?;
-    }
-    let backup = has_database
+    let backup = has_database(&live)?
         .then(|| create_snapshot(data_dir, keys, backup_config))
         .transpose()
         .map_err(|error| match IndexUnavailable::from_backup_error(error) {

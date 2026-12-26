@@ -24,7 +24,13 @@ pub fn run(data_dir: &Path, keys: Option<&KeySet>, yes: bool, path: &Path) -> Re
         anyhow::bail!("plaintext file does not exist: {}", path.display());
     }
 
-    match database_replace::check_copy_version(path) {
+    let refused = |error| match error {
+        DatabaseReplaceError::Backup(_) | DatabaseReplaceError::ReadDatabase { .. } => {
+            head_with_the_way_back(data_dir, error.into())
+        }
+        other => other.into(),
+    };
+    match database_replace::check_replacement(data_dir, keys, path) {
         Err(DatabaseReplaceError::SchemaMismatch { found, expected }) => {
             eprintln!(
                 "plaintext schema version {found} does not match \
@@ -32,7 +38,7 @@ pub fn run(data_dir: &Path, keys: Option<&KeySet>, yes: bool, path: &Path) -> Re
             );
             std::process::exit(exit::SCHEMA_MISMATCH);
         }
-        checked => checked?,
+        checked => checked.map_err(refused)?,
     }
     if let Some(keys) = keys {
         require_passkey_of_a_lost_database(data_dir, keys)?;
@@ -52,14 +58,8 @@ pub fn run(data_dir: &Path, keys: Option<&KeySet>, yes: bool, path: &Path) -> Re
     let backup_config = adamantine_config::load()
         .context("the [backup] settings for the pre-import backup could not be read")?
         .backup;
-    let backup = database_replace::replace_database(data_dir, keys, path, &backup_config).map_err(
-        |error| match error {
-            DatabaseReplaceError::Backup(_) | DatabaseReplaceError::ReadDatabase { .. } => {
-                head_with_the_way_back(data_dir, error.into())
-            }
-            other => other.into(),
-        },
-    )?;
+    let backup = database_replace::replace_database(data_dir, keys, path, &backup_config)
+        .map_err(refused)?;
 
     eprintln!("Imported {} into {}", path.display(), db_path.display());
     if backup.is_some_and(Snapshot::found_base_unreadable) {
