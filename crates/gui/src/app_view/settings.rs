@@ -17,7 +17,6 @@ use super::modals::{Modal, Newcomer};
 use super::settings_failures::{SettingsFailure, SettingsFailures};
 use super::work::{DATABASE_CLOSED, EveryTime, Read};
 use super::{AppView, Screen, feedback};
-use crate::chat_view::ChatView;
 use crate::library::cards::CardSource;
 use crate::library::editing::{Arrival, Leave};
 use crate::settings_modal::{
@@ -25,16 +24,6 @@ use crate::settings_modal::{
     unsaved_settings,
 };
 use crate::{theme, tokio_bridge};
-
-/// Takes from `config` how the composer sends, whether files can be attached, how wide the
-/// messages are and whether reasoning starts expanded. The next prompt is shaped by the file as
-/// each turn reads it.
-pub(super) fn show_chat_settings(chat: &mut ChatView, config: &Config, cx: &mut Context<ChatView>) {
-    chat.set_send_with_enter(config.composer.send_with_enter, cx);
-    chat.set_chat_width(config.appearance.chat_width, cx);
-    chat.set_show_thinking(config.messages.show_thinking, cx);
-    chat.set_files_settings(config.files.clone(), cx);
-}
 
 /// What a write of settings hands back: its outcome and the file that resulted.
 type WrittenSettings = (Result<(), SettingsWriteError>, Config);
@@ -187,7 +176,7 @@ impl AppView {
         let saved = self.saved(cx).clone();
         self.probe_new_connection(window, cx);
         self.chat
-            .update(cx, |chat, cx| show_chat_settings(chat, &saved, cx));
+            .update(cx, |chat, cx| chat.show_settings(&saved, cx));
         if previous.appearance.theme != saved.appearance.theme {
             self.apply_theme(window, cx);
             if let Some(library) = self.library().cloned() {

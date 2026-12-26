@@ -276,7 +276,6 @@ pub struct AppView {
     world_book_chip_session: Option<String>,
     /// The folder of the last export saved in this run, where every export's dialog opens.
     last_export_folder: Option<PathBuf>,
-    display: Arc<DisplaySettings>,
     sidebar: Entity<Sidebar>,
     portraits: PortraitCache,
     chat: Entity<ChatView>,
@@ -356,9 +355,9 @@ impl AppView {
         // The reasoning preset and the regex rules live in the database, so they join when the
         // directory opens.
         let display = Arc::new(DisplaySettings::new(&[], None));
-        let chat = cx.new(|cx| ChatView::new(display.clone(), window, cx));
+        let chat = cx.new(|cx| ChatView::new(display, window, cx));
         chat.update(cx, |chat, cx| {
-            settings::show_chat_settings(chat, &config, cx);
+            chat.show_settings(&config, cx);
         });
         let settings = cx.new(|_| {
             let environment = process.environment.clone();
@@ -412,7 +411,6 @@ impl AppView {
                 ChatViewEvent::OpenConnectionSettings => {
                     view.open_settings(Section::Connection, window, cx);
                 }
-                ChatViewEvent::DisplayRead => view.display = view.chat.read(cx).display(),
             },
         ));
         let focus_handle = cx.focus_handle();
@@ -423,7 +421,6 @@ impl AppView {
             retry: None,
             backend: BackendState::default(),
             last_export_folder: None,
-            display,
             settings,
             theme_store,
             themes,

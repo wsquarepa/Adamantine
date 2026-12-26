@@ -29,7 +29,7 @@ use adamantine_app::server_template::TemplateSuggestion;
 use adamantine_app::sessions::NextSpeaker;
 use adamantine_core::character::CharacterId;
 use adamantine_core::commands::{self, Input};
-use adamantine_core::config::{ChatWidth, FilesConfig};
+use adamantine_core::config::{ChatWidth, Config, FilesConfig};
 use adamantine_core::group_chat::ChatMode;
 use adamantine_core::session::{NodeId, Role, Session, now_iso8601};
 use adamantine_core::text::error_chain;
@@ -514,10 +514,6 @@ pub enum ChatViewEvent {
     /// A count starts while the server cannot count, so it estimates. The owner probes the
     /// server again, which reconnects the chat with a new counter once the server answers.
     TokenizerFailed,
-    /// A turn read `config.toml` and the chat now shows messages the way that read says, so a
-    /// hand edit to the regex rules or the reasoning preset shows from the turn that uses it.
-    /// The owner shows the sessions it lists and opens the same way.
-    DisplayRead,
     /// Condensing stored a Summary in the open session. The owner shows the session again.
     Condensed,
     /// A button of the Server template banner. The owner acts on the suggestion it shows.
@@ -544,15 +540,6 @@ pub struct MessageHeader {
     /// The colour of the name: from the speaker palette for a group reply whose speaker is in
     /// the cast, by their position in it; otherwise the text's own colour.
     pub name_colour: Option<Hsla>,
-}
-
-/// Who answers in the open session.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Answerer {
-    /// One reply, by the session's character or by no one.
-    Solo,
-    /// A group's turn chain (ADR-0019), one member after another.
-    Cast,
 }
 
 /// Whether a list that was scrolled to `offset_y` shows its end. GPUI's offset runs from zero down
@@ -1157,11 +1144,7 @@ impl ChatView {
     /// Ends the hold [`path_write_started`](Self::path_write_started) took, once its write has
     /// landed or failed.
     pub(crate) fn path_write_ended(&mut self, cx: &mut Context<Self>) {
-        debug_assert!(
-            self.path_writes > 0,
-            "a path write ended that never started"
-        );
-        self.path_writes = self.path_writes.saturating_sub(1);
+        self.path_writes -= 1;
         cx.notify();
     }
 
@@ -1185,16 +1168,11 @@ impl ChatView {
     }
 
     /// Changes how messages are shown. A session already shown keeps its text until it is shown
-    /// again.
+    /// again. A turn gives what it read from `config.toml`, so that a hand edit to the regex rules
+    /// or the reasoning preset shows from the turn that uses it.
     pub fn set_display(&mut self, display: Arc<DisplaySettings>, cx: &mut Context<Self>) {
         self.display = display;
         cx.notify();
-    }
-
-    /// Shows messages the way the turn just started reads `config.toml`, and tells the owner.
-    fn adopt_turn_display(&mut self, display: Arc<DisplaySettings>, cx: &mut Context<Self>) {
-        self.set_display(display, cx);
-        cx.emit(ChatViewEvent::DisplayRead);
     }
 
     /// How messages are shown now.
@@ -1280,11 +1258,6 @@ impl ChatView {
     /// Whether a message is open in the editor.
     pub fn is_editing(&self) -> bool {
         self.open.editing.is_some()
-    }
-
-    /// The tokens of the prompt that sending what is composed would build, once counted.
-    pub fn prompt_tokens(&self) -> Option<usize> {
-        self.open.prompt_tokens
     }
 
     /// What the last slash command told the user, as shown floating over the composer.
@@ -1676,12 +1649,10 @@ impl ChatView {
         }
     }
 
-    /// Who answers in the open session: its group's cast, or one reply.
-    fn answerer(&self) -> Answerer {
-        match self.speaker_mode() {
-            Some(_) => Answerer::Cast,
-            None => Answerer::Solo,
-        }
+    /// Whether a group's turn chain answers in the open session (ADR-0019), one member after
+    /// another, and not one reply by its character or by no one.
+    fn is_group(&self) -> bool {
+        self.speaker_mode().is_some()
     }
 
     /// How the open group picks its next speaker; `None` outside a group.
@@ -1821,7 +1792,7 @@ impl ChatView {
             let events = this.update_in(cx, |view, window, cx| match started {
                 Ok((display, events)) => {
                     if !is_left.get() {
-                        view.adopt_turn_display(display, cx);
+                        view.set_display(display, cx);
                     }
                     Some(events)
                 }
@@ -2365,21 +2336,15 @@ impl ChatView {
         }))
     }
 
-    /// Chooses whether reasoning the user has not opened or closed is expanded.
-    pub(crate) fn set_show_thinking(&mut self, show_thinking: bool, cx: &mut Context<Self>) {
-        self.show_thinking = show_thinking;
-        cx.notify();
-    }
-
-    /// Chooses how much of the pane the message column and the dock take.
-    pub(crate) fn set_chat_width(&mut self, chat_width: ChatWidth, cx: &mut Context<Self>) {
-        self.chat_width = chat_width;
-        cx.notify();
-    }
-
-    /// Chooses whether Enter or Shift+Enter sends the composer's text.
-    pub(crate) fn set_send_with_enter(&mut self, send_with_enter: bool, cx: &mut Context<Self>) {
-        self.send_with_enter = send_with_enter;
+    /// Takes from `config` whether Enter or Shift+Enter sends, how much of the pane the messages and
+    /// the dock take, whether reasoning starts expanded, and `[files]`. Of that, whether files can
+    /// be attached and how much one message may carry hold as adopted here, while each read of a
+    /// file takes its own limits from `config.toml`, as each turn takes what shapes its prompt.
+    pub(crate) fn show_settings(&mut self, config: &Config, cx: &mut Context<Self>) {
+        self.send_with_enter = config.composer.send_with_enter;
+        self.chat_width = config.appearance.chat_width;
+        self.show_thinking = config.messages.show_thinking;
+        self.files = config.files.clone();
         cx.notify();
     }
 

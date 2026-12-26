@@ -21,12 +21,12 @@ use super::attach::docked_files_height;
 use super::dock::{BANNER_GAP, CHOOSE_CHARACTER_LABEL, floating_layer, note_element, note_room};
 use super::steering::who_speaks_least_height;
 use super::{
-    Answerer, Asked, CHAT_ERROR_SELECTOR, COMPOSER_CARD_SELECTOR, COMPOSER_SELECTOR,
-    CONTEXT_STRIP_SELECTOR, ChatView, ChatViewEvent, DOCKED_ROWS, FAILURE_SETTINGS_SELECTOR,
-    NO_SESSION, NO_SESSION_SELECTOR, PLACEHOLDER_SELECTOR, REPLYING_STATUS_SELECTOR,
-    RETRY_SELECTOR, SAVE_UNSAVED_SELECTOR, SEND_HINT_SELECTOR, SEND_SELECTOR,
-    START_CHARACTER_SELECTOR, STOP_SELECTOR, Thought, TurnState, UNANSWERED_SELECTOR,
-    WRITING_ACTIVITY_SELECTOR, WRITING_STATUS_SELECTOR, duration_label,
+    Asked, CHAT_ERROR_SELECTOR, COMPOSER_CARD_SELECTOR, COMPOSER_SELECTOR, CONTEXT_STRIP_SELECTOR,
+    ChatView, ChatViewEvent, DOCKED_ROWS, FAILURE_SETTINGS_SELECTOR, NO_SESSION,
+    NO_SESSION_SELECTOR, PLACEHOLDER_SELECTOR, REPLYING_STATUS_SELECTOR, RETRY_SELECTOR,
+    SAVE_UNSAVED_SELECTOR, SEND_HINT_SELECTOR, SEND_SELECTOR, START_CHARACTER_SELECTOR,
+    STOP_SELECTOR, Thought, TurnState, UNANSWERED_SELECTOR, WRITING_ACTIVITY_SELECTOR,
+    WRITING_STATUS_SELECTOR, duration_label,
 };
 use crate::composer_chips::LABELLED_ROW_MIN_WIDTH;
 use crate::feedback_line::{Tone, summed_up_line};
@@ -214,7 +214,7 @@ impl ChatView {
             .now()
             .saturating_duration_since(running.started_at);
         let waited = duration_label(elapsed.as_secs());
-        if running.draft.is_none() && self.answerer() == Answerer::Cast {
+        if running.draft.is_none() && self.is_group() {
             let choosing = format!("Choosing who speaks\u{2026} {waited}");
             return Some([String::new(), choosing]);
         }
@@ -260,9 +260,10 @@ impl ChatView {
     /// What the empty composer says: in a group how to choose who replies, and otherwise how to
     /// run a command, after naming the session's character if it has one.
     pub fn composer_placeholder(&self) -> String {
-        match self.answerer() {
-            Answerer::Cast => GROUP_PLACEHOLDER.to_owned(),
-            Answerer::Solo => format!("{}, or / for commands", self.composer_name()),
+        if self.is_group() {
+            GROUP_PLACEHOLDER.to_owned()
+        } else {
+            format!("{}, or / for commands", self.composer_name())
         }
     }
 

@@ -439,7 +439,7 @@ impl AppView {
             .session_for_draft
             .clone()
             .map_or(opening, Opening::Session);
-        let display = Arc::clone(&self.display);
+        let display = self.chat.read(cx).display();
         self.sessions_opening = Some(opening.clone());
         self.publish_opening(cx);
         self.read_with_pictures(

@@ -97,12 +97,11 @@ impl AppView {
                         "app_view.preset_choice_unresolved"
                     );
                 }
-                self.display = Arc::new(DisplaySettings::from_config(
+                let display = Arc::new(DisplaySettings::from_config(
                     self.saved(cx),
                     &library.presets,
                     &library.regex_rules,
                 ));
-                let display = self.display.clone();
                 self.chat
                     .update(cx, |chat, cx| chat.set_display(display, cx));
             }

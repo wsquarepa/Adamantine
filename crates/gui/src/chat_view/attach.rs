@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 
 use adamantine_app::attachments::{AttachmentLimits, read_attachment, stored_attachment};
 use adamantine_app::chat::{ChatConnection, ChatContext, ConnectionGuard};
-use adamantine_core::config::FilesConfig;
 use adamantine_core::text::error_chain;
 use gpui::{
     AnyElement, Context, Div, ElementId, FocusHandle, InteractiveElement as _, IntoElement as _,
@@ -138,14 +137,6 @@ impl ChatView {
     /// Whether `[files] enabled` is on, as the settings were last read.
     pub fn attachments_enabled(&self) -> bool {
         self.files.enabled
-    }
-
-    /// Takes up the settings' `[files]`: whether every attach path is on, and the per-message
-    /// cap the attached files are held to. Both come from these adopted settings, while each read
-    /// takes the per-file limit and the context limit from config.toml as it reads then.
-    pub(crate) fn set_files_settings(&mut self, files: FilesConfig, cx: &mut Context<Self>) {
-        self.files = files;
-        cx.notify();
     }
 
     /// What each thumbnail of the composer reads, in order.

@@ -15,8 +15,7 @@ use gpui::{App, AsyncWindowContext, Context, SharedString, WeakEntity, Window};
 use tokio::sync::mpsc;
 
 use super::{
-    Answerer, Asked, ChatMessage, ChatView, ChatViewEvent, Draft, Failure, Progress, Thought,
-    TurnState,
+    Asked, ChatMessage, ChatView, ChatViewEvent, Draft, Failure, Progress, Thought, TurnState,
 };
 use crate::app_view::feedback;
 
@@ -109,7 +108,7 @@ impl ChatView {
                 .last()
                 .filter(|message| message.role == Role::Assistant),
             Ask::Send { .. } | Ask::Edit { .. } | Ask::Answer { .. } => {
-                return (self.answerer() == Answerer::Solo).then(Draft::default);
+                return (!self.is_group()).then(Draft::default);
             }
         };
         let text = rewritten
@@ -117,7 +116,7 @@ impl ChatView {
             .map_or_else(String::new, |reply| reply.stored_text.clone());
         Some(Draft {
             speaker: rewritten
-                .filter(|_| self.answerer() == Answerer::Cast)
+                .filter(|_| self.is_group())
                 .and_then(|reply| reply.speaker.clone()),
             continued: text.len(),
             text,
@@ -211,7 +210,7 @@ impl ChatView {
     /// In a group, counts the line over the composer from now: each speaker, and the choosing of
     /// the next one, has its own wait.
     fn restart_speaker_clock(&mut self, cx: &App) {
-        if self.answerer() == Answerer::Cast
+        if self.is_group()
             && let Some(running) = self.open.turn.running_mut()
         {
             running.started_at = cx.background_executor().now();
