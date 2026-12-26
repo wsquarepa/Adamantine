@@ -1402,6 +1402,15 @@ mod tests {
             told.contains(&choose) && !told.contains(&loading),
             "{told:?}"
         );
+
+        chips.update(&mut visual, |chips, cx| {
+            chips.show_unavailable("Unreadable", cx);
+        });
+        let told = announced(&mut visual);
+        assert!(
+            told.contains(&"Button \"Unreadable\"".to_owned()) && !told.contains(&choose),
+            "{told:?}"
+        );
     }
 
     #[gpui::test]

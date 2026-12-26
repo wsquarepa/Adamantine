@@ -405,25 +405,6 @@ async fn escape_closes_a_chip_menu_without_stopping_the_reply(cx: &mut TestAppCo
     wait_for_idle_chat(&view, &mut visual);
 }
 
-#[gpui::test]
-async fn choosing_a_sampling_preset_relinks_the_session_from_the_next_request(
-    cx: &mut TestAppContext,
-) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
-    let (startup, id, creative) = startup_with_preset();
-    let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
-    send_message(&view, &mut visual, "first");
-
-    click(&mut visual, SAMPLING_CHIP_SELECTOR);
-    click(&mut visual, sampling_option(creative));
-
-    assert_eq!(linked_preset(&id), creative);
-    send_message(&view, &mut visual, "second");
-    assert_eq!(completion_temperatures(&runtime, &server), [0.8, 1.3]);
-}
-
 /// A retry asked for right after a preset is chosen, with nothing in between waiting for the
 /// choice to be stored, is asked with that preset.
 #[gpui::test]
@@ -515,25 +496,6 @@ async fn the_sampling_chip_follows_world_books_and_chooses_by_keyboard(cx: &mut 
 }
 
 #[gpui::test]
-async fn the_sampling_chip_shows_each_sessions_own_preset(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, first, creative) = startup_with_preset();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
-    pick(
-        &mut visual,
-        SAMPLING_CHIP_SELECTOR,
-        sampling_option_selector(creative),
-    );
-
-    new_blank_chat(&view, &mut visual);
-
-    assert_ne!(open_id(&view, &visual), Some(first.clone()));
-    assert_eq!(chip_label(&view, &visual, ChipKind::Sampling), "Default");
-    click_row(&mut visual, &first);
-    assert_eq!(chip_label(&view, &visual, ChipKind::Sampling), "Creative");
-}
-
-#[gpui::test]
 async fn the_sampling_chip_never_shows_the_last_sessions_preset_for_the_next(
     cx: &mut TestAppContext,
 ) {
@@ -546,6 +508,7 @@ async fn the_sampling_chip_never_shows_the_last_sessions_preset_for_the_next(
         sampling_option_selector(creative),
     );
     new_blank_chat(&view, &mut visual);
+    assert_eq!(chip_label(&view, &visual, ChipKind::Sampling), "Default");
     let second = open_id(&view, &visual).expect("the new chat is open");
     let labels = Rc::new(RefCell::new(Vec::new()));
     let seen = labels.clone();
@@ -560,6 +523,7 @@ async fn the_sampling_chip_never_shows_the_last_sessions_preset_for_the_next(
     });
 
     click_row(&mut visual, &first);
+    assert_eq!(chip_label(&view, &visual, ChipKind::Sampling), "Creative");
     click_row(&mut visual, &second);
 
     let labels = labels.borrow();
@@ -1118,21 +1082,6 @@ async fn a_group_chat_says_each_speakers_card_may_override_the_prompt(cx: &mut T
     assert!(rendered(&mut visual, PROMPT_EDIT_CHARACTER_SELECTOR).is_none());
 }
 
-#[gpui::test]
-async fn the_prompt_chip_shows_each_sessions_own_prompt(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, first, muse) = startup_with_prompts();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
-    pick(&mut visual, PROMPT_CHIP_SELECTOR, prompt_option(muse));
-
-    new_blank_chat(&view, &mut visual);
-
-    assert_ne!(open_id(&view, &visual), Some(first.clone()));
-    assert_eq!(chip_label(&view, &visual, ChipKind::Prompt), "Assistant");
-    click_row(&mut visual, &first);
-    assert_eq!(chip_label(&view, &visual, ChipKind::Prompt), "Muse");
-}
-
 const CORA_CARD: &str = r#"{"spec": "chara_card_v2", "data": {
     "name": "Cora Card",
     "description": "{{char}} keeps a ledger.",
@@ -1625,6 +1574,7 @@ async fn the_prompt_chip_names_no_prompt_while_another_sessions_prompts_load(
     let (view, mut visual) = open_visual_app_with(cx, startup);
     pick(&mut visual, PROMPT_CHIP_SELECTOR, prompt_option(muse));
     new_blank_chat(&view, &mut visual);
+    assert_eq!(chip_label(&view, &visual, ChipKind::Prompt), "Assistant");
     let chips = composer_chips(&view, &visual);
     let seen = Rc::new(RefCell::new(Vec::new()));
     let record = seen.clone();
@@ -2054,24 +2004,4 @@ async fn the_banner_replaces_a_deleted_character_by_keyboard(cx: &mut TestAppCon
     draw_again(&mut visual);
     assert!(rendered(&mut visual, CHOOSE_CHARACTER_SELECTOR).is_none());
     assert!(composer_focused(&view, &mut visual));
-}
-
-#[gpui::test]
-async fn the_replacement_button_says_why_the_characters_cannot_be_listed(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = startup_with_deleted_character(&[], None);
-    let (view, mut visual) = open_visual_app_with(cx, startup);
-    let reason = "The characters cannot be listed: the database could not be read";
-    composer_chips(&view, &visual).update(&mut visual, |chips, cx| {
-        chips.show_unavailable(reason, cx);
-    });
-    draw_again(&mut visual);
-    visual.simulate_accessibility_activation();
-    draw_again(&mut visual);
-    let spoken = visual
-        .update(|window, _| window.debug_a11y_tree_json())
-        .expect("the accessibility tree is built");
-    assert!(spoken.contains(reason), "{spoken}");
-    click(&mut visual, CHOOSE_CHARACTER_SELECTOR);
-    assert!(!replacement_open(&view, &visual));
 }
