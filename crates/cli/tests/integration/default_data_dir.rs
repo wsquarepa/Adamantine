@@ -4,15 +4,13 @@
 #![cfg(target_os = "linux")]
 #![expect(
     clippy::expect_used,
-    clippy::unwrap_used,
     reason = "test helpers: a failed setup step should panic at its call site"
 )]
 
 use crate::common;
 
-use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::{Command, Output};
 
 use adamantine_config::DATA_DIR_NAME;
@@ -20,27 +18,12 @@ use common::client_bin;
 
 const DEV_DEFAULT_ENV: &str = "ADAMANTINE_DEV_DEFAULT_DATA_DIR";
 
-fn tree(root: &Path) -> BTreeMap<PathBuf, Option<Vec<u8>>> {
-    fn walk(root: &Path, dir: &Path, out: &mut BTreeMap<PathBuf, Option<Vec<u8>>>) {
-        for entry in fs::read_dir(dir).unwrap() {
-            let path = entry.unwrap().path();
-            let relative = path.strip_prefix(root).unwrap().to_path_buf();
-            if path.is_dir() {
-                out.insert(relative, None);
-                walk(root, &path, out);
-            } else {
-                out.insert(relative, Some(fs::read(&path).unwrap()));
-            }
-        }
-    }
-    let mut out = BTreeMap::new();
-    walk(root, root, &mut out);
-    out
-}
-
 fn recover_list(xdg: &Path, allow_dev_default: bool) -> Output {
     let mut command = Command::new(client_bin());
-    command.args(["recover", "list"]).env("XDG_DATA_HOME", xdg);
+    command
+        .args(["recover", "list"])
+        .env("HOME", xdg)
+        .env("XDG_DATA_HOME", xdg);
     if allow_dev_default {
         command.env(DEV_DEFAULT_ENV, "1");
     } else {
@@ -57,7 +40,7 @@ fn an_older_default_directory_is_left_as_it_is_and_a_new_one_is_started_beside_i
     fs::create_dir_all(old.join("sessions")).unwrap();
     fs::write(old.join("config.toml"), "not a config file").unwrap();
     fs::write(old.join("sessions/one.json"), "{}").unwrap();
-    let before = tree(&old);
+    let before = common::files_below(&old);
 
     let listed = recover_list(xdg.path(), true);
 
@@ -69,6 +52,7 @@ fn an_older_default_directory_is_left_as_it_is_and_a_new_one_is_started_beside_i
     let scripts = common::temp_dir();
     let written = Command::new(client_bin())
         .args(["db", "sql", "--write", "SELECT 1;"])
+        .env("HOME", xdg.path())
         .env("XDG_DATA_HOME", xdg.path())
         .env(DEV_DEFAULT_ENV, "1")
         .env(
@@ -82,7 +66,7 @@ fn an_older_default_directory_is_left_as_it_is_and_a_new_one_is_started_beside_i
     assert!(written.status.success(), "stderr: {stderr}");
     assert!(!stderr.contains("libllm"), "stderr: {stderr}");
     assert!(new.join("data.db").is_file());
-    assert_eq!(tree(&old), before);
+    assert_eq!(common::files_below(&old), before);
 }
 
 #[test]
@@ -100,7 +84,6 @@ fn dev_build_refuses_the_default_directory_without_the_opt_in() {
     assert!(!xdg.path().join(DATA_DIR_NAME).exists());
 }
 
-#[cfg(target_os = "linux")]
 #[test]
 fn the_command_a_dev_build_suggests_reaches_a_default_directory_with_a_space_in_its_path() {
     let base = common::temp_dir();

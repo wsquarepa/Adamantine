@@ -1510,40 +1510,42 @@ fn db_dump_import_round_trips_group_session() {
     );
 }
 
+/// With a `.salt`, as an encrypted directory of an older version has, only `--no-encrypt` can tell
+/// that it is none of ours.
 #[test]
 fn a_directory_of_files_without_a_database_is_refused_and_left_unchanged() {
-    let dir = common::temp_dir();
-    let sessions = dir.path().join("sessions");
-    let session = sessions.join("one.json");
-    std::fs::create_dir(&sessions).unwrap();
-    std::fs::write(&session, "{}").unwrap();
-    for arguments in [
-        &["--no-encrypt", "db", "sql", "--write", "SELECT 1;"][..],
-        &["--no-encrypt", "-m", "hi"],
-        &["--passkey", "pw", "-m", "hi"],
-        &["recover", "list"],
-        &["recover", "verify"],
-    ] {
-        let output = Command::new(client_bin())
-            .arg("-d")
-            .arg(dir.path())
-            .args(arguments)
-            .stdin(Stdio::null())
-            .output()
-            .unwrap();
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(1), "{arguments:?}: {stderr}");
-        assert!(
-            stderr.contains("does not appear to be an Adamantine Chat data directory"),
-            "{arguments:?}: {stderr}"
-        );
-        assert_eq!(std::fs::read_to_string(&session).unwrap(), "{}");
-        for folder in [dir.path(), &sessions] {
-            assert_eq!(
-                std::fs::read_dir(folder).unwrap().count(),
-                1,
-                "{arguments:?}"
-            );
+    for has_salt in [false, true] {
+        let dir = common::temp_dir();
+        std::fs::create_dir(dir.path().join("sessions")).unwrap();
+        std::fs::write(dir.path().join("sessions/one.json"), "{}").unwrap();
+        if has_salt {
+            std::fs::write(dir.path().join(".salt"), [0; 16]).unwrap();
+        }
+        let before = common::files_below(dir.path());
+        for arguments in [
+            &["--no-encrypt", "db", "sql", "--write", "SELECT 1;"][..],
+            &["--no-encrypt", "-m", "hi"],
+            &["--passkey", "pw", "-m", "hi"],
+            &["recover", "list"],
+            &["recover", "verify"],
+        ] {
+            let output = Command::new(client_bin())
+                .arg("-d")
+                .arg(dir.path())
+                .args(arguments)
+                .stdin(Stdio::null())
+                .output()
+                .unwrap();
+
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let reason = if has_salt && arguments[0] != "--no-encrypt" {
+                "has .salt but no data.db"
+            } else {
+                "does not appear to be an Adamantine Chat data directory"
+            };
+            assert_eq!(output.status.code(), Some(1), "{arguments:?}: {stderr}");
+            assert!(stderr.contains(reason), "{arguments:?}: {stderr}");
+            assert_eq!(common::files_below(dir.path()), before, "{arguments:?}");
         }
     }
 }

@@ -67,7 +67,7 @@ pub enum DataDirError {
     Inspect(#[from] InspectError),
     #[error(
         "data directory {} has a .salt but no data.db and no backups; put data.db back if you \
-         still have it, otherwise remove .salt to start fresh",
+         still have it, otherwise move .salt out of it to start fresh",
         .path.display()
     )]
     SaltWithoutDatabase { path: PathBuf },
