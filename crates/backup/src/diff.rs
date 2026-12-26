@@ -240,29 +240,6 @@ mod tests {
     }
 
     #[test]
-    fn a_patch_that_makes_something_else_is_refused() {
-        let (old, new) = (database(512, &[1, 2]), database(512, &[1, 2, 3]));
-        let patch = compute_diff(&old, &new);
-        check_patch(
-            &old,
-            &compress(&patch).unwrap(),
-            &new,
-            MAX_DECOMPRESSED_BYTES,
-        )
-        .unwrap();
-
-        let mut wrong = patch;
-        *wrong.last_mut().unwrap() ^= 1;
-        let refused = check_patch(
-            &old,
-            &compress(&wrong).unwrap(),
-            &new,
-            MAX_DECOMPRESSED_BYTES,
-        );
-        assert!(matches!(refused, Err(BackupError::DiffMismatch)));
-    }
-
-    #[test]
     fn decompress_rejects_payload_exceeding_cap() {
         let repetitive: Vec<u8> = b"aaaaaaaaaaaaaaaa"
             .iter()

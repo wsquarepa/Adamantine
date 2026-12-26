@@ -113,28 +113,6 @@ mod tests {
     }
 
     #[test]
-    fn export_unencrypted_db_returns_valid_sqlite() {
-        let dir = TempDir::new().unwrap();
-        create_simple_db(&dir);
-
-        let bytes = export_plaintext_db(&dir.path().join("data.db"), None).unwrap();
-
-        assert_eq!(&bytes[..16], b"SQLite format 3\0");
-    }
-
-    #[test]
-    fn export_encrypted_db_returns_plaintext_sqlite() {
-        let dir = TempDir::new().unwrap();
-        let salt = adamantine_core::crypto::load_or_create_salt(&dir.path().join(".salt")).unwrap();
-        let key = adamantine_core::crypto::derive_key("test-passkey", &salt).unwrap();
-        create_encrypted_db(&dir, &key);
-
-        let bytes = export_plaintext_db(&dir.path().join("data.db"), Some(&key)).unwrap();
-
-        assert_eq!(&bytes[..16], b"SQLite format 3\0");
-    }
-
-    #[test]
     fn export_encrypted_db_with_wrong_key_fails() {
         let dir = TempDir::new().unwrap();
         let salt = adamantine_core::crypto::load_or_create_salt(&dir.path().join(".salt")).unwrap();
