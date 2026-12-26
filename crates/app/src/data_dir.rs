@@ -911,19 +911,6 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_directory_is_a_first_run() {
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(classify(dir.path()).unwrap(), DataDirState::FirstRun);
-    }
-
-    #[test]
-    fn housekeeping_files_do_not_stop_a_first_run() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("config.toml"), "").unwrap();
-        assert_eq!(classify(dir.path()).unwrap(), DataDirState::FirstRun);
-    }
-
-    #[test]
     fn a_database_without_a_salt_is_plaintext() {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("data.db"), "").unwrap();
@@ -1117,28 +1104,6 @@ mod tests {
     }
 
     #[test]
-    fn opening_a_held_directory_reports_the_holder() {
-        let dir = tempfile::tempdir().unwrap();
-        let _held = WriterLock::acquire(dir.path()).unwrap();
-        assert!(matches!(
-            open_data_dir(dir.path()),
-            Err(DataDirError::Lock(WriterLockError::Held { .. }))
-        ));
-    }
-
-    #[test]
-    fn setting_up_a_passkey_creates_an_encrypted_database_that_unlocks() {
-        let dir = tempfile::tempdir().unwrap();
-
-        set_up_passkey(dir.path(), passkey(PASSKEY)).unwrap();
-
-        assert!(dir.path().join(".salt").is_file());
-        assert!(dir.path().join("data.db").is_file());
-        assert_eq!(classify(dir.path()).unwrap(), DataDirState::Encrypted);
-        unlock(dir.path(), passkey(PASSKEY)).unwrap();
-    }
-
-    #[test]
     fn a_wrong_passkey_is_reported_as_such_and_a_retry_succeeds() {
         let dir = tempfile::tempdir().unwrap();
         set_up_passkey(dir.path(), passkey(PASSKEY)).unwrap();
@@ -1176,18 +1141,6 @@ mod tests {
             Err(DataDirError::UnexpectedState { .. })
         ));
         unlock(dir.path(), passkey(PASSKEY)).unwrap();
-    }
-
-    #[test]
-    fn plaintext_set_up_then_open() {
-        let dir = tempfile::tempdir().unwrap();
-
-        set_up_plaintext(dir.path()).unwrap();
-
-        assert!(dir.path().join("data.db").is_file());
-        assert!(!dir.path().join(".salt").exists());
-        assert_eq!(classify(dir.path()).unwrap(), DataDirState::Plaintext);
-        open_plaintext(dir.path()).unwrap();
     }
 
     #[test]

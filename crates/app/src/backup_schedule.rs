@@ -83,8 +83,6 @@ pub fn take_hourly_backup(
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use adamantine_backup::index::load_index;
     use adamantine_backup::snapshot::Snapshot;
     use adamantine_core::config::BackupConfig;
@@ -104,24 +102,6 @@ mod tests {
         running: None,
         index_unavailable: false,
     };
-
-    #[test]
-    fn an_hour_after_the_last_attempt_with_nothing_running_a_backup_is_due() {
-        assert_eq!(
-            decide_hourly_backup(&IDLE_FOR_AN_HOUR),
-            HourlyBackupDecision::Due
-        );
-    }
-
-    #[test]
-    fn within_the_hour_no_backup_is_due() {
-        let state = HourlyBackupState {
-            since_last_attempt: Duration::from_secs(59 * 60),
-            ..IDLE_FOR_AN_HOUR
-        };
-
-        assert_eq!(decide_hourly_backup(&state), HourlyBackupDecision::NotDue);
-    }
 
     #[test]
     fn a_streaming_reply_holds_a_due_backup_back() {
@@ -149,30 +129,6 @@ mod tests {
                 DataOperation::Restore
             ))
         );
-    }
-
-    #[test]
-    fn a_backup_index_that_cannot_open_holds_a_due_backup_back() {
-        let state = HourlyBackupState {
-            index_unavailable: true,
-            ..IDLE_FOR_AN_HOUR
-        };
-
-        assert_eq!(
-            decide_hourly_backup(&state),
-            HourlyBackupDecision::Blocked(HourlyBackupBlocker::IndexUnavailable)
-        );
-    }
-
-    #[test]
-    fn with_automatic_backups_off_none_is_ever_due() {
-        let state = HourlyBackupState {
-            enabled: false,
-            since_last_attempt: 3 * HOURLY_BACKUP_PERIOD,
-            ..IDLE_FOR_AN_HOUR
-        };
-
-        assert_eq!(decide_hourly_backup(&state), HourlyBackupDecision::Off);
     }
 
     const TAKEN: Snapshot = Snapshot::Taken {

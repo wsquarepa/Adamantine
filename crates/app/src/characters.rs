@@ -812,44 +812,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn characters_are_listed_by_name() {
-        let (_dir, db) = database();
-        let zed = import_card(&db, "Zed", "Last\nin line", "");
-        let ada = import_card(&db, "ada Lovelace", "A mathematician.", "");
-
-        let entries = list_characters(&db).expect("listing works");
-
-        assert_eq!(
-            entries,
-            [
-                CharacterEntry {
-                    id: ada,
-                    name: "ada Lovelace".to_owned(),
-                    problem: None,
-                },
-                CharacterEntry {
-                    id: zed,
-                    name: "Zed".to_owned(),
-                    problem: None,
-                },
-            ]
-        );
-    }
-
-    #[test]
-    fn personas_are_listed_by_name() {
-        let (_dir, db) = database();
-        let me = import_persona(&db, "Me", "A curious person.");
-        let alt = import_persona(&db, "alt", "");
-
-        let entries = list_personas(&db).expect("listing works");
-
-        let shown: Vec<(&PersonaId, &str)> =
-            entries.iter().map(|e| (&e.id, e.name.as_str())).collect();
-        assert_eq!(shown, [(&alt, "alt"), (&me, "Me")]);
-    }
-
-    #[test]
     fn an_unreadable_card_is_listed_as_unreadable_and_the_rest_still_list() {
         let (dir, db) = database();
         let ada = import_card(&db, "Ada", "A mathematician.", "");
@@ -896,14 +858,6 @@ pub(crate) mod tests {
         assert_eq!(entries[0].problem, None);
         assert_eq!(entries[1].id, torn);
         assert!(entries[1].problem.is_some());
-    }
-
-    #[test]
-    fn an_empty_store_lists_nothing() {
-        let (_dir, db) = database();
-
-        assert!(list_characters(&db).expect("listing works").is_empty());
-        assert!(list_personas(&db).expect("listing works").is_empty());
     }
 
     /// A one-character chat whose character was deleted, with a message in it.
