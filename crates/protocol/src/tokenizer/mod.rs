@@ -237,6 +237,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::client::tests::server_answering;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -295,17 +296,10 @@ mod tests {
 
     #[tokio::test]
     async fn new_probes_server_and_selects_server_backend() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/tokenize"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "tokens": [1, 2]
-            })))
-            .mount(&server)
-            .await;
-
-        let base = format!("{}/v1", server.uri());
-        let client = ApiClient::new(&base, false, adamantine_core::config::Auth::None);
+        let response = ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "tokens": [1, 2]
+        }));
+        let (server, client) = server_answering("POST", "/tokenize", response).await;
 
         let counter = TokenCounter::new(client).await;
         assert!(!counter.is_heuristic());
@@ -342,17 +336,8 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_count_the_server_does_not_answer_times_out() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/tokenize"))
-            .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(3600)))
-            .mount(&server)
-            .await;
-        let client = ApiClient::new(
-            &format!("{}/v1", server.uri()),
-            false,
-            adamantine_core::config::Auth::None,
-        );
+        let response = ResponseTemplate::new(200).set_delay(Duration::from_secs(3600));
+        let (_server, client) = server_answering("POST", "/tokenize", response).await;
         let counter = TokenCounter::new_with_backend(TokenizerBackend::LlamaCpp(client));
 
         // Paused time jumps to the next timer whenever the runtime waits on the server, so the
@@ -366,16 +351,10 @@ mod tests {
 
     #[tokio::test]
     async fn counting_by_server_asks_the_server_tokenizer() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/tokenize"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "tokens": [1, 2, 3]
-            })))
-            .mount(&server)
-            .await;
-        let base = format!("{}/v1", server.uri());
-        let client = ApiClient::new(&base, false, adamantine_core::config::Auth::None);
+        let response = ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "tokens": [1, 2, 3]
+        }));
+        let (_server, client) = server_answering("POST", "/tokenize", response).await;
         let counter = TokenCounter::new_with_backend(TokenizerBackend::LlamaCpp(client));
 
         assert_eq!(counter.count_by_server("some text").await.unwrap(), 3);
@@ -383,15 +362,8 @@ mod tests {
 
     #[tokio::test]
     async fn new_falls_back_to_heuristic_when_probe_fails() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/tokenize"))
-            .respond_with(ResponseTemplate::new(404))
-            .mount(&server)
-            .await;
-
-        let base = format!("{}/v1", server.uri());
-        let client = ApiClient::new(&base, false, adamantine_core::config::Auth::None);
+        let response = ResponseTemplate::new(404);
+        let (_server, client) = server_answering("POST", "/tokenize", response).await;
 
         let counter = TokenCounter::new(client).await;
         assert!(counter.is_heuristic());

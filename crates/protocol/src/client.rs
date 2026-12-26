@@ -598,11 +598,28 @@ fn completion_tokens(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::error::user_text;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    /// A server that answers `verb` requests for `route` with `response`, and a client of its
+    /// `/v1` API without credentials. The server stops once it is dropped.
+    pub(crate) async fn server_answering(
+        verb: &str,
+        route: &str,
+        response: ResponseTemplate,
+    ) -> (MockServer, ApiClient) {
+        let server = MockServer::start().await;
+        Mock::given(method(verb))
+            .and(path(route))
+            .respond_with(response)
+            .mount(&server)
+            .await;
+        let client = ApiClient::new(&format!("{}/v1", server.uri()), false, Auth::None);
+        (server, client)
+    }
 
     #[tokio::test]
     async fn a_split_inside_a_record_or_character_never_changes_the_reply() {
@@ -732,18 +749,11 @@ mod tests {
 
     #[tokio::test]
     async fn tokenize_kobold_returns_value_count() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/api/extra/tokencount"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "value": 5,
-                "ids": [1, 22177, 1044, 4304, 1033]
-            })))
-            .mount(&server)
-            .await;
-
-        let base = format!("{}/v1", server.uri());
-        let client = ApiClient::new(&base, false, adamantine_core::config::Auth::None);
+        let response = ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "value": 5,
+            "ids": [1, 22177, 1044, 4304, 1033]
+        }));
+        let (_server, client) = server_answering("POST", "/api/extra/tokencount", response).await;
 
         let count = client.tokenize_kobold("Hello, world!").await.unwrap();
         assert_eq!(count, 5);
@@ -751,34 +761,20 @@ mod tests {
 
     #[tokio::test]
     async fn tokenize_kobold_errors_when_value_missing() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/api/extra/tokencount"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "ids": [1, 2, 3]
-            })))
-            .mount(&server)
-            .await;
-
-        let base = format!("{}/v1", server.uri());
-        let client = ApiClient::new(&base, false, adamantine_core::config::Auth::None);
+        let response = ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "ids": [1, 2, 3]
+        }));
+        let (_server, client) = server_answering("POST", "/api/extra/tokencount", response).await;
 
         assert!(client.tokenize_kobold("hello").await.is_err());
     }
 
     #[tokio::test]
     async fn fetch_server_chat_template_strips_trailing_nul() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/props"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "chat_template": "hello\u{0000}\u{0000}"
-            })))
-            .mount(&server)
-            .await;
-
-        let base = format!("{}/v1", server.uri());
-        let client = ApiClient::new(&base, false, adamantine_core::config::Auth::None);
+        let response = ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "chat_template": "hello\u{0000}\u{0000}"
+        }));
+        let (_server, client) = server_answering("GET", "/props", response).await;
 
         assert_eq!(
             client.fetch_server_chat_template().await.as_deref(),
@@ -803,18 +799,11 @@ mod tests {
 
     #[tokio::test]
     async fn fetch_props_rejects_body_over_max_bytes() {
-        let server = MockServer::start().await;
         let padding = "x".repeat(MAX_PROPS_BODY_BYTES);
         let body = format!(r#"{{"chat_template":"{padding}"}}"#);
         assert!(body.len() > MAX_PROPS_BODY_BYTES);
-        Mock::given(method("GET"))
-            .and(path("/props"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(body))
-            .mount(&server)
-            .await;
-
-        let base = format!("{}/v1", server.uri());
-        let client = ApiClient::new(&base, false, adamantine_core::config::Auth::None);
+        let response = ResponseTemplate::new(200).set_body_string(body);
+        let (_server, client) = server_answering("GET", "/props", response).await;
 
         assert!(client.fetch_server_chat_template().await.is_none());
     }
@@ -831,14 +820,8 @@ mod tests {
     /// The body of the error each request that reads one returns when the server answers 500
     /// with `body`.
     async fn error_bodies(body: &str) -> [String; 2] {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/v1/completions"))
-            .respond_with(ResponseTemplate::new(500).set_body_string(body))
-            .mount(&server)
-            .await;
-        let base = format!("{}/v1", server.uri());
-        let client = ApiClient::new(&base, false, Auth::None);
+        let response = ResponseTemplate::new(500).set_body_string(body);
+        let (_server, client) = server_answering("POST", "/v1/completions", response).await;
         let sampling = SamplingParams::default();
 
         let complete = client.complete("hi", &[], &sampling).await;
@@ -887,15 +870,9 @@ mod tests {
     #[tokio::test]
     async fn a_failed_request_logs_its_status_but_not_a_body_echoing_the_prompt() {
         const PROMPT: &str = "the user's private chat text";
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/v1/completions"))
-            .respond_with(
-                ResponseTemplate::new(500).set_body_string(format!("cannot answer: {PROMPT}")),
-            )
-            .mount(&server)
-            .await;
-        let client = ApiClient::new(&format!("{}/v1", server.uri()), false, Auth::None);
+        let response =
+            ResponseTemplate::new(500).set_body_string(format!("cannot answer: {PROMPT}"));
+        let (_server, client) = server_answering("POST", "/v1/completions", response).await;
         let sampling = SamplingParams::default();
         let log = tempfile::NamedTempFile::new().unwrap();
         let subscriber = tracing_subscriber::fmt()
