@@ -1,11 +1,6 @@
 //! What a missing, taken or blank name of each stored kind is refused with. `admc` prints these
 //! messages and the desktop app shows them, so their wording is part of both.
 
-#![expect(
-    clippy::unwrap_used,
-    reason = "a setup step that fails should panic at its call site"
-)]
-
 use adamantine_core::character::{CharacterCard, CharacterId};
 use adamantine_core::macros::Macro;
 use adamantine_core::persona::{PersonaFile, PersonaId};
@@ -22,12 +17,6 @@ const MISSING: Uuid = Uuid::from_u128(0x7);
 type Insert = fn(&mut Database, &str) -> Result<()>;
 /// Writes a row of one kind under an id, or for a macro a name, that nothing has.
 type UpdateMissing = fn(&mut Database) -> Result<()>;
-
-fn database() -> (tempfile::TempDir, Database) {
-    let dir = tempfile::tempdir().unwrap();
-    let db = Database::open(&dir.path().join("data.db"), None).unwrap();
-    (dir, db)
-}
 
 fn card(name: &str) -> CharacterCard {
     CharacterCard {
@@ -140,7 +129,7 @@ fn each_kind_refuses_a_taken_blank_or_missing_name_in_its_own_words() {
             "sampling preset not found: 00000000-0000-0000-0000-000000000007",
         ),
     ];
-    let (_dir, mut db) = database();
+    let mut db = Database::open_in_memory().unwrap();
     for (insert, update_missing, taken, blank, missing) in cases {
         insert(&mut db, " Ada ").unwrap();
 
@@ -152,7 +141,7 @@ fn each_kind_refuses_a_taken_blank_or_missing_name_in_its_own_words() {
 
 #[test]
 fn a_macro_refuses_a_taken_invalid_or_missing_name_in_its_own_words() {
-    let (_dir, db) = database();
+    let db = Database::open_in_memory().unwrap();
     db.insert_macro(&stored_macro("ada")).unwrap();
 
     for (refused, message) in [

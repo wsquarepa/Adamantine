@@ -221,15 +221,9 @@ mod tests {
     use crate::db::Database;
     use crate::error::{DbError, ObjectKind};
 
-    fn database() -> (tempfile::TempDir, Database) {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::open(&dir.path().join("data.db"), None).unwrap();
-        (dir, db)
-    }
-
     #[test]
     fn presets_are_listed_by_name_without_regard_to_case() {
-        let (_dir, db) = database();
+        let db = Database::in_memory();
         for name in ["zeta", "Alpha", "beta"] {
             db.insert_sampling_preset(Uuid::new_v4(), name, &SamplingParams::default())
                 .unwrap();
@@ -247,7 +241,7 @@ mod tests {
 
     #[test]
     fn saving_changes_the_name_and_parameters_together_or_not_at_all() {
-        let (_dir, db) = database();
+        let db = Database::in_memory();
         let id = Uuid::new_v4();
         db.insert_sampling_preset(id, "Draft", &SamplingParams::default())
             .unwrap();
@@ -274,7 +268,7 @@ mod tests {
 
     #[test]
     fn a_parameter_json_cannot_hold_is_refused_and_changes_nothing() {
-        let (_dir, db) = database();
+        let db = Database::in_memory();
         let id = Uuid::new_v4();
         db.insert_sampling_preset(id, "Kept", &SamplingParams::default())
             .unwrap();
@@ -301,7 +295,7 @@ mod tests {
 
     #[test]
     fn the_sessions_using_a_preset_are_counted() {
-        let (_dir, mut db) = database();
+        let mut db = Database::in_memory();
         let id = Uuid::new_v4();
         db.insert_sampling_preset(id, "Used", &SamplingParams::default())
             .unwrap();

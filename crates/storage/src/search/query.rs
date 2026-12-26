@@ -425,11 +425,8 @@ mod tests {
         assert_eq!(parsed.match_expr, "a m:b");
     }
 
-    fn seed_db_with_sessions(
-        names: &[(&str, &str)],
-    ) -> (crate::db::Database, tempfile::NamedTempFile) {
-        let file = tempfile::NamedTempFile::new().unwrap();
-        let db = crate::db::Database::open(file.path(), None).unwrap();
+    fn seed_db_with_sessions(names: &[(&str, &str)]) -> crate::db::Database {
+        let db = crate::db::Database::in_memory();
         for (id, display) in names {
             db.execute_batch(&format!(
                 "INSERT INTO sessions (id, display_name, created_at, updated_at) \
@@ -437,12 +434,12 @@ mod tests {
             ))
             .unwrap();
         }
-        (db, file)
+        db
     }
 
     #[test]
     fn session_substring_resolves_multiple_ids() {
-        let (db, _file) = seed_db_with_sessions(&[
+        let db = seed_db_with_sessions(&[
             ("a", "feature-x"),
             ("b", "feature-y"),
             ("c", "log-pipeline"),
@@ -455,7 +452,7 @@ mod tests {
 
     #[test]
     fn session_substring_no_match_errors() {
-        let (db, _file) = seed_db_with_sessions(&[("a", "feature-x")]);
+        let db = seed_db_with_sessions(&[("a", "feature-x")]);
         let err = compile("session:nonexistent x", &db).unwrap_err();
         assert!(
             matches!(err, CompileError::Query(QueryError::UnknownSession(ref name)) if name == "nonexistent"),
@@ -465,7 +462,7 @@ mod tests {
 
     #[test]
     fn a_quoted_filter_is_refused_with_what_to_type_instead() {
-        let (db, _file) = seed_db_with_sessions(&[("a", "feature-x")]);
+        let db = seed_db_with_sessions(&[("a", "feature-x")]);
         for (query, typed) in [
             ("session:\"feature\" x", "\"feature\""),
             ("session:\"feature x\"", "\"feature"),
@@ -485,7 +482,7 @@ mod tests {
 
     #[test]
     fn session_filter_literal_percent_matches_only_session_with_percent_in_name() {
-        let (db, _file) = seed_db_with_sessions(&[("a", "100% done"), ("b", "something else")]);
+        let db = seed_db_with_sessions(&[("a", "100% done"), ("b", "something else")]);
         let compiled = compile("session:% done", &db).unwrap();
         assert_eq!(
             compiled.session_ids.unwrap(),
@@ -496,7 +493,7 @@ mod tests {
 
     #[test]
     fn session_filter_literal_underscore_matches_only_session_with_underscore_in_name() {
-        let (db, _file) = seed_db_with_sessions(&[("a", "feature_x"), ("b", "featureax")]);
+        let db = seed_db_with_sessions(&[("a", "feature_x"), ("b", "featureax")]);
         let compiled = compile("session:feature_x x", &db).unwrap();
         assert_eq!(
             compiled.session_ids.unwrap(),
@@ -507,7 +504,7 @@ mod tests {
 
     #[test]
     fn session_filter_literal_backslash_in_name() {
-        let (db, _file) = seed_db_with_sessions(&[("a", "foo\\bar")]);
+        let db = seed_db_with_sessions(&[("a", "foo\\bar")]);
         let compiled = compile("session:foo\\bar x", &db).unwrap();
         assert_eq!(compiled.session_ids.unwrap(), vec!["a".to_string()]);
     }

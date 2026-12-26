@@ -205,12 +205,6 @@ mod tests {
 
     use super::*;
 
-    fn database() -> (tempfile::TempDir, Database) {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::open(&dir.path().join("data.db"), None).unwrap();
-        (dir, db)
-    }
-
     fn book(name: &str) -> WorldBook {
         WorldBook {
             name: name.to_owned(),
@@ -231,7 +225,7 @@ mod tests {
 
     #[test]
     fn a_new_book_is_stored_under_a_new_uuidv4_with_its_name_trimmed() {
-        let (_dir, db) = database();
+        let db = Database::in_memory();
 
         let id = db.insert_worldbook(&book("  Test Lore ")).unwrap();
 
@@ -243,7 +237,7 @@ mod tests {
 
     #[test]
     fn the_counts_list_each_books_entries_enabled_entries_and_attaching_sessions_in_name_order() {
-        let (_dir, mut db) = database();
+        let mut db = Database::in_memory();
         let mut lore = book("lore");
         let mut disabled = lore.entries[0].clone();
         disabled.enabled = false;
@@ -281,7 +275,7 @@ mod tests {
 
     #[test]
     fn a_damaged_book_is_listed_with_the_others_and_counts_no_entry_it_cannot_read() {
-        let (_dir, db) = database();
+        let db = Database::in_memory();
         let damaged = db.insert_worldbook(&book("Ada")).unwrap();
         db.insert_worldbook(&book("Bea")).unwrap();
 
@@ -309,7 +303,7 @@ mod tests {
 
     #[test]
     fn names_are_unique_case_insensitively_and_never_blank() {
-        let (_dir, db) = database();
+        let db = Database::in_memory();
         let ada = db.insert_worldbook(&book("Ada")).unwrap();
         let bea = db.insert_worldbook(&book("Bea")).unwrap();
 
@@ -329,7 +323,7 @@ mod tests {
 
     #[test]
     fn saving_and_renaming_keep_the_uuid() {
-        let (_dir, db) = database();
+        let db = Database::in_memory();
         let id = db.insert_worldbook(&book("Lore")).unwrap();
 
         db.save_worldbook(
@@ -355,7 +349,7 @@ mod tests {
 
     #[test]
     fn deleting_a_book_detaches_it_from_every_session() {
-        let (_dir, mut db) = database();
+        let mut db = Database::in_memory();
         let gone = db.insert_worldbook(&book("Gone")).unwrap();
         let kept = db.insert_worldbook(&book("Kept")).unwrap();
         let session = Session {
