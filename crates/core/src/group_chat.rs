@@ -62,11 +62,10 @@ impl CharacterAttachment {
 /// Every member's action value from before a group turn, keyed by card UUID, as the reply it
 /// produced records it (`pre_turn_action_points`).
 ///
-/// It is stored as a JSON object from card UUID to action value. A finite value is a JSON number,
-/// the shape the identity migration wrote; JSON has no number for the values that are not finite,
-/// such as a muted member's infinite one, so those are the strings `"Infinity"`, `"-Infinity"`
-/// and `"NaN"`. A snapshot written by 3.x or 4.0 holds `null` for a muted member instead, which
-/// decodes as positive infinity.
+/// It is stored as a JSON object from card UUID to action value. A finite value is a JSON number.
+/// JSON has no number for the values that are not finite, such as a muted member's infinite one,
+/// so those are the strings `"Infinity"`, `"-Infinity"` and `"NaN"`. A snapshot written by 3.x or
+/// 4.0 holds `null` for a muted member instead, which decodes as positive infinity.
 #[derive(Debug, Clone)]
 pub struct ActionValueSnapshot(BTreeMap<CharacterId, f32>);
 
@@ -846,7 +845,7 @@ mod tests {
     }
 
     #[test]
-    fn a_snapshot_as_the_identity_migration_wrote_it_decodes() {
+    fn a_stored_snapshot_decodes() {
         let stored = format!("{{\"{}\": 0.5, \"{}\": 0.75}}", id("a"), id("b"));
 
         let decoded = ActionValueSnapshot::decode(&stored).unwrap();
