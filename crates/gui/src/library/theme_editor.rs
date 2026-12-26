@@ -220,6 +220,13 @@ impl ThemeEditor {
             .map(|stored| stored.path.as_path())
     }
 
+    /// Takes in the names that other themes now have, and says whether one has the name typed.
+    pub(super) fn names_listed(&mut self, taken: Vec<String>, cx: &mut Context<Self>) {
+        self.start.taken = taken;
+        self.head.name_taken(self.name_clash(cx));
+        cx.notify();
+    }
+
     /// Takes in what the themes folder now holds in the draft's file, and makes the notice due
     /// when that changed since the last listing and is not what the draft started from.
     pub(super) fn file_listed(&mut self, listed: ThemeFile, cx: &mut Context<Self>) {

@@ -2263,6 +2263,47 @@ async fn a_name_another_theme_has_in_any_case_is_refused_inline(cx: &mut TestApp
     );
 }
 
+fn ink() -> Vec<u8> {
+    theme_file(json!({ "name": "Ink", "mode": "dark" }))
+}
+
+#[gpui::test]
+async fn a_name_freed_while_the_editor_is_open_can_be_taken(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let files = [("paper.json", paper("#123456")), ("ink.json", ink())];
+    let Opened {
+        view, mut visual, ..
+    } = open_with_theme_files(cx, Config::default(), &files);
+    edit_theme(&mut visual, "Paper");
+    set_theme_name(&mut visual, "Ink");
+    assert!(name_error(&view, &visual).is_some());
+
+    fs::remove_file(adamantine_config::data_dir().join("themes/ink.json"))
+        .expect("the theme file is removed");
+    wait_for_reload(&mut visual, |visual| name_error(&view, visual).is_none());
+    save_draft(&mut visual);
+
+    assert_eq!(editor_breadcrumb(&view, &visual), None);
+    assert_eq!(stored_theme("ink.json")["name"], "Ink");
+}
+
+#[gpui::test]
+async fn a_name_taken_while_the_editor_is_open_is_refused_in_place(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let Opened {
+        view, mut visual, ..
+    } = open_showing_paper(cx);
+    show_themes(&mut visual);
+    click(&mut visual, NEW_SELECTOR);
+    set_theme_name(&mut visual, "Ink");
+    let below = bounds_of(&mut visual, THEME_EDITOR_MODE_SELECTOR);
+
+    save_theme_file("ink.json", ink());
+
+    wait_for_reload(&mut visual, |visual| name_error(&view, visual).is_some());
+    assert_eq!(bounds_of(&mut visual, THEME_EDITOR_MODE_SELECTOR), below);
+}
+
 #[gpui::test]
 async fn new_starts_unnamed_in_the_window_mode_with_every_colour_derived_and_writes_on_save(
     cx: &mut TestAppContext,

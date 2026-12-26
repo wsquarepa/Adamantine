@@ -129,25 +129,18 @@ impl ListedTheme {
         }
     }
 
-    /// What this row says the file at `path` holds, if it is that file's row. `contents` holds
-    /// each file's bytes as the rows were listed.
-    fn listed_file(
-        &self,
-        path: &Path,
-        contents: &HashMap<PathBuf, Arc<[u8]>>,
-    ) -> Option<ThemeFile> {
+    /// What this row says the theme's file holds. `contents` holds each file's bytes as the rows
+    /// were listed.
+    fn listed_file(&self, contents: &HashMap<PathBuf, Arc<[u8]>>) -> ThemeFile {
         match self {
-            Self::Valid { preview, .. } => match &preview.source {
-                ThemeSource::File(file) if file == path => Some(ThemeFile::Theme {
-                    name: preview.name.clone(),
-                    theme: preview.theme.clone(),
-                }),
-                ThemeSource::File(_) | ThemeSource::BuiltIn(_) => None,
+            Self::Valid { preview, .. } => ThemeFile::Theme {
+                name: preview.name.clone(),
+                theme: preview.theme.clone(),
             },
-            Self::Invalid { error, .. } => (error.path() == path).then(|| ThemeFile::Invalid {
+            Self::Invalid { error, .. } => ThemeFile::Invalid {
                 reason: error_chain(error.as_ref()).into(),
-                contents: contents.get(path).cloned(),
-            }),
+                contents: contents.get(error.path()).cloned(),
+            },
         }
     }
 
@@ -352,9 +345,10 @@ impl Library {
         cx.notify();
     }
 
-    /// Tells the theme editor, when one is open on a stored theme, what the list now says its
-    /// file holds. Waits while a save runs, so that the app's own write never shows as a change
-    /// on disk: an editor that is still open once the save ends is told then.
+    /// Tells the theme editor, when one is open, which names the list now has for other themes and,
+    /// for a stored theme, what it says its file holds. Waits while a save runs, so that the app's
+    /// own write never shows as a change on disk: an editor that is still open once the save ends
+    /// is told then.
     pub(super) fn show_editor_its_file(&self, cx: &mut Context<Self>) {
         if self.editor.as_ref().is_some_and(OpenEditor::saving) {
             return;
@@ -362,31 +356,28 @@ impl Library {
         let Some(form) = self.editor::<ThemeEditor>() else {
             return;
         };
-        let Some(path) = form.read(cx).file().map(Path::to_owned) else {
-            return;
-        };
-        let listed = self
-            .themes()
-            .find_map(|row| row.listed_file(&path, &self.theme_contents))
-            .unwrap_or(ThemeFile::Deleted);
-        form.update(cx, |form, cx| form.file_listed(listed, cx));
+        let stored = form.read(cx).file().map(|path| self.theme_in(path));
+        let listed = stored.map(|row| {
+            row.map_or(ThemeFile::Deleted, |row| {
+                row.listed_file(&self.theme_contents)
+            })
+        });
+        let taken = self.taken_theme_names(stored.flatten().and_then(ListedTheme::taken_name));
+        form.update(cx, |form, cx| {
+            form.names_listed(taken, cx);
+            if let Some(listed) = listed {
+                form.file_listed(listed, cx);
+            }
+        });
     }
 
     /// Discards the theme editor's draft and opens it again on its file's theme as the list now
     /// has it. Does nothing unless the file holds a valid theme.
     pub(super) fn reload_theme_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(path) = self
+        let Some(name) = self
             .editor::<ThemeEditor>()
-            .and_then(|form| form.read(cx).file().map(Path::to_owned))
-        else {
-            return;
-        };
-        let Some(name) =
-            self.themes()
-                .find_map(|row| match row.listed_file(&path, &self.theme_contents) {
-                    Some(ThemeFile::Theme { name, .. }) => Some(name),
-                    _ => None,
-                })
+            .and_then(|form| self.theme_in(form.read(cx).file()?)?.preview())
+            .map(|preview| preview.name.clone())
         else {
             return;
         };
@@ -401,6 +392,12 @@ impl Library {
             Item::Theme(theme) => Some(theme),
             _ => None,
         })
+    }
+
+    /// The theme the list has for the file `path`.
+    fn theme_in(&self, path: &Path) -> Option<&ListedTheme> {
+        self.themes()
+            .find(|row| row.file().is_some_and(|(file, _)| file == path))
     }
 
     /// The names every theme of the list has, but the one called `except`, ignoring case.

@@ -186,6 +186,18 @@ impl DraftHead {
         }
     }
 
+    /// Says that the name is refused as taken for `reason`, or, for `None`, no longer is. What else
+    /// was refused stays.
+    pub(super) fn name_taken(&mut self, reason: Option<String>) {
+        match reason {
+            Some(reason) => self.name_error = Some((BadName::Taken, reason.into())),
+            None => {
+                self.name_error
+                    .take_if(|(wrong, _)| matches!(wrong, BadName::Taken));
+            }
+        }
+    }
+
     /// Forgets that the last save was refused for `reason`, if it was, once that no longer holds.
     pub(super) fn withdraw(&mut self, reason: &str) {
         self.error.take_if(|error| error.as_ref() == reason);
