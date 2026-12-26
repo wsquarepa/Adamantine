@@ -391,7 +391,7 @@ impl std::fmt::Display for DeletedCharacter {
 /// The character of the one-character `session` when it is a deleted character. `None` for a live
 /// one, without a character, and for a group, whose cast never holds a deleted character (see
 /// [`delete_character`]). Errors when the character cannot be read.
-pub fn deleted_character(
+pub(crate) fn deleted_character(
     session: &Session,
     db: &Database,
 ) -> Result<Option<DeletedCharacter>, DbError> {
@@ -430,7 +430,7 @@ pub fn character_usage(
 /// and its UUID and name stay so that the chats that used it keep their messages, named. It
 /// leaves every list, picker and name lookup, and its name is free for another card. It leaves
 /// every group cast, and a group left with one member becomes that member's one-character chat;
-/// a one-character chat keeps it and refuses to send (see [`deleted_character`]) until another card
+/// a one-character chat keeps it and refuses to send (see [`DeletedCharacter`]) until another card
 /// is chosen. Returns how many chats used it.
 ///
 /// Errors with [`SessionStoreError::CharacterNotFound`] for an unknown or deleted card, and
