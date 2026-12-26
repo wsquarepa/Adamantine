@@ -188,7 +188,7 @@ mod tests {
     use adamantine_app::settings::Environment;
     use adamantine_core::character::CharacterId;
     use adamantine_core::config::Config;
-    use adamantine_core::regex_rules::{RegexRule, StoredRegexRule};
+    use adamantine_core::regex_rules::{RegexRule, Scope, StoredRegexRule, Target};
     use gpui::{
         AppContext as _, Entity, InputEvent as _, MouseButton, MouseDownEvent, MouseUpEvent,
         TestAppContext, VisualTestContext, px, size,
@@ -262,8 +262,8 @@ mod tests {
                 name: name.to_owned(),
                 pattern: "a".to_owned(),
                 replacement: "b".to_owned(),
-                scopes: [].into(),
-                targets: [].into(),
+                scopes: [Scope::Display].into(),
+                targets: [Target::Assistant].into(),
                 enabled: true,
             },
         })
@@ -282,7 +282,7 @@ mod tests {
         click_as_listed(&library, visual, listed(&[a]), MouseButton::Left, switch);
 
         let labels = library.read_with(visual, |library, cx| library.row_labels(cx));
-        assert_eq!(labels, ["a, on, No scope, no target"]);
+        assert_eq!(labels, ["a, on, Display for Assistant"]);
     }
 
     #[gpui::test]

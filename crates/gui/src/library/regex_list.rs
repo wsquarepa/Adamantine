@@ -45,26 +45,11 @@ pub(super) fn target_label(target: Target) -> &'static str {
     }
 }
 
-/// `labels` joined by commas, or `none` when there are none.
-fn joined<'a>(labels: impl Iterator<Item = &'a str>, none: &'a str) -> String {
-    let labels: Vec<&str> = labels.collect();
-    if labels.is_empty() {
-        none.to_owned()
-    } else {
-        labels.join(", ")
-    }
-}
-
 /// The rule's scopes, and whose messages they apply to: "Display, Replies before saving for Assistant".
 pub(super) fn scopes_and_targets(rule: &RegexRule) -> String {
-    let scopes = joined(rule.scopes.iter().copied().map(scope_label), "No scope");
-    let targets = joined(rule.targets.iter().copied().map(target_label), "no target");
-    let between = if rule.scopes.is_empty() || rule.targets.is_empty() {
-        ", "
-    } else {
-        " for "
-    };
-    format!("{scopes}{between}{targets}")
+    let scopes: Vec<&str> = rule.scopes.iter().copied().map(scope_label).collect();
+    let targets: Vec<&str> = rule.targets.iter().copied().map(target_label).collect();
+    format!("{} for {}", scopes.join(", "), targets.join(", "))
 }
 
 /// A stored rule, with whether its pattern compiles, worked out once as it is listed, and the
@@ -377,6 +362,5 @@ mod tests {
             )),
             "Display, Replies before saving, Export for User, Summary"
         );
-        assert_eq!(scopes_and_targets(&rule(&[], &[])), "No scope, no target");
     }
 }

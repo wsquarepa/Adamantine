@@ -137,12 +137,7 @@ impl EventEmitter<EditorEvent> for RegexEditor {}
 
 impl RegexEditor {
     /// A form that starts as `original` and is unchanged until the user changes it.
-    pub(super) fn new(
-        mut original: RegexDraft,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        original.rule.name = original.rule.name.trim().to_owned();
+    pub(super) fn new(original: RegexDraft, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let rule = &original.rule;
         let head = DraftHead::new(&rule.name, NEW_RULE_TITLE, window, cx);
         // Enter adds no line, which few patterns want, and Shift+Enter does.
