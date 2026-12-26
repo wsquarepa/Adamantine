@@ -11,6 +11,8 @@ use std::process::Command;
 use std::process::Output;
 
 use adamantine_app::sessions_store::{self, NewChat};
+#[cfg(unix)]
+use adamantine_core::author_note::AuthorNote;
 use adamantine_core::sampling::DEFAULT_SAMPLING_PRESET_ID;
 use adamantine_storage::db::Database;
 
@@ -114,6 +116,34 @@ fn a_rename_onto_a_taken_name_is_refused_naming_that_card_and_changes_neither() 
         .map(|(_, name)| name)
         .collect();
     assert_eq!(names, ["Ada", "Bob"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn an_edit_stores_an_authors_note_no_deeper_than_the_character_editor_takes() {
+    let data = common::temp_dir();
+    let db = Database::open(&data.path().join("data.db"), None).unwrap();
+    let mut card = common::simple_character("Ada", "A mathematician.");
+    card.author_note = Some(AuthorNote {
+        text: "Stay in scene.".to_owned(),
+        depth: 4,
+    });
+    let ada = db.insert_character(&card).unwrap();
+    let edit_depth = |depth: u32| {
+        let script = format!(
+            r#"sed 's/"depth": [0-9]*/"depth": {depth}/' "$1" > "$1.tmp" && mv "$1.tmp" "$1""#
+        );
+        edit_character(data.path(), "Ada", &script)
+    };
+
+    assert_success(&edit_depth(999));
+    let refused = edit_depth(1000);
+
+    let stored = db.load_character(&ada).unwrap().author_note.unwrap();
+    assert_eq!(stored.depth, 999);
+    assert!(!refused.status.success());
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(stderr.contains("a depth from 0 to 999"), "stderr: {stderr}");
 }
 
 #[test]

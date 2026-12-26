@@ -6,7 +6,8 @@
 use std::cmp::Reverse;
 
 use crate::session::{Message, Role};
-use serde::{Deserialize, Serialize};
+use serde::de::{Error as _, Unexpected};
+use serde::{Deserialize, Deserializer, Serialize};
 
 pub const DEFAULT_DEPTH: u32 = 4;
 
@@ -17,7 +18,20 @@ pub const MAX_NOTE_DEPTH: u32 = 999;
 pub struct AuthorNote {
     pub text: String,
     /// How many messages from the end the note goes in, where 0 is above the whole history.
+    /// Deserializing one deeper than [`MAX_NOTE_DEPTH`] is an error.
+    #[serde(deserialize_with = "depth_in_range")]
     pub depth: u32,
+}
+
+fn depth_in_range<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u32, D::Error> {
+    let depth = u32::deserialize(deserializer)?;
+    if depth > MAX_NOTE_DEPTH {
+        return Err(D::Error::invalid_value(
+            Unexpected::Unsigned(depth.into()),
+            &format!("a depth from 0 to {MAX_NOTE_DEPTH}").as_str(),
+        ));
+    }
+    Ok(depth)
 }
 
 impl AuthorNote {
