@@ -48,7 +48,8 @@ impl StopSequence {
 /// An instruct-mode prompt template defining input/output/system sequences and stop tokens.
 ///
 /// Controls how multi-turn messages are formatted into a single prompt string for the
-/// completions API. Supports first/last sequence overrides and `system_same_as_user` mode.
+/// completions API. Supports first/last sequence overrides and `system_same_as_user` mode, in which
+/// the system prompt opens the first user turn, or is a user turn of its own when there is none.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct InstructPreset {
     pub name: String,
@@ -135,7 +136,15 @@ impl InstructPreset {
     ) -> SegmentedText {
         let mut prompt = SegmentedText::default();
         let msg_count = messages.len();
-        let mut system_emitted = self.append_prefixed_system_prompt(&mut prompt, system_prompt);
+        let opens_first_user_turn =
+            self.system_same_as_user && messages.iter().any(|msg| msg.role == Role::User);
+        if let Some(sys) = system_prompt
+            && !opens_first_user_turn
+        {
+            prompt.push_preset(self.effective_system_sequence());
+            prompt.extend(sys);
+            prompt.push_preset(self.effective_system_suffix());
+        }
 
         let mut is_first_user = true;
         let mut is_first_assistant = true;
@@ -152,9 +161,12 @@ impl InstructPreset {
                     let seq = self.select_input_sequence(is_first_user, is_last);
                     prompt.push_preset(seq);
 
-                    if is_first_user && !system_emitted {
-                        Self::append_inline_system_prompt(&mut prompt, system_prompt);
-                        system_emitted = true;
+                    if let Some(sys) = system_prompt
+                        && is_first_user
+                        && opens_first_user_turn
+                    {
+                        prompt.extend(sys);
+                        prompt.push_preset("\n\n");
                     }
 
                     prompt.push_content(&msg.content);
@@ -188,33 +200,6 @@ impl InstructPreset {
         }
 
         prompt
-    }
-
-    fn append_prefixed_system_prompt(
-        &self,
-        prompt: &mut SegmentedText,
-        system_prompt: Option<&SegmentedText>,
-    ) -> bool {
-        if let Some(sys) = system_prompt
-            && !self.system_same_as_user
-        {
-            prompt.push_preset(self.effective_system_sequence());
-            prompt.extend(sys);
-            prompt.push_preset(self.effective_system_suffix());
-            return true;
-        }
-
-        false
-    }
-
-    fn append_inline_system_prompt(
-        prompt: &mut SegmentedText,
-        system_prompt: Option<&SegmentedText>,
-    ) {
-        if let Some(sys) = system_prompt {
-            prompt.extend(sys);
-            prompt.push_preset("\n\n");
-        }
     }
 
     pub fn stop_tokens(&self) -> Vec<String> {
@@ -270,7 +255,7 @@ mod tests {
     use crate::session::{Message, Role};
 
     use super::*;
-    use crate::preset::{builtin_instruct_presets, find_by_name};
+    use crate::preset::{Stored, builtin_instruct_presets, find_by_name};
 
     fn built_in(name: &str) -> InstructPreset {
         find_by_name(&builtin_instruct_presets(), name)
@@ -426,6 +411,35 @@ mod tests {
             output.contains("System"),
             "system prompt should appear even with no messages"
         );
+    }
+
+    #[test]
+    fn the_system_text_is_sent_once_with_and_without_a_user_message() {
+        let (greeting, nudge) = (assistant_msg("Welcome."), system_msg("Reply as Eve."));
+        let hi = user_msg("Hi");
+        for Stored { preset, .. } in builtin_instruct_presets() {
+            for (case, prompt) in [
+                (
+                    "a continued greeting",
+                    preset.render_continuation(&[&greeting], Some("SYSTEM-TEXT")),
+                ),
+                (
+                    "a group that speaks first",
+                    preset.render(&[&greeting, &nudge], Some("SYSTEM-TEXT")),
+                ),
+                (
+                    "a reply to the user",
+                    preset.render(&[&greeting, &hi], Some("SYSTEM-TEXT")),
+                ),
+            ] {
+                assert_eq!(
+                    prompt.matches("SYSTEM-TEXT").count(),
+                    1,
+                    "{}, {case}: {prompt:?}",
+                    preset.name
+                );
+            }
+        }
     }
 
     #[test]
