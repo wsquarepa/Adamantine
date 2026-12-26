@@ -627,18 +627,17 @@ pub(crate) mod test_rows {
 
     /// The id [`store_characters`] gives the character named `name`.
     pub fn character(name: &str) -> CharacterId {
-        CharacterId::from_uuid(Uuid::new_v5(
-            &Uuid::NAMESPACE_OID,
-            format!("character:{name}").as_bytes(),
-        ))
+        CharacterId::from_uuid(uuid_of(name))
     }
 
     /// The id [`store_personas`] gives the persona named `name`.
     pub fn persona(name: &str) -> PersonaId {
-        PersonaId::from_uuid(Uuid::new_v5(
-            &Uuid::NAMESPACE_OID,
-            format!("persona:{name}").as_bytes(),
-        ))
+        PersonaId::from_uuid(uuid_of(name))
+    }
+
+    /// The bytes of `name`, which is at most 16 bytes long, as a UUID.
+    fn uuid_of(name: &str) -> Uuid {
+        Uuid::from_u128(name.bytes().fold(0, |id, byte| id << 8 | u128::from(byte)))
     }
 
     /// Stores an empty live character for each of `names`.

@@ -464,12 +464,10 @@ mod tests {
     use super::*;
     use crate::session::{Message, Role};
 
-    /// The id of the test character labelled `label`, the same for the same label.
+    /// The id of the test character labelled `label`, a label of at most 16 bytes: its bytes.
     fn id(label: &str) -> CharacterId {
-        CharacterId::from_uuid(uuid::Uuid::new_v5(
-            &uuid::Uuid::NAMESPACE_OID,
-            label.as_bytes(),
-        ))
+        let bytes = label.bytes().fold(0, |id, byte| id << 8 | u128::from(byte));
+        CharacterId::from_uuid(uuid::Uuid::from_u128(bytes))
     }
 
     fn att(label: &str, talk: f32, ap: f32) -> CharacterAttachment {
