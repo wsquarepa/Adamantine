@@ -19,6 +19,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Instant;
 
+use toml_edit::{DocumentMut, Item};
+
 mod lint;
 #[cfg(test)]
 #[cfg(target_os = "linux")]
@@ -347,31 +349,19 @@ fn validate_version(version: &str) -> Result<(), String> {
 }
 
 fn replace_workspace_version(contents: &str, version: &str) -> Result<String, String> {
-    let mut out = String::with_capacity(contents.len());
-    let mut in_workspace_package = false;
-    let mut replaced = false;
-    for line in contents.lines() {
-        let trimmed = line.trim_start();
-        if trimmed.starts_with('[') {
-            in_workspace_package = trimmed.starts_with("[workspace.package]");
-        }
-        if in_workspace_package
-            && !replaced
-            && trimmed.starts_with("version")
-            && trimmed.contains('=')
-        {
-            out.push_str(&format!("version = \"{version}\"\n"));
-            replaced = true;
-            continue;
-        }
-        out.push_str(line);
-        out.push('\n');
-    }
-    if replaced {
-        Ok(out)
-    } else {
-        Err("could not find a version key under [workspace.package]".to_owned())
-    }
+    let mut manifest: DocumentMut = contents
+        .parse()
+        .map_err(|err| format!("failed to parse Cargo.toml: {err}"))?;
+    // Only tables are walked: `Item::get_mut` would add a missing key instead of reporting it.
+    let current = manifest
+        .get_mut("workspace")
+        .and_then(Item::as_table_mut)
+        .and_then(|workspace| workspace.get_mut("package"))
+        .and_then(Item::as_table_mut)
+        .and_then(|package| package.get_mut("version"))
+        .ok_or("could not find a version key under [workspace.package]")?;
+    *current = toml_edit::value(version);
+    Ok(manifest.to_string())
 }
 
 #[cfg(test)]
