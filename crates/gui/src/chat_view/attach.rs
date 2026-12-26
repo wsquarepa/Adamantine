@@ -3,10 +3,11 @@
 //! attachment area that shows a thumbnail per file and, except on the start screen, which shows them
 //! above its headline, the refusals (ADR-0012 channel 1).
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use adamantine_app::attachments::{AttachmentLimits, read_attachment, stored_attachment};
 use adamantine_app::chat::{ChatConnection, ChatContext, ConnectionGuard};
+use adamantine_core::files::basename;
 use adamantine_core::text::error_chain;
 use gpui::{
     AnyElement, Context, Div, ElementId, FocusHandle, InteractiveElement as _, IntoElement as _,
@@ -68,14 +69,6 @@ fn close_button(id: impl Into<ElementId>, name: &'static str) -> Button {
         .icon(IconName::Close)
         .accessibility_label(name)
         .tooltip(name)
-}
-
-/// The file's name as its thumbnail shows it before it is read.
-pub(super) fn basename(path: &Path) -> String {
-    path.file_name().map_or_else(
-        || path.display().to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    )
 }
 
 /// The settings `connection` reads now, read on the runtime's blocking pool. `reading` is held

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use adamantine_app::characters::{self, PictureError, RoleId, RoleSaveError};
 use adamantine_app::preset_store::PresetSaveError;
 use adamantine_core::character::CharacterId;
+use adamantine_core::files::basename;
 use adamantine_core::persona::PersonaId;
 use adamantine_core::text::error_chain;
 use adamantine_storage::DbError;
@@ -139,14 +140,6 @@ fn read_picture(db: &Database, request: &PictureRequest) -> Result<Option<Vec<u8
     }
 }
 
-/// The name of `file` as an error about it says it.
-fn file_name(file: &Path) -> String {
-    file.file_name().map_or_else(
-        || file.display().to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    )
-}
-
 /// What is shown when the picture file `name` cannot be used.
 fn picture_refused(name: &str, error: PictureError) -> anyhow::Error {
     // The text shown leaves out the detected format and the decoder's own error, so these two
@@ -165,7 +158,7 @@ fn picture_refused(name: &str, error: PictureError) -> anyhow::Error {
 /// The picture in `file` as the PNG a picture is stored as. Every error names the file, as the
 /// editor or the detail panel shows it.
 fn read_picture_file(file: &Path) -> anyhow::Result<Vec<u8>> {
-    let name = file_name(file);
+    let name = basename(file);
     let bytes = std::fs::read(file).with_context(|| format!("Could not read {name}"))?;
     characters::encode_picture(&bytes).map_err(|error| {
         tracing::warn!(error = ?error, "app_view.picture_rejected");

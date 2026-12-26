@@ -19,6 +19,7 @@ use adamantine_app::import::{
 };
 use adamantine_backup::snapshot::Snapshot;
 use adamantine_core::character::CharacterError;
+use adamantine_core::files::basename;
 use adamantine_core::preset::PresetKind;
 use adamantine_core::text::{error_chain, sentence_case};
 use adamantine_storage::ObjectKind;
@@ -334,7 +335,7 @@ impl Row {
         Self {
             id,
             kind: None,
-            name: file_name(path),
+            name: basename(path),
             preview: String::new(),
             state,
         }
@@ -476,7 +477,7 @@ impl ImportView {
             None => (row.name.clone(), None),
         };
         ImportRow {
-            file: file_name(&file.path),
+            file: basename(&file.path),
             kinds: file.kinds.clone(),
             kind: row.kind,
             name,
@@ -809,7 +810,7 @@ impl ImportView {
             && let Err(reason) = crate::theme::check_import(path, id.item, theme, cx)
         {
             if name.is_empty() {
-                name = file_name(path);
+                name = basename(path);
             }
             let reason = without_path(path, &error_chain(reason.as_ref()));
             return Row {
@@ -1038,13 +1039,6 @@ fn shown_name(own: &str, resolution: Option<&Resolution>) -> (String, Option<Col
     }
 }
 
-fn file_name(path: &Path) -> String {
-    path.file_name().map_or_else(
-        || path.display().to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    )
-}
-
 /// `reason` without the path it starts with, and with only the file's name where it has the path
 /// elsewhere: the row says which file it is.
 fn without_path(path: &Path, reason: &str) -> String {
@@ -1052,5 +1046,5 @@ fn without_path(path: &Path, reason: &str) -> String {
     reason
         .strip_prefix(&format!("{shown}: "))
         .unwrap_or(reason)
-        .replace(&shown, &file_name(path))
+        .replace(&shown, &basename(path))
 }

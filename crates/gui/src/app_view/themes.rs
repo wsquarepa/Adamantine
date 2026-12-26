@@ -10,6 +10,7 @@ use adamantine_app::theme_store::{
 };
 use adamantine_config::ConfigError;
 use adamantine_core::config::{Config, ThemeChoice};
+use adamantine_core::files::basename;
 use adamantine_core::text::error_chain;
 use anyhow::Context as _;
 use gpui::{App, Context, Entity, Window};
@@ -448,10 +449,7 @@ impl AppView {
         let resets = name
             .zip(self.theme_choice(cx).custom_name())
             .is_some_and(|(name, chosen)| same_theme_name(chosen, name));
-        let file = path
-            .file_name()
-            .unwrap_or(path.as_os_str())
-            .to_string_lossy();
+        let file = basename(path);
         let mut body = format!("Delete the theme {:?}?", name.unwrap_or(&file));
         if resets {
             body.push_str(" The theme setting will reset to Default.");

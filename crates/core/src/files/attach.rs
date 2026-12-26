@@ -22,15 +22,20 @@ pub struct ExtractedFile {
     pub text: String,
 }
 
+/// The file name of `path`, or the whole path when it has none.
+pub fn basename(path: &Path) -> String {
+    path.file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
+        .into_owned()
+}
+
 /// Reads the file at `path`, refusing it, as a [`FileError`] that names it by its basename,
 /// when it is missing or a directory, cannot be read, is over `per_file_bytes` on disk (a file
 /// exactly at the cap is accepted), is neither UTF-8 text nor a PDF with a text layer, or
 /// contains one of its own snapshot delimiter lines. Blocks on the file and on PDF extraction.
 pub fn extract_file(path: &Path, per_file_bytes: usize) -> Result<ExtractedFile, FileError> {
-    let name = path.file_name().map_or_else(
-        || path.display().to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    );
+    let name = basename(path);
     let bytes = read_capped(path, &name, per_file_bytes)?;
     extract(name, &bytes, per_file_bytes)
 }

@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use adamantine_app::theme_store::same_theme_name;
 use adamantine_core::config::{AppearanceConfig, ThemeChoice};
+use adamantine_core::files::basename;
 use adamantine_core::text::{copy_name, error_chain};
 use gpui::{
     App, Context, Div, Hsla, Pixels, Role, SharedString, Stateful, Window, div, prelude::*, px,
@@ -270,13 +271,6 @@ pub fn invalid_theme_selector(file_name: &str) -> String {
     format!("library-theme-invalid-{file_name}")
 }
 
-pub(super) fn file_name(path: &Path) -> String {
-    path.file_name()
-        .unwrap_or(path.as_os_str())
-        .to_string_lossy()
-        .into_owned()
-}
-
 impl Library {
     /// Lists `previews` and `invalid`, the themes as just read, whose files held `contents`.
     pub(crate) fn show_themes(
@@ -314,7 +308,7 @@ impl Library {
                 ListedTheme::Invalid {
                     name: error
                         .name()
-                        .map_or_else(|| file_name(error.path()), str::to_owned),
+                        .map_or_else(|| basename(error.path()), str::to_owned),
                     // A file that takes the name of a built-in is invalid, and no choice names it.
                     in_use: error
                         .name()

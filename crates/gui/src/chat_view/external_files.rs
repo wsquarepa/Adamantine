@@ -8,6 +8,7 @@ use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::Arc;
 use std::time::Duration;
 
+use adamantine_core::files::basename;
 use adamantine_core::text::{error_chain, format_size};
 use gpui::{
     AnyElement, App, ClipboardEntry, ClipboardItem, Context, Div, InteractiveElement as _,
@@ -20,7 +21,6 @@ use gpui_component::{ActiveTheme as _, Sizable as _, h_flex};
 use tokio::sync::{OwnedSemaphorePermit, oneshot};
 use url::Url;
 
-use super::attach::basename;
 use super::{ChatView, DROP_TO_ATTACH_SELECTOR, PASTE_AS_TEXT_SELECTOR, PASTE_ATTACH_SELECTOR};
 use crate::theme::type_scale::{HEADING_SIZE, SECONDARY_SIZE};
 use crate::tokio_bridge::{self, TokioBridgeError};

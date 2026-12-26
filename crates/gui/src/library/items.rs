@@ -7,6 +7,7 @@ use adamantine_app::preset_store::{self, Origin, PresetEntry};
 use adamantine_app::sampling_parameters::summary as sampling_summary;
 use adamantine_app::system_prompts::PromptEntry;
 use adamantine_app::worldbooks::WorldBookSummary;
+use adamantine_core::files::basename;
 use adamantine_core::macros::{self, Macro, MacroError};
 use adamantine_core::preset::PresetKind;
 use adamantine_core::sampling::{DEFAULT_SAMPLING_PRESET_ID, SamplingPreset};
@@ -19,9 +20,7 @@ use super::editing::Arrival;
 use super::regex_list::ListedRule;
 use super::request::{AnyPreset, ExportRequest, ItemId, LibraryRequest, RowItem};
 use super::system_prompt_editor::SystemPromptEditorStart;
-use super::theme_list::{
-    ListedTheme, ThemeRequest, file_name, invalid_theme_selector, theme_selector,
-};
+use super::theme_list::{ListedTheme, ThemeRequest, invalid_theme_selector, theme_selector};
 use super::{Kind, Library, LibraryEvent, object_selector};
 
 pub fn macro_row_selector(name: &str) -> String {
@@ -144,7 +143,7 @@ impl Item {
             RowId::Object(id) => object_selector(kind, id),
             RowId::Macro(_) => macro_row_selector(self.name()),
             RowId::Theme(name) => theme_selector(&name),
-            RowId::InvalidThemeFile(path) => invalid_theme_selector(&file_name(&path)),
+            RowId::InvalidThemeFile(path) => invalid_theme_selector(&basename(&path)),
         }
     }
 
