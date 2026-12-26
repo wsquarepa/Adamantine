@@ -628,6 +628,11 @@ async fn a_wrong_current_passkey_or_mismatched_confirmation_is_refused_in_the_di
         "different",
     );
     let change = bounds_of(&mut visual, CHANGE_PASSKEY_SELECTOR);
+    // The confirmation was typed last, so the focus is moved off it to see where a mismatch
+    // puts it.
+    let form = passkey_form(&view, &visual);
+    let current = form.read_with(&visual, |form, cx| form.current_focus(cx));
+    visual.update(|window, cx| window.focus(&current, cx));
     submit_passkey_dialog(&view, &mut visual);
     assert_eq!(bounds_of(&mut visual, CHANGE_PASSKEY_SELECTOR), change);
     assert_eq!(
@@ -637,7 +642,7 @@ async fn a_wrong_current_passkey_or_mismatched_confirmation_is_refused_in_the_di
     assert!(dialog_open(&mut visual), "the dialog stays open");
     assert!(rendered(&mut visual, PASSKEY_DIALOG_ERROR_SELECTOR).is_some());
 
-    // The mismatch put the focus on the confirmation.
+    // The confirmation has the focus.
     keys(&mut visual, SELECT_ALL_KEYS);
     type_into_focus(&mut visual, NEW_PASSKEY);
     assert_eq!(
