@@ -18,7 +18,7 @@ use adamantine_core::system_prompt::ASSISTANT_SYSTEM_PROMPT_ID;
 use adamantine_core::system_prompt::ROLEPLAY_SYSTEM_PROMPT_ID;
 use adamantine_storage::db::Database;
 use adamantine_storage::db::migrations::rewind::stamp_newer_schema;
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 use adamantine_storage::db::migrations::rewind::stamp_older_schema;
 use clap::Parser;
 use wiremock::matchers::{method, path};

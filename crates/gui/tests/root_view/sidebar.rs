@@ -16,7 +16,7 @@ use adamantine_core::session::Role;
 use adamantine_gui::app_view::{
     AppView, FeedbackText, TOGGLE_SIDEBAR_KEYS, TOGGLE_SIDEBAR_SELECTOR, WORDMARK_SELECTOR,
 };
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 use adamantine_gui::chat_view::MESSAGE_LIST_SELECTOR;
 use adamantine_gui::chat_view::NO_SESSION_SELECTOR;
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
@@ -26,7 +26,7 @@ use adamantine_gui::library::LIBRARY_SELECTOR;
 use adamantine_gui::panes::{CHAT_SELECTOR, SIDEBAR_SELECTOR};
 use adamantine_gui::portrait::Thumbnail;
 use adamantine_gui::row_menu::ROW_MENU_SELECTOR;
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 use adamantine_gui::sidebar::SESSION_LIST_SELECTOR;
 use adamantine_gui::sidebar::{
     CHATS_HEADING_SELECTOR, LIBRARY_BUTTON_SELECTOR, NEW_CHAT_SELECTOR, RENAME_ERROR_SELECTOR,
