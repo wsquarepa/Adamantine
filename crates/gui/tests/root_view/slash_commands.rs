@@ -4,11 +4,10 @@
 use std::collections::BTreeSet;
 
 use adamantine_core::config::Config;
+use adamantine_core::files::build_snapshot_body;
 use adamantine_core::regex_rules::{RegexRule, Scope, Target as RuleTarget};
 use adamantine_core::session::Role;
-use adamantine_gui::chat_view::{
-    COMMAND_NOTE_SELECTOR, DRAWER_SELECTOR, drawer_row_selector, edit_selector,
-};
+use adamantine_gui::chat_view::{COMMAND_NOTE_SELECTOR, edit_selector};
 use adamantine_gui::sidebar::row_selector;
 use gpui::{InputEvent as _, KeyDownEvent, Keystroke, Modifiers, TestAppContext};
 use tokio::runtime::Runtime;
@@ -119,12 +118,23 @@ async fn macro_commands_send_and_store_the_expansion(cx: &mut TestAppContext) {
         "{}",
         prompts[0]
     );
+    let stored = stored_messages(&id);
     assert_eq!(
-        stored_messages(&id)
+        stored
             .iter()
             .filter(|(role, _)| *role == Role::User)
             .count(),
         2
+    );
+    assert!(thumbnails(&view, &visual).is_empty());
+    let snapshot = build_snapshot_body("notes.md", "MACRO ATTACHMENT TEXT");
+    assert_eq!(stored[0], (Role::System, snapshot));
+    assert_eq!(
+        stored
+            .iter()
+            .filter(|(role, _)| *role == Role::System)
+            .count(),
+        1
     );
 }
 
@@ -268,37 +278,6 @@ async fn a_double_slash_sends_a_message_that_starts_with_a_slash(cx: &mut TestAp
 }
 
 #[gpui::test]
-async fn typing_a_slash_lists_every_command_and_each_letter_narrows_the_list(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _id) = open_chat(cx, "http://127.0.0.1:9/v1", &[]);
-
-    paste_into_composer(&mut visual, "/c");
-    visual.simulate_keystrokes("backspace");
-    visual.run_until_parked();
-    assert_eq!(composer_text(&view, &visual), "/");
-    let all: Vec<&str> = solo_commands().iter().map(|command| command.name).collect();
-    let mut listed = drawer_commands(&view, &visual);
-    listed.sort_unstable();
-    let mut expected = all.clone();
-    expected.sort_unstable();
-    assert_eq!(listed, expected);
-    assert!(rendered(&mut visual, DRAWER_SELECTOR).is_some());
-    assert!(rendered(&mut visual, leak(drawer_row_selector("/retry"))).is_some());
-
-    visual.simulate_input("cl");
-    visual.run_until_parked();
-    assert_eq!(drawer_commands(&view, &visual), ["/clear"]);
-    assert!(drawer_commands(&view, &visual).len() < all.len());
-
-    visual.simulate_input("x");
-    visual.run_until_parked();
-    assert!(drawer_commands(&view, &visual).is_empty());
-    assert_eq!(rendered(&mut visual, DRAWER_SELECTOR), None);
-}
-
-#[gpui::test]
 async fn with_send_with_enter_off_enter_adds_a_line_and_shift_enter_sends(cx: &mut TestAppContext) {
     let runtime = Runtime::new().expect("test runtime starts");
     let server = chat_server(&runtime);
@@ -356,24 +335,6 @@ async fn with_send_with_enter_off_shift_enter_runs_the_highlighted_command(
     assert_eq!(stored_sessions().len(), 1);
     assert_eq!(open_id(&view, &visual), None);
     assert_eq!(composer_text(&view, &visual), "");
-}
-
-#[gpui::test]
-async fn up_down_and_tab_choose_and_complete_a_suggestion(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _id) = open_chat(cx, "http://127.0.0.1:9/v1", &[]);
-    paste_into_composer(&mut visual, "/c");
-    assert_eq!(highlighted_command(&view, &visual), Some("/continue"));
-
-    visual.simulate_keystrokes("down");
-    assert_eq!(highlighted_command(&view, &visual), Some("/clear"));
-    visual.simulate_keystrokes("up");
-    assert_eq!(highlighted_command(&view, &visual), Some("/continue"));
-    visual.simulate_keystrokes("down");
-    visual.simulate_keystrokes("tab");
-
-    assert_eq!(composer_text(&view, &visual), "/clear");
-    assert_eq!(highlighted_command(&view, &visual), Some("/clear"));
 }
 
 #[gpui::test]

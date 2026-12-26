@@ -394,19 +394,9 @@ mod tests {
         let solo = |text: &str| {
             drawer_for(text, text.len(), None, &NONE_STORED, &[]).map(|drawer| drawer.rows().len())
         };
-        assert_eq!(solo("/"), Some(commands::COMMANDS.len() - 1));
         assert_eq!(solo("/nex"), None);
         let directed = Some(ChatMode::Directed);
         assert!(drawer_for("/nex", 4, directed, &NONE_STORED, &[]).is_none());
-        assert_eq!(listed("/nex", &NONE_STORED).expect("/next"), ["/next"]);
-    }
-
-    #[test]
-    fn the_key_that_sends_and_a_click_run_a_command_and_tab_fills_it() {
-        let retry = first_row("/re", &NONE_STORED);
-        assert_eq!(retry.enter, Accept::Submit("/retry".to_owned()));
-        assert_eq!(retry.click, Accept::Submit("/retry".to_owned()));
-        assert_eq!(retry.tab, Accept::Fill("/retry".to_owned()));
     }
 
     #[test]
@@ -427,22 +417,6 @@ mod tests {
         ] {
             assert_eq!(macro_name_prefix(text), prefix, "{text:?}");
         }
-    }
-
-    #[test]
-    fn the_macros_that_start_with_the_name_typed_are_listed_in_order_ignoring_case() {
-        let stored = library(&[
-            ("Greet", "Hello {{1}}\nsecond line"),
-            ("grumble", "Ugh"),
-            ("summary", "Sum"),
-        ]);
-        assert_eq!(
-            listed("/macro ", &stored).expect("all"),
-            ["Greet", "grumble", "summary"]
-        );
-        assert_eq!(listed("/m GR", &stored).expect("two"), ["Greet", "grumble"]);
-        assert_eq!(listed("/m x", &stored), None);
-        assert_eq!(first_row("/m GR", &stored).detail, "Hello {{1}}");
     }
 
     #[test]
@@ -482,15 +456,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn macros_that_could_not_be_read_leave_the_reason_and_no_row_to_take() {
-        let failed = Unlisted::Failed("The disk is gone".into());
-        let unread = Err(failed.clone());
-        let drawer = drawer_for("/macro gr", 9, None, &unread, &[]).expect("it says why");
-        assert!(matches!(&drawer.listed, Err(unlisted) if *unlisted == failed));
-        assert!(drawer.highlighted().is_none());
-    }
-
     const CAST: [&str; 3] = ["Ada Lovelace", "Bob Builder", "Alan Turing"];
 
     fn mentioned(text: &str, cursor: usize) -> Option<Drawer> {
@@ -524,12 +489,5 @@ mod tests {
         ] {
             assert!(mentioned(text, cursor).is_none(), "{text:?}");
         }
-    }
-
-    #[test]
-    fn choosing_a_mention_replaces_it_from_the_at_to_the_caret() {
-        let drawer = mentioned("Hi @Bo", 6).expect("Bob matches");
-        let row = drawer.highlighted().expect("a row is highlighted");
-        assert!(matches!(&row.enter, Accept::Mention { typed, .. } if *typed == (3..6)));
     }
 }

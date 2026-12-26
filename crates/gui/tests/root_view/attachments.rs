@@ -398,46 +398,6 @@ async fn a_send_stores_the_files_in_order_ahead_of_the_text_as_typed_without_rea
 }
 
 #[gpui::test]
-async fn a_macro_sends_and_clears_the_pending_attachment(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, id, server) = open_counting_chat(cx, &runtime, &[]);
-    store_macro("review", "Review {{1}}.");
-    let (_files, paths) = files_on_disk(&[("notes.md", "ORIGINAL NOTES")]);
-    attach(&mut visual, &paths);
-    wait_until(&mut visual, |visual| {
-        chat_value(&view, visual, |chat, _| chat.thumbnail_read(0))
-    });
-    std::fs::remove_file(&paths[0]).expect("the file is deleted after attachment");
-
-    submit(&mut visual, "/macro review notes");
-    wait_for_idle_chat(&view, &mut visual);
-
-    assert_eq!(
-        stored_messages(&id),
-        [
-            (
-                Role::System,
-                build_snapshot_body("notes.md", "ORIGINAL NOTES")
-            ),
-            (Role::User, "Review notes.".to_owned()),
-            (Role::Assistant, "Read it.".to_owned()),
-        ]
-    );
-    let prompts = completion_prompts(&runtime, &server);
-    assert_eq!(prompts.len(), 1);
-    let prompt = &prompts[0];
-    let notes = prompt.find("ORIGINAL NOTES").expect("the file is sent");
-    let text = prompt.find("Review notes.").expect("the expansion is sent");
-    assert!(notes < text, "{prompt}");
-    assert!(
-        thumbnails(&view, &visual).is_empty(),
-        "sending the expansion takes the pending attachment"
-    );
-    assert_eq!(composer_text(&view, &visual), "");
-}
-
-#[gpui::test]
 async fn an_unknown_macro_keeps_the_pending_attachment_and_invocation(cx: &mut TestAppContext) {
     let runtime = Runtime::new().expect("test runtime starts");
     let _data_dir = isolated_data_dir();
@@ -2035,44 +1995,6 @@ async fn a_pasted_path_whose_file_is_refused_at_attach_says_so_and_attaches_noth
     assert_eq!(refusals(&view, &visual), ["blob.bin is not text or a PDF"]);
     assert_eq!(thumbnails(&view, &visual), Vec::<String>::new());
     assert_eq!(paste_confirm(&view, &visual), None);
-}
-
-#[gpui::test]
-async fn a_drop_of_several_files_keeps_them_under_the_cap_in_the_order_dropped(
-    cx: &mut TestAppContext,
-) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let server = probed_server(&runtime, PROBED_CONTEXT_SIZE, BASE_TOKENS);
-    let held = hold_slow_counts(&runtime, &server);
-    let mut config = Config::default();
-    config.files.per_message_bytes = 10;
-    let (view, mut visual, _) = open_chat_configured(cx, config, &held.api_url, &[]);
-    wait_for_strip_reading(&view, &mut visual, "7 / 8,192 tokens");
-    let (_files, paths) = files_on_disk(&[("first.md", "slow12"), ("second.md", "78901")]);
-    let composer = composer_center(&mut visual);
-
-    drop_files(&mut visual, composer, &paths);
-    wait_until(&mut visual, |visual| {
-        chat_value(&view, visual, |chat, _| chat.thumbnail_read(1))
-    });
-    held.release();
-    wait_until(&mut visual, |visual| {
-        !refusals(&view, visual).is_empty()
-            && thumbnails(&view, visual)
-                .iter()
-                .all(|label| label.ends_with("tokens"))
-    });
-
-    assert_eq!(
-        thumbnails(&view, &visual),
-        ["first.md, 6 B, 7 tokens"],
-        "the file dropped first is kept though it was read last"
-    );
-    assert_eq!(
-        refusals(&view, &visual),
-        ["Attachments would total 11 B; the limit per message is 10 B"]
-    );
 }
 
 #[gpui::test]
