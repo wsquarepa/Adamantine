@@ -135,7 +135,6 @@ mod tests {
 
     use adamantine_core::macros::{Macro, MacroNameError};
     use adamantine_storage::db::LegacyMacro;
-    use adamantine_storage::db::migrations::rewind::rewind_schema;
 
     use super::MacroMigrationReport;
     use crate::data_dir::{open_plaintext, set_up_plaintext};
@@ -184,15 +183,9 @@ TR = "{{0}} is not valid"
             .collect()
     }
 
-    /// Turns the database of `dir` back into one the macro import has yet to run on.
-    fn rewind_before_macro_import(dir: &Path) {
-        let connection = rusqlite::Connection::open(dir.join("data.db")).unwrap();
-        rewind_schema(&connection, 24).unwrap();
-    }
-
-    fn upgrade_with_legacy_macros(dir: &Path) {
-        drop(set_up_plaintext(dir).unwrap());
-        rewind_before_macro_import(dir);
+    /// A directory whose database is still to be created, with [`LEGACY_MACROS`] in its config.
+    fn seed_legacy_macros(dir: &Path) {
+        fs::write(dir.join("data.db"), "").unwrap();
         fs::write(
             dir.join("config.toml"),
             format!("{KEPT_CONFIG}{LEGACY_MACROS}"),
@@ -201,9 +194,9 @@ TR = "{{0}} is not valid"
     }
 
     #[test]
-    fn upgrading_imports_every_macro_removes_the_table_and_reports_each_rename() {
+    fn a_new_database_imports_every_macro_removes_the_table_and_reports_each_rename() {
         let dir = tempfile::tempdir().unwrap();
-        upgrade_with_legacy_macros(dir.path());
+        seed_legacy_macros(dir.path());
 
         let opened = open_plaintext(dir.path()).unwrap();
 
@@ -238,7 +231,7 @@ TR = "{{0}} is not valid"
     #[test]
     fn a_macro_table_a_failed_rewrite_left_is_removed_on_the_next_open_and_nothing_is_reported() {
         let dir = tempfile::tempdir().unwrap();
-        upgrade_with_legacy_macros(dir.path());
+        seed_legacy_macros(dir.path());
         drop(open_plaintext(dir.path()).unwrap());
         let config = dir.path().join("config.toml");
         fs::write(&config, format!("{KEPT_CONFIG}{LEGACY_MACROS}")).unwrap();

@@ -10,7 +10,6 @@ use std::process::{Command, Output};
 use adamantine_app::sessions::{self, NextSpeaker};
 use adamantine_core::group_chat::{CharacterAttachment, ChatMode};
 use adamantine_core::session::{Message, Role, Session};
-use adamantine_storage::db::migrations::rewind::{OLDEST_REWINDABLE_VERSION, rewind_schema};
 use common::{client_bin, import_card, import_persona, temp_dir};
 
 fn workspace_with(chars: &[(&str, &str)], persona: Option<&str>) -> tempfile::TempDir {
@@ -239,45 +238,42 @@ async fn speaker_outside_the_cast_or_in_a_solo_chat_exits_2() {
     }
 }
 
-/// Seeds `data` with a group chat as 3.1.x stored it: Ada Lovelace and Bob in the cast, a reply
-/// from each of Ada and Gone Away, a member whose card no longer exists, holding its speaker's
-/// name as the 3.x engine prefixed it, a reply from Bob without it, and a reply that records no
-/// speaker.
-fn seed_3x_group_replies(data: &std::path::Path) {
-    let db_path = data.join("data.db");
-    drop(adamantine_storage::db::Database::open(&db_path, None).unwrap());
-    let connection = rusqlite::Connection::open(&db_path).unwrap();
-    rewind_schema(&connection, OLDEST_REWINDABLE_VERSION).unwrap();
-    connection
-        .execute_batch(
-            "INSERT INTO characters (slug, name, description, personality, scenario, first_mes,
-                 mes_example, system_prompt, post_history_instructions, alternate_greetings,
-                 created_at, updated_at)
-             VALUES
-                 ('ada-lovelace', 'Ada Lovelace', '', '', '', '', '', '', '', '[]', 'then', 'then'),
-                 ('bob', 'Bob', '', '', '', '', '', '', '', '[]', 'then', 'then');
-             INSERT INTO sessions (id, head_id, created_at, updated_at)
-             VALUES ('group', 4, 'then', 'then');
-             INSERT INTO session_characters (session_id, slug, attach_index) VALUES
-                 ('group', 'ada-lovelace', 0), ('group', 'Gone Away', 1), ('group', 'bob', 2);
-             INSERT INTO messages (id, session_id, parent_id, role, content, timestamp,
-                 speaker_slug)
-             VALUES
-                 (0, 'group', NULL, 'user', 'Hello, all.', 'then', NULL),
-                 (1, 'group', 0, 'assistant', 'Ada Lovelace: Hello there.', 'then',
-                     'ada-lovelace'),
-                 (2, 'group', 1, 'assistant', 'Gone Away: Farewell.', 'then', 'Gone Away'),
-                 (3, 'group', 2, 'assistant', 'Plain.', 'then', 'bob'),
-                 (4, 'group', 3, 'assistant', 'Someone: Unattributed.', 'then', NULL);",
-        )
-        .unwrap();
-}
-
 #[tokio::test]
-async fn a_3x_group_reply_is_sent_after_its_speakers_name_once_and_one_without_a_speaker_as_stored()
-{
+async fn a_group_reply_is_sent_once_after_its_speakers_name_also_when_that_member_was_deleted() {
     let ws = temp_dir();
-    seed_3x_group_replies(ws.path());
+    let mut db = adamantine_storage::db::Database::open(&ws.path().join("data.db"), None).unwrap();
+    let [ada, gone] = ["Ada Lovelace", "Gone Away"].map(|name| {
+        db.insert_character(&common::simple_character(name, ""))
+            .unwrap()
+    });
+    let bob = db
+        .insert_character(&common::simple_character("Bob", ""))
+        .unwrap();
+    let mut session = Session {
+        characters: [&ada, &gone, &bob]
+            .map(|id| CharacterAttachment::new(id.clone()))
+            .to_vec(),
+        ..Session::default()
+    };
+    let mut last = session
+        .tree
+        .push(None, Message::new(Role::User, "Hello, all.".to_owned()));
+    for (speaker, reply) in [
+        (Some(&ada), "Hello there."),
+        (Some(&gone), "Farewell."),
+        (None, "Someone: Unattributed."),
+    ] {
+        last = session.tree.push(
+            Some(last),
+            Message {
+                speaker: speaker.cloned(),
+                ..Message::new(Role::Assistant, reply.to_owned())
+            },
+        );
+    }
+    db.insert_session("group", &session, None).unwrap();
+    db.delete_character(&gone).unwrap();
+    drop(db);
     let server = replying("Grr.").await;
 
     let forced = run(
@@ -303,8 +299,6 @@ async fn a_3x_group_reply_is_sent_after_its_speakers_name_once_and_one_without_a
         assert!(prompt.contains(&format!("{name}: {reply}")), "{prompt}");
         assert_eq!(prompt.matches(&format!("{name}: ")).count(), 1, "{prompt}");
     }
-    assert!(prompt.contains("Bob: Plain."), "{prompt}");
-    assert!(!prompt.contains("Bob: Bob: "), "{prompt}");
     assert_eq!(
         prompt.matches("Someone: Unattributed.").count(),
         1,

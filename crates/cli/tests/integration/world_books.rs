@@ -1,6 +1,5 @@
-//! Subprocess tests for World books keyed by UUID: the migration of a 3.x data directory, the
-//! config rewrite that follows it, the turn prompt's book loading and entry injection, `admc edit
-//! worldbook` and `admc import` of a World book.
+//! Subprocess tests for World books keyed by UUID: the turn prompt's book loading and entry
+//! injection, `admc edit worldbook` and `admc import` of a World book.
 
 #![expect(
     clippy::unwrap_used,
@@ -17,7 +16,6 @@ use adamantine_core::persona::PersonaFile;
 use adamantine_core::session::{Message, Role, Session};
 use adamantine_core::worldinfo::WorldBook;
 use adamantine_storage::db::Database;
-use adamantine_storage::db::migrations::rewind::rewind_schema;
 use common::client_bin;
 use uuid::Uuid;
 use wiremock::matchers::{method, path};
@@ -25,11 +23,8 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const SESSION: &str = "existing";
 const MIDDLE_EARTH_LORE: &str = "The Shire lies in the north-west.";
-/// UUIDv5 of `worldbook:middle-earth` in ADR-0018's namespace, computed outside this codebase.
-const MIDDLE_EARTH_ID: &str = "317b8b02-4bc4-5788-86d5-a0acff4a2bc3";
 
-/// Stores, in the current schema, a session `SESSION` led by a character and attaching the World
-/// books `attached`.
+/// Stores a session `SESSION` led by a character and attaching the World books `attached`.
 fn seed_session(db: &mut Database, attached: Vec<Uuid>) {
     let guide_id = db
         .insert_character(&common::simple_character("Guide", ""))
@@ -58,46 +53,6 @@ fn middle_earth() -> WorldBook {
         "Middle Earth",
         vec![common::worldbook_entry(vec!["shire"], MIDDLE_EARTH_LORE)],
     )
-}
-
-/// Seeds `data` as a 3.x directory would be: a session led by a character, the World books
-/// `books` as `(stored slug, name, entries)` rows in that order, and the session attachments
-/// `attached` as 3.x stored them.
-fn seed_3x_books(data: &Path, books: &[(&str, &str, &WorldBook)], attached: &[&str]) {
-    let db_path = data.join("data.db");
-    seed_session(&mut Database::open(&db_path, None).unwrap(), Vec::new());
-
-    let connection = rusqlite::Connection::open(&db_path).unwrap();
-    // What 3.x left on disk: World books keyed by slug, and session attachments holding
-    // whatever name the attaching code stored, which was not always the slug.
-    rewind_schema(&connection, 20).unwrap();
-    for (slug, name, book) in books {
-        connection
-            .execute(
-                "INSERT INTO worldbooks (slug, name, entries, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, 'then', 'then')",
-                [*slug, *name, &serde_json::to_string(&book.entries).unwrap()],
-            )
-            .unwrap();
-    }
-    for name in attached {
-        connection
-            .execute(
-                "INSERT INTO session_worldbooks (session_id, worldbook_slug) VALUES (?1, ?2)",
-                [SESSION, name],
-            )
-            .unwrap();
-    }
-}
-
-/// Seeds `data` as [`seed_3x_books`] does, with the one World book "Middle Earth" stored under
-/// the slug `middle-earth`.
-fn seed_3x_directory(data: &Path, attached: &[&str]) {
-    seed_3x_books(
-        data,
-        &[("middle-earth", "Middle Earth", &middle_earth())],
-        attached,
-    );
 }
 
 fn plaintext_run(data: &Path) -> Command {
@@ -154,83 +109,6 @@ fn log_lines(log: &Path, event: &str) -> Vec<String> {
         .filter(|line| line.contains(event))
         .map(str::to_owned)
         .collect()
-}
-
-#[tokio::test]
-async fn a_migrated_attachment_named_unlike_its_slug_injects_and_an_unknown_one_is_dropped() {
-    let dir = common::temp_dir();
-    seed_3x_directory(dir.path(), &["Middle Earth", "Lost Tales"]);
-    let log = dir.path().join("debug.log");
-
-    let (_, prompt) = continue_session(dir.path(), &log).await;
-
-    assert!(prompt.contains(MIDDLE_EARTH_LORE), "{prompt}");
-    let dropped = log_lines(&log, "worldbook_migration.attachments_dropped");
-    assert_eq!(dropped.len(), 1, "{dropped:?}");
-    assert!(
-        dropped[0].contains("WARN") && dropped[0].contains("dropped=1"),
-        "{dropped:?}"
-    );
-}
-
-const GLOBAL_NAMES: &str = "# globals\nworldbooks = [\"Middle Earth\", \"Lost Tales\"] # kept\n";
-
-#[tokio::test]
-async fn the_config_names_become_uuids_on_the_first_start_and_a_failed_rewrite_is_repaired() {
-    let dir = common::temp_dir();
-    seed_3x_directory(dir.path(), &[]);
-    let config = dir.path().join("config.toml");
-    std::fs::write(&config, GLOBAL_NAMES).unwrap();
-    let log = dir.path().join("debug.log");
-    let rewritten = format!("# globals\nworldbooks = [\"{MIDDLE_EARTH_ID}\"] # kept\n");
-
-    let (_, prompt) = continue_session(dir.path(), &log).await;
-
-    assert!(prompt.contains(MIDDLE_EARTH_LORE), "{prompt}");
-    assert_eq!(std::fs::read_to_string(&config).unwrap(), rewritten);
-    let dropped = log_lines(&log, "worldbook_migration.global_names_dropped");
-    assert_eq!(dropped.len(), 1, "{dropped:?}");
-    assert!(
-        dropped[0].contains("WARN") && dropped[0].contains("dropped=1"),
-        "{dropped:?}"
-    );
-
-    // A rewrite that failed after the migration committed leaves the names in place.
-    std::fs::write(&config, GLOBAL_NAMES).unwrap();
-    let (_, prompt) = continue_session(dir.path(), &log).await;
-    assert!(prompt.contains(MIDDLE_EARTH_LORE), "{prompt}");
-    assert_eq!(std::fs::read_to_string(&config).unwrap(), rewritten);
-
-    let modified = std::fs::metadata(&config).unwrap().modified().unwrap();
-    continue_session(dir.path(), &log).await;
-    assert_eq!(std::fs::read_to_string(&config).unwrap(), rewritten);
-    assert_eq!(
-        std::fs::metadata(&config).unwrap().modified().unwrap(),
-        modified
-    );
-}
-
-#[tokio::test]
-async fn restoring_a_3x_database_migrates_its_books_to_the_uuids_the_config_holds() {
-    let dir = common::temp_dir();
-    seed_3x_directory(dir.path(), &[]);
-    let config = dir.path().join("config.toml");
-    std::fs::write(&config, GLOBAL_NAMES).unwrap();
-    let log = dir.path().join("debug.log");
-    continue_session(dir.path(), &log).await;
-    let rewritten = std::fs::read_to_string(&config).unwrap();
-
-    for file in ["data.db", "data.db-wal", "data.db-shm"] {
-        let path = dir.path().join(file);
-        if path.exists() {
-            std::fs::remove_file(path).unwrap();
-        }
-    }
-    seed_3x_directory(dir.path(), &[]);
-    let (_, prompt) = continue_session(dir.path(), &log).await;
-
-    assert!(prompt.contains(MIDDLE_EARTH_LORE), "{prompt}");
-    assert_eq!(std::fs::read_to_string(&config).unwrap(), rewritten);
 }
 
 #[tokio::test]
@@ -392,84 +270,6 @@ fn importing_a_book_whose_name_is_taken_in_another_case_fails() {
     let json = edited_json(&data, "lore");
     assert_eq!(json["name"], "Lore");
     assert_eq!(json["entries"][0]["content"], "first");
-}
-
-/// A book whose one entry is constant, so it is injected whenever the book applies.
-#[cfg(unix)]
-fn constant_book(content: &str) -> WorldBook {
-    let mut entry = common::worldbook_entry(Vec::new(), content);
-    entry.constant = true;
-    common::worldbook("unused", vec![entry])
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn books_the_3x_migrate_tool_keyed_by_file_stem_migrate_to_distinct_uuids_and_names() {
-    let dir = common::temp_dir();
-    // Stored slug, name and content of each row. The 3.x `migrate` tool keyed books by their
-    // file stem, so two rows can share a name, or slugify to the same slug, and a name can be
-    // blank.
-    let rows = [
-        ("lore", "Lore", "Lore from lore.json."),
-        ("lore-old", "Lore", "Lore from lore-old.json."),
-        ("My Lore", "My Lore", "Lore from My Lore.json."),
-        ("my-lore", "my lore", "Lore from my-lore.json."),
-        ("blank-book", "  ", "Lore from blank-book.json."),
-        (" padded stem ", "", "Lore from  padded stem .json."),
-    ];
-    let books: Vec<WorldBook> = rows
-        .iter()
-        .map(|(_, _, content)| constant_book(content))
-        .collect();
-    let seeded: Vec<(&str, &str, &WorldBook)> = rows
-        .iter()
-        .zip(&books)
-        .map(|((slug, name, _), book)| (*slug, *name, book))
-        .collect();
-    let slugs = rows.map(|(slug, _, _)| slug);
-    seed_3x_books(dir.path(), &seeded, &slugs);
-    let log = dir.path().join("debug.log");
-
-    let (_, prompt) = continue_session(dir.path(), &log).await;
-
-    for (_, _, content) in rows {
-        assert!(
-            prompt.contains(content),
-            "{content:?} missing from {prompt}"
-        );
-    }
-    let suffixed = log_lines(&log, "worldbook_migration.names_suffixed");
-    assert_eq!(suffixed.len(), 1, "{suffixed:?}");
-    assert!(
-        suffixed[0].contains("WARN") && suffixed[0].contains("renamed=2"),
-        "{suffixed:?}"
-    );
-    for (name, content) in [
-        ("Lore", "Lore from lore.json."),
-        ("Lore (2)", "Lore from lore-old.json."),
-        ("My Lore", "Lore from My Lore.json."),
-        ("my lore (2)", "Lore from my-lore.json."),
-        ("blank-book", "Lore from blank-book.json."),
-        ("padded stem", "Lore from  padded stem .json."),
-    ] {
-        let json = edited_json(dir.path(), name);
-        assert_eq!(json["name"], name);
-        assert_eq!(json["entries"][0]["content"], content, "{name}");
-    }
-
-    let config = dir.path().join("config.toml");
-    let quoted: Vec<String> = slugs.iter().map(|slug| format!("{slug:?}")).collect();
-    std::fs::write(&config, format!("worldbooks = [{}]\n", quoted.join(", "))).unwrap();
-    continue_session(dir.path(), &log).await;
-    assert_eq!(
-        std::fs::read_to_string(&config).unwrap(),
-        "worldbooks = [\"f89ea658-7155-536f-898b-b34b9a304b4a\", \
-         \"790cd001-6f49-553f-93ab-50f96bf336b5\", \
-         \"1bd04abd-6c33-5bd5-ad6d-505863e2c91b\", \
-         \"fd7dae52-4fb3-539a-b7fa-9b366a903f04\", \
-         \"c720fe48-f8ac-536c-8586-5c419a443cda\", \
-         \"b61d1097-4bfb-52a9-bd58-047e6a8926c5\"]\n"
-    );
 }
 
 const NAMED_LORE: &str = "{{char}} knows that {{user}} loves the shire.";

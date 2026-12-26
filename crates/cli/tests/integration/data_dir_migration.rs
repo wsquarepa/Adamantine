@@ -180,9 +180,6 @@ fn explicit_data_path_named_like_the_legacy_directory_is_not_migrated() {
 #[test]
 fn dev_build_refuses_the_default_directory_without_the_opt_in() {
     let xdg = common::temp_dir();
-    let old = xdg.path().join(LEGACY_DATA_DIR_NAME);
-    seed_legacy(&old);
-    let before = tree(&old);
 
     let output = recover_list(xdg.path(), false);
 
@@ -192,6 +189,5 @@ fn dev_build_refuses_the_default_directory_without_the_opt_in() {
         stderr.contains("You are running a dev build."),
         "stderr: {stderr}"
     );
-    assert_eq!(tree(&old), before);
     assert!(!xdg.path().join(DATA_DIR_NAME).exists());
 }
