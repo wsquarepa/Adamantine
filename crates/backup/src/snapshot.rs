@@ -812,39 +812,8 @@ fn unwrap_chain_dek(base: &BackupEntry, kek: &[u8; 32]) -> Result<[u8; 32]> {
 mod tests {
     use super::*;
     use crate::index::{self, BackupType};
-    use crate::test_support::key_set;
+    use crate::test_support::{add_row, key_set, rekey_database, setup_test_db};
     use chrono::Datelike as _;
-
-    fn setup_test_db(dir: &std::path::Path) -> std::path::PathBuf {
-        let db_path = dir.join("data.db");
-        let conn = rusqlite::Connection::open(&db_path).unwrap();
-        conn.execute_batch("CREATE TABLE test (id INTEGER PRIMARY KEY, value TEXT);")
-            .unwrap();
-        conn.execute("INSERT INTO test (value) VALUES (?1)", ["hello"])
-            .unwrap();
-        drop(conn);
-        db_path
-    }
-
-    fn setup_encrypted_test_db(dir: &std::path::Path, passkey: &str) -> std::path::PathBuf {
-        let salt = adamantine_core::crypto::load_or_create_salt(&dir.join(".salt")).unwrap();
-        let key = adamantine_core::crypto::derive_key(passkey, &salt).unwrap();
-        let db_path = dir.join("data.db");
-        let conn = rusqlite::Connection::open(&db_path).unwrap();
-        conn.execute_batch(&key.key_pragma()).unwrap();
-        conn.execute_batch("CREATE TABLE test (id INTEGER PRIMARY KEY, value TEXT);")
-            .unwrap();
-        conn.execute("INSERT INTO test (value) VALUES (?1)", ["hello"])
-            .unwrap();
-        drop(conn);
-        db_path
-    }
-
-    fn modify_test_db(db_path: &std::path::Path) {
-        let conn = rusqlite::Connection::open(db_path).unwrap();
-        conn.execute("INSERT INTO test (value) VALUES (?1)", ["world"])
-            .unwrap();
-    }
 
     fn load_test_index(dir: &std::path::Path) -> BackupIndex {
         let index_path = dir.join("backups").join("index.json");
@@ -892,15 +861,8 @@ mod tests {
         for (case, damage) in damages {
             let dir = tempfile::TempDir::new().unwrap();
             let keys = passkey.map(|passkey| key_set(dir.path(), passkey));
-            match passkey {
-                Some(passkey) => setup_encrypted_test_db(dir.path(), passkey),
-                None => setup_test_db(dir.path()),
-            };
-            let database = dir.path().join("data.db");
-            let change = || match passkey {
-                Some(passkey) => modify_encrypted_test_db(&database, passkey),
-                None => modify_test_db(&database),
-            };
+            let database = setup_test_db(dir.path(), keys.as_ref());
+            let change = || add_row(&database, keys.as_ref(), "world");
             let back_up =
                 || create_snapshot(dir.path(), keys.as_ref(), &BackupConfig::default()).unwrap();
             back_up();
@@ -976,15 +938,15 @@ mod tests {
         ];
         for (case, starts_a_chain, edit) in edits {
             let dir = tempfile::TempDir::new().unwrap();
-            let database = setup_encrypted_test_db(dir.path(), "pw");
             let keys = key_set(dir.path(), "pw");
+            let database = setup_test_db(dir.path(), Some(&keys));
             let back_up =
                 || create_snapshot(dir.path(), Some(&keys), &BackupConfig::default()).unwrap();
             back_up();
             let mut index = load_test_index(dir.path());
             edit(&mut index.entries[0]);
             index::save_index(&dir.path().join("backups/index.json"), &index).unwrap();
-            modify_encrypted_test_db(&database, "pw");
+            add_row(&database, Some(&keys), "world");
 
             back_up();
 
@@ -1012,11 +974,11 @@ mod tests {
     #[test]
     fn a_plaintext_base_that_unpacks_to_other_content_is_unreadable() {
         let dir = tempfile::TempDir::new().unwrap();
-        let database = setup_test_db(dir.path());
+        let database = setup_test_db(dir.path(), None);
         let back_up = || create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
         back_up();
         change_content(dir.path(), &load_test_index(dir.path()).entries[0]);
-        modify_test_db(&database);
+        add_row(&database, None, "world");
 
         let taken = back_up();
 
@@ -1030,7 +992,7 @@ mod tests {
     #[test]
     fn retention_runs_after_snapshot() {
         let dir = tempfile::TempDir::new().unwrap();
-        let db_path = setup_test_db(dir.path());
+        let db_path = setup_test_db(dir.path(), None);
         // Every snapshot is a base, and every entry older than "now" falls into the
         // monthly tier, so the second base wins its month and the first is pruned.
         let config = BackupConfig {
@@ -1043,7 +1005,7 @@ mod tests {
 
         create_snapshot(dir.path(), None, &config).unwrap();
         let first = load_test_index(dir.path()).entries[0].clone();
-        modify_test_db(&db_path);
+        add_row(&db_path, None, "world");
         create_snapshot(dir.path(), None, &config).unwrap();
 
         let idx = load_test_index(dir.path());
@@ -1099,7 +1061,7 @@ mod tests {
     #[test]
     fn a_point_found_damaged_is_not_read_again_until_its_file_changes() {
         let dir = tempfile::tempdir().unwrap();
-        setup_test_db(dir.path());
+        setup_test_db(dir.path(), None);
         let backups_dir = dir.path().join("backups");
         let save = |index: &BackupIndex| {
             index::save_index(&backups_dir.join("index.json"), index).unwrap();
@@ -1136,7 +1098,7 @@ mod tests {
     #[test]
     fn a_point_that_was_good_and_broke_unseen_takes_no_place_from_a_good_one() {
         let dir = tempfile::tempdir().unwrap();
-        setup_test_db(dir.path());
+        setup_test_db(dir.path(), None);
         let index_path = dir.path().join("backups/index.json");
         for _ in 0..2 {
             back_up_in_full(dir.path());
@@ -1165,10 +1127,10 @@ mod tests {
     #[test]
     fn retention_never_prunes_a_good_point_for_a_damaged_one() {
         let dir = tempfile::TempDir::new().unwrap();
-        let database = setup_test_db(dir.path());
+        let database = setup_test_db(dir.path(), None);
         let backups_dir = dir.path().join("backups");
         let back_up = |rebase_hard_ceiling| {
-            modify_test_db(&database);
+            add_row(&database, None, "world");
             let config = BackupConfig {
                 rebase_hard_ceiling,
                 ..BackupConfig::default()
@@ -1205,14 +1167,14 @@ mod tests {
     #[test]
     fn an_unchanged_database_adds_no_point_after_one_dated_ahead_of_the_clock() {
         let dir = tempfile::TempDir::new().unwrap();
-        let database = setup_test_db(dir.path());
+        let database = setup_test_db(dir.path(), None);
         let back_up =
             || create_snapshot_if_changed(dir.path(), None, &BackupConfig::default()).unwrap();
         back_up();
         let mut index = load_test_index(dir.path());
         index.entries[0].created_at += chrono::Duration::days(30);
         index::save_index(&dir.path().join("backups/index.json"), &index).unwrap();
-        modify_test_db(&database);
+        add_row(&database, None, "world");
 
         let base_unreadable = false;
         assert_eq!(back_up(), Snapshot::Taken(Taken { base_unreadable }));
@@ -1230,8 +1192,8 @@ mod tests {
         ];
         for (case, lose) in losses {
             let dir = tempfile::TempDir::new().unwrap();
-            let database = setup_encrypted_test_db(dir.path(), "pw");
             let keys = key_set(dir.path(), "pw");
+            let database = setup_test_db(dir.path(), Some(&keys));
             let back_up =
                 || create_snapshot(dir.path(), Some(&keys), &BackupConfig::default()).unwrap();
             let ids = || -> Vec<String> {
@@ -1239,11 +1201,11 @@ mod tests {
                 index.entries.into_iter().map(|entry| entry.id).collect()
             };
             back_up();
-            modify_encrypted_test_db(&database, "pw");
+            add_row(&database, Some(&keys), "world");
             back_up();
             let earlier = ids();
             lose(&dir.path().join("backups/index.json"));
-            modify_encrypted_test_db(&database, "pw");
+            add_row(&database, Some(&keys), "world");
 
             back_up();
 
@@ -1255,7 +1217,7 @@ mod tests {
     #[test]
     fn a_first_backup_killed_before_its_index_is_listed_by_the_next_one() {
         let dir = tempfile::TempDir::new().unwrap();
-        setup_test_db(dir.path());
+        setup_test_db(dir.path(), None);
         let config = BackupConfig::default();
         let (taken, states) = crate::kill_point::recording::states_during(dir.path(), || {
             create_snapshot(dir.path(), None, &config)
@@ -1275,14 +1237,14 @@ mod tests {
     #[test]
     fn a_backup_without_an_index_is_refused_while_a_backup_file_cannot_be_used() {
         let dir = tempfile::TempDir::new().unwrap();
-        let database = setup_test_db(dir.path());
+        let database = setup_test_db(dir.path(), None);
         create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
         let backups_dir = dir.path().join("backups");
         std::fs::remove_file(backups_dir.join("index.json")).unwrap();
         std::fs::write(backups_dir.join("19700101T000000.001Z-base.bak"), b"short").unwrap();
         let files = || backup_file_ids(&backups_dir).unwrap();
         let before = files();
-        modify_test_db(&database);
+        add_row(&database, None, "world");
 
         let error = create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap_err();
 
@@ -1301,9 +1263,9 @@ mod tests {
     #[test]
     fn a_rebuild_does_not_take_a_damaged_base_that_unpacks_for_a_good_one() {
         let dir = tempfile::TempDir::new().unwrap();
-        let database = setup_test_db(dir.path());
+        let database = setup_test_db(dir.path(), None);
         create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
-        modify_test_db(&database);
+        add_row(&database, None, "world");
         create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
         let index = load_test_index(dir.path());
         let backups_dir = dir.path().join("backups");
@@ -1329,11 +1291,11 @@ mod tests {
     #[test]
     fn rebuild_index_populates_diff_hash_and_size() {
         let dir = tempfile::TempDir::new().unwrap();
-        let db_path = setup_test_db(dir.path());
+        let db_path = setup_test_db(dir.path(), None);
         let config = BackupConfig::default();
 
         create_snapshot(dir.path(), None, &config).unwrap();
-        modify_test_db(&db_path);
+        add_row(&db_path, None, "world");
         create_snapshot(dir.path(), None, &config).unwrap();
 
         let original_idx = load_test_index(dir.path());
@@ -1368,11 +1330,11 @@ mod tests {
     #[test]
     fn rebuild_index_takes_created_at_from_the_backup_id_not_the_file_mtime() {
         let dir = tempfile::TempDir::new().unwrap();
-        let db_path = setup_test_db(dir.path());
+        let db_path = setup_test_db(dir.path(), None);
         let config = BackupConfig::default();
 
         create_snapshot(dir.path(), None, &config).unwrap();
-        modify_test_db(&db_path);
+        add_row(&db_path, None, "world");
         create_snapshot(dir.path(), None, &config).unwrap();
 
         let backups_dir = dir.path().join("backups");
@@ -1411,10 +1373,10 @@ mod tests {
     #[test]
     fn a_rebuild_lists_a_diff_dated_before_its_base() {
         let dir = tempfile::TempDir::new().unwrap();
-        let database = setup_test_db(dir.path());
+        let database = setup_test_db(dir.path(), None);
         let back_up = || create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
         back_up();
-        modify_test_db(&database);
+        add_row(&database, None, "world");
         back_up();
         let [base, diff] = &load_test_index(dir.path()).entries[..] else {
             panic!("a base and its diff");
@@ -1463,25 +1425,15 @@ mod tests {
         assert_eq!(sorted, taken);
     }
 
-    fn modify_encrypted_test_db(db_path: &std::path::Path, passkey: &str) {
-        let salt =
-            adamantine_core::crypto::load_or_create_salt(&db_path.with_file_name(".salt")).unwrap();
-        let key = adamantine_core::crypto::derive_key(passkey, &salt).unwrap();
-        let conn = rusqlite::Connection::open(db_path).unwrap();
-        conn.execute_batch(&key.key_pragma()).unwrap();
-        conn.execute("INSERT INTO test (value) VALUES (?1)", ["world"])
-            .unwrap();
-    }
-
     #[test]
     fn rebuild_index_marks_a_chain_under_another_key_archived_with_an_unknown_key() {
         let dir = tempfile::TempDir::new().unwrap();
         let data_dir = dir.path();
-        let db_path = setup_encrypted_test_db(data_dir, "before");
         let before = key_set(data_dir, "before");
+        let db_path = setup_test_db(data_dir, Some(&before));
         let config = BackupConfig::default();
         create_snapshot(data_dir, Some(&before), &config).unwrap();
-        modify_encrypted_test_db(&db_path, "before");
+        add_row(&db_path, Some(&before), "world");
         create_snapshot(data_dir, Some(&before), &config).unwrap();
         let backups_dir = data_dir.join("backups");
         std::fs::remove_file(backups_dir.join("index.json")).unwrap();
@@ -1524,11 +1476,7 @@ mod tests {
     fn change_passkey(data_dir: &std::path::Path, old: &str, new: &str) {
         let (old_keys, new_keys) = (key_set(data_dir, old), key_set(data_dir, new));
         crate::rekey::prepare_rekey(data_dir, &old_keys, &new_keys).unwrap();
-        let conn = rusqlite::Connection::open(data_dir.join("data.db")).unwrap();
-        conn.execute_batch(&old_keys.db_key().key_pragma()).unwrap();
-        conn.execute_batch(&new_keys.db_key().rekey_pragma())
-            .unwrap();
-        drop(conn);
+        rekey_database(data_dir, &old_keys, &new_keys);
         crate::rekey::settle_rekey(data_dir, Some(&new_keys)).unwrap();
     }
 
@@ -1536,24 +1484,26 @@ mod tests {
     fn rebuild_index_after_two_passkey_changes_files_each_diff_under_its_own_base() {
         let dir = tempfile::TempDir::new().unwrap();
         let data_dir = dir.path();
-        let db_path = setup_encrypted_test_db(data_dir, "one");
+        let one = key_set(data_dir, "one");
+        let db_path = setup_test_db(data_dir, Some(&one));
         let config = BackupConfig::default();
         // A chain from before "one", archived, made first so its ids are the oldest.
         let earlier = tempfile::TempDir::new().unwrap();
         std::fs::copy(data_dir.join(".salt"), earlier.path().join(".salt")).unwrap();
-        let earlier_db = setup_encrypted_test_db(earlier.path(), "zero");
         let zero = key_set(earlier.path(), "zero");
+        let earlier_db = setup_test_db(earlier.path(), Some(&zero));
         create_snapshot(earlier.path(), Some(&zero), &config).unwrap();
-        modify_encrypted_test_db(&earlier_db, "zero");
+        add_row(&earlier_db, Some(&zero), "world");
         create_snapshot(earlier.path(), Some(&zero), &config).unwrap();
         let archived = load_test_index(earlier.path());
 
-        create_snapshot(data_dir, Some(&key_set(data_dir, "one")), &config).unwrap();
-        modify_encrypted_test_db(&db_path, "one");
-        create_snapshot(data_dir, Some(&key_set(data_dir, "one")), &config).unwrap();
+        create_snapshot(data_dir, Some(&one), &config).unwrap();
+        add_row(&db_path, Some(&one), "world");
+        create_snapshot(data_dir, Some(&one), &config).unwrap();
         change_passkey(data_dir, "one", "two");
-        modify_encrypted_test_db(&db_path, "two");
-        create_snapshot(data_dir, Some(&key_set(data_dir, "two")), &config).unwrap();
+        let two = key_set(data_dir, "two");
+        add_row(&db_path, Some(&two), "world");
+        create_snapshot(data_dir, Some(&two), &config).unwrap();
         change_passkey(data_dir, "two", "three");
         let current = load_test_index(data_dir);
         assert_eq!(current.entries.len(), 3, "a base and two diffs");
@@ -1605,13 +1555,13 @@ mod tests {
     #[test]
     fn a_diff_whose_named_base_is_deleted_is_skipped() {
         let dir = tempfile::TempDir::new().unwrap();
-        let database = setup_test_db(dir.path());
+        let database = setup_test_db(dir.path(), None);
         let config = BackupConfig {
             rebase_hard_ceiling: 1,
             ..BackupConfig::default()
         };
         for _ in 0..4 {
-            modify_test_db(&database);
+            add_row(&database, None, "world");
             create_snapshot(dir.path(), None, &config).unwrap();
         }
         let original = load_test_index(dir.path());
@@ -1920,7 +1870,7 @@ mod tests {
     #[test]
     fn a_rebuild_of_a_plaintext_directory_skips_a_base_that_does_not_decompress() {
         let dir = tempfile::TempDir::new().unwrap();
-        setup_test_db(dir.path());
+        setup_test_db(dir.path(), None);
         create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
         let backups_dir = dir.path().join("backups");
         std::fs::write(backups_dir.join("19700101T000000.001Z-base.bak"), b"short").unwrap();
@@ -1940,7 +1890,7 @@ mod tests {
     #[test]
     fn a_rebuild_opens_the_base_of_a_chain_once_for_all_its_diffs() {
         let dir = tempfile::TempDir::new().unwrap();
-        setup_test_db(dir.path());
+        setup_test_db(dir.path(), None);
         for _ in 0..3 {
             create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
         }
@@ -1965,10 +1915,10 @@ mod tests {
     #[test]
     fn rebuild_index_stepwise_reports_each_file_and_stops_when_asked() {
         let dir = tempfile::TempDir::new().unwrap();
-        let db_path = setup_test_db(dir.path());
+        let db_path = setup_test_db(dir.path(), None);
         let config = BackupConfig::default();
         create_snapshot(dir.path(), None, &config).unwrap();
-        modify_test_db(&db_path);
+        add_row(&db_path, None, "world");
         create_snapshot(dir.path(), None, &config).unwrap();
 
         let mut steps = Vec::new();

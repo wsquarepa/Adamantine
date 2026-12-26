@@ -90,38 +90,17 @@ fn sqlite_error(action: &'static str) -> impl Fn(rusqlite::Error) -> BackupError
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_support::{key_set, setup_test_db};
     use tempfile::TempDir;
-
-    fn create_simple_db(dir: &TempDir) {
-        let db_path = dir.path().join("data.db");
-        let conn = rusqlite::Connection::open(&db_path).unwrap();
-        conn.execute_batch("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT);")
-            .unwrap();
-        conn.execute_batch("INSERT INTO items (name) VALUES ('hello');")
-            .unwrap();
-    }
-
-    fn create_encrypted_db(dir: &TempDir, key: &DerivedKey) -> std::path::PathBuf {
-        let db_path = dir.path().join("data.db");
-        let conn = rusqlite::Connection::open(&db_path).unwrap();
-        conn.execute_batch(&format!("PRAGMA key = \"x'{}'\";", *key.hex()))
-            .unwrap();
-        conn.execute_batch("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT);")
-            .unwrap();
-        conn.execute_batch("INSERT INTO items (name) VALUES ('secret');")
-            .unwrap();
-        db_path
-    }
 
     #[test]
     fn export_encrypted_db_with_wrong_key_fails() {
         let dir = TempDir::new().unwrap();
-        let salt = adamantine_core::crypto::load_or_create_salt(&dir.path().join(".salt")).unwrap();
-        let key = adamantine_core::crypto::derive_key("correct-passkey", &salt).unwrap();
-        let wrong_key = adamantine_core::crypto::derive_key("wrong-passkey", &salt).unwrap();
-        create_encrypted_db(&dir, &key);
+        let keys = key_set(dir.path(), "correct-passkey");
+        let wrong = key_set(dir.path(), "wrong-passkey");
+        let path = setup_test_db(dir.path(), Some(&keys));
 
-        let result = export_plaintext_db(&dir.path().join("data.db"), Some(&wrong_key));
+        let result = export_plaintext_db(&path, Some(wrong.db_key()));
 
         assert!(result.is_err());
     }
@@ -132,15 +111,14 @@ mod tests {
     fn an_export_makes_no_file_in_the_data_directory() {
         use std::os::unix::fs::PermissionsExt;
         let dir = TempDir::new().unwrap();
-        let salt = adamantine_core::crypto::load_or_create_salt(&dir.path().join(".salt")).unwrap();
-        let key = adamantine_core::crypto::derive_key("test-passkey", &salt).unwrap();
-        create_encrypted_db(&dir, &key);
+        let keys = key_set(dir.path(), "test-passkey");
+        let path = setup_test_db(dir.path(), Some(&keys));
         let set_mode = |mode| {
             std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(mode)).unwrap();
         };
 
         set_mode(0o500);
-        let exported = export_plaintext_db(&dir.path().join("data.db"), Some(&key));
+        let exported = export_plaintext_db(&path, Some(keys.db_key()));
         set_mode(0o700);
 
         assert_eq!(&exported.unwrap()[..16], b"SQLite format 3\0");
@@ -149,14 +127,12 @@ mod tests {
     #[test]
     fn two_exports_are_the_same_bytes_and_a_database_over_the_limit_is_refused() {
         let dir = TempDir::new().unwrap();
-        let salt = adamantine_core::crypto::load_or_create_salt(&dir.path().join(".salt")).unwrap();
-        let key = adamantine_core::crypto::derive_key("test-passkey", &salt).unwrap();
-        let encrypted = create_encrypted_db(&dir, &key);
+        let keys = key_set(dir.path(), "test-passkey");
+        let encrypted = setup_test_db(dir.path(), Some(&keys));
         let plaintext_dir = TempDir::new().unwrap();
-        create_simple_db(&plaintext_dir);
-        let plaintext = plaintext_dir.path().join("data.db");
+        let plaintext = setup_test_db(plaintext_dir.path(), None);
 
-        for (path, key) in [(&encrypted, Some(&key)), (&plaintext, None)] {
+        for (path, key) in [(&encrypted, Some(keys.db_key())), (&plaintext, None)] {
             let first = export_plaintext_db(path, key).unwrap();
             assert_eq!(first, export_plaintext_db(path, key).unwrap());
 
@@ -182,14 +158,13 @@ mod tests {
     #[test]
     fn a_damaged_database_is_not_exported() {
         let dir = TempDir::new().unwrap();
-        let salt = adamantine_core::crypto::load_or_create_salt(&dir.path().join(".salt")).unwrap();
-        let key = adamantine_core::crypto::derive_key("test-passkey", &salt).unwrap();
-        let path = create_encrypted_db(&dir, &key);
+        let keys = key_set(dir.path(), "test-passkey");
+        let path = setup_test_db(dir.path(), Some(&keys));
         let mut damaged = std::fs::read(&path).unwrap();
         damaged.last_chunk_mut::<64>().unwrap().fill(0);
         std::fs::write(&path, damaged).unwrap();
 
-        let error = export_plaintext_db(&path, Some(&key)).unwrap_err();
+        let error = export_plaintext_db(&path, Some(keys.db_key())).unwrap_err();
 
         assert_eq!(
             error.to_string(),

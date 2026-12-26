@@ -729,64 +729,20 @@ mod tests {
     use super::*;
     use crate::index::load_index;
     use crate::kill_point::recording::{doing_after, states_during};
-    use crate::test_support::{assert_not_locked_out, key_set, open_database};
-
-    fn setup_test_db(
-        dir: &Path,
-        key: Option<&adamantine_core::crypto::DerivedKey>,
-    ) -> std::path::PathBuf {
-        let db_path = dir.join("data.db");
-        let conn = rusqlite::Connection::open(&db_path).unwrap();
-        if let Some(key) = key {
-            conn.execute_batch(&key.key_pragma()).unwrap();
-        }
-        conn.execute_batch("CREATE TABLE test (id INTEGER PRIMARY KEY, value TEXT);")
-            .unwrap();
-        conn.execute("INSERT INTO test (value) VALUES (?1)", ["initial"])
-            .unwrap();
-        drop(conn);
-        db_path
-    }
-
-    fn add_row(db_path: &Path, value: &str) {
-        let conn = rusqlite::Connection::open(db_path).unwrap();
-        conn.execute("INSERT INTO test (value) VALUES (?1)", [value])
-            .unwrap();
-    }
-
-    fn row_values(conn: &rusqlite::Connection) -> Vec<String> {
-        conn.prepare("SELECT value FROM test ORDER BY id")
-            .unwrap()
-            .query_map([], |row| row.get(0))
-            .unwrap()
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .unwrap()
-    }
+    use crate::test_support::{
+        add_row, assert_not_locked_out, key_set, open_database, setup_test_db,
+    };
 
     fn restore_with_live_wal(passkey: Option<&str>) {
         let dir = tempfile::TempDir::new().unwrap();
-        let db_path = dir.path().join("data.db");
         let keys = passkey.map(|pk| key_set(dir.path(), pk));
-        let key = keys.as_ref().map(KeySet::db_key);
-        let conn = rusqlite::Connection::open(&db_path).unwrap();
-        if let Some(key) = &key {
-            conn.execute_batch(&key.key_pragma()).unwrap();
-        }
-        conn.execute_batch(
-            "CREATE TABLE test (id INTEGER PRIMARY KEY, value TEXT);
-             INSERT INTO test (value) VALUES ('initial');",
-        )
-        .unwrap();
-        drop(conn);
-        crate::snapshot::create_snapshot(dir.path(), keys.as_ref(), &BackupConfig::default())
-            .unwrap();
+        let keys = keys.as_ref();
+        let db_path = setup_test_db(dir.path(), keys);
+        crate::snapshot::create_snapshot(dir.path(), keys, &BackupConfig::default()).unwrap();
         let index = load_index(&dir.path().join("backups/index.json")).unwrap();
         let target_id = &index.entries[0].id;
 
-        let conn = rusqlite::Connection::open(&db_path).unwrap();
-        if let Some(key) = &key {
-            conn.execute_batch(&key.key_pragma()).unwrap();
-        }
+        let conn = open_database(&db_path, keys);
         conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;")
             .unwrap();
         let main_bytes = std::fs::read(&db_path).unwrap();
@@ -799,7 +755,7 @@ mod tests {
         assert!(!wal_bytes.is_empty());
         assert!(shm_path.exists());
 
-        restore_to_point(dir.path(), target_id, keys.as_ref(), None).unwrap();
+        restore_to_point(dir.path(), target_id, keys, None).unwrap();
 
         let safety_files = std::fs::read_dir(dir.path().join("pre_restore"))
             .unwrap()
@@ -815,23 +771,13 @@ mod tests {
             std::fs::read(with_suffix(safety_path, "-wal")).unwrap(),
             wal_bytes
         );
-        let safety = rusqlite::Connection::open(safety_path).unwrap();
-        if let Some(key) = &key {
-            safety.execute_batch(&key.key_pragma()).unwrap();
-        }
-        assert_eq!(row_values(&safety), ["initial", "wal-only"]);
+        assert_eq!(rows_of(safety_path, keys).unwrap(), ["initial", "wal-only"]);
         let wal_removed = !wal_path.exists();
         let shm_removed = !shm_path.exists();
 
-        let restored = rusqlite::Connection::open(&db_path).unwrap();
-        if let Some(key) = &key {
-            restored.execute_batch(&key.key_pragma()).unwrap();
-        }
-        assert_eq!(row_values(&restored), ["initial"]);
+        assert_eq!(live_rows(dir.path(), keys).unwrap(), ["initial"]);
         assert!(wal_removed, "pre-restore WAL must be removed");
         assert!(shm_removed, "pre-restore SHM must be removed");
-        drop(restored);
-        drop(conn);
     }
 
     #[test]
@@ -847,17 +793,16 @@ mod tests {
     fn restore_over_corrupt_live_database(passkey: Option<&str>) {
         let dir = tempfile::TempDir::new().unwrap();
         let keys = passkey.map(|pk| key_set(dir.path(), pk));
-        let key = keys.as_ref().map(KeySet::db_key);
-        let db_path = setup_test_db(dir.path(), key);
-        crate::snapshot::create_snapshot(dir.path(), keys.as_ref(), &BackupConfig::default())
-            .unwrap();
+        let keys = keys.as_ref();
+        let db_path = setup_test_db(dir.path(), keys);
+        crate::snapshot::create_snapshot(dir.path(), keys, &BackupConfig::default()).unwrap();
         let index = load_index(&dir.path().join("backups/index.json")).unwrap();
         let mut corrupt_bytes: [u8; 4096] = rand::random();
         corrupt_bytes[0] = 0;
         std::fs::write(&db_path, corrupt_bytes).unwrap();
         std::fs::write(dir.path().join("data.db-wal"), b"no WAL either").unwrap();
 
-        restore_to_point(dir.path(), &index.entries[0].id, keys.as_ref(), None).unwrap();
+        restore_to_point(dir.path(), &index.entries[0].id, keys, None).unwrap();
 
         let safety = safety_copies(dir.path());
         assert_eq!(safety.len(), 1);
@@ -866,11 +811,7 @@ mod tests {
             std::fs::read(with_suffix(&safety[0], "-wal")).unwrap(),
             b"no WAL either"
         );
-        let restored = rusqlite::Connection::open(&db_path).unwrap();
-        if let Some(key) = &key {
-            restored.execute_batch(&key.key_pragma()).unwrap();
-        }
-        assert_eq!(row_values(&restored), ["initial"]);
+        assert_eq!(live_rows(dir.path(), keys).unwrap(), ["initial"]);
     }
 
     /// The rows of the database in `dir`, or why it does not open with `keys`.
@@ -912,7 +853,7 @@ mod tests {
             let dir = tempfile::TempDir::new().unwrap();
             let keys = passkey.map(|passkey| key_set(dir.path(), passkey));
             let keys = keys.as_ref();
-            let db_path = setup_test_db(dir.path(), keys.map(KeySet::db_key));
+            let db_path = setup_test_db(dir.path(), keys);
             crate::snapshot::create_snapshot(dir.path(), keys, &BackupConfig::default()).unwrap();
             let index = load_index(&dir.path().join("backups/index.json")).unwrap();
             let point = &index.entries[0].id;
@@ -996,7 +937,7 @@ mod tests {
     /// rollback journal beside it undoes that. Returns the id of the point.
     fn interrupted_after_a_backup(db_path: &Path, keys: Option<&KeySet>) -> String {
         let dir = db_path.parent().unwrap();
-        setup_test_db(dir, keys.map(KeySet::db_key));
+        setup_test_db(dir, keys);
         crate::snapshot::create_snapshot(dir, keys, &BackupConfig::default()).unwrap();
         let running_dir = tempfile::TempDir::new().unwrap();
         let running = running_dir.path().join("data.db");
@@ -1058,8 +999,8 @@ mod tests {
 
                 restore_to_point(dir.path(), &point, keys, None).unwrap();
 
+                assert_eq!(live_rows(dir.path(), keys).unwrap(), RESTORED);
                 let restored = open_database(&db_path, keys);
-                assert_eq!(row_values(&restored), RESTORED);
                 let checked: String = restored
                     .query_row("PRAGMA integrity_check", [], |row| row.get(0))
                     .unwrap();
@@ -1081,7 +1022,7 @@ mod tests {
             let running = tempfile::TempDir::new().unwrap();
             let keys = passkey.map(|passkey| key_set(running.path(), passkey));
             let keys = keys.as_ref();
-            let running_db = setup_test_db(running.path(), keys.map(KeySet::db_key));
+            let running_db = setup_test_db(running.path(), keys);
             let writer = open_database(&running_db, keys);
             writer
                 .execute_batch(
@@ -1138,7 +1079,7 @@ mod tests {
     fn an_encrypted_restore_that_fails_while_writing_leaves_the_live_database_in_place() {
         let dir = tempfile::TempDir::new().unwrap();
         let keys = key_set(dir.path(), "test-passkey");
-        setup_test_db(dir.path(), Some(keys.db_key()));
+        setup_test_db(dir.path(), Some(&keys));
         let point = ReplayedPoint {
             data_dir: dir.path().to_path_buf(),
             plaintext: b"not a database, so it cannot be written as an encrypted one".to_vec(),
@@ -1223,7 +1164,7 @@ mod tests {
         let orphan = safety_dir.join("pre-restore-20260101T000000Z-2.db-wal");
         let second = safety_dir.join("pre-restore-20260101T000000Z-3.db");
 
-        add_row(&db_path, "before first restore");
+        add_row(&db_path, None, "before first restore");
         let first_bytes = std::fs::read(&db_path).unwrap();
         std::fs::write(with_suffix(&db_path, "-wal"), b"first WAL").unwrap();
         replay_point(dir.path(), point, None, None)
@@ -1236,7 +1177,7 @@ mod tests {
             b"first WAL"
         );
 
-        add_row(&db_path, "before second restore");
+        add_row(&db_path, None, "before second restore");
         let second_bytes = std::fs::read(&db_path).unwrap();
         std::fs::write(orphan, b"orphaned WAL").unwrap();
         replay_point(dir.path(), point, None, None)
@@ -1256,7 +1197,7 @@ mod tests {
         crate::snapshot::create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
         let mut index = load_index(&dir.path().join("backups/index.json")).unwrap();
         let point = index.entries.remove(0).id;
-        add_row(&db_path, "in no backup");
+        add_row(&db_path, None, "in no backup");
         restore_to_point(dir.path(), &point, None, None).unwrap();
         let earlier = safety_copies(dir.path()).remove(0);
         (dir, point, earlier)
@@ -1382,7 +1323,7 @@ mod tests {
     fn a_chain_replayer_replays_every_point_as_a_single_replay_does_and_opens_a_base_once() {
         let dir = tempfile::TempDir::new().unwrap();
         let keys = key_set(dir.path(), "pw");
-        let db_path = setup_test_db(dir.path(), Some(keys.db_key()));
+        let db_path = setup_test_db(dir.path(), Some(&keys));
         let two_points_per_chain = BackupConfig {
             rebase_hard_ceiling: 1,
             ..BackupConfig::default()
@@ -1390,10 +1331,7 @@ mod tests {
         for _ in 0..4 {
             crate::snapshot::create_snapshot(dir.path(), Some(&keys), &two_points_per_chain)
                 .unwrap();
-            let conn = rusqlite::Connection::open(&db_path).unwrap();
-            conn.execute_batch(&keys.db_key().key_pragma()).unwrap();
-            conn.execute("INSERT INTO test (value) VALUES ('more')", [])
-                .unwrap();
+            add_row(&db_path, Some(&keys), "more");
         }
         let backups_dir = dir.path().join("backups");
         let index = crate::index::load_index(&backups_dir.join("index.json")).unwrap();

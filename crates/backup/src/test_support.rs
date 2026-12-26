@@ -5,7 +5,7 @@
     reason = "test support: a failed step fails the test"
 )]
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use adamantine_core::config::BackupConfig;
 use adamantine_core::crypto::{KeySet, derive_key_set, load_or_create_salt};
@@ -32,6 +32,27 @@ pub fn open_database(database: &Path, keys: Option<&KeySet>) -> Connection {
         conn.execute_batch(&keys.db_key().key_pragma()).unwrap();
     }
     conn
+}
+
+/// Makes `dir/data.db`, a table `test` with the one row "initial", and returns its path.
+#[track_caller]
+pub fn setup_test_db(dir: &Path, keys: Option<&KeySet>) -> PathBuf {
+    let database = dir.join("data.db");
+    open_database(&database, keys)
+        .execute_batch(
+            "CREATE TABLE test (id INTEGER PRIMARY KEY, value TEXT);
+             INSERT INTO test (value) VALUES ('initial');",
+        )
+        .unwrap();
+    database
+}
+
+/// Adds a row to the table of [`setup_test_db`].
+#[track_caller]
+pub fn add_row(database: &Path, keys: Option<&KeySet>, value: &str) {
+    open_database(database, keys)
+        .execute("INSERT INTO test (value) VALUES (?1)", [value])
+        .unwrap();
 }
 
 /// Re-keys the database of `data_dir` the way the app does, after `prepare_rekey`.

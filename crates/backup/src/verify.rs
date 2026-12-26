@@ -258,20 +258,12 @@ mod tests {
     use adamantine_core::config::BackupConfig;
 
     use super::*;
-
-    fn setup_test_db(dir: &Path) {
-        let db_path = dir.join("data.db");
-        let conn = rusqlite::Connection::open(&db_path).unwrap();
-        conn.execute_batch("CREATE TABLE test (id INTEGER PRIMARY KEY, value TEXT);")
-            .unwrap();
-        conn.execute("INSERT INTO test (value) VALUES (?1)", ["hello"])
-            .unwrap();
-    }
+    use crate::test_support::setup_test_db;
 
     #[test]
     fn a_lost_full_backup_says_how_many_points_need_it_as_one_error() {
         let dir = tempfile::TempDir::new().unwrap();
-        setup_test_db(dir.path());
+        setup_test_db(dir.path(), None);
         for _ in 0..3 {
             crate::snapshot::create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
         }
@@ -299,7 +291,7 @@ mod tests {
     #[test]
     fn a_full_check_reports_a_base_that_does_not_open_for_every_point_that_needs_it() {
         let dir = tempfile::TempDir::new().unwrap();
-        setup_test_db(dir.path());
+        setup_test_db(dir.path(), None);
         for _ in 0..2 {
             crate::snapshot::create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
         }
@@ -323,7 +315,7 @@ mod tests {
     #[test]
     fn a_full_check_reports_a_point_whose_base_is_not_in_the_index() {
         let dir = tempfile::TempDir::new().unwrap();
-        setup_test_db(dir.path());
+        setup_test_db(dir.path(), None);
         crate::snapshot::create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
         let backups_dir = dir.path().join("backups");
         let mut index = crate::index::load_index(&backups_dir.join("index.json")).unwrap();
