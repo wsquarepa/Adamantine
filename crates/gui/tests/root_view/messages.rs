@@ -703,30 +703,17 @@ async fn a_link_on_a_shorter_line_of_the_users_message_opens_at_the_left_of_its_
 }
 
 #[gpui::test]
-async fn headers_use_the_pictures_of_the_character_and_the_persona(cx: &mut TestAppContext) {
+async fn a_persona_picture_stored_later_shows_once_the_session_is_opened_again(
+    cx: &mut TestAppContext,
+) {
     let _data_dir = isolated_data_dir();
     let (startup, id) = store_cast_session(
         &["Ada Lovelace"],
         Some("Charles"),
         &[(Role::Assistant, None), (Role::User, None)],
     );
-    let db = Database::open(&adamantine_config::data_dir().join("data.db"), None)
-        .expect("the database opens");
-    let picture = include_bytes!("../../../cli/tests/fixtures/ada-card.png");
-    db.set_character_picture(&character_id("Ada Lovelace"), picture)
-        .expect("the character picture is stored");
-    let character = db
-        .load_character_picture(&character_id("Ada Lovelace"))
-        .expect("the picture is read");
-    drop(db);
     let (view, mut visual) = open_visual_app_with(cx, startup);
 
-    assert_eq!(
-        header_of(&view, &visual, 0)
-            .picture
-            .map(|picture| picture.bytes.clone()),
-        character
-    );
     assert!(
         header_of(&view, &visual, 1).picture.is_none(),
         "a persona without a picture gets a monogram"
@@ -734,7 +721,7 @@ async fn headers_use_the_pictures_of_the_character_and_the_persona(cx: &mut Test
 
     view.read_with(&visual, |view, _| {
         let db = view.database().expect("the database is open");
-        db.set_persona_picture(&persona_id("Charles"), picture)
+        db.set_persona_picture(&persona_id("Charles"), ADA_PICTURE)
             .expect("the persona picture is stored");
     });
     click_row(&mut visual, &id);

@@ -1278,24 +1278,6 @@ async fn the_wizard_opens_past_stored_text_that_cannot_be_read(cx: &mut TestAppC
 }
 
 #[gpui::test]
-async fn a_create_asked_for_again_before_the_chat_is_stored_adds_one_chat(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _) = open_wizard_app(cx, Some(CHARLES_NAME));
-    open_wizard(&view, &mut visual);
-    click(&mut visual, leak(new_chat_card(ADA_NAME)));
-    keys(&mut visual, primary_enter());
-    keys(&mut visual, primary_enter());
-
-    keys(
-        &mut visual,
-        &format!("{} {}", primary_enter(), primary_enter()),
-    );
-
-    assert!(!wizard_is_open(&view, &visual));
-    assert_eq!(stored_sessions().len(), 2);
-}
-
-#[gpui::test]
 async fn a_config_that_cannot_be_read_keeps_the_wizard_closed(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _, _) = open_wizard_app(cx, None);

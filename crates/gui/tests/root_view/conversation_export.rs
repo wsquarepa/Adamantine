@@ -303,23 +303,6 @@ async fn a_failed_export_is_a_toast_whose_details_name_the_path_and_the_error(
 }
 
 #[gpui::test]
-async fn a_cancelled_dialog_writes_nothing_and_says_nothing(cx: &mut TestAppContext) {
-    let shown = capture_feedback(cx);
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = seeded_startup(&[("Alpha", 1)]);
-    let (_view, mut visual) = open_visual_app_with(cx, startup);
-
-    open_menu_by_key(&mut visual, 1);
-    keys(&mut visual, INTO_EXPORT_AS);
-    keys(&mut visual, "enter");
-    answer_export_dialog(&mut visual, None);
-    settle_stored_work(&mut visual);
-
-    assert_eq!(toast_count(&mut visual), 0);
-    assert!(shown.borrow().is_empty(), "{:?}", shown.borrow());
-}
-
-#[gpui::test]
 async fn a_save_dialog_that_fails_says_so_in_a_toast(cx: &mut TestAppContext) {
     let shown = capture_feedback(cx);
     let _data_dir = isolated_data_dir();

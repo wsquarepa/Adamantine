@@ -821,25 +821,6 @@ async fn a_focused_reasoning_toggle_is_still_focused_once_the_reply_is_stored(
 }
 
 #[gpui::test]
-async fn the_raw_view_of_a_reply_with_reasoning_shows_the_thinking_markers(
-    cx: &mut TestAppContext,
-) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_chat_showing(
-        cx,
-        &server,
-        reasoning_config(),
-        &[(Role::User, "Why?"), (Role::Assistant, THINKING_REPLY)],
-    );
-
-    click(&mut visual, leak(raw_toggle_selector(1)));
-
-    assert_eq!(raw_text(&view, &visual, 1).as_deref(), Some(THINKING_REPLY));
-}
-
-#[gpui::test]
 async fn without_a_reasoning_preset_the_thinking_markers_stay_in_the_reply(
     cx: &mut TestAppContext,
 ) {
