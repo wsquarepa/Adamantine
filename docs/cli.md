@@ -65,7 +65,7 @@ ADAMANTINE_AUTH_HEADER_VALUE=secret admc --auth-type header --auth-header-name X
 
 When nothing in the directory can check the passkey, as in one that is not set up yet, a command that creates a database there gives it that passkey, so the prompt asks for it twice. This includes `recover restore` and the `recover` menu; the other `recover` subcommands create no database and ask once. A database or an encrypted backup can check the passkey. When the two entries differ, the command ends with [exit code](#exit-codes) 2 and creates nothing with them. The other sources are taken as they are.
 
-An empty passkey from the flag, the variable or the prompt is refused with [exit code](#exit-codes) 2 and nothing is created with it. An `ADAMANTINE_PASSKEY` that is set and empty counts as unset with `--no-encrypt`, and is ignored without `-d`, as any other value is. Ctrl+C at the prompt ends the command as an interrupted one, on Windows with exit code 2.
+An empty passkey from the flag, the variable or the prompt is refused with [exit code](#exit-codes) 2 and nothing is created with it. An `ADAMANTINE_PASSKEY` that is set and empty counts as unset with `--no-encrypt`, and is ignored without `-d`, as any other value is. Ctrl+C at the prompt ends the command as an interrupted one.
 
 A `-m` run never prompts. When the first three give no passkey for an encrypted directory, it answers without saving the session and says so on stderr, or fails with `--continue`.
 

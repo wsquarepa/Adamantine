@@ -200,37 +200,16 @@ pub(crate) fn read_passkey(
 }
 
 /// Shows `label` and reads a line from the terminal without showing it. `name` says in the error what
-/// could not be read. Ctrl+C ends the process as an interrupted one, and on Windows is the error
-/// [`ExitError::Declined`].
+/// could not be read. Ctrl+C ends the process as an interrupted one.
+///
+/// On Windows the console ends the process itself, so `rpassword` cannot put back the console mode it
+/// changed. Doing so needs `SetConsoleMode` in a handler of the event, which is unsafe code. A handler
+/// that only holds the event off does not do: the read goes on after Ctrl+C.
 fn prompt_at_terminal(label: &str, name: &str) -> Result<Zeroizing<String>> {
     eprint!("{label}");
-    read_hidden_line().with_context(|| format!("failed to read interactive {name}"))
-}
-
-#[cfg(not(windows))]
-fn read_hidden_line() -> Result<Zeroizing<String>> {
-    Ok(Zeroizing::new(rpassword::read_password()?))
-}
-
-/// The console itself ends the process at Ctrl+C and Ctrl+Break, before `rpassword` can put back the
-/// console mode. While something listens to them they only end the read. `rpassword` then returns
-/// what was typed so far like a whole line, but writes a line break only after Enter.
-#[cfg(windows)]
-fn read_hidden_line() -> Result<Zeroizing<String>> {
-    use std::io::Read as _;
-    use tokio::signal::windows::{ctrl_break, ctrl_c};
-
-    let _listening = (ctrl_c()?, ctrl_break()?);
-    let (mut written, output) = io::pipe()?;
-    let config = rpassword::ConfigBuilder::new()
-        .output_writer(output)
-        .build();
-    let line = Zeroizing::new(rpassword::read_password_with_config(config)?);
-    eprintln!();
-    if written.read(&mut [0])? == 0 {
-        return Err(ExitError::Declined.into());
-    }
-    Ok(line)
+    Ok(Zeroizing::new(rpassword::read_password().with_context(
+        || format!("failed to read interactive {name}"),
+    )?))
 }
 
 /// Asks twice at the terminal for the passkey that a new database is to have: a typo in it would lock
