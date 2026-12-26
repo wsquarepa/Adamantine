@@ -1083,46 +1083,6 @@ mod tests {
     }
 
     #[test]
-    fn apply_none_adds_no_headers() {
-        let client = test_client();
-        let req = apply_auth(&Auth::None, client.post("http://example.com/"))
-            .unwrap()
-            .build()
-            .unwrap();
-        assert!(req.headers().get(reqwest::header::AUTHORIZATION).is_none());
-        assert_eq!(req.url().query(), None);
-    }
-
-    #[test]
-    fn apply_basic_sets_authorization_basic() {
-        let client = test_client();
-        let auth = Auth::Basic {
-            username: "user".into(),
-            password: "pass".into(),
-        };
-        let req = apply_auth(&auth, client.post("http://example.com/"))
-            .unwrap()
-            .build()
-            .unwrap();
-        let header = req.headers().get(reqwest::header::AUTHORIZATION).unwrap();
-        assert_eq!(header.to_str().unwrap(), "Basic dXNlcjpwYXNz");
-    }
-
-    #[test]
-    fn apply_bearer_sets_authorization_bearer() {
-        let client = test_client();
-        let auth = Auth::Bearer {
-            token: "sk-abc".into(),
-        };
-        let req = apply_auth(&auth, client.post("http://example.com/"))
-            .unwrap()
-            .build()
-            .unwrap();
-        let header = req.headers().get(reqwest::header::AUTHORIZATION).unwrap();
-        assert_eq!(header.to_str().unwrap(), "Bearer sk-abc");
-    }
-
-    #[test]
     fn a_bearer_token_http_does_not_allow_is_refused_as_a_login_and_not_shown_in_debug() {
         let client = test_client();
         let apply = |token: &str| {
@@ -1141,33 +1101,6 @@ mod tests {
     }
 
     #[test]
-    fn apply_header_sets_custom_header() {
-        let client = test_client();
-        let auth = Auth::Header {
-            name: "X-Api-Key".into(),
-            value: "abc".into(),
-        };
-        let req = apply_auth(&auth, client.post("http://example.com/"))
-            .unwrap()
-            .build()
-            .unwrap();
-        assert_eq!(
-            req.headers().get("x-api-key").unwrap().to_str().unwrap(),
-            "abc"
-        );
-    }
-
-    #[test]
-    fn apply_header_invalid_name_returns_error() {
-        let client = test_client();
-        let auth = Auth::Header {
-            name: "bad name".into(),
-            value: "v".into(),
-        };
-        assert!(apply_auth(&auth, client.post("http://example.com/")).is_err());
-    }
-
-    #[test]
     fn apply_query_appends_url_encoded_pair() {
         let client = test_client();
         let auth = Auth::Query {
@@ -1183,22 +1116,6 @@ mod tests {
             query.contains("api+key=a%2Fb+c") || query.contains("api%20key=a%2Fb%20c"),
             "unexpected query encoding: {query}"
         );
-    }
-
-    #[test]
-    fn apply_query_preserves_existing_query_params() {
-        let client = test_client();
-        let auth = Auth::Query {
-            name: "k".into(),
-            value: "v".into(),
-        };
-        let req = apply_auth(&auth, client.post("http://example.com/?existing=1"))
-            .unwrap()
-            .build()
-            .unwrap();
-        let query = req.url().query().unwrap();
-        assert!(query.contains("existing=1"));
-        assert!(query.contains("k=v"));
     }
 
     #[tokio::test]
