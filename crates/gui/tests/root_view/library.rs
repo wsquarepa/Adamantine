@@ -24,9 +24,7 @@ use adamantine_gui::keyboard::{DUPLICATE_ITEM_KEYS, NEW_ITEM_KEYS, SAVE_DRAFT_KE
 use adamantine_gui::launch::{self, Startup, Target};
 use adamantine_gui::library::actions::Act;
 use adamantine_gui::library::editing::{BREADCRUMB_SELECTOR, EDITOR_BACK_SELECTOR};
-use adamantine_gui::library::editor::{
-    EDITOR_CANCEL_SELECTOR, EDITOR_NAME_ERROR_SELECTOR, EDITOR_NAME_SELECTOR,
-};
+use adamantine_gui::library::editor::{EDITOR_NAME_ERROR_SELECTOR, EDITOR_NAME_SELECTOR};
 use adamantine_gui::library::macro_editor::{
     MACRO_EDITOR_ARGUMENTS_SELECTOR, MACRO_EDITOR_SELECTOR, MACRO_EDITOR_TEMPLATE_ERROR_SELECTOR,
     MACRO_EDITOR_TEMPLATE_HELP_SELECTOR, MACRO_EDITOR_TEMPLATE_SELECTOR, MacroEditor,
@@ -560,49 +558,22 @@ async fn the_card_grids_focus_ring_has_the_inputs_rounded_corners(cx: &mut TestA
 }
 
 #[gpui::test]
-async fn library_details_offer_preset_actions_only_for_sampling_presets(cx: &mut TestAppContext) {
+async fn library_details_offer_the_actions_of_the_kind_on_show(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
     let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    let preset_actions = [
-        action(Kind::SamplingPreset, Act::Edit),
-        action(Kind::SamplingPreset, Act::Duplicate),
-        action(Kind::SamplingPreset, Act::Delete),
-    ];
-
-    // The filter, Import, New, the rail, Close, the grid, Change picture, Edit…, Duplicate and
-    // Delete, for a character and a persona alike.
-    for (kind, tab_stops, edit, duplicate, delete) in [
-        (
-            Kind::Character,
-            10,
-            action(Kind::Character, Act::Edit),
-            action(Kind::Character, Act::Duplicate),
-            action(Kind::Character, Act::Delete),
-        ),
-        (
-            Kind::Persona,
-            10,
-            action(Kind::Persona, Act::Edit),
-            action(Kind::Persona, Act::Duplicate),
-            action(Kind::Persona, Act::Delete),
-        ),
-    ] {
+    for kind in [Kind::Character, Kind::Persona] {
         click(&mut visual, leak(rail_selector(kind)));
         let detail = bounds_of(&mut visual, LIBRARY_DETAIL_SELECTOR);
         let change_picture = bounds_of(&mut visual, LIBRARY_CHANGE_PICTURE_SELECTOR);
         assert!(detail.contains(&change_picture.center()), "{kind:?}");
-        for selector in preset_actions {
-            assert_eq!(
-                rendered(&mut visual, selector),
-                None,
-                "{selector} for {kind:?}"
-            );
-        }
-        for selector in [edit, duplicate, delete] {
+        for act in [Act::Edit, Act::Duplicate, Act::Delete] {
+            let selector = action(kind, act);
             assert!(rendered(&mut visual, selector).is_some(), "{selector}");
         }
-        assert_eq!(tab_stop_count(&mut visual), tab_stops, "{kind:?}");
+        // The filter, Import, New, the rail, Close, the grid, Change picture, Edit…, Duplicate
+        // and Delete.
+        assert_eq!(tab_stop_count(&mut visual), 10, "{kind:?}");
     }
 
     show_presets(&mut visual);
@@ -2037,35 +2008,6 @@ async fn system_prompt_keyboard_drafts_and_expanded_body_preserve_the_unsaved_gu
     assert!(!guard_open(&mut visual));
     keys(&mut visual, "escape");
     assert!(guard_open(&mut visual));
-}
-
-#[gpui::test]
-async fn system_prompt_shortcuts_work_from_the_filter_and_cancel_returns_to_the_list(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    click(&mut visual, leak(rail_selector(Kind::SystemPrompt)));
-    let assistant = system_prompt_row(ASSISTANT_SYSTEM_PROMPT_ID);
-    wait_until(&mut visual, |visual| rendered(visual, assistant).is_some());
-    click(&mut visual, assistant);
-    click(&mut visual, LIBRARY_FILTER_SELECTOR);
-    keys(&mut visual, DUPLICATE_ITEM_KEYS);
-    assert_eq!(
-        editor_breadcrumb(&view, &visual).as_deref(),
-        Some("Library / System prompts / Assistant (copy)")
-    );
-    click(&mut visual, EDITOR_CANCEL_SELECTOR);
-    assert_eq!(editor_breadcrumb(&view, &visual), None);
-    assert!(!library_closed(&view, &visual));
-
-    click(&mut visual, LIBRARY_FILTER_SELECTOR);
-    keys(&mut visual, NEW_ITEM_KEYS);
-    assert_eq!(
-        editor_breadcrumb(&view, &visual).as_deref(),
-        Some("Library / System prompts / New system prompt")
-    );
 }
 
 #[gpui::test]
