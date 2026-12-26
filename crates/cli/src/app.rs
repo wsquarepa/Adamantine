@@ -19,6 +19,7 @@ use adamantine_backup::index::backup_file_ids;
 use adamantine_core::session;
 use adamantine_core::text::error_chain;
 use adamantine_diagnostics as diagnostics;
+use adamantine_storage::DbError;
 use adamantine_storage::db::Database;
 
 use crate::cli;
@@ -361,7 +362,8 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
             | OneShotError::Preset(_)
             | OneShotError::SettingOutsideGroup { .. }
             | OneShotError::SpeakerOutsideGroup { .. }
-            | OneShotError::SpeakerNotInCast { .. }),
+            | OneShotError::SpeakerNotInCast { .. }
+            | OneShotError::Storage(DbError::SessionNotFound { .. })),
         ) => {
             return Err(refuse_request(&error));
         }
