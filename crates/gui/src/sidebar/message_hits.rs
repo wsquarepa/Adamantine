@@ -158,7 +158,6 @@ pub struct SnippetColours {
     pub matched_background: Hsla,
 }
 
-/// The colours a hit row's snippet is drawn in under the installed theme.
 pub fn snippet_colours(cx: &App) -> SnippetColours {
     SnippetColours {
         text: cx.theme().muted_foreground,
@@ -167,7 +166,6 @@ pub fn snippet_colours(cx: &App) -> SnippetColours {
     }
 }
 
-/// What a hit row shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HitRow {
     pub session: String,

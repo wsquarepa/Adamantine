@@ -437,7 +437,6 @@ pub enum SettingsEvent {
     CheckWithPasskey(String),
 }
 
-/// The theme select.
 struct ThemeSelect {
     select: ChoiceSelect<ThemeChoice>,
     /// The names of the custom themes, which the select lists in order after Default, Light and
@@ -445,7 +444,6 @@ struct ThemeSelect {
     names: Vec<String>,
 }
 
-/// The select of the default persona.
 struct PersonaSelect {
     select: ChoiceSelect<Option<PersonaId>>,
     /// The stored personas as last read, in the select's order, or `None` until they are.
@@ -458,7 +456,6 @@ const PRESET_KINDS: [PresetKind; 3] = [
     PresetKind::Reasoning,
 ];
 
-/// The selects of the default presets.
 struct PresetSelects {
     instruct: ChoiceSelect<Uuid>,
     context: ChoiceSelect<Uuid>,
@@ -861,12 +858,10 @@ impl SettingsModal {
         self.settings.read(cx).saved()
     }
 
-    /// Whether the "Send with Enter" switch is on.
     pub fn sends_with_enter(&self, cx: &App) -> bool {
         self.saved(cx).composer.send_with_enter
     }
 
-    /// Whether the "Show thinking by default" switch is on.
     pub fn shows_thinking(&self, cx: &App) -> bool {
         self.saved(cx).messages.show_thinking
     }
@@ -881,7 +876,6 @@ impl SettingsModal {
         self.saved(cx).unlock.remember_device
     }
 
-    /// What the "Require OS sign-in to unlock" row shows.
     pub fn os_sign_in(&self) -> &OsSignIn {
         &self.os_sign_in
     }
@@ -1216,7 +1210,6 @@ impl SettingsModal {
         });
     }
 
-    /// Shows what the "Require OS sign-in to unlock" row has to say.
     pub(crate) fn show_os_sign_in(&mut self, os_sign_in: OsSignIn, cx: &mut Context<Self>) {
         self.os_sign_in = os_sign_in;
         cx.notify();

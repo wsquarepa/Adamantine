@@ -257,7 +257,6 @@ impl Sidebar {
             .is_some_and(|row| row.is_focused(window))
     }
 
-    /// Puts the keyboard in the search field.
     fn focus_search(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.search
             .update(cx, |search, cx| search.focus(window, cx));

@@ -702,7 +702,6 @@ impl SettingsModal {
         self.revealed(row, drawn, cx)
     }
 
-    /// The input of `setting`, `width` wide.
     fn text_control(
         &self,
         setting: TextSetting,

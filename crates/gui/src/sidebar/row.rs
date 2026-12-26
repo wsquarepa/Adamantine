@@ -185,7 +185,6 @@ impl Sidebar {
             )
     }
 
-    /// Opens the context menu of the row of session `id` at `position`.
     fn open_row_menu(
         &mut self,
         id: &str,

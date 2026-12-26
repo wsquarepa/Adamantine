@@ -78,7 +78,6 @@ impl SettingsModal {
             }))
     }
 
-    /// The grey column on the left: the search field over the rail.
     pub(super) fn navigation(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let corner = inner_corner(cx);
         v_flex()

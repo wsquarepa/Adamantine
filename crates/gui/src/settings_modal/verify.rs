@@ -1,9 +1,6 @@
 //! The "Check backups" row of the Backups group: the Full check option and Check. The result of the
 //! last check, which "Check with its passkey…" on an archived point shows here too, is the
 //! row's result (see [`super::row_operation`]).
-//!
-//! [`AppView`](crate::app_view::AppView) runs the check; while it runs, the row shows its
-//! progress and Cancel (see [`super::row_operation`]).
 
 use adamantine_app::backup_verify::VerifyScope;
 use gpui::{AnyElement, Context, prelude::*};

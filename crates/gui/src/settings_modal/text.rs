@@ -25,7 +25,6 @@ use crate::settings::SettingsStore;
 const COLLAPSED_HEIGHT: Pixels = px(72.);
 const EXPANDED_HEIGHT: Pixels = px(240.);
 
-/// A setting that is typed as text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum TextSetting {
     Field(Field),
@@ -53,7 +52,6 @@ impl TextSetting {
             .expect("every text setting is listed")
     }
 
-    /// The row that shows it.
     pub(super) fn row(self) -> Row {
         match self {
             Self::Field(Field::ApiUrl) => Row::ApiUrl,
@@ -295,13 +293,11 @@ pub(crate) fn blocks(name: &str, error: &anyhow::Error, row: Row) -> bool {
     reads && left_unsaved(name, error)
 }
 
-/// The input of a text setting.
 enum TextInput {
     Line(Entity<InputState>),
     Area(Entity<TextareaState>),
 }
 
-/// A text setting with its input.
 pub(super) struct TextEntry {
     pub(super) setting: TextSetting,
     input: TextInput,

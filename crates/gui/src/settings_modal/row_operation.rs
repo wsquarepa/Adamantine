@@ -82,7 +82,6 @@ impl SettingsModal {
         cx.notify();
     }
 
-    /// Whether the operation shown runs from `row`.
     pub(super) fn runs_from(&self, row: Row) -> bool {
         self.operation
             .as_ref()
@@ -216,7 +215,6 @@ impl SettingsModal {
         self.result(row)?.file.as_deref()
     }
 
-    /// What `row` says in place of its description.
     pub fn status_text(&self, row: Row) -> Option<String> {
         self.operation_status(row).map(|status| status.text)
     }
