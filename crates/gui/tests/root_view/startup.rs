@@ -374,11 +374,9 @@ async fn first_run_passkey_setup_creates_an_encrypted_directory_and_opens_the_la
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_visual_app_with(cx, acquire_startup());
     assert!(rendered(&mut visual, FIRST_RUN_SELECTOR).is_some());
-    let screen = first_run_screen(&view, &visual);
 
     visual.simulate_input(PASSKEY);
-    let confirmation = screen.read_with(&visual, |screen, cx| screen.confirmation_focus(cx));
-    visual.update(|window, cx| confirmation.focus(window, cx));
+    visual.simulate_keystrokes("tab");
     visual.simulate_input(PASSKEY);
     visual.simulate_keystrokes("enter");
     wait_for_layout(&view, &mut visual);
@@ -405,8 +403,7 @@ async fn first_run_refuses_mismatched_passkeys(cx: &mut TestAppContext) {
     let slot = bounds_of(&mut visual, FIRST_RUN_ERROR_SELECTOR);
 
     visual.simulate_input(PASSKEY);
-    let confirmation = screen.read_with(&visual, |screen, cx| screen.confirmation_focus(cx));
-    visual.update(|window, cx| confirmation.focus(window, cx));
+    visual.simulate_keystrokes("tab");
     visual.simulate_input("something else");
     visual.simulate_keystrokes("enter");
 
@@ -692,8 +689,7 @@ async fn closing_waits_for_the_first_set_up_to_end(cx: &mut TestAppContext) {
         let (view, mut visual) = open_visual_app_with(cx, acquire_startup());
         let screen = first_run_screen(&view, &visual);
         visual.simulate_input(PASSKEY);
-        let confirmation = screen.read_with(&visual, |screen, cx| screen.confirmation_focus(cx));
-        visual.update(|window, cx| window.focus(&confirmation, cx));
+        visual.simulate_keystrokes("tab");
         visual.simulate_input(PASSKEY);
         if filled_meanwhile {
             std::fs::write(dir.join("data.db"), "another program's").expect("the file is written");

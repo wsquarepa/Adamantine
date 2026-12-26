@@ -114,7 +114,7 @@ async fn a_safety_copy_that_keeps_the_old_passkey_is_named_before_and_after_the_
     let (view, mut visual) = open_visual_app_with(cx, startup);
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
 
-    fill_passkey_dialog(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
+    fill_passkey_dialog(&mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
     assert!(rendered(&mut visual, KEPT_COPIES_SELECTOR).is_some());
     submit_passkey_dialog(&view, &mut visual);
 
@@ -186,7 +186,7 @@ async fn a_passkey_change_is_reported_before_the_credential_store_answers(cx: &m
     let (view, mut visual) = unlocked_with_store(cx, store);
     adamantine_config::save(&remembering_config()).expect("config is saved");
 
-    fill_passkey_dialog(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
+    fill_passkey_dialog(&mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
     click(&mut visual, CHANGE_PASSKEY_SELECTOR);
     wait_until(&mut visual, |visual| {
         view.read_with(visual, |view, cx| view.passkey_dialog(cx).is_none())
@@ -211,7 +211,7 @@ async fn a_passkey_changed_in_settings_cannot_be_abandoned_midway_and_returns_to
 ) {
     let data_dir = isolated_data_dir();
     let (view, mut visual) = open_passkey_form_in_settings(cx);
-    type_passkey_entries(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
+    type_passkey_entries(&mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
     // The re-key waits while another connection writes.
     let writer = rusqlite::Connection::open(data_dir.path().join("data.db")).expect("it opens");
     writer
@@ -302,7 +302,7 @@ async fn a_passkey_change_after_which_no_key_opens_the_database_shows_the_fatal_
         .expect("the version is stored");
     drop(newer);
 
-    fill_passkey_dialog(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
+    fill_passkey_dialog(&mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
     click(&mut visual, CHANGE_PASSKEY_SELECTOR);
     wait_until(&mut visual, |visual| {
         view.read_with(visual, |view, _| view.data_operations().running().is_none())
@@ -382,7 +382,6 @@ fn passkey_dialog_error(view: &Entity<AppView>, visual: &VisualTestContext) -> O
 
 /// Opens the form from Settings and types the three entries into it, without submitting.
 fn fill_passkey_dialog(
-    view: &Entity<AppView>,
     visual: &mut VisualTestContext,
     current: &str,
     new: &str,
@@ -392,27 +391,19 @@ fn fill_passkey_dialog(
     click(visual, OPEN_PASSKEY_DIALOG_SELECTOR);
     assert!(dialog_open(visual), "the dialog is open");
     assert!(rendered(visual, PASSKEY_DIALOG_SELECTOR).is_some());
-    type_passkey_entries(view, visual, current, new, confirmation);
+    type_passkey_entries(visual, current, new, confirmation);
 }
 
 /// Types the three entries into the form on screen, whose first field has the focus.
 fn type_passkey_entries(
-    view: &Entity<AppView>,
     visual: &mut VisualTestContext,
     current: &str,
     new: &str,
     confirmation: &str,
 ) {
-    let form = passkey_form(view, visual);
     type_text(visual, current);
-    for (handle, text) in [
-        (form.read_with(visual, |form, cx| form.new_focus(cx)), new),
-        (
-            form.read_with(visual, |form, cx| form.confirmation_focus(cx)),
-            confirmation,
-        ),
-    ] {
-        visual.update(|window, cx| window.focus(&handle, cx));
+    for text in [new, confirmation] {
+        press(visual, "tab");
         type_text(visual, text);
     }
 }
@@ -462,7 +453,7 @@ async fn a_passkey_change_waits_for_a_count_that_is_still_reading_and_the_chat_s
     std::fs::rename(&replacement, &config_path).expect("the config is back");
     press(&mut visual, "ctrl-a backspace");
 
-    fill_passkey_dialog(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
+    fill_passkey_dialog(&mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
     let form = passkey_form(&view, &visual);
     click(&mut visual, CHANGE_PASSKEY_SELECTOR);
     let started = std::time::Instant::now();
@@ -507,7 +498,7 @@ async fn changing_the_passkey_from_the_dialog_is_what_the_next_launch_asks_for(
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     assert!(showing_layout(&view, &visual));
 
-    fill_passkey_dialog(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
+    fill_passkey_dialog(&mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
     submit_passkey_dialog(&view, &mut visual);
 
     assert!(view.read_with(&visual, |view, cx| view.passkey_dialog(cx).is_none()));
@@ -545,7 +536,7 @@ async fn a_passkey_change_after_a_damaged_full_backup_goes_through_and_says_so(
     back_up_now(&data_dir, Some(&old), &BackupConfig::default()).expect("a point is taken");
     damage_the_newest_point();
 
-    fill_passkey_dialog(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
+    fill_passkey_dialog(&mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
     submit_passkey_dialog(&view, &mut visual);
 
     assert_toast_text(
@@ -565,7 +556,7 @@ async fn a_passkey_change_takes_a_backup_point_first_even_with_automatic_backups
     let (view, mut visual) = open_visual_app_with_config(cx, saved_config(), startup);
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
 
-    fill_passkey_dialog(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
+    fill_passkey_dialog(&mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
     submit_passkey_dialog(&view, &mut visual);
 
     assert!(view.read_with(&visual, |view, cx| view.passkey_dialog(cx).is_none()));
@@ -589,7 +580,7 @@ async fn an_unreadable_config_refuses_the_passkey_change_and_keeps_what_was_type
     let (view, mut visual) = open_visual_app_with(cx, encrypted_dir_startup());
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     std::fs::write(adamantine_config::config_path(), "[backup\n").expect("config is written");
-    fill_passkey_dialog(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
+    fill_passkey_dialog(&mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
 
     submit_passkey_dialog(&view, &mut visual);
 
@@ -613,7 +604,7 @@ async fn a_failed_backup_aborts_the_passkey_change_with_a_report_in_the_dialog(
     // A file where the backups directory belongs makes the backup fail.
     std::fs::write(adamantine_config::data_dir().join("backups"), "").expect("file is written");
 
-    fill_passkey_dialog(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
+    fill_passkey_dialog(&mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
     submit_passkey_dialog(&view, &mut visual);
 
     let error = passkey_dialog_error(&view, &visual).expect("the failure is reported");
@@ -639,7 +630,7 @@ async fn the_chat_keeps_working_with_the_new_keys_after_the_passkey_changes(
         open_chatting(cx, &format!("{}/v1", server.uri()), encrypted_dir_startup());
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     new_blank_chat(&view, &mut visual);
-    fill_passkey_dialog(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
+    fill_passkey_dialog(&mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
     submit_passkey_dialog(&view, &mut visual);
     assert!(view.read_with(&visual, |view, cx| view.passkey_dialog(cx).is_none()));
     press(&mut visual, "escape");
@@ -677,13 +668,7 @@ async fn a_wrong_current_passkey_or_mismatched_confirmation_is_refused_in_the_di
     let (view, mut visual) = open_visual_app_with(cx, encrypted_dir_startup());
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
 
-    fill_passkey_dialog(
-        &view,
-        &mut visual,
-        "not the passkey",
-        NEW_PASSKEY,
-        "different",
-    );
+    fill_passkey_dialog(&mut visual, "not the passkey", NEW_PASSKEY, "different");
     let change = bounds_of(&mut visual, CHANGE_PASSKEY_SELECTOR);
     // The confirmation was typed last, so the focus is moved off it to see where a mismatch
     // puts it.
@@ -745,13 +730,7 @@ async fn the_prompt_is_counted_again_after_a_refused_passkey_change(cx: &mut Tes
     wait_for_strip(&view, &mut visual, |strip| {
         strip_count(strip).is_some_and(|count| count > 0)
     });
-    fill_passkey_dialog(
-        &view,
-        &mut visual,
-        "not the passkey",
-        NEW_PASSKEY,
-        NEW_PASSKEY,
-    );
+    fill_passkey_dialog(&mut visual, "not the passkey", NEW_PASSKEY, NEW_PASSKEY);
 
     submit_passkey_dialog(&view, &mut visual);
     click(&mut visual, CANCEL_PASSKEY_SELECTOR);
@@ -775,7 +754,7 @@ async fn changing_the_passkey_forgets_the_remembered_device(cx: &mut TestAppCont
     let (_window, view, mut visual) = relaunch_with_store(cx, &store);
     wait_for_layout(&view, &mut visual);
 
-    fill_passkey_dialog(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
+    fill_passkey_dialog(&mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
     submit_passkey_dialog(&view, &mut visual);
 
     wait_until(&mut visual, |_| !saved_config().unlock.remember_device);
@@ -826,7 +805,7 @@ async fn an_entry_that_cannot_be_deleted_after_a_passkey_change_is_reported_on_i
     let (view, mut visual) = unlocked_with_store(cx, Arc::new(UnreachableStore::default()));
     adamantine_config::save(&remembering_config()).expect("config is saved");
 
-    fill_passkey_dialog(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
+    fill_passkey_dialog(&mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
     submit_passkey_dialog(&view, &mut visual);
     let toast = |text: &str| FeedbackText::Toast(text.to_owned().into());
     let refused = toast("Could not forget this device");
@@ -866,7 +845,7 @@ async fn keys_the_keyring_takes_after_the_passkey_changed_are_not_remembered(
         click(&mut visual, REMEMBER_SELECTOR);
         unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
         wait_until(&mut visual, |_| store.has_asked());
-        fill_passkey_dialog(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
+        fill_passkey_dialog(&mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
         submit_passkey_dialog(&view, &mut visual);
         press(&mut visual, "escape");
         store
@@ -920,7 +899,7 @@ async fn changing_the_passkey_without_a_remembered_device_never_asks_the_credent
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     assert!(showing_layout(&view, &visual));
 
-    fill_passkey_dialog(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
+    fill_passkey_dialog(&mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
     submit_passkey_dialog(&view, &mut visual);
 
     assert!(view.read_with(&visual, |view, cx| view.passkey_dialog(cx).is_none()));
@@ -946,7 +925,7 @@ async fn changing_the_passkey_backs_up_with_the_retention_number_still_being_typ
     type_a_rebase_ceiling_of_zero_without_leaving(&mut visual);
 
     click_in_settings(&mut visual, OPEN_PASSKEY_DIALOG_SELECTOR);
-    type_passkey_entries(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
+    type_passkey_entries(&mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
     submit_passkey_dialog(&view, &mut visual);
 
     assert!(view.read_with(&visual, |view, cx| view.passkey_dialog(cx).is_none()));
@@ -957,30 +936,23 @@ async fn changing_the_passkey_backs_up_with_the_retention_number_still_being_typ
     );
 }
 
-/// The three inputs of the open form, taken from the window as each gets the focus. The window
-/// holds the last one focused, so it can outlive the form. The focus is left on the first.
-fn passkey_inputs(
-    view: &Entity<AppView>,
-    visual: &mut VisualTestContext,
-) -> [Entity<InputState>; 3] {
-    let form = passkey_form(view, visual);
-    let [current, new, confirmation] = form.read_with(visual, |form, cx| {
-        [
-            form.current_focus(cx),
-            form.new_focus(cx),
-            form.confirmation_focus(cx),
-        ]
+/// The three inputs of the open form, whose first field has the focus, each taken from the
+/// window as Tab reaches it. The window holds the last one focused, so it can outlive the form.
+/// The focus is left on the first.
+fn passkey_inputs(visual: &mut VisualTestContext) -> [Entity<InputState>; 3] {
+    let inputs = [(); 3].map(|()| {
+        let Some(AnyInputState::Input(input)) =
+            visual.update(|window, cx| window.focused_input(cx))
+        else {
+            panic!("a passkey field has the focus");
+        };
+        press(visual, "tab");
+        input
     });
-    let inputs = [confirmation, new, current].map(|handle| {
-        visual.update(|window, cx| window.focus(&handle, cx));
-        visual.run_until_parked();
-        match visual.update(|window, cx| window.focused_input(cx)) {
-            Some(AnyInputState::Input(input)) => input,
-            _ => panic!("a passkey field has the focus"),
-        }
-    });
-    let [confirmation, new, current] = inputs;
-    [current, new, confirmation]
+    for _ in &inputs {
+        press(visual, "shift-tab");
+    }
+    inputs
 }
 
 fn typed(inputs: &[Entity<InputState>; 3], visual: &VisualTestContext) -> [String; 3] {
@@ -995,8 +967,8 @@ const EMPTIED: [&str; 3] = ["", "", ""];
 async fn a_changed_passkey_is_left_in_no_input(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_passkey_form_in_settings(cx);
-    let inputs = passkey_inputs(&view, &mut visual);
-    type_passkey_entries(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
+    let inputs = passkey_inputs(&mut visual);
+    type_passkey_entries(&mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
 
     submit_passkey_dialog(&view, &mut visual);
 
@@ -1007,9 +979,9 @@ async fn a_changed_passkey_is_left_in_no_input(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn a_cancelled_passkey_change_leaves_nothing_typed_in_an_input(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_passkey_form_in_settings(cx);
-    let inputs = passkey_inputs(&view, &mut visual);
-    type_passkey_entries(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
+    let (_, mut visual) = open_passkey_form_in_settings(cx);
+    let inputs = passkey_inputs(&mut visual);
+    type_passkey_entries(&mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
     assert_eq!(typed(&inputs, &visual), [PASSKEY, NEW_PASSKEY, NEW_PASSKEY]);
 
     click(&mut visual, CANCEL_PASSKEY_SELECTOR);
@@ -1022,9 +994,9 @@ async fn closing_settings_over_the_passkey_form_leaves_nothing_typed_in_an_input
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_passkey_form_in_settings(cx);
-    let inputs = passkey_inputs(&view, &mut visual);
-    type_passkey_entries(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
+    let (_, mut visual) = open_passkey_form_in_settings(cx);
+    let inputs = passkey_inputs(&mut visual);
+    type_passkey_entries(&mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
 
     click(&mut visual, CLOSE_SELECTOR);
 

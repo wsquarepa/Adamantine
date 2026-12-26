@@ -470,10 +470,6 @@ impl FirstRunScreen {
         self.passkey.read(cx).focus_handle(cx)
     }
 
-    pub fn confirmation_focus(&self, cx: &gpui::App) -> FocusHandle {
-        self.confirmation.read(cx).focus_handle(cx)
-    }
-
     fn set_passkey_requested(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         if !self.busy {
             cx.emit(ScreenEvent::SetPasskey);

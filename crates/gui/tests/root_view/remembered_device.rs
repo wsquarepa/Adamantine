@@ -104,8 +104,7 @@ async fn remembering_on_first_run_lets_the_next_launch_open_straight_into_the_la
     let passkey_field = screen.read_with(&visual, |screen, cx| screen.passkey_focus(cx));
     visual.update(|window, cx| passkey_field.focus(window, cx));
     visual.simulate_input(PASSKEY);
-    let confirmation = screen.read_with(&visual, |screen, cx| screen.confirmation_focus(cx));
-    visual.update(|window, cx| confirmation.focus(window, cx));
+    visual.simulate_keystrokes("tab");
     visual.simulate_input(PASSKEY);
     visual.simulate_keystrokes("enter");
     wait_for_layout(&view, &mut visual);
@@ -143,16 +142,12 @@ async fn a_keyring_that_waits_for_the_user_holds_up_neither_the_chats_nor_the_cl
         click(&mut visual, REMEMBER_SELECTOR);
         if first_run {
             let screen = first_run_screen(&view, &visual);
-            for field in [
-                screen.read_with(&visual, |screen, cx| screen.passkey_focus(cx)),
-                screen.read_with(&visual, |screen, cx| screen.confirmation_focus(cx)),
-            ] {
-                visual.update(|window, cx| field.focus(window, cx));
-                visual.simulate_input(PASSKEY);
-            }
-        } else {
+            let field = screen.read_with(&visual, |screen, cx| screen.passkey_focus(cx));
+            visual.update(|window, cx| field.focus(window, cx));
             visual.simulate_input(PASSKEY);
+            visual.simulate_keystrokes("tab");
         }
+        visual.simulate_input(PASSKEY);
         visual.simulate_keystrokes("enter");
         wait_until(&mut visual, |_| store.has_asked());
 

@@ -106,14 +106,6 @@ impl PasskeyDialog {
         self.current.read(cx).focus_handle(cx)
     }
 
-    pub fn new_focus(&self, cx: &gpui::App) -> FocusHandle {
-        self.new.read(cx).focus_handle(cx)
-    }
-
-    pub fn confirmation_focus(&self, cx: &gpui::App) -> FocusHandle {
-        self.confirmation.read(cx).focus_handle(cx)
-    }
-
     /// Asks for the change and enters the busy state, which lasts until [`Self::fail`] or the end
     /// of the form. A problem with what was typed is shown instead, and nothing is asked for.
     fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
