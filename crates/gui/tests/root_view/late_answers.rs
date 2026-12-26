@@ -26,11 +26,9 @@ use adamantine_gui::keyboard::{DUPLICATE_ITEM_KEYS, NEW_ITEM_KEYS};
 #[cfg(unix)]
 use adamantine_gui::library::CHANGE_PICTURE_SELECTOR as LIBRARY_CHANGE_PICTURE_SELECTOR;
 #[cfg(unix)]
-use adamantine_gui::library::character_editor::{
-    CHARACTER_EDITOR_PICTURE_SELECTOR, CharacterEditor,
-};
+use adamantine_gui::library::character_editor::CharacterEditor;
 #[cfg(unix)]
-use adamantine_gui::library::editor::EDITOR_NAME_ERROR_SELECTOR;
+use adamantine_gui::library::editor::{EDITOR_NAME_ERROR_SELECTOR, EDITOR_PICTURE_SELECTOR};
 use adamantine_gui::library::{
     CLOSE_SELECTOR as LIBRARY_CLOSE_SELECTOR, Kind, object_selector, rail_selector,
 };
@@ -432,7 +430,7 @@ fn save_a_later_picture(
     wait_until(visual, |visual| has_picture(visual).is_some());
     press_unsettled(visual, SELECT_ALL_KEYS);
     type_text(visual, name);
-    click_unsettled(visual, CHARACTER_EDITOR_PICTURE_SELECTOR);
+    click_unsettled(visual, EDITOR_PICTURE_SELECTOR);
     visual.simulate_path_prompt_response(|_| Some(vec![later]));
     wait_until(visual, |visual| has_picture(visual) == Some(true));
     press_unsettled(visual, SAVE_DRAFT_KEYS);

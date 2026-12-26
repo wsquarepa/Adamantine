@@ -17,14 +17,14 @@ use adamantine_gui::library::actions::Act;
 use adamantine_gui::library::character_editor::CharacterEditor;
 use adamantine_gui::library::character_editor::{
     CHARACTER_EDITOR_DEPTH_SELECTOR, CHARACTER_EDITOR_FIELDS_SELECTOR,
-    CHARACTER_EDITOR_PICTURE_SELECTOR,
 };
 use adamantine_gui::library::editor::{
-    EDITOR_CANCEL_SELECTOR, EDITOR_ERROR_SELECTOR, EDITOR_NAME_ERROR_SELECTOR, EDITOR_SAVE_SELECTOR,
+    EDITOR_CANCEL_SELECTOR, EDITOR_ERROR_SELECTOR, EDITOR_NAME_ERROR_SELECTOR,
+    EDITOR_PICTURE_SELECTOR, EDITOR_SAVE_SELECTOR,
 };
 use adamantine_gui::library::importing::IMPORT_BACK_SELECTOR;
 #[cfg(unix)]
-use adamantine_gui::library::persona_editor::{PERSONA_EDITOR_PICTURE_SELECTOR, PersonaEditor};
+use adamantine_gui::library::persona_editor::PersonaEditor;
 use adamantine_gui::library::turn_prompt_preview::{
     TURN_PROMPT_PREVIEW_SELECTOR, TURN_PROMPT_PREVIEW_TOKENS_SELECTOR,
 };
@@ -207,23 +207,16 @@ async fn a_picture_that_arrives_around_a_save_stays_in_the_draft(cx: &mut TestAp
     let data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
     let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    let kinds = [
-        (
-            Kind::Character,
-            "characters",
-            CHARACTER_EDITOR_PICTURE_SELECTOR,
-        ),
-        (Kind::Persona, "personas", PERSONA_EDITOR_PICTURE_SELECTOR),
-    ];
+    let kinds = [(Kind::Character, "characters"), (Kind::Persona, "personas")];
 
-    for (kind, table, change_picture) in kinds {
+    for (kind, table) in kinds {
         for arrives_first in [true, false] {
             let case = format!("{kind:?}, the picture first: {arrives_first}");
             let path = data_dir.path().join(format!("{table}-{arrives_first}.png"));
             std::fs::write(&path, ADA_PICTURE).expect("the picture file is written");
             let mut picture = HeldFile::new(path.clone());
             name_a_new_one(&mut visual, kind);
-            click_unsettled(&mut visual, change_picture);
+            click_unsettled(&mut visual, EDITOR_PICTURE_SELECTOR);
             visual.simulate_path_prompt_response(|_| Some(vec![path]));
             wait_until(&mut visual, |_| picture.has_reader());
             stored_database()
@@ -767,7 +760,7 @@ async fn a_second_close_while_a_save_runs_leaves_a_draft_that_cannot_be_saved_as
     scroll_page(&mut visual, px(5000.));
     let place = |visual: &mut VisualTestContext| {
         draw_again(visual);
-        bounds_of(visual, CHARACTER_EDITOR_PICTURE_SELECTOR)
+        bounds_of(visual, EDITOR_PICTURE_SELECTOR)
     };
     let before = place(&mut visual);
 
@@ -791,7 +784,7 @@ async fn a_second_close_while_a_save_runs_asks_about_a_picture_being_chosen(
     name_a_new_one(&mut visual, Kind::Character);
     let held = hold_write_lock();
     press_unsettled(&mut visual, SAVE_DRAFT_KEYS);
-    click_unsettled(&mut visual, CHARACTER_EDITOR_PICTURE_SELECTOR);
+    click_unsettled(&mut visual, EDITOR_PICTURE_SELECTOR);
 
     assert!(!visual.simulate_close(), "the save is under way");
     assert!(!visual.simulate_close(), "the picture would be lost");

@@ -27,6 +27,9 @@ pub const EDITOR_NAME_ERROR_SELECTOR: &str = "library-editor-name-error";
 pub const EDITOR_ERROR_SELECTOR: &str = "library-editor-error";
 pub const EDITOR_CANCEL_SELECTOR: &str = "library-editor-cancel";
 pub const EDITOR_SAVE_SELECTOR: &str = "library-editor-save";
+/// The Change picture… of a character or persona, which changes the draft's picture.
+pub const EDITOR_PICTURE_SELECTOR: &str = "library-editor-picture";
+pub const EDITOR_PICTURE_ERROR_SELECTOR: &str = "library-editor-picture-error";
 /// The one line a narrow editor keeps for what is wrong with its draft.
 const EDITOR_NOTICE_SELECTOR: &str = "library-editor-notice";
 

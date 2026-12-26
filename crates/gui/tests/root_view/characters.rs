@@ -20,12 +20,12 @@ use adamantine_gui::library::actions::Act;
 use adamantine_gui::library::character_editor::{
     CHARACTER_EDITOR_ADD_GREETING_SELECTOR, CHARACTER_EDITOR_DEPTH_ERROR_SELECTOR,
     CHARACTER_EDITOR_DEPTH_HINT_SELECTOR, CHARACTER_EDITOR_DEPTH_SELECTOR,
-    CHARACTER_EDITOR_FIELDS_SELECTOR, CHARACTER_EDITOR_PICTURE_ERROR_SELECTOR,
-    CHARACTER_EDITOR_PICTURE_SELECTOR, CharacterEditor, CharacterField,
-    alternate_greeting_selector, alternate_greeting_text_selector, remove_greeting_selector,
+    CHARACTER_EDITOR_FIELDS_SELECTOR, CharacterEditor, CharacterField, alternate_greeting_selector,
+    alternate_greeting_text_selector, remove_greeting_selector,
 };
 use adamantine_gui::library::editor::{
     EDITOR_CANCEL_SELECTOR, EDITOR_NAME_ERROR_SELECTOR, EDITOR_NAME_SELECTOR,
+    EDITOR_PICTURE_ERROR_SELECTOR, EDITOR_PICTURE_SELECTOR,
 };
 use adamantine_gui::library::{
     BACK_SELECTOR, CLOSE_SELECTOR, DETAIL_SELECTOR, Kind, NEW_SELECTOR, rail_selector,
@@ -341,7 +341,7 @@ async fn a_picture_changed_in_the_editor_is_stored_only_by_a_save(cx: &mut TestA
     )
     .expect("the picture file is written");
     let choose = |visual: &mut VisualTestContext, path: &std::path::Path| {
-        click(visual, CHARACTER_EDITOR_PICTURE_SELECTOR);
+        click(visual, EDITOR_PICTURE_SELECTOR);
         assert!(visual.did_prompt_for_paths(), "the file dialog opens");
         let path = path.to_path_buf();
         visual.simulate_path_prompt_response(move |_| Some(vec![path]));
@@ -394,7 +394,7 @@ async fn a_picture_changed_in_the_editor_is_stored_only_by_a_save(cx: &mut TestA
         .as_deref(),
         Some("Could not use notes.png: this is not a PNG, JPEG, or WebP picture.")
     );
-    assert!(rendered(&mut visual, CHARACTER_EDITOR_PICTURE_ERROR_SELECTOR).is_some());
+    assert!(rendered(&mut visual, EDITOR_PICTURE_ERROR_SELECTOR).is_some());
 
     choose(&mut visual, &picture);
     wait_until(&mut visual, |visual| draft_picture(&view, visual).is_some());
@@ -418,7 +418,7 @@ async fn a_picture_chosen_for_a_closed_draft_reaches_no_other_draft(cx: &mut Tes
     .expect("the picture file is written");
 
     edit_ada(&mut visual);
-    click(&mut visual, CHARACTER_EDITOR_PICTURE_SELECTOR);
+    click(&mut visual, EDITOR_PICTURE_SELECTOR);
     assert!(visual.did_prompt_for_paths(), "the file dialog opens");
     click(&mut visual, EDITOR_CANCEL_SELECTOR);
     click(&mut visual, UNSAVED_DISCARD_SELECTOR);

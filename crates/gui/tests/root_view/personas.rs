@@ -5,8 +5,8 @@ use adamantine_gui::app_view::AppView;
 use adamantine_gui::confirm::UNSAVED_DISCARD_SELECTOR;
 use adamantine_gui::keyboard::EXPAND_FIELD_KEYS;
 use adamantine_gui::library::actions::Act;
-use adamantine_gui::library::editor::EDITOR_CANCEL_SELECTOR;
-use adamantine_gui::library::persona_editor::{PERSONA_EDITOR_PICTURE_SELECTOR, PersonaEditor};
+use adamantine_gui::library::editor::{EDITOR_CANCEL_SELECTOR, EDITOR_PICTURE_SELECTOR};
+use adamantine_gui::library::persona_editor::PersonaEditor;
 use adamantine_gui::library::{Kind, rail_selector};
 use adamantine_gui::row_menu::ROW_MENU_SELECTOR;
 use gpui::{App, Entity, TestAppContext, VisualTestContext};
@@ -215,7 +215,7 @@ async fn a_picture_chosen_for_a_closed_draft_reaches_no_other_draft(cx: &mut Tes
     std::fs::write(&picture, ADA_PICTURE).expect("the picture file is written");
 
     edit_charles(&mut visual);
-    click(&mut visual, PERSONA_EDITOR_PICTURE_SELECTOR);
+    click(&mut visual, EDITOR_PICTURE_SELECTOR);
     assert!(visual.did_prompt_for_paths(), "the file dialog opens");
     click(&mut visual, EDITOR_CANCEL_SELECTOR);
     click(&mut visual, UNSAVED_DISCARD_SELECTOR);

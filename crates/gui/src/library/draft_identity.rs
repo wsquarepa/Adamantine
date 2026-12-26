@@ -4,11 +4,13 @@
 use std::sync::Arc;
 
 use adamantine_app::characters::{RoleDraft, RoleId};
-use gpui::{Context, Div, Image, Pixels, SharedString, prelude::*, px};
+use gpui::{Context, Div, EventEmitter, Image, Pixels, SharedString, prelude::*, px};
 use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 use gpui_kit_assets::IconName;
 
-use super::editor::DraftHead;
+use super::editor::{
+    DraftHead, EDITOR_PICTURE_ERROR_SELECTOR, EDITOR_PICTURE_SELECTOR, EditorEvent,
+};
 use crate::dialog_controls::labelled_button;
 use crate::feedback_line::{Tone, feedback_line};
 use crate::portrait::{MonogramText, rounded_portrait, shown_picture};
@@ -133,7 +135,7 @@ impl DraftPicture {
     }
 
     /// Notes that the file dialog is about to open.
-    pub(super) fn start_choosing(&mut self) {
+    fn start_choosing(&mut self) {
         self.choosing = true;
         self.error = None;
     }
@@ -163,22 +165,14 @@ impl DraftPicture {
     }
 }
 
-/// The names headless tests find the identity header's parts by.
-#[derive(Clone, Copy)]
-pub(super) struct IdentitySelectors {
-    pub(super) picture: &'static str,
-    pub(super) picture_error: &'static str,
-}
-
 /// The draft's portrait, with Change picture… under it, beside the Name field of `head` and, under
 /// that field, why a picture was refused. `monogram_name` is what the portrait shows without a
-/// picture, and `choose` runs when Change picture… is pressed.
-pub(super) fn identity_header<T: 'static>(
+/// picture, and `picture_of` is where the editor keeps `picture`.
+pub(super) fn identity_header<T: EventEmitter<EditorEvent>>(
     monogram_name: &str,
     head: &DraftHead,
     picture: &DraftPicture,
-    selectors: IdentitySelectors,
-    choose: impl Fn(&mut T, &mut Context<T>) + 'static,
+    picture_of: fn(&mut T) -> &mut DraftPicture,
     cx: &Context<T>,
 ) -> Div {
     let portrait = rounded_portrait(
@@ -189,20 +183,24 @@ pub(super) fn identity_header<T: 'static>(
         MonogramText::scaled(PICTURE_WIDTH),
     );
     let change_picture = labelled_button(
-        selectors.picture,
+        EDITOR_PICTURE_SELECTOR,
         Some(IconName::Image),
         "Change picture\u{2026}",
         None,
     )
     .disabled(picture.choosing)
-    .on_click(cx.listener(move |editor, _, _, cx| choose(editor, cx)));
+    .on_click(cx.listener(move |editor, _, _, cx| {
+        picture_of(editor).start_choosing();
+        cx.emit(EditorEvent::ChoosePicture);
+        cx.notify();
+    }));
     let name = head
         .name_field()
         .flex_1()
         .min_w_0()
         .children(picture.error().map(|error| {
             feedback_line(
-                selectors.picture_error,
+                EDITOR_PICTURE_ERROR_SELECTOR,
                 "Change picture",
                 error.clone(),
                 Tone::Failed,

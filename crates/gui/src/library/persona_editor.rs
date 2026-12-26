@@ -10,9 +10,7 @@ use gpui::{
 };
 use gpui_component::v_flex;
 
-use super::draft_identity::{
-    DraftPicture, IdentitySelectors, RoleSave, RoleStart, identity_header,
-};
+use super::draft_identity::{DraftPicture, RoleSave, RoleStart, identity_header};
 use super::editor::{
     DraftHead, EditorEvent, EditorId, LibraryEditor, Refusal, editor_page, long_text,
 };
@@ -21,20 +19,12 @@ use super::{Kind, LibraryEvent, PADDING};
 use crate::dialog_controls::room;
 use crate::long_text::{LongTextField, LongTextSelectors};
 
-/// The editor's Change picture…, which changes the draft's picture.
-pub const PERSONA_EDITOR_PICTURE_SELECTOR: &str = "persona-editor-picture";
-
-const PERSONA_EDITOR_PICTURE_ERROR_SELECTOR: &str = "persona-editor-picture-error";
 const PERSONA_EDITOR_DESCRIPTION_SELECTOR: &str = "persona-editor-description";
 const DESCRIPTION_EXPAND_SELECTOR: &str = "persona-editor-description-expand";
 const DESCRIPTION_SELECTORS: LongTextSelectors = LongTextSelectors::new(
     PERSONA_EDITOR_DESCRIPTION_SELECTOR,
     DESCRIPTION_EXPAND_SELECTOR,
 );
-const IDENTITY_SELECTORS: IdentitySelectors = IdentitySelectors {
-    picture: PERSONA_EDITOR_PICTURE_SELECTOR,
-    picture_error: PERSONA_EDITOR_PICTURE_ERROR_SELECTOR,
-};
 const NEW_PERSONA_TITLE: &str = "New persona";
 
 pub(crate) type PersonaSave = RoleSave<PersonaId>;
@@ -129,12 +119,6 @@ impl PersonaEditor {
         self.picture.chosen(chosen);
         cx.notify();
     }
-
-    fn choose_picture(&mut self, cx: &mut Context<Self>) {
-        self.picture.start_choosing();
-        cx.emit(EditorEvent::ChoosePicture);
-        cx.notify();
-    }
 }
 
 impl LibraryEditor for PersonaEditor {
@@ -187,8 +171,7 @@ impl Render for PersonaEditor {
                 &self.original.name,
                 &self.head,
                 &self.picture,
-                IDENTITY_SELECTORS,
-                Self::choose_picture,
+                |editor| &mut editor.picture,
                 cx,
             );
             let fields = v_flex().child(identity).child(self.description.clone());

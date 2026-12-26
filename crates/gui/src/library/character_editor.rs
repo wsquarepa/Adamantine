@@ -16,9 +16,7 @@ use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 
 use super::detail::marked;
-use super::draft_identity::{
-    DraftPicture, IdentitySelectors, RoleSave, RoleStart, identity_header,
-};
+use super::draft_identity::{DraftPicture, RoleSave, RoleStart, identity_header};
 use super::editor::{
     DraftHead, EditorEvent, EditorId, LibraryEditor, Refusal, editor_error, editor_page, long_text,
 };
@@ -30,19 +28,12 @@ use crate::ordered_list::{Filtering, OrderedList, OrderedRow, RowMoved};
 
 /// The scrolling page that holds the sections.
 pub const CHARACTER_EDITOR_FIELDS_SELECTOR: &str = "character-editor-fields";
-/// The editor's Change picture…, which changes the draft's picture.
-pub const CHARACTER_EDITOR_PICTURE_SELECTOR: &str = "character-editor-picture";
-pub const CHARACTER_EDITOR_PICTURE_ERROR_SELECTOR: &str = "character-editor-picture-error";
 pub const CHARACTER_EDITOR_GREETINGS_SELECTOR: &str = "character-editor-alternate-greetings";
 pub const CHARACTER_EDITOR_ADD_GREETING_SELECTOR: &str = "character-editor-add-greeting";
 pub const CHARACTER_EDITOR_DEPTH_SELECTOR: &str = "character-editor-note-depth";
 pub const CHARACTER_EDITOR_DEPTH_HINT_SELECTOR: &str = "character-editor-note-depth-hint";
 pub const CHARACTER_EDITOR_DEPTH_ERROR_SELECTOR: &str = "character-editor-note-depth-error";
 
-const IDENTITY_SELECTORS: IdentitySelectors = IdentitySelectors {
-    picture: CHARACTER_EDITOR_PICTURE_SELECTOR,
-    picture_error: CHARACTER_EDITOR_PICTURE_ERROR_SELECTOR,
-};
 const DEPTH_FIELD_WIDTH: Pixels = px(72.);
 const DEPTH_HINT: &str = "0 = top";
 const DEPTH_LABEL: &str = "Insert at depth";
@@ -431,12 +422,6 @@ impl CharacterEditor {
         cx.notify();
     }
 
-    fn choose_picture(&mut self, cx: &mut Context<Self>) {
-        self.picture.start_choosing();
-        cx.emit(EditorEvent::ChoosePicture);
-        cx.notify();
-    }
-
     /// Names every greeting row's field after its position, once a row moved.
     fn renumber_greetings(&self, cx: &mut Context<Self>) {
         for (position, row) in self.greetings.iter().enumerate() {
@@ -498,8 +483,7 @@ impl CharacterEditor {
             &self.original.name,
             &self.head,
             &self.picture,
-            IDENTITY_SELECTORS,
-            Self::choose_picture,
+            |editor| &mut editor.picture,
             cx,
         )
         .child(self.field(CharacterField::About).clone())
