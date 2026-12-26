@@ -64,7 +64,7 @@ pub enum CompileError {
     SessionLookup(#[source] DbError),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct ParsedQuery {
     pub match_expr: String,
     pub session_substring: Option<String>,
@@ -74,45 +74,24 @@ pub(crate) struct ParsedQuery {
 }
 
 pub(crate) fn parse(raw: &str) -> Result<ParsedQuery, QueryError> {
-    let mut session_substring: Option<String> = None;
-    let mut role: Option<Role> = None;
-    let mut before: Option<UtcDateTime> = None;
-    let mut after: Option<UtcDateTime> = None;
-
-    let mut leftover = String::new();
+    let mut query = ParsedQuery::default();
+    let mut words: Vec<String> = Vec::new();
     let mut raw_match: Option<String> = None;
 
-    let tokens = tokenize(raw);
-    if tokens.is_empty() {
-        return Err(QueryError::Empty);
-    }
-
-    let mut iter = tokens.into_iter();
-    while let Some(token) = iter.next() {
+    let mut tokens = tokenize(raw).into_iter();
+    while let Some(token) = tokens.next() {
         match token {
-            Token::Phrase(phrase) => {
-                if !leftover.is_empty() {
-                    leftover.push(' ');
-                }
-                leftover.push('"');
-                leftover.push_str(&phrase);
-                leftover.push('"');
-            }
+            Token::Phrase(phrase) => words.push(format!("\"{phrase}\"")),
             Token::Term(term) => {
-                if let Some((key, value)) = split_filter(&term) {
-                    apply_filter(
-                        key,
-                        value,
-                        &mut session_substring,
-                        &mut role,
-                        &mut before,
-                        &mut after,
-                    )?;
+                if apply_filter(&mut query, &term)? {
                     continue;
                 }
                 if let Some(rest) = term.strip_prefix("m:") {
+                    if !words.is_empty() {
+                        return Err(QueryError::WordsBeforeRaw);
+                    }
                     let mut buf = rest.to_owned();
-                    for next in iter.by_ref() {
+                    for next in tokens.by_ref() {
                         match next {
                             Token::Phrase(p) => {
                                 buf.push_str(" \"");
@@ -128,57 +107,19 @@ pub(crate) fn parse(raw: &str) -> Result<ParsedQuery, QueryError> {
                     raw_match = Some(buf.trim().to_owned());
                     break;
                 }
-                if !leftover.is_empty() {
-                    leftover.push(' ');
-                }
-                leftover.push_str(&term);
+                words.push(format!("\"{}\"*", term.replace('"', "\"\"")));
             }
         }
     }
 
-    let match_expr = if let Some(raw) = raw_match {
-        if !leftover.is_empty() {
-            return Err(QueryError::WordsBeforeRaw);
-        }
-        if raw.is_empty() {
-            return Err(QueryError::Empty);
-        }
-        raw
-    } else {
-        compile_match_expr(&leftover)?
-    };
-
-    Ok(ParsedQuery {
-        match_expr,
-        session_substring,
-        role,
-        before,
-        after,
-    })
-}
-
-fn compile_match_expr(input: &str) -> Result<String, QueryError> {
-    let tokens = tokenize(input);
-    let mut parts: Vec<String> = Vec::new();
-    for token in tokens {
-        match token {
-            Token::Phrase(phrase) => {
-                if phrase.chars().any(starts_a_token) {
-                    parts.push(format!("\"{phrase}\""));
-                }
-            }
-            Token::Term(term) => {
-                if term.chars().any(starts_a_token) {
-                    let escaped = term.replace('"', "\"\"");
-                    parts.push(format!("\"{escaped}\"*"));
-                }
-            }
-        }
-    }
-    if parts.is_empty() {
+    query.match_expr = raw_match.unwrap_or_else(|| {
+        words.retain(|word| word.chars().any(starts_a_token));
+        words.join(" AND ")
+    });
+    if query.match_expr.is_empty() {
         return Err(QueryError::Empty);
     }
-    Ok(parts.join(" AND "))
+    Ok(query)
 }
 
 /// Whether the index's tokenizer, `unicode61` with its default categories `L* N* Co`, can start a
@@ -194,42 +135,27 @@ fn starts_a_token(c: char) -> bool {
     ) || c.general_category() == GeneralCategory::PrivateUse
 }
 
-fn split_filter(token: &str) -> Option<(&str, &str)> {
-    let (key, value) = token.split_once(':')?;
-    if matches!(key, "session" | "role" | "before" | "after") && !value.is_empty() {
-        Some((key, value))
-    } else {
-        None
+/// Sets the filter `term` names, and returns whether it names one.
+fn apply_filter(query: &mut ParsedQuery, term: &str) -> Result<bool, QueryError> {
+    let Some((key, value)) = term.split_once(':') else {
+        return Ok(false);
+    };
+    if value.is_empty() {
+        return Ok(false);
     }
-}
-
-fn apply_filter(
-    key: &str,
-    value: &str,
-    session_substring: &mut Option<String>,
-    role: &mut Option<Role>,
-    before: &mut Option<UtcDateTime>,
-    after: &mut Option<UtcDateTime>,
-) -> Result<(), QueryError> {
     match key {
-        "session" => {
-            *session_substring = Some(value.to_owned());
-        }
+        "session" => query.session_substring = Some(value.to_owned()),
         "role" => {
-            let parsed = value
-                .parse::<Role>()
+            let role = value
+                .parse()
                 .map_err(|_| QueryError::UnknownRole(value.to_owned()))?;
-            *role = Some(parsed);
+            query.role = Some(role);
         }
-        "before" => {
-            *before = Some(parse_date(value)?);
-        }
-        "after" => {
-            *after = Some(parse_date(value)?);
-        }
-        _ => unreachable!("split_filter guards the key set"),
+        "before" => query.before = Some(parse_date(value)?),
+        "after" => query.after = Some(parse_date(value)?),
+        _ => return Ok(false),
     }
-    Ok(())
+    Ok(true)
 }
 
 /// The instant `value` names: an RFC 3339 date-time, or a date, which means its midnight in UTC.
@@ -281,9 +207,7 @@ fn tokenize(raw: &str) -> Vec<Token> {
             term.push(ch);
             chars.next();
         }
-        if !term.is_empty() {
-            tokens.push(Token::Term(term));
-        }
+        tokens.push(Token::Term(term));
     }
     tokens
 }
