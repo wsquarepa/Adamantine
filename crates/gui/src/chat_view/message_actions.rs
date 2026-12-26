@@ -14,6 +14,7 @@ use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::{ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, h_flex};
 use gpui_kit_assets::IconName;
 
+use super::code_blocks::update_chat;
 use super::enter::Blocked;
 use super::message_list::RowMessage;
 use super::message_row;
@@ -75,19 +76,6 @@ impl MessageAction {
         }
     }
 
-    fn button_id(self) -> &'static str {
-        match self {
-            Self::PreviousBranch => "chat-previous",
-            Self::NextBranch => "chat-next",
-            Self::Retry => "chat-row-retry",
-            Self::Copy => "chat-row-copy",
-            Self::Edit => "chat-row-edit",
-            Self::Regenerate => "chat-summary-regenerate",
-            Self::Fork => "chat-row-fork",
-            Self::Raw => "chat-row-raw",
-        }
-    }
-
     fn selector(self, index: usize) -> String {
         match self {
             Self::PreviousBranch => previous_selector(index),
@@ -119,7 +107,6 @@ pub(super) struct Offered {
     pub(super) runs: Runs,
 }
 
-/// A row's action pill.
 pub(super) struct Pill {
     pub(super) element: Div,
     /// Whether it is to be seen. One that is not is still laid out, transparent.
@@ -150,7 +137,7 @@ enum RowKind<'a> {
 
 /// The state of the chat and of one row that the row's actions depend on. The default holds
 /// nothing back.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 struct ActionState {
     /// Why no other Branch can be shown: a request runs.
     busy: Option<Blocked>,
@@ -160,25 +147,12 @@ struct ActionState {
     /// may be refused, and then puts its message back in the composer, a write moves the Branch
     /// path, or an edit is being saved.
     unsettled: Option<Blocked>,
-    /// Whether condensing could start now.
-    condensable: Runs,
+    /// Why no Summary can be made: what stores messages runs.
+    condense_blocked: Option<Blocked>,
     /// The row is a Summary being regenerated.
     regenerating: bool,
     /// The row is open in the row editor.
     editing: bool,
-}
-
-impl Default for ActionState {
-    fn default() -> Self {
-        Self {
-            busy: None,
-            disconnected: None,
-            unsettled: None,
-            condensable: Ok(()),
-            regenerating: false,
-            editing: false,
-        }
-    }
 }
 
 /// The actions of a row, in the order shown, and whether each can run in `state`.
@@ -244,7 +218,7 @@ fn offered_actions(row: RowKind<'_>, state: ActionState) -> Vec<Offered> {
         actions.push(offer(
             MessageAction::Regenerate,
             unless(&state.disconnected)
-                .and(state.condensable)
+                .and(unless(&state.condense_blocked))
                 .and(edited),
         ));
     } else if stored {
@@ -264,26 +238,14 @@ fn offered_actions(row: RowKind<'_>, state: ActionState) -> Vec<Offered> {
     actions
 }
 
-/// The group of the context menu that lists the files of a message.
+/// The group of the context menu that lists the files of a message. They have no button in the
+/// action pill, because each file's chip is its control there.
 const ATTACHMENTS_LABEL: &str = "Attachments";
 
 /// What the chat view says when an entry is chosen from the menu of a message it no longer shows.
 pub const MESSAGE_GONE: &str = "That message is no longer shown, so nothing was done.";
 
 impl ChatView {
-    /// The names of the files of row `index`, which its context menu lists under
-    /// "Attachments", one entry each. They have no button in the action pill, because each
-    /// file's chip is its control there.
-    fn attachment_entries(&self, index: usize) -> Vec<String> {
-        self.messages().get(index).map_or_else(Vec::new, |message| {
-            message
-                .attachments
-                .iter()
-                .map(|file| file.name.clone())
-                .collect()
-        })
-    }
-
     /// The actions of row `index`. The row after the last message is the streaming reply, and
     /// there are none for a row that is neither.
     pub(super) fn message_actions(&self, index: usize) -> Vec<Offered> {
@@ -297,21 +259,15 @@ impl ChatView {
             .is_some_and(|running| !running.posted);
         let state = ActionState {
             busy: replying(),
-            disconnected: self
-                .connection
-                .is_none()
-                .then(|| Blocked::NotConnected(self.unavailable.clone())),
+            disconnected: self.not_connected(),
             unsettled: self
-                .is_moving_branch()
-                .then_some(Blocked::MovingBranch)
+                .moving_branch()
                 .or_else(|| saving_edit.then_some(Blocked::SavingEdit))
                 .or_else(|| posting.then_some(Blocked::Replying)),
-            condensable: self.can_condense().then_some(()).ok_or_else(|| {
-                let condensing = || self.open.condensing.as_ref().map(|_| Blocked::Condensing);
-                self.saving().or_else(replying).or_else(condensing)
-            }),
+            // A reply that waits for condensing to finish is the last of the two to end.
+            condense_blocked: replying().or_else(|| self.condense_blocked()),
             regenerating: node_id.is_some_and(|node_id| self.is_regenerating_summary(node_id)),
-            editing: self.is_editing_row(index),
+            editing: self.row_edit(index).is_some(),
         };
         let row = match self.messages().get(index) {
             Some(message) => RowKind::Message(message),
@@ -370,14 +326,11 @@ impl ChatView {
         self.open.hovered_row == Some(index) || self.row_has_focus(index, window, cx)
     }
 
-    /// Whether row `index` is open in the row editor.
-    fn is_editing_row(&self, index: usize) -> bool {
-        self.message_node(index).is_some_and(|node_id| {
-            self.open
-                .editing
-                .as_ref()
-                .is_some_and(|edit| edit.node_id == node_id)
-        })
+    /// The edit that row `index` is open in.
+    pub(super) fn row_edit(&self, index: usize) -> Option<&Editing> {
+        let node = self.message_node(index)?;
+        let editing = self.open.editing.as_ref();
+        editing.filter(|editing| editing.node_id == node)
     }
 
     /// The rounded container of the action pill. Transparent when not `shown`, not invisible: an
@@ -415,7 +368,7 @@ impl ChatView {
         if actions.is_empty() {
             return None;
         }
-        if self.is_editing_row(index) {
+        if self.row_edit(index).is_some() {
             let element = Self::pill_frame(index, true, cx)
                 .child(self.edit_save_button(index, cx))
                 .child(self.edit_cancel_button(index, cx));
@@ -484,7 +437,7 @@ impl ChatView {
             CopyState::Idle
         };
         let name = SharedString::from(action.name());
-        let button = Button::new((action.button_id(), index))
+        let button = Button::new((action.name(), index))
             .icon(action.icon(copy_state))
             .ghost()
             .xsmall()
@@ -543,13 +496,11 @@ impl ChatView {
                     .disabled(runs.is_err())
                     .checked(action == MessageAction::Raw && raw_shown)
                     .on_click(move |_, window, cx| {
-                        // A chat view that is gone has no message left to act on.
-                        view.update(cx, |view, cx| {
+                        update_chat(&view, cx, |view, cx| {
                             if let Some(index) = view.menu_row(opened, cx) {
                                 view.run_message_action(index, action, window, cx);
                             }
-                        })
-                        .ok();
+                        });
                     })
             })
             .collect();
@@ -559,30 +510,28 @@ impl ChatView {
             let export_view = view.clone();
             let export = self.message_node(index).map(|node_id| {
                 move |format, cx: &mut App| {
-                    // A chat view that is gone has no message left to export.
-                    export_view
-                        .update(cx, |_, cx| {
-                            cx.emit(ChatViewEvent::Export { node_id, format })
-                        })
-                        .ok();
+                    update_chat(&export_view, cx, |_, cx| {
+                        cx.emit(ChatViewEvent::Export { node_id, format });
+                    });
                 }
             });
             items.push(export_up_to_here_as(export, window, cx));
         }
-        let files = self.attachment_entries(index);
+        let files = self
+            .messages()
+            .get(index)
+            .map_or(&[][..], |message| &message.attachments);
         if !files.is_empty() {
             items.push(PopupMenuItem::separator());
             items.push(PopupMenuItem::label(ATTACHMENTS_LABEL));
-            items.extend(files.into_iter().enumerate().map(|(chip, name)| {
+            items.extend(files.iter().enumerate().map(|(chip, file)| {
                 let view = view.clone();
-                PopupMenuItem::new(name).on_click(move |_, window, cx| {
-                    // A chat view that is gone has no file left to show.
-                    view.update(cx, |view, cx| {
+                PopupMenuItem::new(file.name.clone()).on_click(move |_, window, cx| {
+                    update_chat(&view, cx, |view, cx| {
                         if let Some(index) = view.menu_row(opened, cx) {
                             view.open_menu_attachment(index, chip, window, cx);
                         }
-                    })
-                    .ok();
+                    });
                 })
             }));
         }
@@ -638,12 +587,7 @@ impl ChatView {
 
     /// Whether the focus is in a text field of row `index`, where the message's keys are text.
     fn row_text_field_focused(&self, index: usize, window: &Window, cx: &App) -> bool {
-        let editor = self
-            .open
-            .editing
-            .as_ref()
-            .filter(|editing| self.message_node(index) == Some(editing.node_id))
-            .map(|editing| &editing.state);
+        let editor = self.row_edit(index).map(|editing| &editing.state);
         editor
             .into_iter()
             .chain(self.raw_state(index))

@@ -1174,11 +1174,6 @@ impl ChatView {
         cx.notify();
     }
 
-    /// Whether the Branch on screen may not be the one that is stored.
-    fn is_moving_branch(&self) -> bool {
-        self.path_writes > 0 || self.branch_moved
-    }
-
     pub(crate) fn set_opening(&mut self, opening: bool, cx: &mut Context<Self>) {
         if self.opening != opening {
             self.opening = opening;

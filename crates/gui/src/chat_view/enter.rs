@@ -21,8 +21,6 @@ use super::row_edit::Editing;
 use super::{Asked, ChatView, ChatViewEvent, EDIT_IS_OPEN, TurnState};
 use crate::keyboard::MODIFIER_ENTER_LABEL;
 
-const NOT_CONNECTED: &str = "The app is not connected to a server.";
-
 /// What Enter does.
 pub(super) enum Does {
     /// Sends this text as a message, or as the new version of the message open in the composer.
@@ -78,7 +76,7 @@ impl Blocked {
     /// [`Self::reason`] in a line that fits under the composer.
     fn hint(&self) -> SharedString {
         match self {
-            Self::NotConnected(_) => NOT_CONNECTED,
+            Self::NotConnected(_) => "The app is not connected to a server.",
             Self::CharacterDeleted => "Choose a character: this session's was deleted.",
             Self::Replying => "Wait for the reply, or press Esc to stop it.",
             Self::SavingReply => "Wait for the reply to be saved.",
@@ -239,16 +237,21 @@ impl ChatView {
 
     /// What the chat needs for any reply and lacks.
     fn cannot_answer(&self, cx: &App) -> Option<Blocked> {
-        if self.connection.is_none() {
-            Some(Blocked::NotConnected(self.unavailable.clone()))
-        } else {
+        let deleted = || {
             self.character_deleted(cx)
                 .then_some(Blocked::CharacterDeleted)
-        }
+        };
+        self.not_connected().or_else(deleted)
     }
 
-    fn moving_branch(&self) -> Option<Blocked> {
-        self.is_moving_branch().then_some(Blocked::MovingBranch)
+    pub(super) fn not_connected(&self) -> Option<Blocked> {
+        let missing = self.connection.is_none();
+        missing.then(|| Blocked::NotConnected(self.unavailable.clone()))
+    }
+
+    /// That the Branch on screen may not be the one that is stored.
+    pub(super) fn moving_branch(&self) -> Option<Blocked> {
+        (self.path_writes > 0 || self.branch_moved).then_some(Blocked::MovingBranch)
     }
 
     /// The Save the user pressed, until it has ended.

@@ -185,14 +185,14 @@ impl ChatView {
     }
 }
 
-/// Runs `copy` on the chat view `view`, if it is still there.
-fn update_chat(
+/// Runs `change` on the chat view `view`, if it is still there.
+pub(super) fn update_chat(
     view: &WeakEntity<ChatView>,
     cx: &mut App,
-    copy: impl FnOnce(&mut ChatView, &mut Context<ChatView>),
+    change: impl FnOnce(&mut ChatView, &mut Context<ChatView>),
 ) {
-    // A chat view that is gone has no message left to copy from.
-    view.update(cx, copy).ok();
+    // A chat view that is gone has no message left to change, copy or draw.
+    view.update(cx, change).ok();
 }
 
 fn copy_block_item(

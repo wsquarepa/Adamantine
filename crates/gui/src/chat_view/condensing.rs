@@ -204,11 +204,7 @@ impl ChatView {
 
     /// Why the banner's Retry does nothing now, or `None` while it condenses again.
     pub(super) fn condense_retry_blocked(&self) -> Option<Blocked> {
-        self.condense_blocked().or_else(|| {
-            self.connection
-                .is_none()
-                .then(|| Blocked::NotConnected(self.unavailable.clone()))
-        })
+        self.condense_blocked().or_else(|| self.not_connected())
     }
 
     /// Condenses again after a failure, from the banner's Retry.
