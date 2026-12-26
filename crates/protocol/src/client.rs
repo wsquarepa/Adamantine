@@ -1008,9 +1008,10 @@ pub(crate) mod tests {
 
     #[tokio::test]
     async fn a_refused_connection_says_why_and_hides_the_urls_secrets() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let address = listener.local_addr().unwrap();
-        drop(listener);
+        // Bound and never listening: it refuses every connection, and no other process gets it.
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.bind(([127, 0, 0, 1], 0).into()).unwrap();
+        let address = socket.local_addr().unwrap();
         let client = ApiClient::new(
             &format!("http://someone:pass)word@{address}/v1"),
             false,

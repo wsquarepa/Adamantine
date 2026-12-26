@@ -340,7 +340,7 @@ mod tests {
     use adamantine_core::sampling::SamplingParams;
     use futures_util::TryStreamExt as _;
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-    use tokio::net::TcpListener;
+    use tokio::net::{TcpListener, TcpSocket};
 
     use super::*;
 
@@ -458,9 +458,10 @@ mod tests {
 
     #[tokio::test]
     async fn a_request_that_reached_no_server_says_why_without_the_login() {
-        let unused = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let closed = unused.local_addr().unwrap().to_string();
-        drop(unused);
+        // Bound and never listening: it refuses every connection, and no other process gets it.
+        let socket = TcpSocket::new_v4().unwrap();
+        socket.bind(([127, 0, 0, 1], 0).into()).unwrap();
+        let closed = socket.local_addr().unwrap().to_string();
         assert_words(
             &format!("http://ann:hunter2@{closed}/v1"),
             Auth::None,
