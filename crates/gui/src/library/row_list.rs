@@ -225,7 +225,6 @@ impl Library {
         followed(list.child(rows), restore)
     }
 
-    /// The list box option of the object at `position`.
     fn row(
         &self,
         position: usize,

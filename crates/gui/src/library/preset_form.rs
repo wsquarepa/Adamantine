@@ -50,7 +50,6 @@ pub struct PresetForm<T> {
 }
 
 impl<T> PresetForm<T> {
-    /// The turn prompt preview beside the form.
     pub fn preview(&self) -> &Entity<TurnPromptPreviewPane> {
         &self.preview
     }

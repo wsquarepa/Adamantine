@@ -44,12 +44,10 @@ impl ReasoningEditor {
         }
     }
 
-    /// The text the prefix field holds.
     pub fn prefix(&self, cx: &App) -> String {
         self.prefix.read(cx).value().to_string()
     }
 
-    /// The text the suffix field holds.
     pub fn suffix(&self, cx: &App) -> String {
         self.suffix.read(cx).value().to_string()
     }

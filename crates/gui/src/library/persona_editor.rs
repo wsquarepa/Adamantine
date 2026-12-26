@@ -72,7 +72,6 @@ impl PersonaEditor {
         }
     }
 
-    /// The text the Description field holds.
     pub fn description(&self, cx: &App) -> String {
         self.description.read(cx).value(cx)
     }
@@ -97,7 +96,6 @@ impl PersonaEditor {
         self.picture.error().map(SharedString::as_ref)
     }
 
-    /// What the form spells.
     fn draft(&self, cx: &App) -> PersonaSave {
         PersonaSave {
             id: self.id.clone(),

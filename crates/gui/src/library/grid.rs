@@ -129,7 +129,6 @@ impl CardGrid {
         &self.focus
     }
 
-    /// The cursor's position among the listed cards.
     pub(crate) fn cursor(&self) -> Option<usize> {
         self.cursor
     }

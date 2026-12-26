@@ -266,7 +266,6 @@ impl WorldBookEditor {
             .collect()
     }
 
-    /// The position in the list of the selected entry.
     pub fn selected_entry(&self) -> Option<usize> {
         self.selected
     }
@@ -310,7 +309,6 @@ impl WorldBookEditor {
         self.form.content.read(cx).token_line(cx)
     }
 
-    /// Which part of the editor holds the keyboard focus.
     pub fn focused_part(&self, window: &Window, cx: &App) -> Option<EditorPart> {
         if self.head.focus_handle(cx).is_focused(window) {
             Some(EditorPart::Name)
@@ -325,7 +323,6 @@ impl WorldBookEditor {
         }
     }
 
-    /// Puts the focus in the filter of the entries.
     pub(super) fn focus_filter(&self, window: &mut Window, cx: &mut Context<Self>) {
         self.filter
             .update(cx, |filter, cx| filter.focus(window, cx));

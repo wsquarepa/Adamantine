@@ -24,7 +24,6 @@ pub const INSTRUCT_SYSTEM_SAME_AS_USER_SELECTOR: &str = "instruct-editor-system-
 pub const INSTRUCT_SEQUENCES_AS_STOP_STRINGS_SELECTOR: &str =
     "instruct-editor-sequences-as-stop-strings";
 
-/// A text field of an instruct preset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InstructField {
     InputSequence,

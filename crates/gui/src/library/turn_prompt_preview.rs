@@ -169,7 +169,6 @@ impl TurnPromptPreviewPane {
         self.work = Some(work);
     }
 
-    /// Shows what a render came to.
     pub(crate) fn show(
         &mut self,
         outcome: PreviewOutcome,

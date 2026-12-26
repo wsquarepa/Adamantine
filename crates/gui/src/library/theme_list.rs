@@ -96,7 +96,6 @@ impl ListedTheme {
         }
     }
 
-    /// The theme's preview, when it is valid.
     pub(super) fn preview(&self) -> Option<&LoadedTheme> {
         match self {
             Self::Valid { preview, .. } => Some(preview),
@@ -259,12 +258,10 @@ pub(super) fn swatch(
         .bg(colour.background)
 }
 
-/// Names the row of the valid theme called `name` so headless tests can find it.
 pub fn theme_selector(name: &str) -> String {
     format!("library-theme-row-{name}")
 }
 
-/// Names the mark of the theme called `name` while it is in use.
 pub fn theme_in_use_selector(name: &str) -> String {
     format!("library-theme-in-use-{name}")
 }

@@ -33,7 +33,6 @@ const DEPTH_HELP: &str = "Searches this many recent messages for the keys, and i
      that many messages from the end. 0 searches none and inserts at the very top.";
 const ORDER_HELP: &str = "Lower numbers come first";
 
-/// Which of an entry's switches a click flips.
 #[derive(Clone, Copy)]
 pub(super) enum Flag {
     Enabled,

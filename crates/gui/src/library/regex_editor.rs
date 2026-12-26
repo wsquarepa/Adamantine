@@ -196,17 +196,14 @@ impl RegexEditor {
         editor
     }
 
-    /// The text the pattern field holds.
     pub fn pattern(&self, cx: &App) -> String {
         self.pattern.read(cx).value().to_string()
     }
 
-    /// The text the replacement field holds.
     pub fn replacement(&self, cx: &App) -> String {
         self.replacement.read(cx).value().to_string()
     }
 
-    /// The text the sample field holds.
     pub fn sample(&self, cx: &App) -> String {
         self.sample.read(cx).value().to_string()
     }

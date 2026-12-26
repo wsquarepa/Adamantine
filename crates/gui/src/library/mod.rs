@@ -307,7 +307,6 @@ pub fn rail_count_selector(kind: Kind) -> String {
     format!("library-rail-count-{}", kind.key())
 }
 
-/// `1 session` or `N sessions`.
 pub(crate) fn session_count(count: usize) -> String {
     match count {
         1 => "1 session".to_owned(),
