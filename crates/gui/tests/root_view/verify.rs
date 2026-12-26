@@ -1,7 +1,9 @@
 //! Verifying backup points from Settings.
 
 use adamantine_app::backup_points::back_up_now;
+use adamantine_app::backup_rebuild::{Rebuild, rebuild_backup_index};
 use adamantine_app::backup_verify::VerifyScope;
+use adamantine_app::operation_progress::OperationProgress;
 use adamantine_core::config::BackupConfig;
 use adamantine_gui::app_view::{
     AppView, FEEDBACK_DETAILS_SELECTOR, FEEDBACK_REPORT_SELECTOR, FeedbackText,
@@ -416,6 +418,40 @@ async fn a_full_check_that_ends_after_settings_closed_tells_what_it_did_not_repl
         &shown,
         "The backup check finished",
         &["not checked in full, which needs the passkey it was made with"],
+    );
+}
+
+#[gpui::test]
+async fn a_check_that_ends_after_settings_closed_warns_that_no_file_could_be_used(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
+    let shown = capture_feedback(cx);
+    let startup = plaintext_startup();
+    take_points(2);
+    for position in 0..2 {
+        std::fs::write(point_file(position), "damaged").expect("the file is damaged");
+    }
+    let data_dir = adamantine_config::data_dir();
+    let rebuild = rebuild_backup_index(&data_dir, None, &OperationProgress::default());
+    let Rebuild::Ready(empty) = rebuild.expect("the files are read") else {
+        panic!("the rebuild was cancelled");
+    };
+    empty.save().expect("the empty index is saved");
+    let (view, mut visual) = open_visual_app_with(cx, startup);
+    open_settings_at(&mut visual, Section::DataSecurity);
+
+    verify_after_settings_close(&view, &mut visual, VerifyScope::Files);
+
+    wait_until(&mut visual, |_| !shown.borrow().is_empty());
+    assert_toast_text(&shown, "The backup check finished");
+    wait_seconds(&visual, 20);
+    assert_eq!(toast_count(&mut visual), 1, "the warning stays");
+    click(&mut visual, FEEDBACK_DETAILS_SELECTOR);
+    assert_report_text(
+        &shown,
+        "The backup check finished",
+        &["2 files could not be used"],
     );
 }
 
