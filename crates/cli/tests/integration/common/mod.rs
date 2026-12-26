@@ -120,11 +120,6 @@ pub fn worldbook_entry(keys: Vec<&str>, content: &str) -> Entry {
     }
 }
 
-/// Write raw JSON to a file for testing import/parse flows.
-pub fn write_json_file(path: &Path, json: &str) {
-    std::fs::write(path, json).expect("failed to write JSON file");
-}
-
 /// Path to the compiled `admc` binary, resolved at compile time by Cargo.
 ///
 /// Spawn it with `.output()`, not `.status()`, so a failing assertion can print its stderr.

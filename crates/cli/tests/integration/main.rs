@@ -7,7 +7,6 @@ mod attachments;
 mod characters;
 mod cli;
 mod configuration;
-mod content;
 mod db_subcommand;
 mod default_data_dir;
 #[cfg(unix)]

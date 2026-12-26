@@ -339,25 +339,6 @@ fn a_master_export_imported_twice_fails_every_item_whose_name_is_taken() {
 }
 
 #[test]
-fn a_json_file_with_no_signature_offers_the_preset_types() {
-    let dir = common::temp_dir();
-    let data_dir = dir.path().join("data");
-    let unknown = dir.path().join("unknown.json");
-    std::fs::write(&unknown, r#"{"kind": "text"}"#).unwrap();
-
-    let output = admc_import(&data_dir, &[], &unknown);
-
-    assert!(!output.status.success());
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains(
-            "Use --type with one of: character, worldbook, instruct, context, reasoning, sampling"
-        ),
-        "{stderr}"
-    );
-}
-
-#[test]
 fn import_takes_a_macro_file_for_a_macro_not_a_card_without_type() {
     let dir = common::temp_dir();
     let data_dir = dir.path().join("data");

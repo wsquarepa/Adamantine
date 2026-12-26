@@ -93,7 +93,7 @@ fn report_items(path: &Path, results: &[ItemResult]) -> usize {
 }
 
 /// Imports every file, never overwriting a stored item, and errors when any item failed.
-pub fn handle_import_command(
+pub(crate) fn handle_import_command(
     files: &[PathBuf],
     forced: Option<ObjectKind>,
     db: &Database,
