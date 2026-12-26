@@ -24,7 +24,6 @@ use crate::import::parse_import_kind;
 /// Client-side wrapper around `adamantine_core::config::AuthKind` for clap's `ValueEnum` parsing.
 /// Keeps CLI-framework concerns out of the `adamantine-cli` crate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
-#[clap(rename_all = "lowercase")]
 pub enum AuthKindArg {
     None,
     Basic,
@@ -47,13 +46,9 @@ impl From<AuthKindArg> for adamantine_core::config::AuthKind {
 
 #[derive(Debug, Clone, Copy, clap::ValueEnum)]
 pub enum ChatModeArg {
-    #[value(name = "action-value")]
     ActionValue,
-    #[value(name = "round-robin")]
     RoundRobin,
-    #[value(name = "weighted-random")]
     WeightedRandom,
-    #[value(name = "directed")]
     Directed,
 }
 
@@ -375,9 +370,6 @@ fn parse_log_filter(raw: &str) -> Result<String, String> {
 /// error.
 fn parse_talkativeness(raw: &str) -> anyhow::Result<HashMap<String, f32>> {
     let mut out = HashMap::new();
-    if raw.trim().is_empty() {
-        return Ok(out);
-    }
     for piece in raw.split(',') {
         let piece = piece.trim();
         if piece.is_empty() {
