@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use time::macros::format_description;
 use tracing::Subscriber;
-use tracing::span::{Attributes, Id};
+use tracing::span::{Attributes, Id, Record};
 use tracing_subscriber::Layer;
 use tracing_subscriber::layer::Context as LayerContext;
 use tracing_subscriber::registry::LookupSpan;
@@ -209,6 +209,20 @@ where
         });
     }
 
+    fn on_record(&self, id: &Id, values: &Record<'_>, ctx: LayerContext<'_, S>) {
+        let Some(span) = ctx.span(id) else { return };
+        let mut extensions = span.extensions_mut();
+        let Some(timing) = extensions.get_mut::<SpanTiming>() else {
+            return;
+        };
+        let mut visitor = SpanFieldVisitor::default();
+        values.record(&mut visitor);
+        for field in visitor.fields {
+            timing.fields.retain(|earlier| earlier.key != field.key);
+            timing.fields.push(field);
+        }
+    }
+
     fn on_close(&self, id: Id, ctx: LayerContext<'_, S>) {
         let Some(span) = ctx.span(&id) else { return };
         let Some(timing) = span.extensions_mut().remove::<SpanTiming>() else {
@@ -296,6 +310,8 @@ fn format_timestamp(ts: time::OffsetDateTime) -> String {
 
 #[cfg(test)]
 mod tests {
+    use tracing_subscriber::layer::SubscriberExt as _;
+
     use super::*;
 
     #[test]
@@ -308,5 +324,31 @@ mod tests {
     fn operation_name_falls_back_to_category_when_no_selected_fields() {
         let fields = vec![OwnedField::new("message_count", "14")];
         assert_eq!(operation_name("chat", &fields), "chat");
+    }
+
+    /// The report on the spans `run` opens and closes.
+    fn report_of(run: impl FnOnce()) -> String {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("timings.log");
+        let collector = Arc::new(Mutex::new(TimingCollector::new(path.clone(), "test")));
+        let layer = TimingLayer::new(Arc::clone(&collector));
+        tracing::subscriber::with_default(tracing_subscriber::registry().with(layer), run);
+        collector
+            .lock()
+            .unwrap()
+            .write_report(Path::new("debug.log"))
+            .unwrap();
+        std::fs::read_to_string(path).unwrap()
+    }
+
+    #[test]
+    fn a_field_filled_in_after_its_span_opened_is_reported_with_its_last_value() {
+        let report = report_of(|| {
+            let span = tracing::info_span!("import", kind = tracing::field::Empty);
+            span.record("kind", "unknown");
+            span.record("kind", "card");
+        });
+
+        assert!(report.contains("\n   kind=card\n"), "{report}");
     }
 }
