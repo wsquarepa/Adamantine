@@ -236,6 +236,7 @@ impl ChatView {
         self.open.draft_number += 1;
         self.restart_speaker_clock(cx);
         self.look_mut(node_id).reasoning_open = draft.reasoning_open;
+        self.count_stored(node_id);
         let reply = draft.show(self.open.session.as_ref(), &self.display);
         let thought_seconds = match draft.thought {
             Thought::Finished(seconds) => seconds,
@@ -261,6 +262,13 @@ impl ChatView {
         cx.notify();
     }
 
+    /// Counts the messages up to `last`, the one just stored, which the owner may fail to show.
+    fn count_stored(&mut self, last: NodeId) {
+        if let Some(shown) = self.open.session.as_mut() {
+            shown.message_count = last + 1;
+        }
+    }
+
     fn turn_ended(&mut self, end: TurnEnd, window: &mut Window, cx: &mut Context<Self>) {
         self.ask_who_speaks_after(&end);
         if let TurnEnd::Stopped { node_id } | TurnEnd::Failed { node_id, .. } = &end
@@ -268,6 +276,7 @@ impl ChatView {
         {
             let reasoning_open = draft.reasoning_open;
             self.look_mut(node_id).reasoning_open = reasoning_open;
+            self.count_stored(node_id);
         }
         match end {
             TurnEnd::HandedBack

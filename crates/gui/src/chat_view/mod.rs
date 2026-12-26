@@ -2644,7 +2644,7 @@ fn after_the_list(view: Entity<ChatView>, rail: Option<RailLayout>) -> impl Into
 
 #[cfg(test)]
 mod tests {
-    use adamantine_app::chat::turn::TurnEvent;
+    use adamantine_app::chat::turn::{TurnEnd, TurnEvent};
     use gpui::{TestAppContext, VisualTestContext};
 
     use super::*;
@@ -2690,6 +2690,31 @@ mod tests {
             character_deleted: false,
             role_problem: None,
         }
+    }
+
+    fn stored(node: NodeId, role: Role, text: &str) -> ChatMessage {
+        ChatMessage {
+            node_id: Some(node),
+            ..ChatMessage::pending(role, text, &DisplaySettings::new(&[], None), None)
+        }
+    }
+
+    /// A turn of `ask` that has posted what it posts, with none of a reply yet.
+    fn turn_of(ask: Ask, chat: &ChatView, cx: &App) -> TurnState {
+        TurnState::Running(Box::new(Running {
+            stop: StopHandle::default(),
+            request: Request { ask, mention: None },
+            before: Vec::new(),
+            started_at: cx.background_executor().now(),
+            posted: true,
+            replies: 0,
+            draft: None,
+            next: None,
+            _in_flight: chat.in_flight.guard(),
+            events: Task::ready(()),
+            left: Rc::default(),
+            _tick: Task::ready(()),
+        }))
     }
 
     #[gpui::test]
@@ -2781,35 +2806,14 @@ mod tests {
     fn a_reply_stored_as_the_next_speaker_starts_keeps_its_menu_copied_and_focus(
         cx: &mut TestAppContext,
     ) {
-        let display = DisplaySettings::new(&[], None);
-        let question = ChatMessage {
-            node_id: Some(0),
-            ..ChatMessage::pending(Role::User, "Hello both", &display, None)
-        };
-        let (chat, visual) = chat_showing(vec![question], cx);
+        let (chat, visual) = chat_showing(vec![stored(0, Role::User, "Hello both")], cx);
         let speaker_starts = |name: &str| TurnEvent::SpeakerStarted {
             speaker: CharacterId::generate(),
             name: name.to_owned(),
         };
         let (ada, bob) = (speaker_starts("Ada"), speaker_starts("Bob"));
         chat.update_in(visual, |chat, window, cx| {
-            chat.open.turn = TurnState::Running(Box::new(Running {
-                stop: StopHandle::default(),
-                request: Request {
-                    ask: Ask::Answer { speaker: None },
-                    mention: None,
-                },
-                before: Vec::new(),
-                started_at: cx.background_executor().now(),
-                posted: true,
-                replies: 0,
-                draft: None,
-                next: None,
-                _in_flight: chat.in_flight.guard(),
-                events: Task::ready(()),
-                left: Rc::default(),
-                _tick: Task::ready(()),
-            }));
+            chat.open.turn = turn_of(Ask::Answer { speaker: None }, chat, cx);
             chat.apply(ada, window, cx);
             chat.apply(TurnEvent::Token("From Ada".to_owned()), window, cx);
         });
@@ -2842,6 +2846,48 @@ mod tests {
             (confirming, copied.as_deref(), focused),
             (vec![1], Some("From Ada"), Some(1))
         );
+    }
+
+    #[gpui::test]
+    fn copied_does_not_pass_to_a_reply_stored_while_the_session_could_not_be_read(
+        cx: &mut TestAppContext,
+    ) {
+        let whole = vec![
+            TurnEvent::ReplyStored { node_id: 1 },
+            TurnEvent::Ended(TurnEnd::HandedBack),
+        ];
+        let partial = vec![TurnEvent::Ended(TurnEnd::Stopped { node_id: Some(1) })];
+        for ends in [whole, partial] {
+            let case = format!("{ends:?}");
+            let question = || stored(0, Role::User, "Question");
+            let (chat, visual) = chat_showing(vec![question()], cx);
+            chat.update_in(visual, |chat, window, cx| {
+                chat.open.turn = turn_of(Ask::Answer { speaker: None }, chat, cx);
+                chat.apply(TurnEvent::Token("Stored".to_owned()), window, cx);
+                for event in ends {
+                    chat.apply(event, window, cx);
+                }
+                chat.reload_failed(window, cx);
+            });
+
+            chat.update_in(visual, |chat, window, cx| {
+                let again = Ask::RetryReply(1);
+                chat.show_pending(&again);
+                chat.open.draft_number += 1;
+                chat.open.turn = turn_of(again, chat, cx);
+                chat.apply(TurnEvent::Token("Not stored".to_owned()), window, cx);
+            });
+            chat.update_in(visual, |chat, window, cx| {
+                chat.copy_message(1, cx);
+                assert_eq!(chat.message_copy_state(1), CopyState::Confirming, "{case}");
+                chat.apply(TurnEvent::Ended(TurnEnd::ReplyRemovedByRules), window, cx);
+                let messages = vec![question(), stored(1, Role::Assistant, "Stored")];
+                chat.show(Some(session("session", messages)), window, cx);
+            });
+
+            let copied = chat.read_with(visual, |chat, _| chat.message_copy_state(1));
+            assert_eq!(copied, CopyState::Idle, "{case}");
+        }
     }
 
     #[gpui::test]
