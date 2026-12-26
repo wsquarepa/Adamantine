@@ -204,35 +204,12 @@ pub fn fixture(name: &str) -> PathBuf {
         .join(name)
 }
 
-/// Writes an executable `/bin/sh` script named `name` that runs `body` into `dir` and returns
-/// its path.
-///
-/// A child process does the writing. Were this process to hold a writable descriptor to the
-/// script, a test forking on another thread would inherit it, and executing the script would
-/// fail with "Text file busy" until that fork had run its own program.
 #[cfg(unix)]
-pub fn executable_script(dir: &Path, name: &str, body: &str) -> std::path::PathBuf {
-    let path = dir.join(name);
-    let output = std::process::Command::new("/bin/sh")
-        .args([
-            "-c",
-            r#"printf '#!/bin/sh\n%s\n' "$2" > "$1" && chmod 755 "$1""#,
-            "sh",
-        ])
-        .arg(&path)
-        .arg(body)
-        .output()
-        .expect("failed to run the script writer");
-    assert!(
-        output.status.success(),
-        "could not write {}: {output:?}",
-        path.display()
-    );
-    path
-}
+pub use adamantine_config::test_support::executable_script;
 
 /// [`executable_script`] named `askpass`, for use as `ADAMANTINE_ASKPASS`.
 #[cfg(unix)]
+#[track_caller]
 pub fn askpass_script(dir: &Path, body: &str) -> std::path::PathBuf {
     executable_script(dir, "askpass", body)
 }

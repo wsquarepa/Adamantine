@@ -467,6 +467,8 @@ mod tests {
     use adamantine_app::data_dir::set_up_passkey;
     use adamantine_app::os_reauth::{OsReauthError, ScriptedAuthenticator};
     use adamantine_app::remembered_device::{Gate, InMemoryCredentialStore};
+    #[cfg(unix)]
+    use adamantine_config::test_support::executable_script;
     use adamantine_storage::db::migrations::stamp::stamp_newer_schema;
 
     use super::*;
@@ -787,34 +789,13 @@ mod tests {
         ));
     }
 
-    /// Writes an executable `/bin/sh` askpass program printing [`PASSKEY`] into `dir`. A child
-    /// process does the writing: were this process to hold a writable descriptor to the script,
-    /// a test forking on another thread would inherit it, and running the script would fail with
-    /// "Text file busy".
-    #[cfg(unix)]
-    fn askpass_printing_the_passkey(dir: &Path) -> std::path::PathBuf {
-        let path = dir.join("askpass");
-        let output = std::process::Command::new("/bin/sh")
-            .args([
-                "-c",
-                r#"printf '#!/bin/sh\nprintf "%%s\\n" "%s"\n' "$2" > "$1" && chmod 755 "$1""#,
-                "sh",
-            ])
-            .arg(&path)
-            .arg(PASSKEY)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        path
-    }
-
     #[cfg(unix)]
     #[test]
     fn a_failed_os_check_falls_to_askpass_then_to_the_no_passkey_error() {
         let store = InMemoryCredentialStore::new();
         let (dir, keys) = opted_in_directory(&store, Gate::Gated);
         let tools = tempfile::tempdir().unwrap();
-        let program = askpass_printing_the_passkey(tools.path());
+        let program = executable_script(tools.path(), "askpass", &format!("echo '{PASSKEY}'"));
         let outcomes = [
             OsReauthError::Cancelled,
             OsReauthError::Denied,

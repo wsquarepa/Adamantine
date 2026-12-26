@@ -22,6 +22,8 @@ use adamantine_app::remembered_device::{
     RememberedDeviceError, account, allow_gate, forget, recall, remember,
     remember_directory_keeping_gate, remembered_gate, set_enabled, set_gate, unlock,
 };
+#[cfg(unix)]
+use adamantine_config::test_support::executable_script;
 use adamantine_core::crypto::KeySet;
 use adamantine_core::text::error_chain;
 use adamantine_storage::db::migrations::stamp::stamp_newer_schema;
@@ -496,31 +498,6 @@ fn a_stale_gated_entry_is_reported_without_running_the_os_check() {
     assert_eq!(authenticator.checks(), 0);
 }
 
-/// Writes an executable `/bin/sh` askpass program printing [`PASSKEY`] into `dir`. A child
-/// process does the writing: were this process to hold a writable descriptor to the script, a
-/// test forking on another thread would inherit it, and running the script would fail with
-/// "Text file busy".
-#[cfg(unix)]
-fn askpass_printing_the_passkey(dir: &Path) -> std::path::PathBuf {
-    let path = dir.join("askpass");
-    let output = std::process::Command::new("/bin/sh")
-        .args([
-            "-c",
-            r#"printf '#!/bin/sh\nprintf "%%s\\n" "%s"\n' "$2" > "$1" && chmod 755 "$1""#,
-            "sh",
-        ])
-        .arg(&path)
-        .arg(PASSKEY)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "could not write {}: {output:?}",
-        path.display()
-    );
-    path
-}
-
 #[cfg(unix)]
 #[test]
 fn a_cancelled_denied_or_unavailable_os_check_falls_through_to_askpass() {
@@ -529,7 +506,7 @@ fn a_cancelled_denied_or_unavailable_os_check_falls_through_to_askpass() {
     remembered_with(&store, &directory, Gate::Gated);
     let store: Arc<dyn CredentialStore> = Arc::new(store);
     let tools = tempfile::tempdir().unwrap();
-    let program = askpass_printing_the_passkey(tools.path());
+    let program = executable_script(tools.path(), "askpass", &format!("echo '{PASSKEY}'"));
     let outcomes = [
         OsReauthError::Cancelled,
         OsReauthError::Denied,

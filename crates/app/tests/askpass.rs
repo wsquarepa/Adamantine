@@ -6,7 +6,6 @@
 )]
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Arc;
 
 use adamantine_app::askpass::{AskpassError, run_askpass};
@@ -17,31 +16,12 @@ use adamantine_app::passkey_sources::{
     unlock_automatically,
 };
 use adamantine_app::remembered_device::{CredentialStore, Gate, InMemoryCredentialStore, remember};
+use adamantine_config::test_support::executable_script;
 use zeroize::Zeroizing;
 
-/// Writes an executable `/bin/sh` script named `askpass` that runs `body` into `dir`.
-///
-/// A child process does the writing. Were this process to hold a writable descriptor to the
-/// script, a test forking on another thread would inherit it, and executing the script would
-/// fail with "Text file busy" until that fork had run its own program.
+#[track_caller]
 fn askpass_printing(dir: &Path, body: &str) -> PathBuf {
-    let path = dir.join("askpass");
-    let output = Command::new("/bin/sh")
-        .args([
-            "-c",
-            r#"printf '#!/bin/sh\n%s\n' "$2" > "$1" && chmod 755 "$1""#,
-            "sh",
-        ])
-        .arg(&path)
-        .arg(body)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "could not write {}: {output:?}",
-        path.display()
-    );
-    path
+    executable_script(dir, "askpass", body)
 }
 
 fn passkey_of(body: &str) -> Result<String, AskpassError> {
