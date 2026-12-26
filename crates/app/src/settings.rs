@@ -216,12 +216,14 @@ const BYTES_PER_KB: usize = 1024;
 /// of a KB that is not shown.
 fn store_kb(bytes: &mut usize, kb: usize) -> Option<()> {
     if bytes.div_ceil(BYTES_PER_KB) != kb {
-        *bytes = kb.checked_mul(BYTES_PER_KB)?;
+        store(bytes, kb.checked_mul(BYTES_PER_KB)?)?;
     }
     Some(())
 }
 
+/// Sets `slot` to `value`, which must fit it and the signed 64 bits a number of the TOML file has.
 fn store<T: TryFrom<usize>>(slot: &mut T, value: usize) -> Option<()> {
+    i64::try_from(value).ok()?;
     *slot = value.try_into().ok()?;
     Some(())
 }
@@ -1272,6 +1274,39 @@ mod tests {
                 assert_eq!(refusal.to_string(), format!("{reason}, not {text:?}"));
                 assert_eq!(refusal.requirement(), reason);
             }
+        }
+    }
+
+    #[test]
+    fn a_number_the_config_file_cannot_hold_is_refused_and_stops_no_other_change() {
+        for (number, largest, over) in [
+            (
+                NumberSetting::PerFileBytes,
+                "9007199254740991",
+                "9007199254740992",
+            ),
+            (
+                NumberSetting::ContextSize,
+                "9223372036854775807",
+                "9223372036854775808",
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("config.toml");
+            let write = |change| write_settings(&path, &Environment::default(), &[change]);
+            let typed = |text: &str| SettingChange::Number(number, text.to_owned());
+
+            let refused = write(typed(over));
+            assert!(
+                matches!(refused, Err(SettingsWriteError::Refused(_))),
+                "{number:?}: {refused:?}"
+            );
+            write(typed(largest)).unwrap();
+            write(SettingChange::ShowThinking(true)).unwrap();
+
+            let saved = adamantine_config::load_at(&path).unwrap();
+            assert_eq!(number.value(&saved).to_string(), largest);
+            assert!(saved.messages.show_thinking);
         }
     }
 
