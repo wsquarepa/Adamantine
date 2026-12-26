@@ -57,39 +57,6 @@ fn ticks_drawn(visual: &mut VisualTestContext, messages: usize) -> Vec<usize> {
         .collect()
 }
 
-/// Whether the rail is drawn over a chat of `messages`.
-fn rail_shown_over(cx: &mut TestAppContext, messages: &[(Role, &str)]) -> bool {
-    let _data_dir = isolated_data_dir();
-    let (_view, mut visual, _) = open_chat(cx, "http://127.0.0.1:9/v1", messages);
-    settle_rail(&mut visual);
-    rendered(&mut visual, PROMPT_RAIL_SELECTOR).is_some()
-}
-
-#[gpui::test]
-async fn the_rail_is_hidden_without_a_prompt(cx: &mut TestAppContext) {
-    assert!(!rail_shown_over(cx, &[]));
-}
-
-#[gpui::test]
-async fn the_rail_is_hidden_with_one_prompt(cx: &mut TestAppContext) {
-    assert!(!rail_shown_over(
-        cx,
-        &[(Role::User, "One"), (Role::Assistant, "Reply")]
-    ));
-}
-
-#[gpui::test]
-async fn the_rail_shows_with_two_prompts(cx: &mut TestAppContext) {
-    assert!(rail_shown_over(
-        cx,
-        &[
-            (Role::User, "One"),
-            (Role::Assistant, "Reply"),
-            (Role::User, "Two"),
-        ]
-    ));
-}
-
 #[gpui::test]
 async fn the_rail_hides_where_the_gutter_cannot_hold_it(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();

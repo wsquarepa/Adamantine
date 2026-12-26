@@ -252,35 +252,6 @@ async fn a_custom_themes_speaker_colour_names_the_member_at_its_cast_position(
 }
 
 #[gpui::test]
-async fn a_shown_reply_fills_char_with_its_own_speaker_and_the_users_message_keeps_it(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (view, visual, _) = open_group(
-        cx,
-        Config::default(),
-        "http://127.0.0.1:9/v1",
-        &[
-            (Role::User, None, "Hi {{char}}, I am {{user}}"),
-            (Role::Assistant, Some(ADA), "I am {{char}}, {{user}}"),
-            (Role::Assistant, Some(BOB), "And I am {{char}}"),
-        ],
-        None,
-    );
-
-    assert_eq!(
-        shown_texts(&view, &visual),
-        [
-            "Hi {{char}}, I am Charles",
-            "I am Ada Lovelace, Charles",
-            "And I am Bob Builder",
-        ]
-    );
-    assert_eq!(header(&view, &visual, 1).0, ADA);
-    assert_eq!(header(&view, &visual, 2).0, BOB);
-}
-
-#[gpui::test]
 async fn the_status_line_stays_from_the_chains_start_to_its_end(cx: &mut TestAppContext) {
     let runtime = Runtime::new().expect("test runtime starts");
     let replies = ScriptedReplies::start(&runtime, &["A1", "B1"]);

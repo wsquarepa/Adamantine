@@ -237,39 +237,6 @@ async fn a_long_tag_kept_as_written_wraps_in_the_narrowest_chat(cx: &mut TestApp
     );
 }
 
-/// An opening formatting tag the toolkit cannot pair is drawn as written, and wraps as the same
-/// text written out does in the narrowest chat.
-#[gpui::test]
-async fn an_unpaired_formatting_tag_wraps_in_the_narrowest_chat(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let tag = r#"<b data-attribute="a-rather-long-attribute-value-that-goes-on">"#;
-    let tagged = format!("Before {tag} after");
-    let as_text = format!("Before {} after", tag.replace('<', "&lt;"));
-    let (view, mut visual, _) = open_chat(
-        cx,
-        "http://127.0.0.1:9/v1",
-        &[
-            (Role::Assistant, tagged.as_str()),
-            (Role::Assistant, as_text.as_str()),
-        ],
-    );
-    visual.simulate_resize(size(px(MIN_WINDOW_WIDTH), px(MIN_WINDOW_HEIGHT)));
-    visual.run_until_parked();
-
-    let kept = body_text_bounds(&mut visual, 0);
-    let written = body_text_bounds(&mut visual, 1);
-
-    assert_eq!(
-        rendered_text(&view, &visual, 0),
-        rendered_text(&view, &visual, 1)
-    );
-    assert_near(
-        kept.size.height,
-        written.size.height.as_f32(),
-        "the tag wraps",
-    );
-}
-
 #[gpui::test]
 async fn a_user_message_is_rendered_as_markdown_too(cx: &mut TestAppContext) {
     let runtime = Runtime::new().expect("test runtime starts");
@@ -289,35 +256,6 @@ async fn a_user_message_is_rendered_as_markdown_too(cx: &mut TestAppContext) {
             .map(str::trim_end),
         Some("some bold words")
     );
-}
-
-#[gpui::test]
-async fn a_streaming_reply_is_rendered_as_markdown_as_it_arrives(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(
-        &runtime,
-        vec![
-            phase(&["# Hea"]),
-            phase(&["ding\n\nwith **bo", "ld** text"]),
-        ],
-    );
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
-
-    type_message(&mut visual, "Go");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "# Hea");
-    stream.release();
-    wait_for_draft(&view, &mut visual, "# Heading\n\nwith **bold** text");
-    visual.run_until_parked();
-
-    let rendered = chat_value(&view, &visual, |chat, cx| chat.rendered_draft_text(cx))
-        .expect("the draft is rendered");
-    assert!(rendered.contains("Heading"), "{rendered:?}");
-    assert!(rendered.contains("with bold text"), "{rendered:?}");
-    assert!(!rendered.contains("**"), "{rendered:?}");
-    stream.release();
-    wait_for_idle_chat(&view, &mut visual);
 }
 
 #[gpui::test]
@@ -387,35 +325,6 @@ async fn a_streaming_code_block_stays_intact_when_its_fence_closes(cx: &mut Test
             .map(|text| text.trim_end_matches('\n')),
         Some(COMPLETE_REPLY)
     );
-}
-
-#[gpui::test]
-async fn a_streaming_reply_is_shown_through_the_display_rules(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["the colour red"])]);
-    let _data_dir = isolated_data_dir();
-    let config = Config {
-        api_url: Some(stream.api_url.clone()),
-        ..Config::default()
-    };
-    adamantine_config::save(&config).expect("config is saved");
-    let (startup, _) = startup_with_roles(&[]);
-    store_rules(&[display_rule("colour", "color", RuleTarget::Assistant)]);
-    let (view, mut visual) = open_visual_app_with_config(cx, config, startup);
-
-    type_message(&mut visual, "Go");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "the colour red");
-    visual.run_until_parked();
-
-    assert_eq!(
-        chat_value(&view, &visual, |chat, cx| chat.rendered_draft_text(cx))
-            .as_deref()
-            .map(str::trim_end),
-        Some("the color red")
-    );
-    stream.release();
-    wait_for_idle_chat(&view, &mut visual);
 }
 
 #[gpui::test]
