@@ -10,7 +10,6 @@
 //! boundaries between blocks hold no `Text` newline. A newline inside an inline tag that is
 //! shown as written is a soft break too, since the tag is part of a paragraph.
 
-use std::borrow::Cow;
 use std::ops::Range;
 
 use markdown::mdast::Node;
@@ -49,17 +48,10 @@ impl Edit {
 /// text with its line breaks. `literal` holds byte ranges of `text`, in order and apart, whose
 /// ASCII punctuation is escaped so that they render as written. The block quote markers that
 /// start a line inside a range are left as they are.
-pub fn keep_line_breaks<'a>(
-    text: &'a str,
-    root: Option<&Node>,
-    literal: &[Range<usize>],
-) -> Cow<'a, str> {
+pub fn keep_line_breaks(text: &str, root: Option<&Node>, literal: &[Range<usize>]) -> String {
     let Some(root) = root else {
-        return with_unix_line_endings(Cow::Borrowed(text));
+        return text.replace("\r\n", "\n");
     };
-    if !text.contains('\n') && literal.is_empty() {
-        return Cow::Borrowed(text);
-    }
     let mut edits = Vec::new();
     collect_text_breaks(text, root, &mut edits);
     for span in literal {
@@ -84,15 +76,7 @@ pub fn keep_line_breaks<'a>(
         }
     }
     output.push_str(&text[written..]);
-    with_unix_line_endings(Cow::Owned(output))
-}
-
-fn with_unix_line_endings(text: Cow<'_, str>) -> Cow<'_, str> {
-    if text.contains('\r') {
-        Cow::Owned(text.replace("\r\n", "\n"))
-    } else {
-        text
-    }
+    output.replace("\r\n", "\n")
 }
 
 /// Adds a hard break for each newline in the source of the `Text` nodes under `node`. Their
@@ -113,8 +97,8 @@ fn collect_text_breaks(text: &str, node: &Node, edits: &mut Vec<Edit>) {
     }
 }
 
-/// The offset where the line that ends with the newline at `newline` stops: before a `\r` that
-/// comes right before it.
+/// The offset where the line that ends with the newline at `newline`, or with the text there, stops:
+/// before a `\r` that comes right before it.
 fn line_end(text: &str, newline: usize) -> usize {
     if text[..newline].ends_with('\r') {
         newline - 1
@@ -134,11 +118,7 @@ fn collect_literal(text: &str, span: &Range<usize>, edits: &mut Vec<Edit>) {
             .find('\n')
             .map_or(text.len(), |offset| line_start + offset);
         let content_start = line_start + quote_marker_len(&text[line_start..newline]);
-        let content_end = if newline < text.len() {
-            line_end(text, newline)
-        } else {
-            newline
-        };
+        let content_end = line_end(text, newline);
         let piece = span.start.max(content_start)..span.end.min(content_end);
         if piece.start < piece.end {
             edits.push(Edit::Literal(piece));
@@ -173,20 +153,12 @@ mod tests {
     use crate::markdown::parse;
 
     fn kept(text: &str) -> String {
-        keep_line_breaks(text, parse(text).as_ref(), &[]).into_owned()
+        keep_line_breaks(text, parse(text).as_ref(), &[])
     }
 
     #[test]
     fn a_single_newline_inside_a_paragraph_becomes_a_hard_break() {
         assert_eq!(kept("one\ntwo\nthree"), "one  \ntwo  \nthree");
-    }
-
-    #[test]
-    fn text_without_a_newline_is_returned_as_it_is() {
-        assert!(matches!(
-            keep_line_breaks("just one line", None, &[]),
-            Cow::Borrowed(_)
-        ));
     }
 
     #[test]

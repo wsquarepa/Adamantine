@@ -400,7 +400,7 @@ pub(crate) fn prepare(text: &str) -> PreparedMarkdown {
     }
     let written = with_blocks_as_written(text, std::slice::from_ref(&(0..text.len())));
     PreparedMarkdown {
-        markdown: keep_line_breaks(&written, parse(&written).as_ref(), &[]).into_owned(),
+        markdown: keep_line_breaks(&written, parse(&written).as_ref(), &[]),
         has_table: false,
     }
 }
@@ -426,7 +426,7 @@ fn prepare_shallow(text: &str) -> Result<PreparedMarkdown, Vec<Range<usize>>> {
         return Err(same_lines(text, &markdown, &blocks));
     }
     Ok(PreparedMarkdown {
-        markdown: markdown.into_owned(),
+        markdown,
         has_table: root.as_ref().is_some_and(contains_table),
     })
 }
