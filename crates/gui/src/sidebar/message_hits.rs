@@ -482,7 +482,7 @@ impl Sidebar {
     }
 
     /// Whether the search for the query in the field found neither a session nor a message.
-    pub fn shows_no_matches(&self) -> bool {
+    fn shows_no_matches(&self) -> bool {
         let no_message = matches!(
             self.answered_results(),
             Some(MessageResults::Hits(hits)) if hits.is_empty()

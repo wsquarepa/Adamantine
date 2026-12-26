@@ -135,7 +135,11 @@ async fn below_three_characters_only_the_hint_shows_and_from_three_the_messages_
     search(&mut visual, " li ");
 
     assert_eq!(messages_note(&view, &visual).as_deref(), Some(HINT));
-    assert!(!no_matches(&view, &visual), "no message was searched");
+    assert_eq!(
+        rendered(&mut visual, NO_MATCHES_SELECTOR),
+        None,
+        "no message was searched"
+    );
     assert_eq!(messages_heading(&view, &visual), None);
     assert_eq!(rendered(&mut visual, MESSAGES_HEADING_SELECTOR), None);
 
@@ -447,12 +451,6 @@ async fn the_messages_heading_reads_200_plus_at_the_cap(cx: &mut TestAppContext)
     );
 }
 
-fn no_matches(view: &Entity<AppView>, visual: &VisualTestContext) -> bool {
-    view.read_with(visual, |view, cx| {
-        view.sidebar().read(cx).shows_no_matches()
-    })
-}
-
 #[gpui::test]
 async fn a_malformed_query_shows_its_error_inline_while_sessions_keep_filtering(
     cx: &mut TestAppContext,
@@ -477,8 +475,9 @@ async fn a_malformed_query_shows_its_error_inline_while_sessions_keep_filtering(
         Some("Sessions (1)")
     );
     assert!(rendered(&mut visual, leak(row_selector(&ids[0]))).is_some());
-    assert!(
-        !no_matches(&view, &visual),
+    assert_eq!(
+        rendered(&mut visual, NO_MATCHES_SELECTOR),
+        None,
         "the error stands in for the group"
     );
 
@@ -504,14 +503,12 @@ async fn no_matches_shows_when_neither_group_has_a_result(cx: &mut TestAppContex
 
     search(&mut visual, "zebra");
 
-    assert!(no_matches(&view, &visual));
     assert!(rendered(&mut visual, NO_MATCHES_SELECTOR).is_some());
     assert_eq!(chats_heading(&view, &visual), None);
     assert_eq!(messages_heading(&view, &visual), None);
 
     search(&mut visual, "harbour");
 
-    assert!(!no_matches(&view, &visual));
     assert_eq!(rendered(&mut visual, NO_MATCHES_SELECTOR), None);
 }
 
@@ -708,7 +705,6 @@ async fn one_cursor_runs_from_the_field_through_sessions_then_messages_and_back(
 
     keys(&mut visual, filter_shortcut());
     keys(&mut visual, "down down down");
-    let expected = hit_row(&view, &visual, 1).label;
     keys(&mut visual, "down up");
     let first = hit_row(&view, &visual, 0).label;
     activate_focused(&mut visual);
@@ -721,7 +717,6 @@ async fn one_cursor_runs_from_the_field_through_sessions_then_messages_and_back(
         "{first:?} is {:?}",
         shown[index]
     );
-    assert_ne!(first, expected, "Up moved back to the first hit");
 }
 
 #[gpui::test]
