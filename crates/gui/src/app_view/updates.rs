@@ -37,7 +37,7 @@ impl AppView {
         .detach();
     }
 
-    /// Whether the lookup for a newer release has ended, so that what it offers is offered.
+    /// Whether the lookup for a newer release has ended, with any release it found on offer.
     #[doc(hidden)]
     pub fn update_check_ended(&self) -> bool {
         self.update_check_ended

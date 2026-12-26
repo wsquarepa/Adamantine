@@ -978,7 +978,9 @@ impl SettingsModal {
         self.entry(TextSetting::Prompt(kind)).text(cx)
     }
 
-    /// Why the control of `row` cannot be used, such as "Set by ADAMANTINE_API_URL".
+    /// Why the control of `row` cannot be used, such as "Set by ADAMANTINE_API_URL": an input
+    /// that the environment sets, or Passkey while the backup index cannot open. `None` for
+    /// every other row, whether or not its control can be used.
     pub fn locked_reason(&self, row: Row, cx: &App) -> Option<String> {
         let field = match row {
             Row::Passkey => return self.backups.index_unavailable_note(),
