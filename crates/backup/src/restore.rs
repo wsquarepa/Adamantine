@@ -517,7 +517,7 @@ fn make_safety_copy(
         "the folder for the safety copy could not be created",
         pre_restore_dir,
     ))?;
-    let mut earlier = safety_entries(pre_restore_dir)?;
+    let earlier = safety_entries(pre_restore_dir)?;
     let timestamp = time.format("%Y%m%dT%H%M%SZ");
     let (safety_path, mut staged_db) = reserve_safety_name(
         pre_restore_dir,
@@ -542,21 +542,7 @@ fn make_safety_copy(
     staged_db.as_file().sync_all().map_err(&stage_error)?;
     kill_point::reached("safety copy staged");
 
-    let staged_logs = stage_safety_logs(db_path, &safety_path)?;
-    let safety_logs = LOG_SUFFIXES.map(|suffix| with_suffix(&safety_path, suffix));
-    for orphan in &safety_logs {
-        match std::fs::remove_file(orphan) {
-            Ok(()) => kill_point::reached("orphaned safety log removed"),
-            Err(source) if source.kind() == io::ErrorKind::NotFound => {}
-            Err(source) => {
-                return Err(BackupError::io(
-                    "a file of an earlier safety copy could not be removed",
-                    orphan,
-                )(source));
-            }
-        }
-    }
-    for (staged, committed) in staged_logs {
+    for (staged, committed) in stage_safety_logs(db_path, &safety_path)? {
         std::fs::rename(&staged, &committed)
             .map_err(BackupError::io(SAFETY_COPY_FAILED, &committed))?;
         kill_point::reached("safety log");
@@ -567,7 +553,6 @@ fn make_safety_copy(
         .map_err(BackupError::io(SAFETY_COPY_FAILED, &safety_path))?;
     kill_point::reached("safety copy");
     sync(pre_restore_dir)?;
-    earlier.retain(|entry| !safety_logs.contains(&entry.path));
     Ok(earlier)
 }
 
@@ -634,7 +619,9 @@ fn safety_entries(pre_restore_dir: &Path) -> Result<Vec<SafetyEntry>> {
     Ok(entries)
 }
 
-/// Reserves a staged database name without making an incomplete safety database visible.
+/// Reserves a staged database name without making an incomplete safety database visible. A name is
+/// taken when any file of `earlier` has it, a log without its database included: beside a new
+/// database it would be read as a log of that one.
 fn reserve_safety_name(
     directory: &Path,
     prefix: &str,
@@ -648,30 +635,24 @@ fn reserve_safety_name(
             format!("{prefix}-{number}")
         };
         number += 1;
-        let database = directory.join(format!("{stem}.db"));
-        let logs = LOG_SUFFIXES.map(|suffix| with_suffix(&database, suffix));
         let filename_prefix = format!("{stem}.");
-        // An orphaned regular WAL or journal can be cleared as part of publishing this copy.
         if earlier.iter().any(|entry| {
-            !(logs.contains(&entry.path) && entry.is_file)
-                && entry
-                    .path
-                    .file_name()
-                    .is_some_and(|name| name.to_string_lossy().starts_with(&filename_prefix))
+            entry
+                .path
+                .file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with(&filename_prefix))
         }) {
             continue;
         }
+        let database = directory.join(format!("{stem}.db"));
         let staged = with_suffix(&database, ".tmp");
-        match tempfile::Builder::new()
+        return tempfile::Builder::new()
             .prefix(&stem)
             .suffix(".db.tmp")
             .rand_bytes(0)
             .tempfile_in(directory)
-        {
-            Ok(file) => return Ok((database, file)),
-            Err(source) if source.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(source) => return Err(BackupError::io(SAFETY_COPY_FAILED, &staged)(source)),
-        }
+            .map(|file| (database, file))
+            .map_err(BackupError::io(SAFETY_COPY_FAILED, &staged));
     }
 }
 
@@ -1267,7 +1248,8 @@ mod tests {
         let time = "2026-01-01T00:00:00Z".parse::<DateTime<Utc>>().unwrap();
         let safety_dir = dir.path().join("pre_restore");
         let first = safety_dir.join("pre-restore-20260101T000000Z.db");
-        let second = safety_dir.join("pre-restore-20260101T000000Z-2.db");
+        let orphan = safety_dir.join("pre-restore-20260101T000000Z-2.db-wal");
+        let second = safety_dir.join("pre-restore-20260101T000000Z-3.db");
 
         add_row(&db_path, "before first restore");
         let first_bytes = std::fs::read(&db_path).unwrap();
@@ -1284,7 +1266,7 @@ mod tests {
 
         add_row(&db_path, "before second restore");
         let second_bytes = std::fs::read(&db_path).unwrap();
-        std::fs::write(with_suffix(&second, "-wal"), b"orphaned WAL").unwrap();
+        std::fs::write(orphan, b"orphaned WAL").unwrap();
         replay_point(dir.path(), point, None, None)
             .unwrap()
             .restore_at(None, time)
