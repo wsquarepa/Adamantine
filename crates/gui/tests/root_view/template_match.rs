@@ -651,6 +651,49 @@ async fn with_no_session_open_the_banner_waits_for_the_next_one(cx: &mut TestApp
     assert!(rendered(&mut visual, TEMPLATE_SWITCH_SELECTOR).is_some());
 }
 
+#[cfg(unix)]
+#[gpui::test]
+async fn a_template_that_arrives_during_a_restore_is_matched_after_it(cx: &mut TestAppContext) {
+    use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
+    use adamantine_gui::settings_modal::restore_selector;
+
+    let _data_dir = isolated_data_dir();
+    let runtime = Runtime::new().expect("runtime starts");
+    let server = template_server(&runtime, CHATML_TEMPLATE);
+    let props = HeldReplies::start(&runtime, &server, |request| {
+        request.starts_with("GET /props ")
+    });
+    let (view, mut visual, _) = open_chat_configured(
+        cx,
+        matching(ServerTemplateMatch::Ask),
+        &props.api_url,
+        &[(Role::User, "Hello")],
+    );
+    let fetching = |visual: &VisualTestContext| {
+        view.read_with(visual, |view, _| view.server_template_fetching())
+    };
+    wait_until(&mut visual, |visual| fetching(visual));
+    take_points(2);
+    let newest = indexed_points_newest_first().remove(0);
+    let mut held = HeldFile::new(point_file(1));
+    open_settings_at(&mut visual, Section::DataSecurity);
+    show_listed_points(&view, &mut visual, 2);
+    click(&mut visual, leak(restore_selector(&newest)));
+    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
+    wait_until(&mut visual, |visual| {
+        held.has_reader() && view.read_with(visual, |view, _| view.database().is_none())
+    });
+
+    props.release();
+    wait_until(&mut visual, |visual| !fetching(visual));
+    assert!(input_blocked(&view, &visual), "the restore still runs");
+    held.release();
+    wait_for_restore(&view, &mut visual);
+    settle_stored_work(&mut visual);
+
+    assert!(banner_text(&view, &visual).is_some());
+}
+
 #[gpui::test]
 async fn the_match_behaviour_select_saves_the_choice(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();

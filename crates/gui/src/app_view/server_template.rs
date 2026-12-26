@@ -37,7 +37,7 @@ pub(super) struct ServerTemplate {
     fetched: Option<String>,
     /// Replacing it drops what the replaced probe would still have shown.
     fetch: Option<Task<()>>,
-    /// Which outcomes the decision under way leads to.
+    /// Which outcomes the decision under way, or waiting for the lent database, leads to.
     deciding: Option<Outcomes>,
 }
 
@@ -171,16 +171,19 @@ impl AppView {
     }
 
     /// Decides on the database what the template fetched means under the settings as saved now,
-    /// then applies it. Without a template or an open database there is nothing to decide, and
-    /// no banner. A decision whose settings changed while it was made is made again. `outcomes`
-    /// says whether a Switch it leads to is applied.
+    /// then applies it. Without a template there is nothing to decide, and no banner. While the
+    /// database is lent the decision waits for [`Self::resume_template_decision`]. A decision whose
+    /// settings changed while it was made is made again. `outcomes` says whether a Switch it leads
+    /// to is applied.
     fn decide_server_template(&mut self, outcomes: Outcomes, cx: &mut Context<Self>) {
-        let template = self.server_template.fetched.clone();
-        let Some(template) = template.filter(|_| self.session.open.is_some()) else {
+        let Some(template) = self.server_template.fetched.clone() else {
             self.forget_template_decision(cx);
             return;
         };
         self.server_template.deciding = Some(outcomes);
+        if self.session.open.is_none() {
+            return;
+        }
         let decided = self.saved(cx).clone();
         let config = decided.clone();
         self.read(
@@ -198,7 +201,7 @@ impl AppView {
         );
     }
 
-    /// Makes the decision again that was under way when the database was lent, if one was.
+    /// Makes the decision that was under way when the database was lent, or came due while it was.
     pub(super) fn resume_template_decision(&mut self, cx: &mut Context<Self>) {
         if let Some(outcomes) = self.server_template.deciding {
             self.decide_server_template(outcomes, cx);
