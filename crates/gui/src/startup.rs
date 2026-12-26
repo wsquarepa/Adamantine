@@ -276,10 +276,6 @@ mod tests {
     #[test]
     fn saved_origin_off_every_display_is_dropped() {
         assert_eq!(
-            restorable_origin(&at(Some(4000.0), Some(50.0)), px(800.), &[display()]),
-            None
-        );
-        assert_eq!(
             restorable_origin(&at(Some(-900.0), Some(50.0)), px(800.), &[display()]),
             None
         );

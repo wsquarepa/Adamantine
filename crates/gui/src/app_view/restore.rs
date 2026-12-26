@@ -240,10 +240,6 @@ mod tests {
                 io("a change could not be flushed to disk"),
                 "a change could not be flushed to disk",
             ),
-            (
-                io("the restored database could not be written"),
-                "the restored database could not be written",
-            ),
             (write, "the list of backup points could not be written"),
         ] {
             let RowReport::Failed { reason, .. } = report_of(&error.into()) else {

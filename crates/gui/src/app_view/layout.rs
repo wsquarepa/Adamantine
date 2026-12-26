@@ -209,14 +209,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_sidebar_leaves_the_chat_its_minimum_width() {
-        let range = sidebar_width_range(px(SIDEBAR_MIN_WIDTH + CHAT_MIN_WIDTH + 30.));
-        assert_eq!(range.end, px(SIDEBAR_MIN_WIDTH + 30.));
-    }
-
-    #[test]
     fn only_a_shortage_of_space_can_shrink_the_sidebar_below_its_drag_limit() {
-        assert_eq!(sidebar_width_range(px(540.)).start, px(SIDEBAR_MIN_WIDTH));
+        assert_eq!(
+            sidebar_width_range(px(540.)),
+            px(SIDEBAR_MIN_WIDTH)..px(220.)
+        );
         assert_eq!(sidebar_width_range(px(480.)), px(160.)..px(160.));
     }
 

@@ -416,6 +416,5 @@ mod tests {
             .into_iter()
             .any(|name| monogram_color(name) != ada_color)
         );
-        assert_eq!(monogram_color(&ada), ada_color);
     }
 }

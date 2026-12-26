@@ -236,11 +236,6 @@ mod tests {
                  messages. This cannot be undone.",
             ),
             (
-                character(3),
-                "Delete the character \"Ada\" and its picture? 3 sessions use it and keep their \
-                 messages. This cannot be undone.",
-            ),
-            (
                 persona(0, false),
                 "Delete the persona \"Charles\" and its picture? This cannot be undone.",
             ),

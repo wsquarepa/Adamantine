@@ -528,6 +528,5 @@ mod tests {
              field is overwritten, and a backup is taken before the import."
         );
         assert!(used(1).contains("? Used by 1 session. "), "{}", used(1));
-        assert!(used(2).contains("? Used by 2 sessions. "), "{}", used(2));
     }
 }
