@@ -24,14 +24,20 @@ pub fn run(data_dir: &Path, keys: Option<&KeySet>, yes: bool, path: &Path) -> Re
         anyhow::bail!("plaintext file does not exist: {}", path.display());
     }
 
-    let refused = |error| match error {
-        DatabaseReplaceError::Backup(_) | DatabaseReplaceError::ReadDatabase { .. } => {
-            head_with_the_way_back(data_dir, error.into())
+    let refused = |error: DatabaseReplaceError| {
+        if error.is_replaced() {
+            return error.into();
         }
-        DatabaseReplaceError::BuildReplacement { .. } => {
-            anyhow::Error::from(error).context("the database was not replaced")
+        let is_of_live_database = matches!(
+            error,
+            DatabaseReplaceError::Backup(_) | DatabaseReplaceError::ReadDatabase { .. }
+        );
+        let error = anyhow::Error::from(error).context("the database was not replaced");
+        if is_of_live_database {
+            head_with_the_way_back(data_dir, error)
+        } else {
+            error
         }
-        other => other.into(),
     };
     match database_replace::check_replacement(data_dir, keys, path) {
         Err(DatabaseReplaceError::SchemaMismatch { found, expected }) => {
@@ -59,7 +65,10 @@ pub fn run(data_dir: &Path, keys: Option<&KeySet>, yes: bool, path: &Path) -> Re
     }
 
     let backup_config = adamantine_config::load()
-        .context("the [backup] settings for the pre-import backup could not be read")?
+        .context(
+            "the [backup] settings for the pre-import backup could not be read, so the database \
+             was not replaced",
+        )?
         .backup;
     let backup = database_replace::replace_database(data_dir, keys, path, &backup_config)
         .map_err(refused)?;

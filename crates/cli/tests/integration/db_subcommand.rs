@@ -431,6 +431,8 @@ fn import_failure_leaves_original_intact() {
         .output()
         .expect("spawn import");
     assert!(!output.status.success(), "import should have failed");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("the database was not replaced"), "{stderr}");
 
     let after_bytes = std::fs::read(&db_path).expect("read post-import data.db");
     assert_eq!(
