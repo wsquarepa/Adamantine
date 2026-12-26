@@ -85,10 +85,6 @@ fn open_wizard_app_with(
     (view, visual, first, warm)
 }
 
-fn announced(view: &Entity<AppView>, visual: &VisualTestContext) -> String {
-    wizard_value(view, visual, |wizard, _| wizard.announcement())
-}
-
 fn wizard_cards(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<String> {
     wizard_value(view, visual, NewChatWizard::card_labels)
 }
@@ -120,22 +116,8 @@ fn wizard_picture(
     })
 }
 
-fn wizard_error(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
-    wizard_value(view, visual, |wizard, _| {
-        wizard.error().map(|reason| reason.to_string())
-    })
-}
-
 fn chosen_persona(view: &Entity<AppView>, visual: &VisualTestContext) -> PersonaPick {
     wizard_value(view, visual, |wizard, _| wizard.persona().clone())
-}
-
-fn wizard_summary(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
-    wizard_value(view, visual, NewChatWizard::summary)
-}
-
-fn chosen_preset(view: &Entity<AppView>, visual: &VisualTestContext) -> Uuid {
-    wizard_value(view, visual, |wizard, _| wizard.sampling_preset())
 }
 
 #[gpui::test]
@@ -418,10 +400,7 @@ async fn new_preset_in_the_wizard_opens_the_editor_over_it_and_chooses_the_saved
         Some("Library / Sampling presets / New preset")
     );
     assert!(wizard_is_open(&view, &visual));
-    assert_eq!(
-        wizard_value(&view, &visual, |wizard, _| wizard.sampling_preset()),
-        DEFAULT_SAMPLING_PRESET_ID
-    );
+    assert_eq!(chosen_preset(&view, &visual), DEFAULT_SAMPLING_PRESET_ID);
     type_text(&mut visual, "Terse");
     press(&mut visual, SAVE_DRAFT_KEYS);
     wait_until(&mut visual, |visual| library_closed(&view, visual));
@@ -433,10 +412,7 @@ async fn new_preset_in_the_wizard_opens_the_editor_over_it_and_chooses_the_saved
         .expect("the new preset is stored")
         .id;
     assert!(wizard_is_open(&view, &visual));
-    assert_eq!(
-        wizard_value(&view, &visual, |wizard, _| wizard.sampling_preset()),
-        terse
-    );
+    assert_eq!(chosen_preset(&view, &visual), terse);
     click(&mut visual, WIZARD_NEXT_SELECTOR);
 
     assert!(!wizard_is_open(&view, &visual));
@@ -1663,10 +1639,7 @@ async fn a_preset_deleted_over_the_wizard_gives_way_to_default(cx: &mut TestAppC
     press(&mut visual, "escape");
     assert!(library_closed(&view, &visual));
 
-    assert_eq!(
-        wizard_value(&view, &visual, |wizard, _| wizard.sampling_preset()),
-        DEFAULT_SAMPLING_PRESET_ID
-    );
+    assert_eq!(chosen_preset(&view, &visual), DEFAULT_SAMPLING_PRESET_ID);
     click(&mut visual, WIZARD_PRESET_SELECTOR);
     assert!(rendered(&mut visual, leak(new_chat_preset_selector(warm))).is_none());
     press(&mut visual, "escape");

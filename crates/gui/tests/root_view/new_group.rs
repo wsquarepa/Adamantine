@@ -12,8 +12,8 @@ use adamantine_gui::group_settings::{
 };
 use adamantine_gui::keyboard::EXPAND_FIELD_KEYS;
 use adamantine_gui::new_chat::{
-    NewChatWizard, WIZARD_BACK_SELECTOR, WIZARD_DETAIL_SELECTOR, WIZARD_ERROR_SELECTOR,
-    WIZARD_FOOTER_SELECTOR, WIZARD_NEXT_SELECTOR, WIZARD_PRESET_SELECTOR, new_chat_card_selector,
+    WIZARD_BACK_SELECTOR, WIZARD_DETAIL_SELECTOR, WIZARD_ERROR_SELECTOR, WIZARD_FOOTER_SELECTOR,
+    WIZARD_NEXT_SELECTOR, WIZARD_PRESET_SELECTOR, new_chat_card_selector,
 };
 use std::time::Duration;
 
@@ -46,16 +46,6 @@ fn chosen_names(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<Strin
         .collect()
 }
 
-fn summary(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
-    wizard_value(view, visual, NewChatWizard::summary)
-}
-
-fn error(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
-    wizard_value(view, visual, |wizard, _| {
-        wizard.error().map(|reason| reason.to_string())
-    })
-}
-
 fn click_card(visual: &mut VisualTestContext, name: &str) {
     click(visual, leak(new_chat_card(name)));
 }
@@ -70,10 +60,10 @@ async fn step_one_selects_characters_in_picking_order_and_stops_at_eight(cx: &mu
     click_card(&mut visual, "C1");
     assert_eq!(chosen_names(&view, &visual), ["C2", "C1"]);
     assert_eq!(
-        summary(&view, &visual).as_deref(),
+        wizard_summary(&view, &visual).as_deref(),
         Some("2 characters selected")
     );
-    assert_eq!(error(&view, &visual), None);
+    assert_eq!(wizard_error(&view, &visual), None);
 
     for number in 3..=8 {
         click_card(&mut visual, &format!("C{number}"));
@@ -82,7 +72,7 @@ async fn step_one_selects_characters_in_picking_order_and_stops_at_eight(cx: &mu
 
     assert_eq!(chosen_names(&view, &visual).len(), 8);
     assert_eq!(
-        error(&view, &visual).as_deref(),
+        wizard_error(&view, &visual).as_deref(),
         Some("A session takes at most 8 characters")
     );
     assert!(rendered(&mut visual, WIZARD_ERROR_SELECTOR).is_some());
@@ -93,7 +83,7 @@ async fn step_one_selects_characters_in_picking_order_and_stops_at_eight(cx: &mu
         ["C2", "C3", "C4", "C5", "C6", "C7", "C8"],
         "a second click drops a character"
     );
-    assert_eq!(error(&view, &visual), None);
+    assert_eq!(wizard_error(&view, &visual), None);
 }
 
 #[gpui::test]
@@ -131,27 +121,21 @@ async fn two_characters_sharing_a_name_are_refused_on_step_one(cx: &mut TestAppC
     assert!(footer.contains(&shown.origin), "{shown:?} {footer:?}");
     assert!(shown.bottom() <= footer.bottom(), "{shown:?} {footer:?}");
     assert!(shown.right() <= next.left(), "{shown:?} {next:?}");
-    let refusal = error(&view, &visual).expect("the refusal is shown");
+    let refusal = wizard_error(&view, &visual).expect("the refusal is shown");
     assert!(
         refusal.contains("two members of the group are named"),
         "{refusal}"
     );
     assert!(rendered(&mut visual, WIZARD_ERROR_SELECTOR).is_some());
     press(&mut visual, primary_enter());
-    assert_eq!(
-        wizard_value(&view, &visual, |wizard, _| wizard.announcement()),
-        "Step 1 of 3"
-    );
+    assert_eq!(announced(&view, &visual), "Step 1 of 3");
 
     click(&mut visual, second);
-    assert_eq!(error(&view, &visual), None, "dropping one clears it");
+    assert_eq!(wizard_error(&view, &visual), None, "dropping one clears it");
     click_card(&mut visual, "C3");
-    assert_eq!(error(&view, &visual), None);
+    assert_eq!(wizard_error(&view, &visual), None);
     press(&mut visual, primary_enter());
-    assert_eq!(
-        wizard_value(&view, &visual, |wizard, _| wizard.announcement()),
-        "Step 2 of 3"
-    );
+    assert_eq!(announced(&view, &visual), "Step 2 of 3");
 }
 
 const CAROL_NAME: &str = "Carol Shaw";
@@ -218,7 +202,7 @@ async fn a_group_is_created_by_keyboard_alone(cx: &mut TestAppContext) {
     press(&mut visual, primary_enter());
 
     assert_eq!(
-        summary(&view, &visual).as_deref(),
+        wizard_summary(&view, &visual).as_deref(),
         Some("3 characters as Charles")
     );
     assert_eq!(readings(&view, &visual), ["50%, 33% share"; 3]);

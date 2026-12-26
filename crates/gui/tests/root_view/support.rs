@@ -3148,6 +3148,24 @@ pub(crate) fn wizard_value<T>(
     wizard(view, visual).read_with(visual, read)
 }
 
+pub(crate) fn announced(view: &Entity<AppView>, visual: &VisualTestContext) -> String {
+    wizard_value(view, visual, |wizard, _| wizard.announcement())
+}
+
+pub(crate) fn wizard_error(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
+    wizard_value(view, visual, |wizard, _| {
+        wizard.error().map(|reason| reason.to_string())
+    })
+}
+
+pub(crate) fn wizard_summary(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
+    wizard_value(view, visual, NewChatWizard::summary)
+}
+
+pub(crate) fn chosen_preset(view: &Entity<AppView>, visual: &VisualTestContext) -> Uuid {
+    wizard_value(view, visual, |wizard, _| wizard.sampling_preset())
+}
+
 /// Opens the wizard from the start screen.
 pub(crate) fn open_wizard(view: &Entity<AppView>, visual: &mut VisualTestContext) {
     // GPUI tells focus listeners nothing while a window is inactive.

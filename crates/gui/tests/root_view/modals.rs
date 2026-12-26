@@ -140,10 +140,7 @@ async fn a_preset_is_chosen_in_the_wizard_only_when_the_editor_it_opened_saved_i
     press(&mut visual, SAVE_DRAFT_KEYS);
 
     assert_eq!(stored_preset_names(), ["Default", "Terse"]);
-    assert_eq!(
-        wizard_value(&view, &visual, |wizard, _| wizard.sampling_preset()),
-        DEFAULT_SAMPLING_PRESET_ID
-    );
+    assert_eq!(chosen_preset(&view, &visual), DEFAULT_SAMPLING_PRESET_ID);
 }
 
 /// The closing backup has saved what was typed in Settings and waits for a write as more is typed.
