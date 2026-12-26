@@ -245,23 +245,11 @@ pub fn compile(raw: &str, db: &Database) -> Result<CompiledQuery, CompileError> 
 }
 
 #[cfg(test)]
-pub(crate) fn compile_match_only(raw: &str) -> Result<CompiledQuery, QueryError> {
-    let parsed = parse(raw)?;
-    Ok(CompiledQuery {
-        match_expr: parsed.match_expr,
-        session_ids: None,
-        role: parsed.role,
-        before: parsed.before,
-        after: parsed.after,
-    })
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
 
     fn match_expr_only(raw: &str) -> Result<String, QueryError> {
-        compile_match_only(raw).map(|q| q.match_expr)
+        parse(raw).map(|query| query.match_expr)
     }
 
     #[test]
