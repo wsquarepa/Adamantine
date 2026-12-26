@@ -38,9 +38,9 @@ impl Default for SummarizationConfig {
 }
 
 impl SummarizationConfig {
-    /// Clamp `trigger_percent` into `[1, 100]` at read time. Emits a one-shot warn when
-    /// the stored value is out of range. Called at each use site instead of at load,
-    /// so a save keeps the value as the file has it.
+    /// `trigger_percent` clamped into 1 to 100, with a warning in the log on every read of a
+    /// stored value out of range. Called at each use site instead of at load, so a save keeps
+    /// the value as the file has it.
     pub fn effective_trigger_percent(&self) -> u8 {
         if !(1..=100).contains(&self.trigger_percent) {
             tracing::warn!(
