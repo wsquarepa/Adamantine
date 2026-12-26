@@ -347,38 +347,19 @@ mod tests {
     }
 
     #[test]
-    fn pick_best_match_llama3_template_picks_llama3_preset() {
+    fn pick_best_match_picks_the_preset_of_the_template_family() {
         let presets = builtin_instruct_presets();
-        let outcome = pick_best_match(LLAMA3_JINJA, &presets, Uuid::nil());
-        match outcome {
-            MatchOutcome::Confident { preset } | MatchOutcome::BestGuess { preset, .. } => {
-                assert_eq!(preset, id_of("Llama 3 Instruct"));
+        for (template, name) in [
+            (LLAMA3_JINJA, "Llama 3 Instruct"),
+            (CHATML_JINJA, "ChatML"),
+            (MISTRAL_V3_JINJA, "Mistral V3-Tekken"),
+        ] {
+            match pick_best_match(template, &presets, Uuid::nil()) {
+                MatchOutcome::Confident { preset } | MatchOutcome::BestGuess { preset, .. } => {
+                    assert_eq!(preset, id_of(name), "{name}");
+                }
+                other => panic!("expected match for the {name} template, got {other:?}"),
             }
-            other => panic!("expected match for Llama-3 template, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn pick_best_match_chatml_template_picks_chatml_preset() {
-        let presets = builtin_instruct_presets();
-        let outcome = pick_best_match(CHATML_JINJA, &presets, Uuid::nil());
-        match outcome {
-            MatchOutcome::Confident { preset } | MatchOutcome::BestGuess { preset, .. } => {
-                assert_eq!(preset, id_of("ChatML"));
-            }
-            other => panic!("expected match for ChatML template, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn pick_best_match_mistral_template_picks_mistral_preset() {
-        let presets = builtin_instruct_presets();
-        let outcome = pick_best_match(MISTRAL_V3_JINJA, &presets, Uuid::nil());
-        match outcome {
-            MatchOutcome::Confident { preset } | MatchOutcome::BestGuess { preset, .. } => {
-                assert_eq!(preset, id_of("Mistral V3-Tekken"));
-            }
-            other => panic!("expected match for Mistral V3 template, got {other:?}"),
         }
     }
 
