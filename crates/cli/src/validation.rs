@@ -11,7 +11,6 @@ use adamantine_app::data_dir::{
 use adamantine_app::data_dir_validation::require_salt;
 use adamantine_app::os_reauth::OsAuthenticator;
 use adamantine_app::passkey_check::{can_check_passkey, read_version};
-use adamantine_app::passkey_sources::{key_sources, obtain_passkey};
 use adamantine_app::remembered_device::{self, CredentialStore, RememberedDeviceError};
 use adamantine_core::crypto;
 use adamantine_core::crypto::{DerivedKey, KeySet, SALT_LEN, derive_key, derive_key_set};
@@ -181,11 +180,8 @@ pub(crate) fn read_passkey(
     askpass_program: Option<&Path>,
     interactive: bool,
 ) -> Result<Zeroizing<String>> {
-    if let Some(outcome) = obtain_passkey(
-        &key_sources(None, false, askpass_program),
-        kind.askpass_prompt(),
-    ) {
-        return outcome.with_context(|| {
+    if let Some(program) = askpass_program {
+        return askpass::run_askpass(program, kind.askpass_prompt()).with_context(|| {
             format!(
                 "failed to get the {} from the program named by {}",
                 kind.name(),

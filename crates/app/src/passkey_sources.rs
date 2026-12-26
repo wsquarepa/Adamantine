@@ -11,7 +11,6 @@ use std::sync::Arc;
 use adamantine_core::text::error_chain;
 use adamantine_storage::db::Database;
 use thiserror::Error;
-use zeroize::Zeroizing;
 
 use crate::askpass::{self, AskpassError};
 use crate::data_dir::{self, UnlockError, made_before_4_0_0};
@@ -94,15 +93,6 @@ pub fn key_sources(
 }
 
 impl KeySource {
-    /// Asks this source for a passkey, showing `prompt` where the source can display one. `None`
-    /// for a source that yields keys instead of a passkey. Blocks, so call it off the UI thread.
-    fn passkey(&self, prompt: &str) -> Option<Result<Zeroizing<String>, AskpassError>> {
-        match self {
-            Self::RememberedDevice { .. } => None,
-            Self::Askpass { program } => Some(askpass::run_askpass(program, prompt)),
-        }
-    }
-
     /// Gets the keys of the encrypted directory `path` from this source.
     fn keys(&self, path: &Path) -> Result<KeySet, AutomaticUnlockError> {
         match self {
@@ -129,23 +119,6 @@ impl KeySource {
             (Self::Askpass { .. }, error) => AutomaticUnlockError::Unlock(error),
         })
     }
-}
-
-/// Tries each source that yields a passkey in turn and returns the first one, or the last error
-/// when none gave one. `None` when no source yields a passkey.
-pub fn obtain_passkey(
-    sources: &[KeySource],
-    prompt: &str,
-) -> Option<Result<Zeroizing<String>, AskpassError>> {
-    let mut outcome = None;
-    for source in sources {
-        match source.passkey(prompt) {
-            None => {}
-            Some(Ok(passkey)) => return Some(Ok(passkey)),
-            Some(Err(error)) => outcome = Some(Err(error)),
-        }
-    }
-    outcome
 }
 
 /// An encrypted directory opened by a source, and the sources tried before it that failed.
