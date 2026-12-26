@@ -1,5 +1,3 @@
-//! Typed error type for the storage layer.
-
 use std::fmt::{self, Display};
 use std::path::PathBuf;
 
@@ -56,7 +54,6 @@ pub struct OlderDatabase {
     pub path: PathBuf,
 }
 
-/// All errors produced by the storage layer.
 #[derive(Debug, thiserror::Error)]
 pub enum DbError {
     /// A SQL operation failed; `context` describes the operation.
@@ -91,11 +88,9 @@ pub enum DbError {
     #[error("the SQL holds more than a single statement")]
     SeveralStatements,
 
-    /// The requested session was not found.
     #[error("session not found: {id}")]
     SessionNotFound { id: String },
 
-    /// The session has no message with this ID.
     #[error("message {node_id} does not exist in session {session_id}")]
     MessageNotFound { session_id: String, node_id: NodeId },
 
@@ -137,7 +132,6 @@ pub enum DbError {
     #[error("the {kind} presets are missing their default {id}")]
     DefaultPresetMissing { kind: PresetKind, id: Uuid },
 
-    /// The regex rule ID does not exist.
     #[error("regex rule not found: {id}")]
     RegexRuleNotFound { id: Uuid },
 
@@ -145,7 +139,6 @@ pub enum DbError {
     #[error("no macro named {name:?}")]
     MacroNotFound { name: String },
 
-    /// The name breaks the Macro name rule.
     #[error("{name:?} cannot be a macro name")]
     InvalidMacroName {
         name: String,
@@ -276,7 +269,6 @@ impl DbError {
     }
 }
 
-/// Convenience alias used throughout the storage crate.
 pub type Result<T> = std::result::Result<T, DbError>;
 
 /// Maps a SQLite failure to [`DbError::Query`] with `context`, for `map_err`. The context is

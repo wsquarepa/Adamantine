@@ -18,7 +18,6 @@ use crate::error::{DbError, ObjectKind, Result};
 /// [`NamedPreset`], which the kinds with a Settings default implement beside it.
 pub trait PresetRow: Sized {
     const OBJECT: ObjectKind;
-    /// The table holding the kind's rows.
     const TABLE: &'static str;
     /// The columns after `id` and `name` that hold a preset's content, in the order
     /// [`PresetRow::read`] reads them and [`PresetRow::content`] gives their values.

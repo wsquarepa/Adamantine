@@ -60,8 +60,6 @@ static CIPHER_LOG_SUPPRESSED: OnceLock<()> = OnceLock::new();
 /// application control.
 /// The log target is a process-wide static, so a single `PRAGMA cipher_log`
 /// on any connection silences every subsequent SQLCipher operation.
-///
-/// Idempotent; only the first call performs the PRAGMA.
 pub fn suppress_sqlcipher_log() {
     CIPHER_LOG_SUPPRESSED.get_or_init(|| {
         let result = Connection::open_in_memory()
@@ -317,7 +315,6 @@ pub struct QueryRows {
     pub affected: u64,
 }
 
-/// Handle to an open SQLite/SQLCipher database with methods for all persistent entity operations.
 pub struct Database {
     conn: Connection,
     path: PathBuf,
@@ -572,12 +569,10 @@ impl Database {
     /// Execute a single SQL statement, with or without its `;`.
     /// Errors with [`DbError::BlankSql`] or [`DbError::SeveralStatements`] when `sql` does not hold
     /// exactly one. Finding a second one means preparing it, and SQLite carries out some pragmas
-    /// while it prepares them. Other errors propagate the underlying rusqlite error verbatim,
-    /// including `attempt to write a readonly database` when called on a connection opened with
-    /// `PRAGMA query_only = ON`.
+    /// while it prepares them. A failure in SQLite is a [`DbError::Query`].
     ///
     /// Routing every statement through here handles `INSERT ... RETURNING`, bare `VALUES`, and
-    /// comment-leading SQL uniformly, so callers must not reintroduce a leading-keyword heuristic.
+    /// comment-leading SQL uniformly, so callers must not decide by the leading keyword.
     pub fn execute_query(&self, sql: &str) -> Result<QueryRows> {
         let mut statements = Batch::new(&self.conn, sql);
         let mut statement = statements

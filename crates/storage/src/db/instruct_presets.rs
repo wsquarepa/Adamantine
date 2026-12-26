@@ -1,5 +1,3 @@
-//! Instruct preset rows.
-
 use adamantine_core::preset::{InstructPreset, NamedPreset as _, StopSequence};
 use rusqlite::Row;
 use rusqlite::types::{Type, Value};

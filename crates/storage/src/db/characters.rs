@@ -58,8 +58,6 @@ pub struct ResolvedCharacter {
     pub deleted: bool,
 }
 
-/// The character `id`, live or deleted, as a reference to it resolves. Errors with
-/// [`DbError::NotFound`] when none is stored.
 fn resolve_character(conn: &Connection, id: &CharacterId) -> Result<ResolvedCharacter> {
     conn.query_row(
         "SELECT name, deleted_at IS NOT NULL FROM characters WHERE id = ?1",

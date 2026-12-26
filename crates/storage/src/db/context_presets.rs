@@ -1,5 +1,3 @@
-//! Context preset rows.
-
 use adamantine_core::preset::{ContextPreset, NamedPreset as _};
 use rusqlite::Row;
 use rusqlite::types::Value;

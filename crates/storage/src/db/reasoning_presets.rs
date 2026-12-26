@@ -1,5 +1,3 @@
-//! Reasoning preset rows.
-
 use adamantine_core::preset::{NamedPreset as _, ReasoningPreset};
 use rusqlite::Row;
 use rusqlite::types::Value;
