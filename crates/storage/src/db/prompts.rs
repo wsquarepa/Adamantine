@@ -187,7 +187,6 @@ impl Database {
 
 #[cfg(test)]
 mod tests {
-    use adamantine_core::group_chat::CharacterAttachment;
     use adamantine_core::session::{Message, Role, Session};
     use adamantine_core::system_prompt::{
         ASSISTANT_SYSTEM_PROMPT_ID, ROLEPLAY_SYSTEM_PROMPT_ID, SystemPrompt,
@@ -196,26 +195,17 @@ mod tests {
 
     use crate::db::Database;
     use crate::db::sessions::CharacterBinding;
-    use crate::db::test_rows::{character, store_characters};
+    use crate::db::test_rows::{character, session_with, store_characters};
     use crate::error::{DbError, ObjectKind};
 
     #[test]
     fn deleting_a_linked_prompt_relinks_each_session_to_its_types_built_in() {
-        let (_dir, mut db) = database();
+        let mut db = database();
         let id = Uuid::new_v4();
         db.insert_system_prompt(id, "Mystery", "").unwrap();
         let plain = Session::default();
-        let solo = Session {
-            characters: vec![CharacterAttachment::new(character("ada"))],
-            ..Session::default()
-        };
-        let cast = Session {
-            characters: vec![
-                CharacterAttachment::new(character("ada")),
-                CharacterAttachment::new(character("bob")),
-            ],
-            ..Session::default()
-        };
+        let solo = session_with(&["ada"]);
+        let cast = session_with(&["ada", "bob"]);
         for (key, session) in [("plain", &plain), ("solo", &solo), ("cast", &cast)] {
             db.insert_session(key, session, None).unwrap();
             db.conn
@@ -275,7 +265,7 @@ mod tests {
 
     #[test]
     fn linking_a_session_changes_only_its_prompt_and_refuses_what_is_missing() {
-        let (_dir, mut db) = database();
+        let mut db = database();
         let muse = Uuid::new_v4();
         db.insert_system_prompt(muse, "Muse", "Be poetic.").unwrap();
         db.insert_session("chat", &Session::default(), None)
@@ -304,7 +294,7 @@ mod tests {
 
     #[test]
     fn a_character_change_moves_a_built_in_link_to_the_new_types_built_in_and_leaves_others() {
-        let (_dir, mut db) = database();
+        let mut db = database();
         let muse = Uuid::new_v4();
         db.insert_system_prompt(muse, "Muse", "Be poetic.").unwrap();
         let ada = CharacterBinding {
@@ -352,11 +342,10 @@ mod tests {
         );
     }
 
-    fn database() -> (tempfile::TempDir, Database) {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::open(&dir.path().join("data.db"), None).unwrap();
+    fn database() -> Database {
+        let db = Database::in_memory();
         store_characters(&db.conn, &["ada", "bob"]);
-        (dir, db)
+        db
     }
 
     fn prompt(id: Uuid, name: &str, content: &str, builtin: bool) -> SystemPrompt {
@@ -370,7 +359,7 @@ mod tests {
 
     #[test]
     fn a_new_database_holds_the_empty_built_ins() {
-        let (_dir, db) = database();
+        let db = database();
 
         assert_eq!(
             db.list_system_prompts().unwrap(),
@@ -383,7 +372,7 @@ mod tests {
 
     #[test]
     fn prompts_are_inserted_updated_and_deleted_by_id_and_listed_after_the_built_ins_by_name() {
-        let (_dir, db) = database();
+        let db = database();
         let zeal = Uuid::new_v4();
         let muse = Uuid::new_v4();
 
@@ -419,7 +408,7 @@ mod tests {
 
     #[test]
     fn a_name_another_prompt_has_ignoring_case_or_a_blank_name_is_refused() {
-        let (_dir, db) = database();
+        let db = database();
         let muse = Uuid::new_v4();
         db.insert_system_prompt(muse, "Muse", "Be poetic.").unwrap();
         let zeal = Uuid::new_v4();
@@ -454,7 +443,7 @@ mod tests {
 
     #[test]
     fn a_built_in_keeps_its_name_and_its_row_but_its_content_can_change() {
-        let (_dir, db) = database();
+        let db = database();
 
         db.update_system_prompt(ROLEPLAY_SYSTEM_PROMPT_ID, "Roleplay", "Stay in character.")
             .unwrap();
@@ -487,22 +476,13 @@ mod tests {
 
     #[test]
     fn a_new_session_links_its_types_built_in_and_a_fork_keeps_the_link() {
-        let (_dir, mut db) = database();
+        let mut db = database();
         let mut plain = Session::default();
         plain
             .tree
             .push(None, Message::new(Role::User, "hi".to_owned()));
-        let solo = Session {
-            characters: vec![CharacterAttachment::new(character("ada"))],
-            ..Session::default()
-        };
-        let cast = Session {
-            characters: vec![
-                CharacterAttachment::new(character("ada")),
-                CharacterAttachment::new(character("bob")),
-            ],
-            ..Session::default()
-        };
+        let solo = session_with(&["ada"]);
+        let cast = session_with(&["ada", "bob"]);
         db.insert_session("plain", &plain, None).unwrap();
         db.insert_session("solo", &solo, None).unwrap();
         db.insert_session("cast", &cast, None).unwrap();

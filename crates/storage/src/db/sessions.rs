@@ -1371,7 +1371,9 @@ mod tests {
     use adamantine_core::session::{Message, MessageTree, Node, Role, Session};
 
     use super::*;
-    use crate::db::test_rows::{character, persona, store_characters, store_personas};
+    use crate::db::test_rows::{
+        character, persona, session_with, store_characters, store_personas,
+    };
 
     /// The World books every test database holds, which the test sessions attach.
     const BOOK_ONE: Uuid = uuid::uuid!("6f1d0c56-3f0a-4c55-9d52-0d6c3f6e0a01");
@@ -1405,44 +1407,25 @@ mod tests {
         db
     }
 
+    fn message_at(role: Role, content: &str, timestamp: &str) -> Message {
+        Message {
+            timestamp: timestamp.to_owned(),
+            ..Message::new(role, content.to_owned())
+        }
+    }
+
     fn make_session_with_messages() -> Session {
-        let nodes = vec![
-            Node {
-                id: 0,
-                parent: None,
-                children: vec![1],
-                message: Message {
-                    role: Role::User,
-                    content: "Hello".to_owned(),
-                    timestamp: "2026-01-01T00:00:00Z".to_owned(),
-                    thought_seconds: None,
-                    speaker: None,
-                    pre_turn_action_points: None,
-                },
-            },
-            Node {
-                id: 1,
-                parent: Some(0),
-                children: vec![],
-                message: Message {
-                    role: Role::Assistant,
-                    content: "Hi there!".to_owned(),
-                    timestamp: "2026-01-01T00:00:01Z".to_owned(),
-                    thought_seconds: Some(7),
-                    speaker: None,
-                    pre_turn_action_points: None,
-                },
-            },
-        ];
-        let tree = MessageTree::from_parts(nodes, Some(1), HashMap::new());
+        let mut tree = MessageTree::default();
+        let question = message_at(Role::User, "Hello", "2026-01-01T00:00:00Z");
+        let question = tree.push(None, question);
+        let answer = message_at(Role::Assistant, "Hi there!", "2026-01-01T00:00:01Z");
+        tree.push(Some(question), answer.with_thought_seconds(Some(7)));
         Session {
             tree,
             worldbooks: vec![BOOK_TWO, BOOK_ONE],
             persona: Some(persona("TestUser")),
-            scenario: None,
             characters: vec![CharacterAttachment::new(character("TestChar"))],
-            chat_mode: adamantine_core::group_chat::ChatMode::default(),
-            author_note: None,
+            ..Session::default()
         }
     }
 
@@ -1465,10 +1448,7 @@ mod tests {
     }
 
     fn reply() -> Message {
-        Message {
-            timestamp: "2026-01-01T00:00:02Z".to_owned(),
-            ..Message::new(Role::Assistant, "Second answer".to_owned())
-        }
+        message_at(Role::Assistant, "Second answer", "2026-01-01T00:00:02Z")
     }
 
     /// The rows `table` holds for the session whose id is in `key`, in the order `order` gives,
@@ -2044,73 +2024,18 @@ mod tests {
     fn branching_tree_round_trip() {
         let mut db = setup_db();
 
-        let mut preferred_child = HashMap::new();
-        preferred_child.insert(0usize, 2usize);
-
-        let nodes = vec![
-            Node {
-                id: 0,
-                parent: None,
-                children: vec![1, 2],
-                message: Message {
-                    role: Role::User,
-                    content: "Hello".to_owned(),
-                    timestamp: "2026-01-01T00:00:00Z".to_owned(),
-                    thought_seconds: None,
-                    speaker: None,
-                    pre_turn_action_points: None,
-                },
-            },
-            Node {
-                id: 1,
-                parent: Some(0),
-                children: vec![],
-                message: Message {
-                    role: Role::Assistant,
-                    content: "Response A".to_owned(),
-                    timestamp: "2026-01-01T00:00:01Z".to_owned(),
-                    thought_seconds: None,
-                    speaker: None,
-                    pre_turn_action_points: None,
-                },
-            },
-            Node {
-                id: 2,
-                parent: Some(0),
-                children: vec![3],
-                message: Message {
-                    role: Role::Assistant,
-                    content: "Response B".to_owned(),
-                    timestamp: "2026-01-01T00:00:02Z".to_owned(),
-                    thought_seconds: None,
-                    speaker: None,
-                    pre_turn_action_points: None,
-                },
-            },
-            Node {
-                id: 3,
-                parent: Some(2),
-                children: vec![],
-                message: Message {
-                    role: Role::User,
-                    content: "Follow up".to_owned(),
-                    timestamp: "2026-01-01T00:00:03Z".to_owned(),
-                    thought_seconds: None,
-                    speaker: None,
-                    pre_turn_action_points: None,
-                },
-            },
-        ];
-
-        let tree = MessageTree::from_parts(nodes, Some(3), preferred_child);
+        let mut tree = MessageTree::default();
+        let question = message_at(Role::User, "Hello", "2026-01-01T00:00:00Z");
+        let root = tree.push(None, question);
+        let first = message_at(Role::Assistant, "Response A", "2026-01-01T00:00:01Z");
+        tree.push(Some(root), first);
+        let second = message_at(Role::Assistant, "Response B", "2026-01-01T00:00:02Z");
+        let second = tree.push(Some(root), second);
+        let follow_up = message_at(Role::User, "Follow up", "2026-01-01T00:00:03Z");
+        tree.push(Some(second), follow_up);
         let session = Session {
             tree,
-            worldbooks: vec![],
-            persona: None,
-            scenario: None,
-            characters: Vec::new(),
-            chat_mode: adamantine_core::group_chat::ChatMode::default(),
-            author_note: None,
+            ..Session::default()
         };
 
         db.insert_session("branching", &session, None).unwrap();
@@ -2138,16 +2063,8 @@ mod tests {
         let session1 = make_session_with_messages();
         db.insert_session("sess-1", &session1, None).unwrap();
 
-        let session2 = Session {
-            tree: MessageTree::default(),
-            worldbooks: vec![],
-            persona: None,
-            scenario: None,
-            characters: Vec::new(),
-            chat_mode: adamantine_core::group_chat::ChatMode::default(),
-            author_note: None,
-        };
-        db.insert_session("sess-2", &session2, None).unwrap();
+        db.insert_session("sess-2", &Session::default(), None)
+            .unwrap();
 
         db.conn()
             .execute(
@@ -2174,16 +2091,13 @@ mod tests {
         assert_eq!(entries[1].updated_at, "2026-01-01T00:00:00Z");
     }
 
-    fn blank_session() -> Session {
-        Session::default()
-    }
-
     #[test]
     fn list_sessions_reports_each_sessions_characters_in_order() {
         let mut db = setup_db();
         db.insert_session("solo", &make_session_with_messages(), None)
             .unwrap();
-        db.insert_session("blank", &blank_session(), None).unwrap();
+        db.insert_session("blank", &Session::default(), None)
+            .unwrap();
         stored_group(&mut db);
 
         let entries = db.list_sessions().unwrap();
@@ -2209,7 +2123,8 @@ mod tests {
         let mut session = make_session_with_messages();
         session.persona = Some(persona("charles"));
         db.insert_session("talked", &session, None).unwrap();
-        db.insert_session("blank", &blank_session(), None).unwrap();
+        db.insert_session("blank", &Session::default(), None)
+            .unwrap();
         // The newest message is not the last one once the session moves back off it.
         db.select_branch("talked", &[], 0).unwrap();
 
@@ -2265,7 +2180,7 @@ mod tests {
     fn list_sessions_puts_the_latest_insert_first_within_one_second() {
         let mut db = setup_db();
         for id in ["first", "second", "third"] {
-            db.insert_session(id, &blank_session(), None).unwrap();
+            db.insert_session(id, &Session::default(), None).unwrap();
         }
         db.conn()
             .execute(
@@ -2314,7 +2229,8 @@ mod tests {
     #[test]
     fn name_lookup_ignores_the_case_of_every_letter() {
         let mut db = setup_db();
-        db.insert_session("sess", &blank_session(), None).unwrap();
+        db.insert_session("sess", &Session::default(), None)
+            .unwrap();
 
         for (name, part) in [
             ("Émile", "émile"),
@@ -2335,7 +2251,8 @@ mod tests {
     #[test]
     fn rename_session_sets_the_name_and_keeps_the_activity_time() {
         let mut db = setup_db();
-        db.insert_session("sess", &blank_session(), None).unwrap();
+        db.insert_session("sess", &Session::default(), None)
+            .unwrap();
         db.conn()
             .execute(
                 "UPDATE sessions SET updated_at = '2026-01-01T00:00:00Z'",
@@ -2386,7 +2303,8 @@ mod tests {
     #[test]
     fn clearing_the_character_restores_a_blank_session() {
         let mut db = setup_db();
-        db.insert_session("sess", &blank_session(), None).unwrap();
+        db.insert_session("sess", &Session::default(), None)
+            .unwrap();
         db.set_session_character("sess", Some(&binding("ada", "Ada")))
             .unwrap();
 
@@ -2442,12 +2360,10 @@ mod tests {
     #[test]
     fn save_and_load_group_session_round_trips_attachments_and_settings() {
         use adamantine_core::group_chat::{CharacterAttachment, ChatMode};
-        use adamantine_core::session::{MessageTree, Session};
 
         let mut db = setup_db();
 
         let session = Session {
-            tree: MessageTree::default(),
             characters: vec![
                 CharacterAttachment {
                     id: character("alice"),
@@ -2466,10 +2382,7 @@ mod tests {
                 },
             ],
             chat_mode: ChatMode::WeightedRandom,
-            scenario: None,
-            worldbooks: vec![],
-            persona: None,
-            author_note: None,
+            ..Session::default()
         };
 
         db.insert_session("g1", &session, None).unwrap();
@@ -2717,14 +2630,9 @@ mod tests {
 
     #[test]
     fn a_character_saved_under_its_own_name_leaves_its_sessions_names_alone() {
-        use adamantine_core::group_chat::CharacterAttachment;
-
         let mut db = setup_db();
-        let solo = Session {
-            characters: vec![CharacterAttachment::new(character("alice"))],
-            ..Session::default()
-        };
-        db.insert_session("solo", &solo, None).unwrap();
+        db.insert_session("solo", &session_with(&["alice"]), None)
+            .unwrap();
         db.conn()
             .execute("UPDATE sessions SET display_name = 'Listed before'", [])
             .unwrap();
@@ -2739,22 +2647,16 @@ mod tests {
 
     #[test]
     fn renaming_a_character_renames_the_sessions_listed_under_its_name() {
-        use adamantine_core::group_chat::CharacterAttachment;
-
         let mut db = setup_db();
-        let cast = |names: &[&str]| Session {
-            characters: names
-                .iter()
-                .map(|name| CharacterAttachment::new(character(name)))
-                .collect(),
-            ..Session::default()
-        };
-        db.insert_session("solo", &cast(&["alice"]), None).unwrap();
-        db.insert_session("group", &cast(&["bob", "alice", "charlie"]), None)
+        db.insert_session("solo", &session_with(&["alice"]), None)
             .unwrap();
-        db.insert_session("named", &cast(&["alice"]), None).unwrap();
+        db.insert_session("group", &session_with(&["bob", "alice", "charlie"]), None)
+            .unwrap();
+        db.insert_session("named", &session_with(&["alice"]), None)
+            .unwrap();
         db.rename_session("named", "Planning").unwrap();
-        db.insert_session("other", &cast(&["bob"]), None).unwrap();
+        db.insert_session("other", &session_with(&["bob"]), None)
+            .unwrap();
         db.conn()
             .execute(
                 "UPDATE sessions SET updated_at = '2026-01-01T00:00:00Z'",

@@ -621,7 +621,9 @@ impl Database {
 #[cfg(test)]
 pub(crate) mod test_rows {
     use adamantine_core::character::CharacterId;
+    use adamantine_core::group_chat::CharacterAttachment;
     use adamantine_core::persona::PersonaId;
+    use adamantine_core::session::Session;
     use adamantine_core::text::labelled_uuid;
     use rusqlite::{Connection, params};
 
@@ -633,6 +635,17 @@ pub(crate) mod test_rows {
     /// The id [`store_personas`] gives the persona named `name`.
     pub fn persona(name: &str) -> PersonaId {
         PersonaId::from_uuid(labelled_uuid(name))
+    }
+
+    /// A session with the characters of `names`, as [`character`] names them.
+    pub fn session_with(names: &[&str]) -> Session {
+        Session {
+            characters: names
+                .iter()
+                .map(|name| CharacterAttachment::new(character(name)))
+                .collect(),
+            ..Session::default()
+        }
     }
 
     /// Stores an empty live character for each of `names`.
