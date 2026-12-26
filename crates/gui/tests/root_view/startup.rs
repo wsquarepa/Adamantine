@@ -556,17 +556,14 @@ async fn nothing_writes_the_config_before_the_directory_is_open(cx: &mut TestApp
 
 #[gpui::test]
 async fn a_second_launch_focus_request_activates_the_window(cx: &mut TestAppContext) {
-    let data_dir = isolated_data_dir();
-    let startup = launch::acquire(&Target::explicit(data_dir.path()));
+    let _data_dir = isolated_data_dir();
+    let startup = acquire_startup();
     let (window, _view) = open_app_with(cx, Config::default(), startup);
     let mut visual = VisualTestContext::from_window(window.into(), cx);
     visual.deactivate_window();
     assert_eq!(visual.update(|_, cx| cx.active_window()), None);
 
-    assert!(matches!(
-        launch::acquire(&Target::explicit(data_dir.path())),
-        Startup::FocusedRunningInstance
-    ));
+    assert!(matches!(acquire_startup(), Startup::FocusedRunningInstance));
     wait_until(&mut visual, |visual| {
         visual.update(|_, cx| cx.active_window()) == Some(window.into())
     });
@@ -1063,7 +1060,7 @@ async fn a_backup_index_of_another_version_is_named_beside_a_database_that_does_
         close_app(window, view, visual, cx);
 
         std::fs::remove_file(&database).expect("the database is lost");
-        let startup = launch::acquire(&Target::explicit(dir.path()));
+        let startup = acquire_startup();
         let (view, visual) = open_visual_app_with(cx, startup);
 
         let said = error_message(&view, &visual);
@@ -1149,7 +1146,7 @@ async fn an_encrypted_directory_that_lost_its_salt_is_told_to_put_it_back_first(
     back_up_now(dir.path(), Some(&keys), &BackupConfig::default()).expect("a point is taken");
     std::fs::remove_file(dir.path().join(".salt")).expect("the salt is lost");
 
-    let startup = launch::acquire(&Target::explicit(dir.path()));
+    let startup = acquire_startup();
     let (view, mut visual) = open_visual_app_with(cx, startup);
 
     wait_until(&mut visual, |visual| is_idle(&view, visual));
