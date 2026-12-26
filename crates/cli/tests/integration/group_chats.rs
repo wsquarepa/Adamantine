@@ -213,6 +213,7 @@ async fn speaker_outside_the_cast_or_in_a_solo_chat_exits_2() {
         )
         .await,
     );
+    let requests_to_start = server.received_requests().await.unwrap().len();
 
     let outsider = run(
         ws.path(),
@@ -236,6 +237,11 @@ async fn speaker_outside_the_cast_or_in_a_solo_chat_exits_2() {
         assert!(stderr.contains(expected), "stderr: {stderr}");
         assert!(output.stdout.is_empty());
     }
+    assert_eq!(
+        server.received_requests().await.unwrap().len(),
+        requests_to_start,
+        "a refused speaker sends nothing to the server"
+    );
 }
 
 #[tokio::test]

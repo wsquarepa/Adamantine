@@ -407,46 +407,4 @@ mod tests {
             .collect();
         assert_eq!(action_values, [(alice, 0.25), (bob, 0.75)]);
     }
-
-    #[tokio::test]
-    async fn a_speaker_outside_the_cast_or_a_solo_chat_is_refused_before_anything_is_sent() {
-        let Group { _dir, mut db, .. } = group();
-        db.insert_character(&CharacterCard {
-            name: "Carol".to_owned(),
-            ..CharacterCard::default()
-        })
-        .unwrap();
-        db.insert_session("solo", &Session::default(), None)
-            .unwrap();
-        let server = replying(&["Hi."]).await;
-
-        let outsider = force(
-            &mut db,
-            &server,
-            GroupChatConfig::default(),
-            SESSION,
-            "Carol",
-        )
-        .await;
-        let solo = force(
-            &mut db,
-            &server,
-            GroupChatConfig::default(),
-            "solo",
-            "Alice",
-        )
-        .await;
-
-        assert!(
-            matches!(&outsider, Err(OneShotError::SpeakerNotInCast { name, .. }) if name == "Carol"),
-            "{outsider:?}"
-        );
-        assert!(
-            matches!(&solo, Err(OneShotError::SpeakerOutsideGroup { .. })),
-            "{solo:?}"
-        );
-        assert!(server.received_requests().await.unwrap().is_empty());
-        let stored = db.load_session(SESSION).unwrap();
-        assert_eq!(stored.tree.node_count(), 2);
-    }
 }
