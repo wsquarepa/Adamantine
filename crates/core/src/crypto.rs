@@ -77,6 +77,7 @@ const ARGON2_MEM_KIB: u32 = 65536;
 #[cfg(not(any(test, feature = "test-support")))]
 const ARGON2_ITERATIONS: u32 = 3;
 
+// Reduced so that tests do not pay a multi-second derivation for each encrypted database they open.
 #[cfg(any(test, feature = "test-support"))]
 const ARGON2_MEM_KIB: u32 = 8;
 #[cfg(any(test, feature = "test-support"))]
@@ -99,25 +100,6 @@ pub fn chmod_0600(path: &Path) -> std::io::Result<()> {
         let _ = path;
     }
     Ok(())
-}
-
-/// Returns the Argon2id parameters shared by every Adamantine Chat key derivation.
-///
-/// Production: `m_cost=65536 KiB, t_cost=3, p_cost=1, output=32`. Under `cfg(test)`
-/// or the `test-support` feature, reduced to `m_cost=8, t_cost=1, p_cost=1` so the
-/// test suite does not pay a multi-second KDF per encrypted-database open.
-#[expect(
-    clippy::expect_used,
-    reason = "the Argon2 constants are fixed at compile time; rejection by argon2 is a build defect"
-)]
-pub fn argon2_params() -> argon2::Params {
-    argon2::Params::new(
-        ARGON2_MEM_KIB,
-        ARGON2_ITERATIONS,
-        ARGON2_PARALLELISM,
-        Some(ARGON2_OUTPUT_LEN),
-    )
-    .expect("argon2 parameters are valid by construction")
 }
 
 /// The mode of a file only its owner may read and write.
@@ -254,8 +236,7 @@ fn derive_backup_key(
     argon2id(passkey, &derived_salt, "backup", key)
 }
 
-/// One Argon2id run with [`argon2_params`] into `key`, logged as `crypto.derive` with the key's
-/// `purpose`.
+/// One Argon2id run into `key`, logged as `crypto.derive` with the key's `purpose`.
 fn argon2id(
     passkey: &str,
     salt: &[u8; SALT_LEN],
@@ -272,12 +253,14 @@ fn argon2id(
         output_bytes = ARGON2_OUTPUT_LEN,
         salt_bytes = SALT_LEN
         ; {
-            let argon2 = Argon2::new(
-                argon2::Algorithm::Argon2id,
-                argon2::Version::V0x13,
-                argon2_params(),
-            );
-            argon2
+            let params = argon2::Params::new(
+                ARGON2_MEM_KIB,
+                ARGON2_ITERATIONS,
+                ARGON2_PARALLELISM,
+                Some(ARGON2_OUTPUT_LEN),
+            )
+            .map_err(CryptoError::KeyDerivation)?;
+            Argon2::new(argon2::Algorithm::Argon2id, argon2::Version::V0x13, params)
                 .hash_password_into(passkey.as_bytes(), salt, key)
                 .map_err(CryptoError::KeyDerivation)
         }
@@ -432,8 +415,6 @@ fn read_salt_file(path: &Path) -> Result<Option<[u8; SALT_LEN]>, CryptoError> {
 }
 
 /// Derives a 32-byte database encryption key from a passkey and 16-byte salt using Argon2id.
-///
-/// Parameters come from [`argon2_params`]; see its docs for production vs. test values.
 pub fn derive_key(passkey: &str, salt: &[u8; SALT_LEN]) -> Result<DerivedKey, CryptoError> {
     let mut key = DerivedKey {
         bytes: [0u8; ARGON2_OUTPUT_LEN],
