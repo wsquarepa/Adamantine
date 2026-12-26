@@ -483,9 +483,7 @@ async fn a_reply_that_has_only_thought_is_thinking_over_the_line_its_text_will_t
         let waiting = bounds_of(&mut visual, DRAFT_BODY_SELECTOR).size;
 
         stream.release();
-        wait_until(&mut visual, |visual| {
-            chat_value(&view, visual, |chat, _| chat.reasoning().contains("plan"))
-        });
+        wait_for_reasoning(&view, &mut visual, "plan");
         visual.executor().advance_clock(Duration::from_secs(9));
         visual.run_until_parked();
 

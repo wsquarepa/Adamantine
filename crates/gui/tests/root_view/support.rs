@@ -1824,6 +1824,18 @@ pub(crate) fn wait_for_draft(
     });
 }
 
+/// Waits until the reasoning of the streaming reply holds `part`.
+#[track_caller]
+pub(crate) fn wait_for_reasoning(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    part: &str,
+) {
+    wait_until(visual, |visual| {
+        chat_value(view, visual, |chat, _| chat.reasoning().contains(part))
+    });
+}
+
 /// Waits for the generation to end and for the sessions to be read again after it.
 #[track_caller]
 pub(crate) fn wait_for_idle_chat(view: &Entity<AppView>, visual: &mut VisualTestContext) {

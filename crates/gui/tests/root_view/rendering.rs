@@ -581,9 +581,7 @@ async fn a_reply_that_thought_in_this_run_says_for_how_long(cx: &mut TestAppCont
     let (view, mut visual, id) = open_chat_configured(cx, reasoning_config(), &stream.api_url, &[]);
 
     send(&mut visual, "Why?");
-    wait_until(&mut visual, |visual| {
-        chat_value(&view, visual, |chat, _| chat.reasoning().contains("plan"))
-    });
+    wait_for_reasoning(&view, &mut visual, "plan");
     assert_eq!(
         reasoning_label(&view, &visual, 1).as_deref(),
         Some("Thinking"),
@@ -707,9 +705,7 @@ async fn with_show_thinking_saved_the_streaming_reasoning_starts_open_and_a_reco
     assert!(rendered(&mut visual, leak(reasoning_body_selector(1))).is_some());
 
     send(&mut visual, "Why?");
-    wait_until(&mut visual, |visual| {
-        chat_value(&view, visual, |chat, _| chat.reasoning().contains("plan"))
-    });
+    wait_for_reasoning(&view, &mut visual, "plan");
 
     assert!(rendered(&mut visual, DRAFT_REASONING_BODY_SELECTOR).is_some());
     click(&mut visual, DRAFT_REASONING_TOGGLE_SELECTOR);
@@ -833,11 +829,7 @@ async fn reasoning_streams_into_a_collapsed_section_above_the_reply(cx: &mut Tes
     let (view, mut visual, id) = open_chat_configured(cx, reasoning_config(), &stream.api_url, &[]);
 
     send(&mut visual, "Why?");
-    wait_until(&mut visual, |visual| {
-        chat_value(&view, visual, |chat, _| {
-            chat.reasoning().contains("plan the answer")
-        })
-    });
+    wait_for_reasoning(&view, &mut visual, "plan the answer");
 
     let toggle = rendered(&mut visual, DRAFT_REASONING_TOGGLE_SELECTOR)
         .expect("the reasoning is offered while it streams");
@@ -1319,11 +1311,7 @@ async fn a_streaming_reply_is_shown_the_way_it_will_be_once_stored(cx: &mut Test
         open_chat_configured_with_rules(cx, reasoning_config(), &stream.api_url, &[], &[hidden]);
 
     send(&mut visual, "Why?");
-    wait_until(&mut visual, |visual| {
-        chat_value(&view, visual, |chat, _| {
-            chat.reasoning().contains("plan it")
-        })
-    });
+    wait_for_reasoning(&view, &mut visual, "plan it");
     assert_eq!(
         rendered(&mut visual, DRAFT_REASONING_TOGGLE_SELECTOR),
         None,
