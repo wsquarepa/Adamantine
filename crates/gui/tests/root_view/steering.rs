@@ -167,10 +167,10 @@ async fn with_everyone_muted_in_action_value_mode_the_banner_asks_who_speaks(
 async fn the_banner_stands_under_the_last_message_and_typing_moves_nothing(
     cx: &mut TestAppContext,
 ) {
-    let (_runtime, replies, _data_dir) = turns_fixture(&[]);
+    let _data_dir = isolated_data_dir();
     let (view, mut visual, _) = open_group_on(
         cx,
-        &replies.api_url,
+        CLOSED_API_URL,
         directed(),
         &[(Role::User, None, "Hi"); 20],
     );
@@ -199,8 +199,8 @@ async fn the_banner_stands_under_the_last_message_and_typing_moves_nothing(
 async fn an_open_drawer_takes_the_banners_place_and_typing_a_message_hides_it(
     cx: &mut TestAppContext,
 ) {
-    let (_runtime, replies, _data_dir) = turns_fixture(&[]);
-    let (view, mut visual, _) = open_group_on(cx, &replies.api_url, directed(), &[]);
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual, _) = open_group_on(cx, CLOSED_API_URL, directed(), &[]);
     send(&mut visual, "Hello both");
     wait_for_idle_chat(&view, &mut visual);
 
@@ -382,12 +382,12 @@ async fn a_name_that_takes_the_focus_is_scrolled_into_view(cx: &mut TestAppConte
         "Yolanda",
         "Zachariah",
     ];
-    let (_runtime, replies, _data_dir) = turns_fixture(&[]);
+    let _data_dir = isolated_data_dir();
     let setup = GroupSetup {
         others: &OTHERS,
         ..directed()
     };
-    let (view, mut visual, _) = open_group_on(cx, &replies.api_url, setup, &[]);
+    let (view, mut visual, _) = open_group_on(cx, CLOSED_API_URL, setup, &[]);
     resize(&mut visual, NARROWEST);
     send(&mut visual, "Hello all");
     wait_for_idle_chat(&view, &mut visual);
@@ -411,12 +411,12 @@ async fn a_name_that_takes_the_focus_is_scrolled_into_view(cx: &mut TestAppConte
 async fn a_name_longer_than_the_banner_stays_inside_it(cx: &mut TestAppContext) {
     const LONG_NAME: &str =
         "Bartholomew Ansel-Whittington the Younger, Keeper of the Lighthouse at Farthest Reach";
-    let (_runtime, replies, _data_dir) = turns_fixture(&[]);
+    let _data_dir = isolated_data_dir();
     let setup = GroupSetup {
         others: &[LONG_NAME],
         ..directed()
     };
-    let (view, mut visual, _) = open_group_on(cx, &replies.api_url, setup, &[]);
+    let (view, mut visual, _) = open_group_on(cx, CLOSED_API_URL, setup, &[]);
     resize(&mut visual, NARROWEST);
     send(&mut visual, "Hello all");
     wait_for_idle_chat(&view, &mut visual);
