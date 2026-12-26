@@ -186,9 +186,9 @@ impl AppView {
             REPLACE_VERB,
             window,
             cx,
-            move |_, cx| {
+            move |window, cx| {
                 let copy = copy.clone();
-                this.update(cx, |view, cx| view.replace_database(copy, cx))
+                this.update(cx, |view, cx| view.replace_database(copy, window, cx))
                     .ok();
             },
         );
@@ -197,14 +197,7 @@ impl AppView {
     /// Begins the database replace data operation and replaces the database with `copy`, the
     /// mandatory backup first, with the `[backup]` settings `config.toml` holds once every write
     /// asked for so far is over. A refusal is reported inline and nothing is replaced.
-    fn replace_database(&mut self, copy: PathBuf, cx: &mut Context<Self>) {
-        self.after_writes(
-            move |view, window, cx| view.replace_once_stored(copy, window, cx),
-            cx,
-        );
-    }
-
-    fn replace_once_stored(&mut self, copy: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+    fn replace_database(&mut self, copy: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let operation = match self.begin_loan(DataOperation::DatabaseReplace, STREAMING_NOTE, cx) {
             Ok(operation) => operation,
             Err(note) => {
