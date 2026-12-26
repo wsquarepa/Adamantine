@@ -526,14 +526,7 @@ async fn opening_another_session_leaves_nothing_of_the_former_whatever_it_was_do
             Moment::Ended => {
                 stream.release();
                 // One task at a time, so that the click lands before the session is read again.
-                let mut steps = 0;
-                while is_generating(&view, &visual) {
-                    if !visual.executor().tick() {
-                        steps += 1;
-                        assert!(steps < WAIT_STEPS, "the reply did not end");
-                        std::thread::sleep(WAIT_STEP);
-                    }
-                }
+                step_until(&mut visual, |visual| !is_generating(&view, visual));
                 let stored = chat_value(&view, &visual, |chat, _| {
                     chat.messages()
                         .iter()

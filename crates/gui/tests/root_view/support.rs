@@ -753,19 +753,39 @@ pub(crate) fn click_without_running_tasks(visual: &mut VisualTestContext, select
     });
 }
 
-/// Runs one task at a time until a dialog is open, then draws the frame it opened in, without
-/// running anything more.
-pub(crate) fn step_until_dialog(visual: &mut VisualTestContext) {
+/// Presses `key` and runs none of the tasks it starts.
+#[track_caller]
+pub(crate) fn press_without_running_tasks(visual: &mut VisualTestContext, key: &'static str) {
+    let key = Keystroke::parse(key).expect("the key parses");
+    visual.update(|window, cx| {
+        window.dispatch_keystroke(key, cx);
+    });
+}
+
+/// Runs one task at a time until `reached`, which is also asked before the first, so that no task
+/// runs once it holds. [`wait_until_ticking`] runs one before it asks.
+#[track_caller]
+pub(crate) fn step_until(
+    visual: &mut VisualTestContext,
+    mut reached: impl FnMut(&mut VisualTestContext) -> bool,
+) {
     for _ in 0..WAIT_STEPS {
-        if dialog_open(visual) {
-            visual.update(|window, cx| window.draw(cx).clear(cx));
+        if reached(visual) {
             return;
         }
         if !visual.executor().tick() {
             std::thread::sleep(WAIT_STEP);
         }
     }
-    panic!("no dialog opened within {WAIT_STEPS} steps");
+    panic!("not reached within {WAIT_STEPS} steps");
+}
+
+/// Runs one task at a time until a dialog is open, then draws the frame it opened in, without
+/// running anything more.
+#[track_caller]
+pub(crate) fn step_until_dialog(visual: &mut VisualTestContext) {
+    step_until(visual, dialog_open);
+    visual.update(|window, cx| window.draw(cx).clear(cx));
 }
 
 /// Types with the keyboard where the app left it and checks that the text reaches the composer.

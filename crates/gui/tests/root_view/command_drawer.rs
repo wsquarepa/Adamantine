@@ -1,7 +1,5 @@
 //! The command drawer and the banner docked on the composer card.
 
-use std::time::Duration;
-
 use adamantine_app::data_dir::set_up_passkey;
 use adamantine_core::sampling::DEFAULT_SAMPLING_PRESET_ID;
 use adamantine_core::session::Role;
@@ -18,8 +16,8 @@ use adamantine_gui::panes::CHAT_SELECTOR;
 use adamantine_gui::sidebar::LIBRARY_BUTTON_SELECTOR;
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 use gpui::{
-    Background, Bounds, ClipboardItem, Entity, Hsla, Keystroke, Pixels, TestAppContext,
-    VisualTestContext, px, size,
+    Background, Bounds, ClipboardItem, Entity, Hsla, Pixels, TestAppContext, VisualTestContext, px,
+    size,
 };
 use gpui_component::Theme;
 
@@ -683,13 +681,6 @@ fn unlisted_macros(view: &Entity<AppView>, visual: &VisualTestContext) -> Option
     })
 }
 
-/// Presses `key` without running the executors, so no read can answer before the next assertion.
-fn press_before_any_read_answers(visual: &mut VisualTestContext, key: &'static str) {
-    visual.update(|window, cx| {
-        window.dispatch_keystroke(Keystroke::parse(key).expect("the key parses"), cx);
-    });
-}
-
 #[gpui::test]
 async fn before_the_macros_are_read_the_drawer_says_so_and_then_lists_them(
     cx: &mut TestAppContext,
@@ -702,13 +693,11 @@ async fn before_the_macros_are_read_the_drawer_says_so_and_then_lists_them(
     let startup = acquire_startup();
     let (view, mut visual) = open_visual_app_with(cx, startup);
     visual.simulate_input("drawer");
-    press_before_any_read_answers(&mut visual, "enter");
+    press_without_running_tasks(&mut visual, "enter");
     // The tick that shows the chat asks for the Macros, and only a later one can bring them.
-    while !view.read_with(&visual, |view, _| matches!(view.screen(), Screen::Main)) {
-        if !visual.executor().tick() {
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
+    step_until(&mut visual, |visual| {
+        view.read_with(visual, |view, _| matches!(view.screen(), Screen::Main))
+    });
     // Give the chat its empty listing before the independent macro read can finish.
     visual.update(|window, cx| {
         let chat = view.read(cx).chat().clone();
@@ -716,7 +705,7 @@ async fn before_the_macros_are_read_the_drawer_says_so_and_then_lists_them(
         window.draw(cx).clear(cx);
     });
     visual.write_to_clipboard(ClipboardItem::new_string("/macro ".to_owned()));
-    press_before_any_read_answers(&mut visual, PASTE_KEYS);
+    press_without_running_tasks(&mut visual, PASTE_KEYS);
 
     assert_eq!(unlisted_macros(&view, &visual), Some(Unlisted::Reading));
     settle_stored_work(&mut visual);
@@ -760,7 +749,7 @@ async fn enter_right_after_a_partial_macro_name_fills_it_at_once(cx: &mut TestAp
     focus_composer(&mut visual);
     visual.write_to_clipboard(ClipboardItem::new_string("/macro na".to_owned()));
     for key in [PASTE_KEYS, "enter"] {
-        press_before_any_read_answers(&mut visual, key);
+        press_without_running_tasks(&mut visual, key);
     }
 
     assert_eq!(composer_text(&view, &visual), "/macro name ");

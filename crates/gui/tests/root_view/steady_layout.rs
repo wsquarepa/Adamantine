@@ -21,7 +21,7 @@ use adamantine_gui::chat_view::{
 use adamantine_gui::launch::Startup;
 use adamantine_gui::panes::{CHAT_SELECTOR, SIDEBAR_SELECTOR};
 use adamantine_gui::sidebar::{SEARCH_FIELD_SELECTOR, SESSION_LIST_SELECTOR, row_selector};
-use gpui::{Bounds, Entity, Keystroke, Pixels, TestAppContext, VisualTestContext, px};
+use gpui::{Bounds, Entity, Pixels, TestAppContext, VisualTestContext, px};
 use tokio::runtime::Runtime;
 
 use crate::fake_servers::*;
@@ -592,14 +592,7 @@ fn start_before_the_first_listing(
     (config.window.width, config.window.height) = window;
     let (handle, view) = start_app(cx, config, startup, TestInputs::default());
     let mut visual = VisualTestContext::from_window(handle.into(), cx);
-    for _ in 0..WAIT_STEPS {
-        if showing_layout(&view, &visual) {
-            break;
-        }
-        if !visual.executor().tick() {
-            std::thread::sleep(WAIT_STEP);
-        }
-    }
+    step_until(&mut visual, |visual| showing_layout(&view, visual));
     visual.update(|window, cx| window.draw(cx).clear(cx));
     (view, visual)
 }
@@ -612,10 +605,7 @@ async fn app_shortcuts_work_before_the_first_listing(cx: &mut TestAppContext) {
     let collapsed =
         |visual: &VisualTestContext| view.read_with(visual, |view, cx| view.sidebar_collapsed(cx));
 
-    visual.update(|window, cx| {
-        let key = Keystroke::parse(TOGGLE_SIDEBAR_KEYS).expect("the key parses");
-        window.dispatch_keystroke(key, cx);
-    });
+    press_without_running_tasks(&mut visual, TOGGLE_SIDEBAR_KEYS);
 
     assert!(collapsed(&visual));
     settle_stored_work(&mut visual);

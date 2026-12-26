@@ -848,13 +848,10 @@ async fn escape_just_after_condensing_ends_stops_the_waiting_send(cx: &mut TestA
     held.release();
     // One task at a time, so Escape lands as soon as the view has heard that condensing ended. A
     // click would not: the test context runs every task between its mouse down and mouse up.
-    while chat_value(&view, &visual, |chat, cx| chat.writing_status(cx)).as_deref()
-        == Some(CONDENSING_STATUS)
-    {
-        if !visual.executor().tick() {
-            std::thread::sleep(Duration::from_millis(5));
-        }
-    }
+    step_until(&mut visual, |visual| {
+        let writing = chat_value(&view, visual, |chat, cx| chat.writing_status(cx));
+        writing.as_deref() != Some(CONDENSING_STATUS)
+    });
     press(&mut visual, "escape");
     wait_for_idle_chat(&view, &mut visual);
 

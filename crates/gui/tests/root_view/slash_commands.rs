@@ -141,9 +141,7 @@ async fn changing_the_draft_drops_a_pending_macro_result(cx: &mut TestAppContext
             };
             window.dispatch_event(enter.to_platform_input(), cx);
         });
-        visual.update(|window, cx| {
-            window.dispatch_keystroke(Keystroke::parse("x").expect("x parses"), cx);
-        });
+        press_without_running_tasks(&mut visual, "x");
         settle_stored_work(&mut visual);
         wait_for_idle_chat(&view, &mut visual);
 

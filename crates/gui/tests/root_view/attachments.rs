@@ -1348,15 +1348,6 @@ fn paste_path(view: &Entity<AppView>, visual: &mut VisualTestContext, text: &str
     wait_until(visual, |visual| paste_confirm(view, visual).is_some());
 }
 
-/// Presses `keystroke` in the focused element and runs nothing after it, so that the next key
-/// comes before any lookup of a pasted path can end.
-fn dispatch_key(visual: &mut VisualTestContext, keystroke: &'static str) {
-    let keystroke = Keystroke::parse(keystroke).expect("the keystroke parses");
-    visual.update(|window, cx| {
-        window.dispatch_keystroke(keystroke, cx);
-    });
-}
-
 fn paste_files(visual: &mut VisualTestContext, paths: &[PathBuf]) {
     focus_composer(visual);
     visual.write_to_clipboard(ClipboardItem {
@@ -1661,7 +1652,7 @@ async fn enter_right_after_pasting_a_path_sends_the_pasted_text(cx: &mut TestApp
     type_message(&mut visual, "Read ");
     visual.write_to_clipboard(ClipboardItem::new_string(text.clone()));
 
-    dispatch_key(&mut visual, PASTE_KEYS);
+    press_without_running_tasks(&mut visual, PASTE_KEYS);
     // Runs the work the key starts only after it is handled.
     press_enter(&mut visual);
     wait_for_idle_chat(&view, &mut visual);
@@ -1687,8 +1678,8 @@ async fn typing_before_the_lookup_ends_drops_the_question_and_keeps_the_text_in_
     focus_composer(&mut visual);
     visual.write_to_clipboard(ClipboardItem::new_string(text.clone()));
 
-    dispatch_key(&mut visual, PASTE_KEYS);
-    dispatch_key(&mut visual, "!");
+    press_without_running_tasks(&mut visual, PASTE_KEYS);
+    press_without_running_tasks(&mut visual, "!");
     let_dropped_work_end(&mut visual);
 
     assert_eq!(paste_confirm(&view, &visual), None);
@@ -1707,8 +1698,8 @@ async fn a_lookup_that_ends_after_the_focus_left_the_composer_asks_nothing(
     focus_composer(&mut visual);
     visual.write_to_clipboard(ClipboardItem::new_string(text.clone()));
 
-    dispatch_key(&mut visual, PASTE_KEYS);
-    dispatch_key(&mut visual, PANE_FOCUS_KEYS[1]);
+    press_without_running_tasks(&mut visual, PASTE_KEYS);
+    press_without_running_tasks(&mut visual, PANE_FOCUS_KEYS[1]);
     let_dropped_work_end(&mut visual);
 
     assert_eq!(paste_confirm(&view, &visual), None);

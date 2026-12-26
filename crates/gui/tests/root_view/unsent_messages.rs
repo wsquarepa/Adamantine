@@ -570,15 +570,8 @@ async fn a_first_send_is_sent_once_when_another_session_is_opened_before_its_own
             let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
             press_new_chat_button(&mut visual);
             type_message(&mut visual, "Hello");
-            visual.update(|window, cx| {
-                let enter = Keystroke::parse("enter").expect("the key parses");
-                window.dispatch_keystroke(enter, cx);
-            });
-            while stored_sessions().len() == ids.len() {
-                if !visual.executor().tick() {
-                    std::thread::sleep(WAIT_STEP);
-                }
-            }
+            press_without_running_tasks(&mut visual, "enter");
+            step_until(&mut visual, |_| stored_sessions().len() != ids.len());
             for _ in 0..steps {
                 std::thread::sleep(WAIT_STEP);
                 visual.executor().tick();
@@ -609,16 +602,9 @@ async fn closing_after_a_first_send_stores_the_message_and_asks_nothing(cx: &mut
             press_new_chat_button(&mut visual);
             type_message(&mut visual, "Hello");
             let held = steps.is_none().then(hold_write_lock);
-            visual.update(|window, cx| {
-                let enter = Keystroke::parse("enter").expect("the key parses");
-                window.dispatch_keystroke(enter, cx);
-            });
+            press_without_running_tasks(&mut visual, "enter");
             if let Some(steps) = steps {
-                while stored_sessions().len() == ids.len() {
-                    if !visual.executor().tick() {
-                        std::thread::sleep(WAIT_STEP);
-                    }
-                }
+                step_until(&mut visual, |_| stored_sessions().len() != ids.len());
                 for _ in 0..steps {
                     std::thread::sleep(WAIT_STEP);
                     visual.executor().tick();
@@ -738,9 +724,7 @@ async fn a_first_send_that_fails_behind_a_chat_from_the_wizard_says_why(cx: &mut
     ));
     let choose = bounds_of(&mut visual, START_CHARACTER_SELECTOR).center();
     dispatch_click(&mut visual, choose);
-    visual.update(|window, cx| {
-        window.dispatch_keystroke(Keystroke::parse("enter").expect("the key parses"), cx);
-    });
+    press_without_running_tasks(&mut visual, "enter");
     wait_until(&mut visual, |visual| wizard_is_open(&view, visual));
     click_unsettled(&mut visual, leak(new_chat_card("Ada Lovelace")));
     for _ in 0..3 {

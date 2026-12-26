@@ -4,7 +4,7 @@
 use adamantine_core::config::Config;
 use adamantine_core::group_chat::ChatMode;
 use adamantine_core::session::Role;
-use adamantine_gui::app_view::{AppView, OPEN_COMMAND_DRAWER_KEYS};
+use adamantine_gui::app_view::OPEN_COMMAND_DRAWER_KEYS;
 use adamantine_gui::chat_view::{
     COMMAND_NOTE_SELECTOR, COMPOSER_CARD_SELECTOR, CONTEXT_STRIP_SELECTOR, MESSAGE_LIST_SELECTOR,
     SEND_HINT_SELECTOR, SEND_SELECTOR, STOP_SELECTOR, edit_selector, previous_selector,
@@ -12,7 +12,7 @@ use adamantine_gui::chat_view::{
 };
 use adamantine_gui::keyboard::PANE_FOCUS_KEYS;
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
-use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
+use gpui::{TestAppContext, VisualTestContext, px, size};
 use tokio::runtime::Runtime;
 
 use crate::fake_servers::*;
@@ -26,19 +26,6 @@ const STORING: &str = "Wait for the reply to be saved.";
 const MOVING_BRANCH: &str = "Wait for the other branch to open.";
 const OPENING: &str = "Wait for the session to open.";
 const EDIT_OPEN: &str = "Save or cancel the open edit first.";
-
-/// Runs one task at a time until Send is refused for `reason`.
-fn step_until_refused(view: &Entity<AppView>, visual: &mut VisualTestContext, reason: &str) {
-    for _ in 0..WAIT_STEPS {
-        if send_unavailable(view, visual).as_deref() == Some(reason) {
-            return;
-        }
-        if !visual.executor().tick() {
-            std::thread::sleep(WAIT_STEP);
-        }
-    }
-    panic!("{reason:?} was never said");
-}
 
 #[gpui::test]
 async fn enter_on_nothing_says_to_type_a_message(cx: &mut TestAppContext) {
@@ -201,11 +188,11 @@ async fn while_a_reply_streams_and_is_stored_enter_keeps_the_text_and_says_what_
 
     type_anew(&mut visual, "And then?");
     stream.release();
-    step_until_refused(&view, &mut visual, STORING);
-    assert_eq!(send_hint(&view, &visual), STORING);
-    visual.update(|window, cx| {
-        window.dispatch_keystroke(gpui::Keystroke::parse("enter").expect("enter parses"), cx);
+    step_until(&mut visual, |visual| {
+        send_unavailable(&view, visual).as_deref() == Some(STORING)
     });
+    assert_eq!(send_hint(&view, &visual), STORING);
+    press_without_running_tasks(&mut visual, "enter");
     // The reply is stored as soon as the app is let run, so the alert cannot be read here.
     assert_eq!(chat_note(&view, &visual), None);
     assert_eq!(send_hint(&view, &visual), STORING);
