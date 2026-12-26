@@ -27,7 +27,7 @@ pub enum DatabaseReplaceError {
     ReadCopyVersion {
         path: PathBuf,
         #[source]
-        source: DbError,
+        source: Box<DbError>,
     },
     #[error("{} has no tables of an Adamantine database", .path.display())]
     AnotherDatabase { path: PathBuf },
@@ -49,7 +49,7 @@ pub enum DatabaseReplaceError {
     ReadDatabase {
         path: PathBuf,
         #[source]
-        source: DbError,
+        source: Box<DbError>,
     },
     #[error("the mandatory backup failed")]
     Backup(#[source] BackupError),
@@ -140,7 +140,7 @@ fn copy_schema_version(copy: &Path) -> Result<Option<i64>, DatabaseReplaceError>
     .and_then(|connection| own_schema_version(&connection))
     .map_err(|source| DatabaseReplaceError::ReadCopyVersion {
         path: copy.to_path_buf(),
-        source,
+        source: Box::new(source),
     })
 }
 
@@ -178,7 +178,7 @@ fn refuse_older_database(
         Err(DbError::OlderDatabase(older)) => Err(older.into()),
         Err(source) if source.is_unreadable_database() => Err(DatabaseReplaceError::ReadDatabase {
             path: live.to_path_buf(),
-            source,
+            source: Box::new(source),
         }),
         _ => Ok(()),
     }
