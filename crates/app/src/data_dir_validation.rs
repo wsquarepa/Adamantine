@@ -118,11 +118,9 @@ pub fn validate_data_dir(
             return Ok(DataDirContents::Fresh);
         }
         if !data_path.is_dir() {
-            tracing::warn!(phase = "summary", result = "error", reason = "not_a_dir", path = %data_path.display(), "validation.data_dir");
             return Err(DataDirCheckError::NotADirectory { path: data_path.to_path_buf() });
         }
         if let Some(lost) = SaltLost::find(data_path)? {
-            tracing::warn!(phase = "summary", result = "error", reason = "salt_lost", path = %data_path.display(), "validation.data_dir");
             return Err(lost.into());
         }
         let contents = if has_database(data_path)? {
@@ -133,12 +131,10 @@ pub fn validate_data_dir(
         } else if DatabaseLost::find(data_path)?.is_some() {
             DataDirContents::Existing
         } else if data_path.join(SALT_FILE).exists() {
-            tracing::warn!(phase = "summary", result = "error", reason = "salt_without_db", path = %data_path.display(), "validation.data_dir");
             return Err(SaltWithoutDatabase { path: data_path.to_path_buf() }.into());
         } else if data_path.join(DATABASE_FILE).exists() || holds_only_housekeeping(data_path)? {
             DataDirContents::Fresh
         } else {
-            tracing::warn!(phase = "summary", result = "error", reason = "not_adamantine_dir", path = %data_path.display(), no_encrypt = no_encrypt, "validation.data_dir");
             return Err(DataDirCheckError::NotADataDirectory { path: data_path.to_path_buf() });
         };
         tracing::info!(phase = "summary", result = "ok", existed = true, contents = ?contents, created = false, "validation.data_dir");
