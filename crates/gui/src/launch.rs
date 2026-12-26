@@ -90,8 +90,9 @@ pub enum Startup {
     Ready(Opened),
     Failed(Failure),
     /// The app may not use the directory it was given or defaults to, for the reason the error
-    /// screen shows. It then reads and watches no data directory at all: neither the refused one
-    /// nor the platform default, which [`adamantine_config::data_dir`] names when none is set.
+    /// screen shows. A window that opens with it lists and watches no themes: neither those of the
+    /// refused directory nor those of the platform default, which [`adamantine_config::data_dir`]
+    /// names when none is set.
     Refused(String),
     /// Another instance of the app holds the directory and was asked to focus its window, so
     /// this process has nothing to show and exits.

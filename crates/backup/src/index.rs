@@ -231,10 +231,11 @@ impl BackupIndex {
 
     /// The backup point `id` with the base it needs.
     ///
-    /// Errors with [`BackupError::UnknownPoint`] when there is none, and when its diff names no
-    /// base ([`BackupError::DiffWithoutBase`]), one that is not in the index
-    /// ([`BackupError::BaseNotFound`]), or another diff ([`BackupError::DiffOnDiff`]). No build has
-    /// written a diff on a diff, so an index that has one is corrupt.
+    /// Errors with [`BackupError::UnknownPoint`] when there is none, with
+    /// [`BackupError::DiffWithoutBase`] when its diff names no base, with
+    /// [`BackupError::BaseNotFound`] when that base is not in the index, and with
+    /// [`BackupError::DiffOnDiff`] when it is another diff. No build has written a diff on a diff,
+    /// so an index that has one is corrupt.
     pub fn point(&self, id: &str) -> Result<Point<'_>> {
         let entry = self
             .find_entry(id)
