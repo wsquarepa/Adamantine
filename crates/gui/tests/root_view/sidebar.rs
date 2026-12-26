@@ -1337,19 +1337,18 @@ async fn the_last_open_session_is_reopened_after_a_restart(cx: &mut TestAppConte
 
 #[gpui::test]
 async fn a_remembered_session_that_cannot_open_stays_in_the_config(cx: &mut TestAppContext) {
-    let data_dir = isolated_data_dir();
+    let _data_dir = isolated_data_dir();
     let (startup, ids) = seeded_startup(&[("Alpha", 1), ("Beta", 0)]);
     std::fs::write(
         adamantine_config::config_path(),
         format!("[window]\nlast_session = \"{}\"\n", ids[0]),
     )
     .unwrap();
-    rusqlite::Connection::open(data_dir.path().join("data.db"))
-        .unwrap()
-        .execute(
-            "UPDATE sessions SET scenario = x'00' WHERE id = ?1",
-            [&ids[0]],
-        )
+    stored_database()
+        .execute_batch(&format!(
+            "UPDATE sessions SET scenario = x'00' WHERE id = '{}'",
+            ids[0]
+        ))
         .unwrap();
 
     let (view, visual) = open_visual_app_with_config(cx, saved_config(), startup);

@@ -2156,23 +2156,19 @@ pub(crate) fn sidebar_error(view: &Entity<AppView>, visual: &VisualTestContext) 
 /// be loaded while its name can still be listed.
 pub(crate) fn corrupt_stored_persona(name: &str) {
     let id = persona_id(name);
-    rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("the database opens")
-        .execute(
-            "UPDATE personas SET persona = CAST(x'ff' AS TEXT) WHERE id = ?1",
-            [id.to_string()],
-        )
+    stored_database()
+        .execute_batch(&format!(
+            "UPDATE personas SET persona = CAST(x'ff' AS TEXT) WHERE id = '{id}'"
+        ))
         .expect("the persona is corrupted");
 }
 
 pub(crate) fn corrupt_stored_card(name: &str) {
     let id = character_id(name);
-    rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("the database opens")
-        .execute(
-            "UPDATE characters SET alternate_greetings = 'not json' WHERE id = ?1",
-            [id.to_string()],
-        )
+    stored_database()
+        .execute_batch(&format!(
+            "UPDATE characters SET alternate_greetings = 'not json' WHERE id = '{id}'"
+        ))
         .expect("the card is corrupted");
 }
 
@@ -3237,12 +3233,11 @@ pub(crate) fn wait_for_restore(view: &Entity<AppView>, visual: &mut VisualTestCo
 
 /// Makes the stored default instruct preset unreadable, and the presets with it.
 pub(crate) fn corrupt_the_default_instruct_preset() {
-    rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("the database opens")
-        .execute(
-            "UPDATE instruct_presets SET input_sequence = CAST(x'ff' AS TEXT) WHERE id = ?1",
-            [adamantine_core::preset::DEFAULT_INSTRUCT_PRESET_ID.to_string()],
-        )
+    stored_database()
+        .execute_batch(&format!(
+            "UPDATE instruct_presets SET input_sequence = CAST(x'ff' AS TEXT) WHERE id = '{}'",
+            adamantine_core::preset::DEFAULT_INSTRUCT_PRESET_ID
+        ))
         .expect("the preset is corrupted");
 }
 

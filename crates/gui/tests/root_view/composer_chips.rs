@@ -95,9 +95,8 @@ async fn an_unchanged_persona_picture_is_not_read_again(cx: &mut TestAppContext)
     };
     let first = shown(&visual);
     // Bytes that change under the same content key show up only if they are read again.
-    rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("the database opens")
-        .execute("UPDATE personas SET picture_png = x'00'", [])
+    stored_database()
+        .execute_batch("UPDATE personas SET picture_png = x'00'")
         .expect("the bytes are replaced");
 
     click_row(&mut visual, &id);
@@ -330,8 +329,7 @@ async fn when_the_characters_cannot_be_listed_the_open_session_explains_its_role
     let (view, mut visual) = open_visual_app_with(cx, startup);
     new_blank_chat(&view, &mut visual);
     let second = open_id(&view, &visual).expect("the new chat is open");
-    rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("the database opens")
+    stored_database()
         .execute_batch("ALTER TABLE characters RENAME TO characters_gone")
         .expect("the table is renamed");
 
@@ -1023,12 +1021,11 @@ async fn edit_character_in_the_prompt_menu_says_when_its_card_was_deleted_since(
     let shown = capture_feedback(cx);
     let (view, mut visual) = open_visual_app_with(cx, startup);
     click(&mut visual, PROMPT_CHIP_SELECTOR);
-    rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("the database opens")
-        .execute(
-            "UPDATE characters SET deleted_at = 'then' WHERE id = ?1",
-            [character_id("Grace Hopper").to_string()],
-        )
+    stored_database()
+        .execute_batch(&format!(
+            "UPDATE characters SET deleted_at = 'then' WHERE id = '{}'",
+            character_id("Grace Hopper")
+        ))
         .expect("Grace is deleted");
 
     click(&mut visual, PROMPT_EDIT_CHARACTER_SELECTOR);

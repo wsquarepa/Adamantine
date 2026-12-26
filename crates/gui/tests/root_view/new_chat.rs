@@ -1235,8 +1235,7 @@ async fn the_wizard_opens_past_stored_text_that_cannot_be_read(cx: &mut TestAppC
     let (startup, _, warm) = wizard_startup();
     let (ada, bob) = (character_id(ADA), character_id(BOB));
     let (charles, dana) = (persona_id(CHARLES), persona_id(DANA_NAME));
-    rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("the database opens")
+    stored_database()
         .execute_batch(&format!(
             "UPDATE characters SET first_mes = CAST(x'ff' AS TEXT) WHERE id = '{bob}';
              UPDATE personas SET persona = CAST(x'ff' AS TEXT) WHERE id = '{charles}';
@@ -1316,8 +1315,7 @@ async fn an_offer_that_cannot_be_read_says_so_in_a_toast_and_opens_no_wizard(
     let shown = capture_feedback(cx);
     activate_window(&mut visual);
     press_new_chat_button(&mut visual);
-    rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("the database opens")
+    stored_database()
         .execute_batch("ALTER TABLE personas RENAME TO personas_gone")
         .expect("the personas are hidden");
 

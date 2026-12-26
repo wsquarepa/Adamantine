@@ -1524,8 +1524,7 @@ async fn library_does_not_read_a_picture_that_is_already_shown(cx: &mut TestAppC
         (kind, slug, shown)
     });
     // Bytes that change under the same content key show up only if they are read again.
-    rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("the database opens")
+    stored_database()
         .execute_batch(
             "UPDATE characters SET picture_png = x'00' WHERE picture_png IS NOT NULL;
              UPDATE personas SET picture_png = x'00' WHERE picture_png IS NOT NULL;",
@@ -1588,8 +1587,7 @@ async fn a_card_whose_picture_cannot_be_read_ends_in_its_initials(cx: &mut TestA
     click_unsettled(&mut visual, leak(rail_selector(Kind::Persona)));
 
     // The read opens the database anew, and refuses one that a newer version wrote.
-    rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("the database opens")
+    stored_database()
         .execute_batch("INSERT INTO schema_version (version) VALUES (999)")
         .expect("the version is raised");
     drop(held);

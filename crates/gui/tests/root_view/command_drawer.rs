@@ -480,12 +480,11 @@ async fn a_closed_banner_returns_when_the_problem_changes_inside_the_chat(cx: &m
         "the problem is the one that was closed"
     );
 
-    rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("the database opens")
-        .execute(
-            "UPDATE personas SET persona = CAST(x'41ff' AS TEXT) WHERE id = ?1",
-            [persona_id(CHARLES).to_string()],
-        )
+    stored_database()
+        .execute_batch(&format!(
+            "UPDATE personas SET persona = CAST(x'41ff' AS TEXT) WHERE id = '{}'",
+            persona_id(CHARLES)
+        ))
         .expect("the persona is corrupted differently");
     pick(
         &mut visual,
@@ -742,8 +741,7 @@ async fn before_the_macros_are_read_the_drawer_says_so_and_then_lists_them(
 async fn a_failed_macro_list_stays_in_the_drawer_while_the_name_is_typed(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let startup = plaintext_startup();
-    rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("the database opens")
+    stored_database()
         .execute_batch("ALTER TABLE macros RENAME TO macros_gone")
         .expect("the macros can no longer be listed");
     let (view, mut visual) = open_visual_app_with(cx, startup);
