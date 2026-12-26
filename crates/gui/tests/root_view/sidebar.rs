@@ -11,6 +11,7 @@ use adamantine_app::sessions_store::{self, NewChat, NewGroup};
 use adamantine_core::config::Config;
 use adamantine_core::group_chat::ChatMode;
 use adamantine_core::sampling::DEFAULT_SAMPLING_PRESET_ID;
+#[cfg(unix)]
 use adamantine_core::session::Role;
 use adamantine_gui::app_view::{
     AppView, FeedbackText, TOGGLE_SIDEBAR_KEYS, TOGGLE_SIDEBAR_SELECTOR, WORDMARK_SELECTOR,
