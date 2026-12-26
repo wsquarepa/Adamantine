@@ -32,9 +32,7 @@ use crate::support::*;
 async fn an_unsent_message_and_its_files_wait_in_the_session_they_were_made_in(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = probed_server(&runtime, PROBED_CONTEXT_SIZE, BASE_TOKENS);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = counting_fixture(&[]);
     let (startup, ids) = two_chats();
     let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
     let (_files, paths) = files_on_disk(&[("notes.md", "zebra")]);
@@ -67,9 +65,7 @@ async fn an_unsent_message_and_its_files_wait_in_the_session_they_were_made_in(
 
 #[gpui::test]
 async fn files_are_attached_in_the_session_their_dialog_was_opened_in(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = probed_server(&runtime, PROBED_CONTEXT_SIZE, BASE_TOKENS);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = counting_fixture(&[]);
     let (startup, ids) = two_chats();
     let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
     let (_files, paths) = files_on_disk(&[("notes.md", "zebra")]);
@@ -330,9 +326,8 @@ async fn a_question_that_is_cancelled_ends_the_close_that_waited(cx: &mut TestAp
 
 #[gpui::test]
 async fn a_message_sent_after_a_close_is_cancelled_gets_its_whole_reply(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Half"]), phase(&[" a reply"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) =
+        stream_fixture(vec![phase(&["Half"]), phase(&[" a reply"])]);
     let (startup, ids) = two_chats();
     let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
     click_row(&mut visual, &ids[0]);
@@ -447,9 +442,7 @@ async fn the_unsent_message_of_a_deleted_session_goes_with_it(cx: &mut TestAppCo
 
 #[gpui::test]
 async fn a_draft_of_the_start_screen_waits_there_with_its_files(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = probed_server(&runtime, PROBED_CONTEXT_SIZE, BASE_TOKENS);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = counting_fixture(&[]);
     let (startup, ids) = two_chats();
     let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
     wait_for_backend_probe(&view, &mut visual);
@@ -730,10 +723,8 @@ async fn a_first_send_that_fails_behind_another_session_says_where_the_message_i
 /// The wizard is asked for just before the send, so it opens although the send still waits.
 #[gpui::test]
 async fn a_first_send_that_fails_behind_a_chat_from_the_wizard_says_why(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let feedback = capture_feedback(cx);
-    let _data_dir = isolated_data_dir();
     let startup = startup_after(|db| {
         import_card(db, ADA_CARD);
     });
