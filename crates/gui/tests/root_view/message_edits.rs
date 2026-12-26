@@ -34,12 +34,6 @@ fn editor(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> 
     chat_value(view, visual, |chat, cx| chat.editor_text(cx))
 }
 
-/// Whether the edit's text is where the user can get at it: in the editor, or stored.
-fn is_kept(view: &Entity<AppView>, visual: &VisualTestContext, id: &str, text: &str) -> bool {
-    editor(view, visual).as_deref() == Some(text)
-        || stored_messages(id).iter().any(|(_, stored)| stored == text)
-}
-
 #[gpui::test]
 async fn a_row_edit_is_stored_without_a_connection(cx: &mut TestAppContext) {
     for (role, stored) in [
@@ -64,9 +58,8 @@ async fn a_row_edit_is_stored_without_a_connection(cx: &mut TestAppContext) {
         press_enter(&mut visual);
         settle_stored_work(&mut visual);
 
-        assert!(is_kept(&view, &visual, &id, "Answer, edited"), "{role:?}");
         let texts: Vec<_> = stored_messages(&id).into_iter().map(|it| it.1).collect();
-        assert_eq!(texts, stored);
+        assert_eq!(texts, stored, "{role:?}");
         assert_eq!(editor(&view, &visual), None);
         assert_eq!(shown_texts(&view, &visual), ["Question", "Answer, edited"]);
 

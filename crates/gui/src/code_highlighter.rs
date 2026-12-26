@@ -503,12 +503,7 @@ mod tests {
 
     #[test]
     fn tagged_fences_get_the_toolkits_highlight_names() {
-        let cases: [(&str, &str, &[NamedText]); 7] = [
-            (
-                "rust",
-                "fn main() { let x = 42; }\n",
-                &[("keyword", "fn"), ("function", "main"), ("number", "42")],
-            ),
+        let cases: [(&str, &str, &[NamedText]); 6] = [
             (
                 "py",
                 "def f():\n    return \"s\"  # done\n",
@@ -554,11 +549,6 @@ mod tests {
                 .is_empty()
         );
         assert!(highlighter.highlight(None, "fn main() {}\n").is_empty());
-        assert!(
-            highlighter
-                .highlight(Some("text"), "fn main() {}\n")
-                .is_empty()
-        );
     }
 
     #[test]

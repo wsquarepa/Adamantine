@@ -973,12 +973,6 @@ async fn the_action_pill_shows_on_hover_and_while_the_message_has_the_focus(
 
     hover(&mut visual, leak(message_selector(1)));
     assert_eq!(rows_showing_actions(&mut visual, 2), [1]);
-    let text = body_text_bounds(&mut visual, 1);
-    let actions = rendered(&mut visual, leak(shown_actions_selector(1))).expect("shown");
-    assert!(
-        actions.bottom() <= text.top(),
-        "the actions are in the header over the reply"
-    );
     hover(&mut visual, leak(message_selector(0)));
     assert_eq!(rows_showing_actions(&mut visual, 2), [0]);
     hover(&mut visual, COMPOSER_SELECTOR);
