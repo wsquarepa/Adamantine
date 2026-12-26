@@ -63,7 +63,7 @@ use gpui_component::{StyledExt as _, h_flex, v_flex};
 use uuid::Uuid;
 
 use self::actions::Act;
-use self::browser::Browser;
+use self::browser::{Browser, relisted_cursor};
 use self::cards::CardSource;
 use self::detail::DetailText;
 use self::editing::{Arrival, BREADCRUMB_SELECTOR, Leave, OpenEditor};
@@ -571,8 +571,11 @@ impl Library {
         self.filter.read(cx).focus_handle(cx)
     }
 
-    /// Shows the stored characters and personas, or why they could not be read.
+    /// Shows the stored characters and personas, or why they could not be read. The list on show
+    /// stays where it is scrolled to, with the cursor on the same card. When that card is gone, the
+    /// one that took its place is scrolled into view.
     fn load(&mut self, entries: anyhow::Result<LibraryEntries>, cx: &mut Context<Self>) {
+        let selected = self.selected_target();
         self.entries = entries
             .map(PortraitEntries::of)
             .map_err(|error| format!("{error:#}"));
@@ -585,10 +588,30 @@ impl Library {
             self.grid.drop_changed_pictures(personas);
         }
         // The rows do not wait for these, so a selection among them is left alone.
-        match self.browser.kind.cards() {
-            Some(_) => self.refilter(cx),
-            None => cx.notify(),
+        if self.browser.kind.cards().is_some() {
+            self.relist_cards(selected, cx);
         }
+        cx.notify();
+    }
+
+    /// Lists what the filter keeps of the cards as just read, where `selected` was at the cursor.
+    fn relist_cards(&mut self, selected: Option<PortraitId>, cx: &mut Context<Self>) {
+        let kept = matching_positions(self.all_cards(), &self.filter.read(cx).value());
+        self.grid.relist(kept);
+        let position = selected.as_ref().and_then(|id| self.listed_position(id));
+        let removed = selected
+            .as_ref()
+            .is_some_and(|id| self.all_cards().iter().all(|card| card.id != *id));
+        let cursor = relisted_cursor(self.grid.cursor(), position, removed, self.grid.len());
+        self.grid.place_cursor(cursor);
+        if position.is_none() {
+            // A menu is only open for the card at the cursor.
+            self.browser.settle(cx);
+            if let Some(cursor) = cursor {
+                self.grid.reveal(cursor);
+            }
+        }
+        self.describe_selection(selected.as_ref(), cx);
     }
 
     /// The section the Library shows, which an editor open in it belongs to.
@@ -713,23 +736,24 @@ impl Library {
         }
     }
 
-    /// Moves the cursor, or removes it. Leaving an object dismisses the failure it showed.
+    /// Moves the cursor, or removes it.
     fn set_cursor(&mut self, cursor: Option<usize>, cx: &mut Context<Self>) {
         let left = self.selected_target();
         self.grid.place_cursor(cursor);
-        let entered = self.selected_target();
-        if left == entered {
-            return;
+        if left != self.selected_target() {
+            self.describe_selection(left.as_ref(), cx);
+            cx.notify();
         }
-        if self
-            .picture_failure
-            .as_ref()
-            .is_some_and(|failure| Some(&failure.target) == left.as_ref())
-        {
-            self.picture_failure = None;
+    }
+
+    /// Prepares the details of the card at the cursor, where `former` was before. Leaving an object
+    /// dismisses the failure it showed.
+    fn describe_selection(&mut self, former: Option<&PortraitId>, cx: &mut Context<Self>) {
+        if self.selected_portrait() != former {
+            self.picture_failure
+                .take_if(|failure| Some(&failure.target) == former);
         }
         self.detail_text = DetailText::of(self.described(), cx);
-        cx.notify();
     }
 
     /// Lists what the filter keeps, with the cursor on the first of them.

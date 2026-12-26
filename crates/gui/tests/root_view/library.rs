@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use adamantine_app::data_dir::set_up_plaintext;
-use adamantine_app::sessions_store::{self, NewChat};
+use adamantine_core::character::CharacterCard;
 use adamantine_core::config::{Config, ThemeChoice};
 use adamantine_core::group_chat::CharacterAttachment;
 use adamantine_core::regex_rules::Target as RuleTarget;
@@ -19,8 +19,7 @@ use adamantine_gui::app_view::{
     AppView, FEEDBACK_DETAILS_SELECTOR, FEEDBACK_REVEAL_SELECTOR, FeedbackText,
     observe_path_reveals,
 };
-use adamantine_gui::composer_chips::{PROMPT_CHIP_SELECTOR, PROMPT_EDIT_CHARACTER_SELECTOR};
-use adamantine_gui::confirm::{CONFIRM_ACCEPT_SELECTOR, UNSAVED_SAVE_SELECTOR};
+use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 use adamantine_gui::keyboard::{DUPLICATE_ITEM_KEYS, NEW_ITEM_KEYS, SAVE_DRAFT_KEYS};
 use adamantine_gui::launch::{self, Startup, Target};
 use adamantine_gui::library::actions::Act;
@@ -50,29 +49,34 @@ use adamantine_gui::row_menu::ROW_MENU_SELECTOR;
 use adamantine_gui::sidebar::LIBRARY_BUTTON_SELECTOR;
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 use gpui::{
-    Bounds, Entity, Focusable as _, Image, Modifiers, Pixels, ScaledPixels, ScrollDelta,
+    Bounds, Entity, Focusable as _, Image, Modifiers, Pixels, Point, ScaledPixels, ScrollDelta,
     ScrollEvent, TestAppContext, VisualTestContext, point, px, size,
 };
 use gpui_component::Theme;
 use uuid::Uuid;
 
-use crate::composer_chips::GRACE_CARD;
 use crate::support::*;
 
 fn many_characters_startup(count: usize) -> Startup {
-    let dir = adamantine_config::data_dir();
-    let db = set_up_plaintext(&dir)
-        .expect("plaintext database is created")
-        .database;
-    for index in 0..count {
-        let card = adamantine_core::character::CharacterCard {
-            name: format!("Card {index:03}"),
-            ..Default::default()
-        };
-        db.insert_character(&card).expect("the card is stored");
-    }
-    drop(db);
-    launch::acquire(&Target::explicit(&dir))
+    many_cards_startup(Kind::Character, count)
+}
+
+/// `count` characters or personas called "Card 000", "Card 001" and so on.
+fn many_cards_startup(kind: Kind, count: usize) -> Startup {
+    startup_after(|db| {
+        for index in 0..count {
+            let name = format!("Card {index:03}");
+            if kind == Kind::Persona {
+                import_persona(db, &name, "");
+                continue;
+            }
+            let card = CharacterCard {
+                name,
+                ..Default::default()
+            };
+            db.insert_character(&card).expect("the card is stored");
+        }
+    })
 }
 
 pub(crate) fn card_portrait(kind: Kind, name: &str) -> PortraitId {
@@ -899,6 +903,115 @@ async fn library_grid_is_virtualized_reflows_and_follows_the_arrow_keys(cx: &mut
     assert!(rendered(&mut visual, character_card("Card 000")).is_none());
 }
 
+/// Turns the wheel over the card grid at `position`, down by a negative `delta_y`.
+fn wheel_cards(visual: &mut VisualTestContext, position: Point<Pixels>, delta_y: f32) {
+    visual.simulate_event(ScrollEvent {
+        position,
+        delta: ScrollDelta::Pixels(point(px(0.), px(delta_y))),
+        ..ScrollEvent::default()
+    });
+    draw_again(visual);
+}
+
+/// Opens the Library at 120 cards of `kind` in a window of `window` and scrolls it to the 41st with
+/// the wheel. Returns where that card is drawn.
+fn scrolled_to_the_41st_card(
+    cx: &mut TestAppContext,
+    kind: Kind,
+    window: (f32, f32),
+) -> (Entity<AppView>, VisualTestContext, Bounds<Pixels>) {
+    let (_window, view, mut visual) = open_library(cx, many_cards_startup(kind, 120), WIDE_WINDOW);
+    resize(&mut visual, window);
+    click(&mut visual, leak(rail_selector(kind)));
+    let wheeled = bounds_of(&mut visual, leak(library_card(kind, "Card 000"))).center();
+    let card = leak(library_card(kind, "Card 040"));
+    for _ in 0..200 {
+        let list = bounds_of(&mut visual, LIBRARY_SELECTOR);
+        if let Some(place) = rendered(&mut visual, card)
+            && place.bottom() < list.bottom() - px(20.)
+        {
+            return (view, visual, place);
+        }
+        wheel_cards(&mut visual, wheeled, -60.);
+    }
+    panic!("the card never came into view");
+}
+
+const KIND_AND_WINDOW: [(Kind, (f32, f32)); 2] =
+    [(Kind::Character, WIDE), (Kind::Persona, NARROWEST)];
+
+#[gpui::test]
+async fn deleting_a_card_selects_the_one_that_takes_its_place(cx: &mut TestAppContext) {
+    for (kind, window) in KIND_AND_WINDOW {
+        let _data_dir = isolated_data_dir();
+        let (view, mut visual, place) = scrolled_to_the_41st_card(cx, kind, window);
+        let next = leak(library_card(kind, "Card 041"));
+        click(&mut visual, leak(library_card(kind, "Card 040")));
+
+        click(&mut visual, action(kind, Act::Delete));
+        click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
+
+        assert_eq!(card_labels(&view, &visual).len(), 119);
+        assert_eq!(selected_card(&view, &visual).as_deref(), Some("Card 041"));
+        assert_eq!(rendered(&mut visual, next), Some(place), "{kind:?}");
+    }
+}
+
+/// Deletes the selected character, which the database refuses.
+fn fail_to_delete_the_character(visual: &mut VisualTestContext) {
+    stored_database()
+        .execute_batch(
+            "CREATE TRIGGER refuse_deletes BEFORE UPDATE ON characters
+             BEGIN SELECT RAISE(ABORT, 'the disk is full'); END;",
+        )
+        .expect("the trigger is created");
+    click(visual, action(Kind::Character, Act::Delete));
+    click(visual, CONFIRM_ACCEPT_SELECTOR);
+}
+
+#[gpui::test]
+async fn a_card_that_cannot_be_deleted_stays_selected_in_its_place(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual, place) = scrolled_to_the_41st_card(cx, Kind::Character, WIDE);
+    let card = character_card("Card 040");
+    click(&mut visual, card);
+
+    fail_to_delete_the_character(&mut visual);
+
+    assert_eq!(card_labels(&view, &visual).len(), 120);
+    assert_eq!(selected_card(&view, &visual).as_deref(), Some("Card 040"));
+    assert_eq!(rendered(&mut visual, card), Some(place));
+}
+
+#[gpui::test]
+async fn a_saved_card_stays_in_place_or_is_shown_where_its_new_name_puts_it(
+    cx: &mut TestAppContext,
+) {
+    for (kind, window) in KIND_AND_WINDOW {
+        let _data_dir = isolated_data_dir();
+        let (view, mut visual, place) = scrolled_to_the_41st_card(cx, kind, window);
+        let card = leak(library_card(kind, "Card 040"));
+        let rename = |visual: &mut VisualTestContext, name: &str| {
+            click(visual, card);
+            click(visual, action(kind, Act::Edit));
+            type_anew(visual, name);
+            save(visual);
+        };
+
+        rename(&mut visual, "Card 040 b");
+
+        assert_eq!(selected_card(&view, &visual).as_deref(), Some("Card 040 b"));
+        assert_eq!(rendered(&mut visual, card), Some(place), "{kind:?}");
+
+        rename(&mut visual, "Last");
+
+        assert_eq!(selected_card(&view, &visual).as_deref(), Some("Last"));
+        let list = bounds_of(&mut visual, LIBRARY_SELECTOR);
+        let shown = rendered(&mut visual, card).expect("the card is drawn");
+        assert!(shown.bottom() <= list.bottom(), "{kind:?}: {shown:?}");
+    }
+}
+
 #[gpui::test]
 async fn a_cards_editor_opens_on_a_double_click_or_enter_and_not_on_a_single_click(
     cx: &mut TestAppContext,
@@ -1527,53 +1640,23 @@ async fn a_card_whose_picture_cannot_be_read_ends_in_its_initials(cx: &mut TestA
     assert!(shows_initials(&mut visual, grace));
 }
 
-/// An edit begun outside the Library ends in a list that does not scroll to the card it selects.
 #[gpui::test]
 async fn the_details_show_the_picture_of_a_card_the_grid_does_not_draw(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    drop(many_characters_startup(60));
-    let grace = {
-        let mut db = stored_database();
-        let grace = import_card(&db, GRACE_CARD);
-        db.set_character_picture(
-            &grace,
-            include_bytes!("../../../cli/tests/fixtures/ada-card.png"),
-        )
+    let (view, mut visual, place) = scrolled_to_the_41st_card(cx, Kind::Character, WIDE);
+    let card = character_card("Card 040");
+    click(&mut visual, card);
+    wheel_cards(&mut visual, place.center(), -3000.);
+    let id = character_id("Card 040");
+    stored_database()
+        .set_character_picture(&id, ADA_PICTURE)
         .expect("the picture is stored");
-        sessions_store::create_chat(
-            &mut db,
-            &NewChat {
-                character: &grace,
-                persona: None,
-                sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
-            },
-        )
-        .expect("a session is created");
-        grace
-    };
-    let startup = launch::acquire(&Target::explicit(adamantine_config::data_dir()));
-    let (window, view) = open_app_with(cx, Config::default(), startup);
-    cx.simulate_window_resize(window.into(), size(px(WIDE_WINDOW), px(720.)));
-    let mut visual = VisualTestContext::from_window(window.into(), cx);
-    settle_stored_work(&mut visual);
 
-    click(&mut visual, PROMPT_CHIP_SELECTOR);
-    click(&mut visual, PROMPT_EDIT_CHARACTER_SELECTOR);
-    settle_stored_work(&mut visual);
-    keys(&mut visual, "ctrl-a");
-    type_into_focus(&mut visual, "Grace Hopper II");
-    click(&mut visual, EDITOR_BACK_SELECTOR);
-    click(&mut visual, UNSAVED_SAVE_SELECTOR);
-    settle_stored_work(&mut visual);
+    fail_to_delete_the_character(&mut visual);
 
-    assert_eq!(
-        selected_card(&view, &visual).as_deref(),
-        Some("Grace Hopper II")
-    );
-    let card = leak(object_selector(Kind::Character, grace.uuid()));
     assert_eq!(rendered(&mut visual, card), None, "the grid draws others");
     let shown = library(&view, &visual).read_with(&visual, |library, _| {
-        library.picture(&PortraitId::Character(grace)).is_some()
+        library.picture(&PortraitId::Character(id)).is_some()
     });
     assert!(shown);
 }

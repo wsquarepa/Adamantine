@@ -116,10 +116,12 @@ impl Library {
         self.browser.open_menu(None, at, items, window, cx);
     }
 
-    /// Moves the cursor onto the card of `target`, when the filter lists it.
+    /// Moves the cursor onto the card of `target` and scrolls it into view, when the filter lists
+    /// it.
     pub(crate) fn select_card(&mut self, target: &PortraitId, cx: &mut Context<Self>) {
         if let Some(position) = self.listed_position(target) {
             self.set_cursor(Some(position), cx);
+            self.card_grid().reveal(position);
         }
     }
 }

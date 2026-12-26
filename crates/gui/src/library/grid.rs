@@ -1,6 +1,7 @@
 //! The virtualized grid of portrait cards with its keyboard cursor and name filter. The Library
 //! and the new-chat wizard both show their cards through it, as a [`CardGridHost`].
 
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -112,6 +113,8 @@ pub(crate) struct CardGrid {
     pictures: HashMap<PortraitId, AskedPicture>,
     focus: FocusHandle,
     scroll: VirtualListScrollHandle,
+    /// The position of a card to scroll into view once the grid is drawn, which knows its row.
+    revealing: Cell<Option<usize>>,
 }
 
 impl CardGrid {
@@ -122,6 +125,7 @@ impl CardGrid {
             pictures: HashMap::new(),
             focus: cx.focus_handle(),
             scroll: VirtualListScrollHandle::new(),
+            revealing: Cell::default(),
         }
     }
 
@@ -147,8 +151,24 @@ impl CardGrid {
 
     /// Lists the entries at `positions`, scrolled to the top.
     pub(crate) fn list(&mut self, positions: Vec<usize>) {
-        self.filtered = positions;
+        self.relist(positions);
+        self.revealing.take();
         self.scroll.base_handle().set_offset(gpui::Point::default());
+    }
+
+    /// Lists the entries at `positions` where the grid is scrolled to.
+    pub(super) fn relist(&mut self, positions: Vec<usize>) {
+        self.filtered = positions;
+    }
+
+    /// How many cards the grid lists.
+    pub(super) fn len(&self) -> usize {
+        self.filtered.len()
+    }
+
+    /// Scrolls the card at `position` among the listed ones into view when the grid is next drawn.
+    pub(super) fn reveal(&self, position: usize) {
+        self.revealing.set(Some(position));
     }
 
     /// The position among the listed cards of the entry `id`.
@@ -353,9 +373,7 @@ fn move_cursor<H: CardGridHost>(
         return;
     };
     host.set_card_cursor(Some(position), cx);
-    host.card_grid()
-        .scroll
-        .scroll_to_item(position / columns, ScrollStrategy::Nearest);
+    host.card_grid().reveal(position);
     cx.notify();
 }
 
@@ -449,6 +467,11 @@ pub(crate) fn render_card_grid<H: CardGridHost>(
         );
     }
 
+    if let Some(position) = state.revealing.take() {
+        state
+            .scroll
+            .scroll_to_item(position / columns, ScrollStrategy::Nearest);
+    }
     let row_height = portrait_card::HEIGHT + GAP;
     grid.child(
         v_virtual_list(

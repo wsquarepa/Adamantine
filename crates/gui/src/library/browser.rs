@@ -31,6 +31,21 @@ pub(super) struct Renaming {
     _enter_subscription: Subscription,
 }
 
+/// Where the cursor goes in a list of `count` read again, from `former`: with the object it was on,
+/// when that is now at `kept`, or to what took its place when it was `removed`. Else it starts at
+/// the first.
+pub(super) fn relisted_cursor(
+    former: Option<usize>,
+    kept: Option<usize>,
+    removed: bool,
+    count: usize,
+) -> Option<usize> {
+    kept.or_else(|| {
+        let last = count.checked_sub(1)?;
+        Some(former.filter(|_| removed).map_or(0, |at| at.min(last)))
+    })
+}
+
 pub(super) struct Browser {
     /// The objects of each kind shown as rows in their stored order, or why they could not be read.
     lists: HashMap<Kind, Result<Vec<Item>, String>>,
@@ -164,15 +179,12 @@ impl Browser {
             return;
         }
         let selected = self.selected().map(Item::id);
-        let former = self.cursor.unwrap_or(0);
+        let former = self.cursor;
         self.lists.insert(kind, items);
         self.refilter();
         let position = selected.as_ref().and_then(|id| self.position_of(id));
-        self.cursor = position.or_else(|| {
-            let last = self.shown.len().checked_sub(1)?;
-            let removed = selected.is_some_and(|id| self.get(&id).is_none());
-            Some(if removed { former.min(last) } else { 0 })
-        });
+        let removed = selected.is_some_and(|id| self.get(&id).is_none());
+        self.cursor = relisted_cursor(former, position, removed, self.shown.len());
         if position.is_none()
             && let Some(cursor) = self.cursor
         {
