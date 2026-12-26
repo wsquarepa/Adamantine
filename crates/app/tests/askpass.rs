@@ -9,13 +9,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use adamantine_app::askpass::{AskpassError, run_askpass};
-use adamantine_app::data_dir::{derive_keys, read_salt, set_up_passkey};
+use adamantine_app::data_dir::{derive_keys, set_up_passkey};
 use adamantine_app::os_reauth::{OsAuthenticator, ScriptedAuthenticator};
 use adamantine_app::passkey_sources::{
     AutomaticUnlock, AutomaticUnlockError, AutomaticUnlockFailure, KeySource, key_sources,
     unlock_automatically,
 };
-use adamantine_app::remembered_device::{CredentialStore, Gate, InMemoryCredentialStore, remember};
+use adamantine_app::remembered_device::{
+    CredentialStore, Gate, InMemoryCredentialStore, remember_directory,
+};
 use adamantine_config::test_support::executable_script;
 use zeroize::Zeroizing;
 
@@ -146,14 +148,7 @@ fn remembering_store(data: &Path) -> Arc<dyn CredentialStore> {
     let (_database, keys) =
         adamantine_app::data_dir::unlock(data, Zeroizing::new(PASSKEY.to_owned())).unwrap();
     let store = InMemoryCredentialStore::new();
-    remember(
-        &store,
-        data,
-        &read_salt(data).unwrap(),
-        &keys,
-        Gate::Ungated,
-    )
-    .unwrap();
+    remember_directory(&store, data, &keys, Gate::Ungated).unwrap();
     Arc::new(store)
 }
 

@@ -6,6 +6,7 @@ use adamantine_app::data_dir::{
     self, DataDirError, DataDirState, OpenedDataDir, UnlockError, made_before_4_0_0,
 };
 use adamantine_app::file_summarizer::SummariesInFlight;
+use adamantine_app::os_reauth::OsReauthError;
 use adamantine_app::passkey_sources::{self, AutomaticUnlockError, KeySource};
 use adamantine_app::remembered_device::{CredentialStore, RememberedDeviceError};
 use adamantine_config::ConfigError;
@@ -214,14 +215,14 @@ impl RememberedProblem {
 /// none: the user answered it.
 fn remembered_device_problem(errors: &[AutomaticUnlockError]) -> Option<RememberedProblem> {
     errors.iter().find_map(|error| match error {
-        AutomaticUnlockError::Remembered(
-            RememberedDeviceError::ReauthCancelled | RememberedDeviceError::ReauthDenied,
-        ) => None,
-        AutomaticUnlockError::Remembered(RememberedDeviceError::ReauthUnavailable { reason }) => {
-            Some(RememberedProblem::OsCheckUnavailable(format!(
-                "OS sign-in unavailable: {reason}"
-            )))
-        }
+        AutomaticUnlockError::Remembered(RememberedDeviceError::Reauth(
+            OsReauthError::Cancelled | OsReauthError::Denied,
+        )) => None,
+        AutomaticUnlockError::Remembered(RememberedDeviceError::Reauth(
+            OsReauthError::Unavailable { reason },
+        )) => Some(RememberedProblem::OsCheckUnavailable(format!(
+            "OS sign-in unavailable: {reason}"
+        ))),
         AutomaticUnlockError::Remembered(error) => {
             Some(RememberedProblem::Entry(error_chain(error)))
         }

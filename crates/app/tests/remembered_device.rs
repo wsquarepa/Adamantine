@@ -18,7 +18,7 @@ use adamantine_app::passkey_sources::key_sources;
 use adamantine_app::passkey_sources::{AutomaticUnlockError, unlock_automatically};
 use adamantine_app::remembered_device::{
     CredentialStore, CredentialStoreError, Gate, GateChangeError, InMemoryCredentialStore,
-    RememberedDeviceError, account, allow_gate, forget, recall, remember,
+    RememberedDeviceError, account, allow_gate, forget, recall, remember_directory,
     remember_directory_keeping_gate, remembered_gate, set_enabled, set_gate, unlock,
 };
 #[cfg(unix)]
@@ -64,8 +64,7 @@ fn remembered(store: &InMemoryCredentialStore, directory: &Directory) {
 }
 
 fn remembered_with(store: &InMemoryCredentialStore, directory: &Directory, gate: Gate) {
-    let salt = read_salt(directory.path()).unwrap();
-    remember(store, directory.path(), &salt, &directory.keys, gate).unwrap();
+    remember_directory(store, directory.path(), &directory.keys, gate).unwrap();
 }
 
 fn stored_entry(store: &InMemoryCredentialStore, directory: &Directory) -> Vec<u8> {
@@ -198,10 +197,7 @@ fn the_account_is_the_hex_sha256_of_the_canonical_path() {
         .unwrap()
         .display()
         .to_string();
-    let expected: String = Sha256::digest(canonical.as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let expected = hex(&Sha256::digest(canonical.as_bytes()));
 
     assert_eq!(account(directory.path()).unwrap(), expected);
 }
@@ -256,8 +252,7 @@ fn keys_that_decode_but_do_not_open_the_database_are_stale() {
     let directory = encrypted_dir(PASSKEY);
     let other = encrypted_dir("another passkey");
     let store = InMemoryCredentialStore::new();
-    let salt = read_salt(directory.path()).unwrap();
-    remember(&store, directory.path(), &salt, &other.keys, Gate::Ungated).unwrap();
+    remember_directory(&store, directory.path(), &other.keys, Gate::Ungated).unwrap();
 
     let reason = stale_reason(unlock_error(&store, &directory));
 
@@ -326,15 +321,8 @@ fn an_unreachable_store_is_reported_as_unavailable_with_its_message() {
     };
     assert_eq!(message, "no Secret Service");
     assert!(error.to_string().contains("no Secret Service"));
-    let salt = read_salt(directory.path()).unwrap();
     assert!(matches!(
-        remember(
-            &store,
-            directory.path(),
-            &salt,
-            &directory.keys,
-            Gate::Ungated
-        ),
+        remember_directory(&store, directory.path(), &directory.keys, Gate::Ungated),
         Err(RememberedDeviceError::Unavailable { .. })
     ));
     assert!(matches!(
@@ -392,7 +380,10 @@ fn each_failed_os_check_is_reported_as_its_own_error() {
     let cancelled = ScriptedAuthenticator::failing(OsReauthError::Cancelled);
     let error = gated_unlock_error(&store, &cancelled, &directory);
     assert!(
-        matches!(error, RememberedDeviceError::ReauthCancelled),
+        matches!(
+            error,
+            RememberedDeviceError::Reauth(OsReauthError::Cancelled)
+        ),
         "{error:?}"
     );
     assert_eq!(
@@ -403,7 +394,7 @@ fn each_failed_os_check_is_reported_as_its_own_error() {
     let denied = ScriptedAuthenticator::failing(OsReauthError::Denied);
     let error = gated_unlock_error(&store, &denied, &directory);
     assert!(
-        matches!(error, RememberedDeviceError::ReauthDenied),
+        matches!(error, RememberedDeviceError::Reauth(OsReauthError::Denied)),
         "{error:?}"
     );
     assert_eq!(
@@ -416,7 +407,7 @@ fn each_failed_os_check_is_reported_as_its_own_error() {
     });
     let error = gated_unlock_error(&store, &unavailable, &directory);
     assert!(
-        matches!(&error, RememberedDeviceError::ReauthUnavailable { reason } if reason == "no polkit agent"),
+        matches!(&error, RememberedDeviceError::Reauth(OsReauthError::Unavailable { reason }) if reason == "no polkit agent"),
         "{error:?}"
     );
     assert_eq!(
@@ -442,7 +433,10 @@ fn the_os_check_runs_before_the_database_is_opened() {
     let opened = gated_unlock_error(&store, &passing, &directory);
 
     assert!(
-        matches!(refused, RememberedDeviceError::ReauthDenied),
+        matches!(
+            refused,
+            RememberedDeviceError::Reauth(OsReauthError::Denied)
+        ),
         "{refused:?}"
     );
     assert!(
@@ -517,27 +511,14 @@ fn a_cancelled_denied_or_unavailable_os_check_falls_through_to_askpass() {
         };
 
         let skipped = unlocked.skipped.as_slice();
-        let reported = match &outcome {
-            OsReauthError::Cancelled => matches!(
+        assert!(
+            matches!(
                 skipped,
-                [AutomaticUnlockError::Remembered(
-                    RememberedDeviceError::ReauthCancelled
-                )]
+                [AutomaticUnlockError::Remembered(RememberedDeviceError::Reauth(reported))]
+                    if *reported == outcome
             ),
-            OsReauthError::Denied => matches!(
-                skipped,
-                [AutomaticUnlockError::Remembered(
-                    RememberedDeviceError::ReauthDenied
-                )]
-            ),
-            OsReauthError::Unavailable { .. } => matches!(
-                skipped,
-                [AutomaticUnlockError::Remembered(
-                    RememberedDeviceError::ReauthUnavailable { .. }
-                )]
-            ),
-        };
-        assert!(reported, "{outcome:?}: {skipped:?}");
+            "{outcome:?}: {skipped:?}"
+        );
         assert_eq!(authenticator.checks(), 1);
         assert_eq!(
             unlocked.keys.to_bytes().as_slice(),

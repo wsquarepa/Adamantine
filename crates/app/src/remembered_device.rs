@@ -31,7 +31,6 @@
 
 use std::collections::HashMap;
 use std::fmt;
-use std::num::TryFromIntError;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -44,7 +43,7 @@ use thiserror::Error;
 use zeroize::Zeroizing;
 
 use crate::data_dir::{self, DataDirError, UnlockError};
-use crate::os_reauth::{self, OsAuthenticator, OsReauthError};
+use crate::os_reauth::{OsAuthenticator, OsReauthError};
 
 /// The service name every entry is stored under.
 pub const SERVICE: &str = "dev.wsquarepa.Adamantine";
@@ -102,38 +101,15 @@ pub enum RememberedDeviceError {
     Unlock(#[source] UnlockError),
     #[error("cannot read the salt that binds the remembered device to the data directory")]
     Salt(#[source] Box<DataDirError>),
-    /// The user dismissed the OS re-authentication prompt of a gated entry.
-    #[error("Remembered device not used: {}", os_reauth::CANCELLED)]
-    ReauthCancelled,
-    /// The operating system refused the user's identity for a gated entry.
-    #[error("Remembered device not used: {}", os_reauth::DENIED)]
-    ReauthDenied,
-    /// A gated entry's OS re-authentication cannot run here. The reason is shown to the user.
-    #[error("Remembered device not used: {}: {reason}", os_reauth::UNAVAILABLE)]
-    ReauthUnavailable { reason: String },
-    #[error(
-        "cannot remember this device: the data directory path is {length} bytes, more than an entry can record"
-    )]
-    PathTooLong {
-        length: usize,
-        #[source]
-        source: TryFromIntError,
-    },
+    /// The OS re-authentication of a gated entry did not pass. It is not a source, because the message
+    /// already holds all of it.
+    #[error("Remembered device not used: {0}")]
+    Reauth(OsReauthError),
 }
 
 fn unavailable(error: CredentialStoreError) -> RememberedDeviceError {
     RememberedDeviceError::Unavailable {
         message: error.message,
-    }
-}
-
-impl From<OsReauthError> for RememberedDeviceError {
-    fn from(error: OsReauthError) -> Self {
-        match error {
-            OsReauthError::Cancelled => Self::ReauthCancelled,
-            OsReauthError::Denied => Self::ReauthDenied,
-            OsReauthError::Unavailable { reason } => Self::ReauthUnavailable { reason },
-        }
     }
 }
 
@@ -176,21 +152,18 @@ pub fn account(data_dir: &Path) -> Result<String, RememberedDeviceError> {
     Ok(Binding::of(data_dir)?.account)
 }
 
-/// The path-length field of an entry. Errors with [`RememberedDeviceError::PathTooLong`] when
-/// `length` does not fit it.
-fn path_length_field(length: usize) -> Result<[u8; PATH_LENGTH_BYTES], RememberedDeviceError> {
-    u32::try_from(length)
-        .map(u32::to_be_bytes)
-        .map_err(|source| RememberedDeviceError::PathTooLong { length, source })
-}
-
 fn encode(
     binding: &Binding,
     salt: &[u8; SALT_LEN],
     keys: &KeySet,
     gate: Gate,
-) -> Result<Zeroizing<Vec<u8>>, RememberedDeviceError> {
+) -> Zeroizing<Vec<u8>> {
     let path = binding.path.as_bytes();
+    #[expect(
+        clippy::expect_used,
+        reason = "the system has just resolved the path, and none resolves one of 4 GiB"
+    )]
+    let path_length = u32::try_from(path.len()).expect("the path is shorter than 4 GiB");
     let mut bytes = Zeroizing::new(Vec::with_capacity(
         HEADER_BYTES + path.len() + HASH_BYTES + KEY_SET_BYTES,
     ));
@@ -199,11 +172,11 @@ fn encode(
         Gate::Ungated => 0,
         Gate::Gated => GATED_FLAG,
     });
-    bytes.extend_from_slice(&path_length_field(path.len())?);
+    bytes.extend_from_slice(&path_length.to_be_bytes());
     bytes.extend_from_slice(path);
     bytes.extend_from_slice(&Sha256::digest(salt));
     bytes.extend_from_slice(&*keys.to_bytes());
-    Ok(bytes)
+    bytes
 }
 
 fn decode(
@@ -254,24 +227,6 @@ fn decode(
     Ok((keys, gate))
 }
 
-/// Stores `keys` for `data_dir`, whose salt is `salt`, gated by `gate`, replacing any entry
-/// already there. Changing the gate of an existing entry is remembering its keys again.
-///
-/// Errors with [`RememberedDeviceError::DataDir`] or [`RememberedDeviceError::PathTooLong`] for
-/// a directory an entry cannot be bound to, and with [`RememberedDeviceError::Unavailable`] when
-/// the store cannot be written.
-pub fn remember(
-    store: &dyn CredentialStore,
-    data_dir: &Path,
-    salt: &[u8; SALT_LEN],
-    keys: &KeySet,
-    gate: Gate,
-) -> Result<(), RememberedDeviceError> {
-    let binding = Binding::of(data_dir)?;
-    let entry = encode(&binding, salt, keys, gate)?;
-    store.set(&binding.account, &entry).map_err(unavailable)
-}
-
 /// Keeps every deletion of an entry, and every other rewrite, in this process out of the read and
 /// the write that change its gate or remember it again. So the write cannot bring back an entry
 /// deleted after the read, or a gate changed since.
@@ -296,10 +251,9 @@ pub fn forget(store: &dyn CredentialStore, data_dir: &Path) -> Result<(), Rememb
 /// runs it. Blocks on the credential store and the authenticator, so call it off the UI thread.
 ///
 /// Errors with [`RememberedDeviceError::Stale`] for an entry bound to another path or salt, of
-/// an unknown version or flag, or that does not decode; with
-/// [`RememberedDeviceError::ReauthCancelled`], [`RememberedDeviceError::ReauthDenied`] or
-/// [`RememberedDeviceError::ReauthUnavailable`] when a gated entry's check does not pass; and
-/// with [`RememberedDeviceError::Unavailable`] when the store cannot be read.
+/// an unknown version or flag, or that does not decode; with [`RememberedDeviceError::Reauth`] when a
+/// gated entry's check does not pass; and with [`RememberedDeviceError::Unavailable`] when the store
+/// cannot be read.
 pub fn recall(
     store: &dyn CredentialStore,
     authenticator: &dyn OsAuthenticator,
@@ -310,7 +264,7 @@ pub fn recall(
         return Ok(None);
     };
     if gate == Gate::Gated {
-        reauthenticate(authenticator)?;
+        reauthenticate(authenticator).map_err(RememberedDeviceError::Reauth)?;
     }
     Ok(Some(keys))
 }
@@ -357,14 +311,22 @@ fn salt_of(path: &Path) -> Result<[u8; SALT_LEN], RememberedDeviceError> {
     data_dir::read_salt(path).map_err(|error| RememberedDeviceError::Salt(Box::new(error)))
 }
 
-/// [`remember`] for the unlocked encrypted directory `path`, whose salt it reads itself.
+/// Stores `keys` for the unlocked encrypted directory `path`, gated by `gate`, replacing any entry
+/// already there. Changing the gate of an existing entry is remembering its keys again.
+///
+/// Errors with [`RememberedDeviceError::Salt`] when the directory's salt cannot be read, with
+/// [`RememberedDeviceError::DataDir`] when its path cannot be resolved, and with
+/// [`RememberedDeviceError::Unavailable`] when the store cannot be written.
 pub fn remember_directory(
     store: &dyn CredentialStore,
     path: &Path,
     keys: &KeySet,
     gate: Gate,
 ) -> Result<(), RememberedDeviceError> {
-    remember(store, path, &salt_of(path)?, keys, gate)
+    let salt = salt_of(path)?;
+    let binding = Binding::of(path)?;
+    let entry = encode(&binding, &salt, keys, gate);
+    store.set(&binding.account, &entry).map_err(unavailable)
 }
 
 /// The gate of the entry remembered for the encrypted directory `path`, or `None` when nothing
@@ -461,8 +423,7 @@ pub fn remember_directory_keeping_gate(
 ///
 /// Errors with [`RememberedDeviceError::Stale`] for a missing entry, one bound to another path
 /// or salt, and keys that decode but do not open the database; with
-/// [`RememberedDeviceError::ReauthCancelled`], [`RememberedDeviceError::ReauthDenied`] or
-/// [`RememberedDeviceError::ReauthUnavailable`] when a gated entry's check does not pass; with
+/// [`RememberedDeviceError::Reauth`] when a gated entry's check does not pass; with
 /// [`RememberedDeviceError::Salt`] when the directory's salt cannot be read; and with
 /// [`RememberedDeviceError::Unlock`] when opening the database fails for any other reason.
 pub fn unlock(
@@ -590,21 +551,5 @@ impl CredentialStore for InMemoryCredentialStore {
     fn delete(&self, account: &str) -> Result<(), CredentialStoreError> {
         self.entries()?.remove(account);
         Ok(())
-    }
-}
-
-#[cfg(all(test, target_pointer_width = "64"))]
-mod tests {
-    use super::{RememberedDeviceError, path_length_field};
-
-    #[test]
-    fn a_path_length_the_entry_cannot_record_is_refused_with_its_size() {
-        let longest = u32::MAX as usize;
-        assert_eq!(path_length_field(longest).unwrap(), u32::MAX.to_be_bytes());
-
-        assert!(matches!(
-            path_length_field(longest + 1),
-            Err(RememberedDeviceError::PathTooLong { length, .. }) if length == longest + 1
-        ));
     }
 }
