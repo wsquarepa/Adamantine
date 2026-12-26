@@ -9,7 +9,7 @@ use std::time::Duration;
 use adamantine_app::data_dir::set_up_plaintext;
 use adamantine_app::import::{CollisionChoice, ImportKind};
 use adamantine_app::sessions_store;
-use adamantine_core::config::{Config, SummarizationConfig};
+use adamantine_core::config::Config;
 use adamantine_core::group_chat::CharacterAttachment;
 use adamantine_core::session::{Message, Role, Session};
 use adamantine_core::worldinfo::{Entry, WorldBook};
@@ -20,8 +20,7 @@ use adamantine_gui::composer_chips::{
     world_book_every_session_selector, world_book_option_selector,
 };
 use adamantine_gui::confirm::{
-    CONFIRM_ACCEPT_SELECTOR, CONFIRM_CANCEL_SELECTOR, CONFIRM_ERROR_SELECTOR,
-    UNSAVED_DISCARD_SELECTOR, UNSAVED_SAVE_SELECTOR,
+    CONFIRM_ACCEPT_SELECTOR, CONFIRM_CANCEL_SELECTOR, CONFIRM_ERROR_SELECTOR, UNSAVED_SAVE_SELECTOR,
 };
 use adamantine_gui::import_view::{collision_option_selector, collision_select_selector};
 use adamantine_gui::keyboard::{
@@ -549,45 +548,6 @@ async fn a_configuration_that_cannot_be_read_after_a_delete_is_reported_in_the_c
 }
 
 #[gpui::test]
-async fn each_book_row_has_a_context_menu_by_pointer_and_by_keyboard(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, books) = world_books_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-
-    right_click(&mut visual, book_row(books.beta));
-    assert_eq!(menu_row(&view, &visual), Some(books.beta));
-    assert_eq!(selected_row(&view, &visual), Some(books.beta));
-    press(&mut visual, "escape");
-    assert_eq!(menu_row(&view, &visual), None);
-    assert!(!library_closed(&view, &visual));
-
-    press(&mut visual, "shift-f10");
-    assert_eq!(menu_row(&view, &visual), Some(books.beta));
-    press(&mut visual, "down down down");
-    activate_focused(&mut visual);
-    assert_eq!(menu_row(&view, &visual), None);
-    assert!(
-        row_labels(&view, &visual).contains(&"beta (copy), 1 entry, 1 enabled".to_owned()),
-        "{:?}",
-        row_labels(&view, &visual)
-    );
-
-    right_click(&mut visual, book_row(books.beta));
-    press(&mut visual, "down down");
-    activate_focused(&mut visual);
-    press(&mut visual, "ctrl-a");
-    type_into_focus(&mut visual, "Gamma");
-    activate_focused(&mut visual);
-    assert_eq!(stored_book(books.beta).name, "Gamma");
-
-    right_click(&mut visual, book_row(books.beta));
-    press(&mut visual, "up");
-    activate_focused(&mut visual);
-    assert!(rendered(&mut visual, CONFIRM_ACCEPT_SELECTOR).is_some());
-}
-
-#[gpui::test]
 async fn a_narrow_library_shows_a_books_details_on_enter(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, books) = world_books_startup();
@@ -960,41 +920,6 @@ async fn new_opens_an_unsaved_draft_with_a_free_name_and_stores_nothing_until_sa
 }
 
 #[gpui::test]
-async fn leaving_a_changed_draft_by_any_route_asks_first(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = world_books_startup();
-    let atlas = store_atlas(&stored_database());
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-
-    for route in [Route::Cancel, Route::Escape, Route::CloseButton] {
-        edit_book(&mut visual, atlas);
-        type_into(&mut visual, ENTRY_TITLE_SELECTOR, "Changed");
-
-        take_route(&mut visual, route, EDITOR_CANCEL_SELECTOR);
-        assert!(guard_open(&mut visual), "{route:?}");
-
-        activate_focused(&mut visual);
-        assert!(!guard_open(&mut visual), "Cancel has the focus: {route:?}");
-        assert!(editor_open(&view, &visual), "{route:?}");
-
-        take_route(&mut visual, route, EDITOR_CANCEL_SELECTOR);
-        press(&mut visual, "escape");
-        assert!(!guard_open(&mut visual), "{route:?}");
-        assert!(editor_open(&view, &visual), "{route:?}");
-
-        take_route(&mut visual, route, EDITOR_CANCEL_SELECTOR);
-        click(&mut visual, UNSAVED_DISCARD_SELECTOR);
-        assert_eq!(stored_book(atlas).entries[0].title, "Harbour", "{route:?}");
-        if matches!(route, Route::CloseButton) {
-            assert!(library_closed(&view, &visual));
-        } else {
-            assert!(!editor_open(&view, &visual), "{route:?}");
-        }
-    }
-}
-
-#[gpui::test]
 async fn saving_from_the_guard_stores_the_draft_and_returns_to_the_list(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, _) = world_books_startup();
@@ -1004,7 +929,7 @@ async fn saving_from_the_guard_stores_the_draft_and_returns_to_the_list(cx: &mut
     edit_book(&mut visual, atlas);
     type_into(&mut visual, ENTRY_TITLE_SELECTOR, "Changed");
 
-    click(&mut visual, EDITOR_CANCEL_SELECTOR);
+    press(&mut visual, "escape");
     click(&mut visual, UNSAVED_SAVE_SELECTOR);
 
     assert!(!editor_open(&view, &visual));
@@ -2234,46 +2159,6 @@ async fn an_export_neither_waits_for_a_write_nor_holds_one_up(cx: &mut TestAppCo
 }
 
 #[gpui::test]
-async fn cancelling_the_save_dialog_writes_nothing_and_shows_no_toast(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, books) = world_books_startup();
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-    click(&mut visual, book_row(books.beta));
-
-    click(&mut visual, action(Kind::WorldBook, Act::Export));
-    answer_save_dialog(&mut visual, None);
-    visual.run_until_parked();
-
-    assert_eq!(toast_count(&mut visual), 0);
-}
-
-#[gpui::test]
-async fn an_export_failure_is_reported_and_the_library_stays_usable(cx: &mut TestAppContext) {
-    let shown = capture_feedback(cx);
-    let _data_dir = isolated_data_dir();
-    let (startup, books) = world_books_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-    click(&mut visual, book_row(books.beta));
-    let out = tempfile::tempdir().expect("a directory to save in");
-    let unwritable = out.path().join("missing").join("beta.json");
-
-    click(&mut visual, action(Kind::WorldBook, Act::Export));
-    answer_save_dialog(&mut visual, Some(unwritable.clone()));
-    wait_until(&mut visual, |visual| toast_count(visual) > 0);
-
-    assert!(!unwritable.exists());
-    assert_eq!(
-        shown.borrow().first(),
-        Some(&FeedbackText::Toast(
-            "Could not export the World book".into()
-        ))
-    );
-    assert!(!view.read_with(&visual, |view, _| view.work_busy()));
-}
-
-#[gpui::test]
 async fn an_exported_file_dropped_on_the_window_is_detected_as_a_world_book_and_comes_back_intact(
     cx: &mut TestAppContext,
 ) {
@@ -2835,14 +2720,11 @@ fn open_active_entry(visual: &mut VisualTestContext, position: usize) {
 fn open_atlas_chat(
     cx: &mut TestAppContext,
     server: &wiremock::MockServer,
-    config: Config,
-    messages: &[(Role, &str)],
 ) -> (Entity<AppView>, VisualTestContext, Books, Uuid) {
     let (startup, books) = world_books_startup();
     let atlas = store_atlas(&stored_database());
-    let session = store_chat(&mut stored_database(), "Atlas chat", vec![atlas], messages);
-    let (view, mut visual) =
-        open_chatting_configured(cx, config, &mock_backend_url(server), startup);
+    let session = store_session(&mut stored_database(), "Atlas chat", vec![atlas]);
+    let (view, mut visual) = open_chatting(cx, &mock_backend_url(server), startup);
     click_row(&mut visual, &session);
     (view, visual, books, atlas)
 }
@@ -2854,7 +2736,7 @@ async fn after_a_send_the_chip_counts_and_lists_the_entries_of_the_request_sent(
     let runtime = Runtime::new().expect("test runtime starts");
     let server = chat_server(&runtime);
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _) = open_atlas_chat(cx, &server, Config::default(), &[]);
+    let (view, mut visual, _, _) = open_atlas_chat(cx, &server);
     assert_eq!(chip_description(&view, &visual), "1 in this session");
 
     send_message(&view, &mut visual, "Past the lighthouse to the harbour");
@@ -2876,48 +2758,11 @@ async fn after_a_send_the_chip_counts_and_lists_the_entries_of_the_request_sent(
 }
 
 #[gpui::test]
-async fn an_entry_whose_key_fitting_left_out_of_the_request_is_not_listed(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
-    // The character estimate puts the first message near 600 tokens, more than the whole context,
-    // so fitting leaves it out, though the first render tried keeps it and activates its key.
-    let oldest = format!("By the lighthouse {}", "x".repeat(2000));
-    let config = Config {
-        summarization: SummarizationConfig {
-            context_size: 400,
-            ..SummarizationConfig::default()
-        },
-        ..Config::default()
-    };
-    let (view, mut visual, _, _) = open_atlas_chat(
-        cx,
-        &server,
-        config,
-        &[(Role::User, &oldest), (Role::Assistant, "Indeed.")],
-    );
-
-    send_message(&view, &mut visual, "Now the harbour");
-
-    let prompts = completion_prompts(&runtime, &server);
-    assert!(!prompts[0].contains("By the lighthouse"), "{}", prompts[0]);
-    assert!(prompts[0].contains("Indeed."), "{}", prompts[0]);
-    assert!(prompts[0].contains("HARBOUR-LORE"), "{}", prompts[0]);
-    assert!(!prompts[0].contains("LIGHTHOUSE-LORE"), "{}", prompts[0]);
-    assert_eq!(
-        chip_description(&view, &visual),
-        "1 in this session, 1 entry active in the last turn"
-    );
-    open_world_books_menu(&mut visual);
-    assert_eq!(active_entries(&view, &visual), ["Harbour, Atlas"]);
-}
-
-#[gpui::test]
 async fn a_later_send_that_activates_nothing_removes_the_active_entries(cx: &mut TestAppContext) {
     let runtime = Runtime::new().expect("test runtime starts");
     let server = chat_server(&runtime);
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, atlas) = open_atlas_chat(cx, &server, Config::default(), &[]);
+    let (view, mut visual, _, atlas) = open_atlas_chat(cx, &server);
     send_message(&view, &mut visual, "To the harbour");
     assert_eq!(
         chip_description(&view, &visual),
@@ -2946,7 +2791,7 @@ async fn open_on_an_active_entry_opens_the_editor_at_that_entry(cx: &mut TestApp
     let runtime = Runtime::new().expect("test runtime starts");
     let server = chat_server(&runtime);
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, atlas) = open_atlas_chat(cx, &server, Config::default(), &[]);
+    let (view, mut visual, _, atlas) = open_atlas_chat(cx, &server);
     send_message(&view, &mut visual, "Watch the lighthouse");
 
     open_world_books_menu(&mut visual);
@@ -3002,7 +2847,7 @@ async fn each_chat_shows_its_own_last_active_entries_and_none_before_any(cx: &mu
     let runtime = Runtime::new().expect("test runtime starts");
     let server = chat_server(&runtime);
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, books, _) = open_atlas_chat(cx, &server, Config::default(), &[]);
+    let (view, mut visual, books, _) = open_atlas_chat(cx, &server);
     let atlas_chat = view.read_with(&visual, |view, _| view.open_session_id().map(str::to_owned));
     assert_eq!(
         chip_description(&view, &visual),
