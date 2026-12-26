@@ -3,7 +3,6 @@
 use std::time::Duration;
 
 use adamantine_app::sessions_store;
-use adamantine_core::config::Config;
 use adamantine_core::regex_rules::Target;
 use adamantine_core::sampling::DEFAULT_SAMPLING_PRESET_ID;
 use adamantine_gui::app_view::{
@@ -13,7 +12,7 @@ use adamantine_gui::app_view::{
 use adamantine_gui::composer_chips::{
     PROMPT_CHIP_SELECTOR, WORLD_BOOK_NEW_SELECTOR, WORLD_BOOKS_CHIP_SELECTOR, prompt_edit_selector,
 };
-use adamantine_gui::confirm::{CONFIRM_ACCEPT_SELECTOR, UNSAVED_DISCARD_SELECTOR};
+use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 use adamantine_gui::keyboard::{NEW_ITEM_KEYS, PANE_FOCUS_KEYS, SAVE_DRAFT_KEYS};
 #[cfg(target_os = "linux")]
 use adamantine_gui::library::FILTER_SELECTOR as LIBRARY_FILTER_SELECTOR;
@@ -171,21 +170,11 @@ fn store_a_skipped_rule(db: &mut Database) {
         .expect("the rule is stored");
 }
 
-/// Opens the app with a toast that opens Library › Regex rules.
-fn open_with_a_library_toast(cx: &mut TestAppContext) -> (Entity<AppView>, VisualTestContext) {
-    let startup = startup_after(|db| {
-        store_group(db);
-        store_a_skipped_rule(db);
-    });
-    let (view, visual) = open_visual_app_with_config(cx, Config::default(), startup);
-    advance_feedback_clock(&visual, Duration::from_secs(1));
-    (view, visual)
-}
-
 #[gpui::test]
 async fn the_library_takes_the_place_of_settings(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_with_a_library_toast(cx);
+    let (view, mut visual) = open_visual_app_with(cx, startup_after(store_a_skipped_rule));
+    advance_feedback_clock(&visual, Duration::from_secs(1));
     press(&mut visual, OPEN_SETTINGS_KEYS);
     click(&mut visual, REGEX_RULES_SKIPPED_SELECTOR);
     assert!(view.read_with(&visual, |view, _| {
@@ -407,8 +396,6 @@ struct Opened {
     /// Whether it is asked for by key, so that the row gets the focus back. One opened by mouse
     /// gives it to the composer.
     by_key: bool,
-    /// Whether it has changes to ask about.
-    changed: bool,
 }
 
 const OPENED: [Opened; 4] = [
@@ -416,7 +403,6 @@ const OPENED: [Opened; 4] = [
         name: "Settings",
         open: |_, visual| press(visual, OPEN_SETTINGS_KEYS),
         by_key: true,
-        changed: false,
     },
     Opened {
         name: "Settings at the passkey form",
@@ -426,13 +412,11 @@ const OPENED: [Opened; 4] = [
             click(visual, OPEN_PASSKEY_DIALOG_SELECTOR);
         },
         by_key: true,
-        changed: false,
     },
     Opened {
         name: "the wizard",
         open: open_wizard,
         by_key: false,
-        changed: false,
     },
     Opened {
         name: "the Library over the wizard",
@@ -441,7 +425,6 @@ const OPENED: [Opened; 4] = [
             new_preset_from_the_wizard(visual);
         },
         by_key: false,
-        changed: false,
     },
 ];
 
@@ -457,19 +440,10 @@ fn open_modals(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<AnyWea
     })
 }
 
-/// Leaves the modal on top, and returns whether that asked about changes.
-type Leave = fn(&mut VisualTestContext) -> bool;
+/// Leaves the modal on top.
+type Leave = fn(&mut VisualTestContext);
 
-/// Answers Discard if the unsaved-changes guard asks, and returns whether it did.
-fn discard_changes(visual: &mut VisualTestContext) -> bool {
-    let asked = guard_open(visual);
-    if asked {
-        click(visual, UNSAVED_DISCARD_SELECTOR);
-    }
-    asked
-}
-
-fn click_close(visual: &mut VisualTestContext) -> bool {
+fn click_close(visual: &mut VisualTestContext) {
     let top = [
         LIBRARY_CLOSE_SELECTOR,
         SETTINGS_CLOSE_SELECTOR,
@@ -479,39 +453,26 @@ fn click_close(visual: &mut VisualTestContext) -> bool {
     .find(|button| rendered(visual, button).is_some())
     .expect("a modal has a close button");
     click(visual, top);
-    discard_changes(visual)
-}
-
-fn press_escape(visual: &mut VisualTestContext) -> bool {
-    press(visual, "escape");
-    discard_changes(visual)
 }
 
 /// Opens Settings in place of every modal from its toast, and closes it again.
-fn open_settings_instead(visual: &mut VisualTestContext) -> bool {
+fn open_settings_instead(visual: &mut VisualTestContext) {
     click(visual, REMEMBERED_DEVICE_SETTINGS_SELECTOR);
-    let asked = discard_changes(visual);
+    assert!(!guard_open(visual), "the toast asks about no changes");
     assert!(rendered(visual, SETTINGS_CLOSE_SELECTOR).is_some());
     assert_eq!(rendered(visual, LIBRARY_CLOSE_SELECTOR), None);
     assert_eq!(rendered(visual, WIZARD_CLOSE_SELECTOR), None);
     press(visual, "escape");
-    asked
 }
 
 #[gpui::test]
 async fn a_modal_leaves_nothing_behind_however_it_goes(cx: &mut TestAppContext) {
     let ways: [(&str, Leave); 3] = [
         ("its close button", click_close),
-        ("Escape", press_escape),
+        ("Escape", |visual| press(visual, "escape")),
         ("Settings in its place", open_settings_instead),
     ];
-    for Opened {
-        name,
-        open,
-        by_key,
-        changed,
-    } in OPENED
-    {
+    for Opened { name, open, by_key } in OPENED {
         let _data_dir = isolated_data_dir();
         let (view, mut visual, _) = open_app_with_settings_toast(cx, store_group);
         // So tall that the toast is above every modal and covers none of their buttons.
@@ -531,15 +492,14 @@ async fn a_modal_leaves_nothing_behind_however_it_goes(cx: &mut TestAppContext) 
             assert_eq!(open_modals(&view, &visual), views, "{name}: click outside");
 
             // One over another, and an editor or form in a modal, each go on their own.
-            let mut asked = false;
+            let left = format!("{name}, left by {way}");
             for _ in 0..4 {
                 if dialog_open(&mut visual) {
-                    asked |= leave(&mut visual);
+                    leave(&mut visual);
+                    assert!(!guard_open(&mut visual), "{left}");
                 }
             }
 
-            let left = format!("{name}, left by {way}");
-            assert_eq!(asked, changed, "{left}");
             assert!(!dialog_open(&mut visual), "{left}");
             assert_eq!(open_modals(&view, &visual), [], "{left}");
             assert!(!views.iter().any(AnyWeakEntity::is_upgradable), "{left}");
