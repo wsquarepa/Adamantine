@@ -630,7 +630,7 @@ pub enum ImportError {
         source: adamantine_core::redact::JsonError,
     },
 
-    #[error("{path}: not a Macro file: {source}")]
+    #[error("{path}: not a Macro file")]
     MacroFileShape {
         path: PathBuf,
         #[source]
@@ -640,7 +640,7 @@ pub enum ImportError {
     #[error("{path}: not a Macro file: its kind is \"{kind}\", not \"macro\"")]
     NotMacroFile { path: PathBuf, kind: String },
 
-    #[error("{path}: the macro name \"{name}\" is not valid: {source}")]
+    #[error("{path}: the macro name \"{name}\" is not valid")]
     InvalidMacroName {
         path: PathBuf,
         name: String,
@@ -648,7 +648,7 @@ pub enum ImportError {
         source: MacroNameError,
     },
 
-    #[error("{path}: the template of the macro \"{name}\" is not valid: {source}")]
+    #[error("{path}: the template of the macro \"{name}\" is not valid")]
     InvalidMacroTemplate {
         path: PathBuf,
         name: String,

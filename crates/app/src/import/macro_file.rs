@@ -74,6 +74,7 @@ mod tests {
     use std::path::PathBuf;
 
     use adamantine_core::macros::MacroError;
+    use adamantine_core::text::error_chain;
     use adamantine_storage::ObjectKind;
     use tempfile::TempDir;
 
@@ -229,10 +230,32 @@ mod tests {
             ),
             "{bad_template:?}"
         );
-        assert!(
-            spaced.to_string().contains("whitespace"),
-            "the reason is shown: {spaced}"
-        );
+    }
+
+    #[test]
+    fn a_refused_macro_file_gives_its_reason_once() {
+        let dir = tempfile::tempdir().unwrap();
+        for (json, expected) in [
+            (
+                r#"{"kind": "macro", "name": "two words", "template": "t"}"#,
+                "the macro name \"two words\" is not valid: a macro name cannot contain whitespace",
+            ),
+            (
+                r#"{"kind": "macro", "name": "n", "template": "{{0}}"}"#,
+                "the template of the macro \"n\" is not valid: Indices in {{0}} start at 1.",
+            ),
+            (
+                r#"{"kind": "macro", "template": "t"}"#,
+                "not a Macro file: missing field `name` at line 1 column 34",
+            ),
+        ] {
+            let path = write(&dir, "m.json", json.as_bytes());
+            let error = read(&path, Some(MACRO)).unwrap_err();
+            assert_eq!(
+                error_chain(&error),
+                format!("{}: {expected}", path.display())
+            );
+        }
     }
 
     #[test]
