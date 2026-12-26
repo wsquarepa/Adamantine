@@ -888,7 +888,6 @@ pub(crate) mod tests {
 
     use adamantine_core::character::CharacterCard;
     use adamantine_core::config::Auth;
-    use adamantine_core::files::build_snapshot_body;
     use adamantine_core::persona::{PersonaFile, PersonaId};
     use adamantine_core::preset::builtin_context_presets;
     use adamantine_core::regex_rules::{Scope, Target};
