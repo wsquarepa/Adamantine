@@ -383,7 +383,7 @@ fn fill_passkey_dialog(
 }
 
 /// Types the three entries into the form on screen, whose first field has the focus.
-fn type_passkey_entries(
+pub(crate) fn type_passkey_entries(
     visual: &mut VisualTestContext,
     current: &str,
     new: &str,
@@ -397,7 +397,8 @@ fn type_passkey_entries(
 }
 
 /// Presses "Change passkey" and waits until the dialog has closed or refused.
-fn submit_passkey_dialog(view: &Entity<AppView>, visual: &mut VisualTestContext) {
+#[track_caller]
+pub(crate) fn submit_passkey_dialog(view: &Entity<AppView>, visual: &mut VisualTestContext) {
     let form = passkey_form(view, visual);
     click(visual, CHANGE_PASSKEY_SELECTOR);
     wait_until(visual, |visual| {

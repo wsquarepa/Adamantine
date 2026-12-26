@@ -17,7 +17,6 @@ use adamantine_app::remembered_device::{
 use adamantine_gui::app_view::{
     AppView, FeedbackText, POLKIT_NOT_RELOADED, REMEMBERED_DEVICE_SETTINGS_SELECTOR,
 };
-use adamantine_gui::passkey_dialog::CHANGE_PASSKEY_SELECTOR;
 use adamantine_gui::screens::UNLOCK_SELECTOR;
 use adamantine_gui::settings_modal::{
     CLOSE_SELECTOR, FORGET_DEVICE_SELECTOR, OPEN_PASSKEY_DIALOG_SELECTOR,
@@ -29,6 +28,7 @@ use gpui::{Entity, Pixels, TestAppContext, VisualTestContext, WindowHandle};
 use gpui_component::Root;
 use zeroize::Zeroizing;
 
+use crate::passkey::{submit_passkey_dialog, type_passkey_entries};
 use crate::support::*;
 
 const NO_AGENT: &str = "no polkit agent";
@@ -470,14 +470,9 @@ async fn approving_the_prompt_after_a_passkey_change_stores_nothing(cx: &mut Tes
     let (view, mut visual, approve) = with_the_prompt_open(cx, &store);
 
     click_in_settings(&mut visual, OPEN_PASSKEY_DIALOG_SELECTOR);
-    for text in [PASSKEY, NEW_PASSKEY, NEW_PASSKEY] {
-        type_text(&mut visual, text);
-        press(&mut visual, "tab");
-    }
-    click(&mut visual, CHANGE_PASSKEY_SELECTOR);
-    wait_until(&mut visual, |visual| {
-        view.read_with(visual, |view, cx| view.passkey_dialog(cx).is_none())
-    });
+    type_passkey_entries(&mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
+    submit_passkey_dialog(&view, &mut visual);
+    assert!(view.read_with(&visual, |view, cx| view.passkey_dialog(cx).is_none()));
 
     approving_stores_nothing(&view, &mut visual, &store, &approve);
 }
