@@ -63,6 +63,8 @@ ADAMANTINE_AUTH_HEADER_VALUE=secret admc --auth-type header --auth-header-name X
 3. The [askpass program](#passkey-from-a-program).
 4. A prompt on the terminal, when stdin and stderr are both terminals and no askpass program is set. Otherwise the command fails and names the missing passkey.
 
+For a directory that is not set up yet, the prompt asks for the new passkey twice. When the two differ, the command ends with [exit code](#exit-codes) 2 and creates nothing with them. The other sources are taken as they are.
+
 An empty passkey from the flag, the variable or the prompt is refused with [exit code](#exit-codes) 2 and nothing is created with it. An `ADAMANTINE_PASSKEY` that is set and empty counts as unset with `--no-encrypt`, and is ignored without `-d`, as any other value is.
 
 A `-m` run never prompts. When the first three give no passkey for an encrypted directory, it answers without saving the session and says so on stderr, or fails with `--continue`.

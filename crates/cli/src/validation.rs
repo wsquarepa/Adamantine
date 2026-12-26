@@ -188,10 +188,34 @@ pub(crate) fn read_passkey(
         PasskeyKind::Current { .. } => "Passkey: ",
         PasskeyKind::Archived => "Earlier passkey: ",
     };
+    prompt_at_terminal(label, kind.name())
+}
+
+/// Shows `label` and reads a line from the terminal without showing it. `name` says in the error what
+/// could not be read.
+fn prompt_at_terminal(label: &str, name: &str) -> Result<Zeroizing<String>> {
     eprint!("{label}");
     Ok(Zeroizing::new(rpassword::read_password().with_context(
-        || format!("failed to read interactive {}", kind.name()),
+        || format!("failed to read interactive {name}"),
     )?))
+}
+
+/// Asks twice at the terminal for the passkey that a directory is to be set up with: a typo in it
+/// would lock the directory, and nothing there could say so. Errors with
+/// [`ExitError::InvalidRequest`] when it is empty or the two differ.
+fn read_new_passkey() -> Result<Zeroizing<String>> {
+    let passkey = prompt_at_terminal("New passkey: ", "passkey")?;
+    if passkey.is_empty() {
+        return Err(empty_passkey());
+    }
+    if passkey != prompt_at_terminal("Repeat passkey: ", "passkey")? {
+        return Err(ExitError::refused("the passkeys do not match").into());
+    }
+    Ok(passkey)
+}
+
+fn empty_passkey() -> anyhow::Error {
+    ExitError::refused("the passkey is empty").into()
 }
 
 #[derive(Clone, Copy)]
@@ -356,7 +380,7 @@ pub(crate) fn derive_database_key(
 /// Every passkey that keys are derived from passes here, whichever source it came from.
 fn salt_for(data_dir: &Path, passkey: &str, key_use: KeyUse) -> Result<[u8; SALT_LEN]> {
     if passkey.is_empty() {
-        return Err(ExitError::refused("the passkey is empty").into());
+        return Err(empty_passkey());
     }
     let salt = data_dir.join(".salt");
     Ok(match key_use {
@@ -387,8 +411,9 @@ pub(crate) fn automatic_keys(
     })
 }
 
-/// Finds a supplied passkey, a remembered device, askpass or a terminal prompt, in that order.
-/// Errors without asking for anything when the directory has a database and no `.salt`.
+/// Finds a supplied passkey, a remembered device, askpass or a terminal prompt, in that order. The
+/// prompt asks for a new passkey when the directory has no `.salt`, so is about to be set up. Errors
+/// without asking for anything when it has a database and no `.salt`.
 fn find_key_source(
     sources: UnlockSources<'_>,
     data_dir: &Path,
@@ -399,12 +424,16 @@ fn find_key_source(
     if let Some(passkey) = passkey {
         return Ok(KeySource::Passkey(passkey));
     }
-    match remembered_keys(sources, data_dir, key_use)? {
-        Some(resolved) => Ok(KeySource::Remembered(resolved)),
-        None => sources
-            .read_current_passkey(data_dir)
-            .map(KeySource::Passkey),
+    if let Some(resolved) = remembered_keys(sources, data_dir, key_use)? {
+        return Ok(KeySource::Remembered(resolved));
     }
+    let asks_at_terminal = sources.askpass_program.is_none() && sources.interactive();
+    let passkey = if asks_at_terminal && !data_dir.join(".salt").exists() {
+        read_new_passkey()
+    } else {
+        sources.read_current_passkey(data_dir)
+    };
+    passkey.map(KeySource::Passkey)
 }
 
 /// Resolves the database key alone, from the first source [`find_key_source`] finds. Errors as it

@@ -1491,6 +1491,73 @@ fn a_declined_dump_or_import_exits_with_2_and_replaces_nothing() {
     }
 }
 
+/// `command` with the terminal it is given as its own, which passkeys are read from.
+#[cfg(target_os = "linux")]
+fn owning_its_terminal(command: &Command) -> Command {
+    let mut owning = Command::new("setsid");
+    owning
+        .args(["--ctty", "--wait"])
+        .arg(command.get_program())
+        .args(command.get_args())
+        .env_remove("ADAMANTINE_PASSKEY")
+        .env_remove("ADAMANTINE_ASKPASS");
+    owning
+}
+
+/// A mistyped passkey would lock the new directory, and only the typo would open it.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_new_passkey_is_typed_twice_and_no_directory_is_set_up_under_two_different_ones() {
+    let files = common::temp_dir();
+    let persona = files.path().join("bob.txt");
+    std::fs::write(&persona, "wise").unwrap();
+    let copy = files.path().join("copy.db");
+    common::seed_persona_db(&copy);
+    for arguments in [
+        &["import", "--type", "persona", persona.to_str().unwrap()][..],
+        &["db", "import", "--yes", copy.to_str().unwrap()],
+    ] {
+        let dir = common::temp_dir();
+        let mut admc = Command::new(client_bin());
+        admc.args(["-d", dir.path().to_str().unwrap()]);
+        admc.args(arguments);
+        let at_terminal = |answers: &[(&str, &str)]| {
+            common::answer_at_terminal(owning_its_terminal(&admc), answers)
+        };
+
+        for (answers, reason) in [
+            (
+                &[
+                    ("New passkey: ", "right\n"),
+                    ("Repeat passkey: ", "rihgt\n"),
+                ][..],
+                "the passkeys do not match",
+            ),
+            (&[("New passkey: ", "\n")], "the passkey is empty"),
+        ] {
+            let (code, screen) = at_terminal(answers);
+
+            assert_eq!(code, Some(2), "{screen}");
+            assert!(screen.contains(reason), "{screen}");
+            for file in [".salt", "data.db"] {
+                assert!(!dir.path().join(file).exists(), "{file}: {screen}");
+            }
+        }
+
+        let (code, screen) = at_terminal(&[
+            ("New passkey: ", "right\n"),
+            ("Repeat passkey: ", "right\n"),
+        ]);
+        assert_eq!(code, Some(0), "{screen}");
+        admc = Command::new(client_bin());
+        admc.args(["-d", dir.path().to_str().unwrap(), "search", "x"]);
+        let (code, screen) =
+            common::answer_at_terminal(owning_its_terminal(&admc), &[("Passkey: ", "right\n")]);
+        assert_eq!(code, Some(0), "{screen}");
+        assert!(!screen.contains("New passkey"), "{screen}");
+    }
+}
+
 /// `admc db import` of `copy` into the directory `data_dir` with a passkey.
 fn encrypted_import(data_dir: &Path, copy: &Path) -> Command {
     let mut command = Command::new(client_bin());
@@ -1544,12 +1611,7 @@ fn a_question_not_answered_with_yes_leaves_a_new_directory_as_new() {
     common::seed_persona_db(&copy);
     for (answer, code) in [("n\n", Some(2)), ("\u{3}", None)] {
         let dir = common::temp_dir();
-        let mut import = Command::new("setsid");
-        let admc = encrypted_import(dir.path(), &copy);
-        import
-            .args(["--ctty", "--wait"])
-            .arg(admc.get_program())
-            .args(admc.get_args());
+        let import = owning_its_terminal(&encrypted_import(dir.path(), &copy));
 
         let (ended, screen) =
             common::answer_at_terminal(import, &[("Replace contents of ", answer)]);
