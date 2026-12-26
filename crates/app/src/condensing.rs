@@ -43,6 +43,9 @@ pub enum CondenseError {
     Read(#[source] ChatError),
     #[error("the next turn prompt could not be counted")]
     Count(#[source] ApiError),
+    /// The main server's tokenizer failed on the summary request, so that was not sent.
+    #[error("the server that gives the replies could not count the summary request")]
+    CountRequest(#[source] ApiError),
     #[error("the summary request to {} failed", .failure.url)]
     Request {
         /// What the desktop app and `admc` show of it.
@@ -64,7 +67,7 @@ pub enum CondenseError {
     #[error("the session's database could not be read or written")]
     Storage(#[from] DbError),
     #[error("the summaries of the attached files could not be made")]
-    FileSummaries(#[source] FileSummaryError),
+    FileSummaries(#[from] FileSummaryError),
     #[error("the condensing task did not finish")]
     Interrupted(#[source] tokio::task::JoinError),
 }
@@ -442,7 +445,8 @@ impl CondensePlan {
     ///
     /// Returns [`Condensed::Cancelled`] when `stop` cancels the Summary before it arrives, and
     /// then neither it nor the file summary being made is stored. Errors with
-    /// [`CondenseError::Request`] when the request fails, [`CondenseError::EmptySummary`] when it
+    /// [`CondenseError::CountRequest`] when the request cannot be counted,
+    /// [`CondenseError::Request`] when it fails, [`CondenseError::EmptySummary`] when it
     /// returns only whitespace, [`CondenseError::BranchChanged`] when the node being spliced after
     /// or updated changed, [`CondenseError::FileSummaries`] when file summaries cannot be read,
     /// counted or stored, [`CondenseError::Read`] or [`CondenseError::Storage`] when the session
@@ -473,30 +477,31 @@ impl CondensePlan {
                         .ensure_ready(&self.session_id, &files)
                         .await?
                 };
-                Ok::<_, FileSummaryError>(
-                    summarizer
-                        .summarize(
-                            self.scenario.as_deref(),
-                            &request,
-                            &self.speakers,
-                            budget,
-                            &ctx.token_counter,
-                            &file_summaries,
-                        )
-                        .await,
-                )
+                let prompt = summarizer
+                    .fitted_prompt(
+                        self.scenario.as_deref(),
+                        &request,
+                        &self.speakers,
+                        budget,
+                        &ctx.token_counter,
+                        &file_summaries,
+                    )
+                    .await
+                    .map_err(CondenseError::CountRequest)?;
+                summarizer
+                    .summarize(&prompt)
+                    .await
+                    .map_err(|source| CondenseError::Request {
+                        failure: Box::new(ctx.summary_request_failure(&client, &source)),
+                        source,
+                    })
             } => Some(summarized),
         };
         let Some(summarized) = summarized else {
             return Ok(Condensed::Cancelled);
         };
-        let text = summarized
-            .map_err(CondenseError::FileSummaries)?
-            .map_err(|source| CondenseError::Request {
-                failure: Box::new(ctx.summary_request_failure(&client, &source)),
-                source,
-            })?;
-        let text = text.trim();
+        let summarized = summarized?;
+        let text = summarized.trim();
         if text.is_empty() {
             return Err(CondenseError::EmptySummary { url });
         }
@@ -549,6 +554,9 @@ mod tests {
     use adamantine_core::group_chat::CharacterAttachment;
     use adamantine_core::persona::PersonaFile;
     use adamantine_core::text::error_chain;
+    use adamantine_protocol::tokenizer::{
+        ServerTokenizeFlavor, ServerTokenizer, TokenCounter, TokenizerBackend,
+    };
 
     use adamantine_storage::db::{SessionChanges, Under};
 
@@ -1254,6 +1262,36 @@ mod tests {
             assert!(shown.contains("the summary request to "), "{shown}");
             assert!(!shown.contains("hunter2"), "{shown}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_summary_request_the_main_server_cannot_count_is_not_said_to_have_failed() {
+        let mut store = store();
+        let mut messages = six_turns();
+        messages.push(Message::new(Role::Summary, "They met.".to_owned()));
+        let summary = *store_branch(&mut store, messages).last().expect("stored");
+        // It answers no `/tokenize`.
+        let main = MockServer::start().await;
+        let summarizing = summarizing_server("unused").await;
+        let mut ctx = condensing_context(&store, &main);
+        ctx.summarization.api_url = Some(api_url(&summarizing));
+        ctx.token_counter = TokenCounter::new_with_backend(TokenizerBackend::Server(
+            ServerTokenizer::new(ctx.client.clone(), ServerTokenizeFlavor::LlamaCpp),
+        ));
+
+        let error = plan_regeneration(&ctx, &store.session_id, summary)
+            .await
+            .expect("planned")
+            .run(&ctx, &StopHandle::default())
+            .await
+            .expect_err("the request cannot be counted");
+
+        let shown = error_chain(&error);
+        assert!(
+            shown.starts_with("the server that gives the replies could not count"),
+            "{shown}"
+        );
+        assert!(prompts(&summarizing).await.is_empty());
     }
 
     #[tokio::test]

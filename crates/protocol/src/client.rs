@@ -1042,18 +1042,7 @@ mod tests {
         let streamed = streamed(&client, PROMPT).await.unwrap_err();
         client.complete(PROMPT, &[], &sampling).await.unwrap_err();
         crate::summarize::Summarizer::new(client, PROMPT.to_owned())
-            .summarize(
-                None,
-                &[],
-                &std::collections::HashMap::new(),
-                4096,
-                &crate::tokenizer::TokenCounter::new_with_backend(
-                    crate::tokenizer::TokenizerBackend::Heuristic(
-                        crate::tokenizer::HeuristicTokenizer::standard(),
-                    ),
-                ),
-                &std::collections::HashMap::new(),
-            )
+            .summarize(PROMPT)
             .await
             .unwrap_err();
 

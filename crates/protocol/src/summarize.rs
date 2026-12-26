@@ -134,7 +134,9 @@ impl Summarizer {
         ))
     }
 
-    pub async fn summarize(
+    /// The prompt for a summary of `messages`, trimmed as [`Self::shed_to_fit`] does. Errors when
+    /// `counter` cannot count it, which says nothing about the server of this summarizer.
+    pub async fn fitted_prompt(
         &self,
         scenario: Option<&str>,
         messages: &[&Message],
@@ -143,7 +145,6 @@ impl Summarizer {
         counter: &crate::tokenizer::TokenCounter,
         file_summaries: &HashMap<String, FileSummary>,
     ) -> ApiResult<String> {
-        let start = Instant::now();
         tracing::info!(
             phase = "start",
             input_message_count = messages.len(),
@@ -182,7 +183,13 @@ impl Summarizer {
             prompt_bytes = prompt.len(),
             "summarize.run"
         );
+        Ok(prompt)
+    }
 
+    /// Asks the server for the summary that `prompt`, from [`Self::fitted_prompt`], calls for.
+    /// Errors when the request fails.
+    pub async fn summarize(&self, prompt: &str) -> ApiResult<String> {
+        let start = Instant::now();
         let sampling = SamplingParams {
             temperature: 0.3,
             max_tokens: MAX_CONVERSATION_SUMMARY_TOKENS as i64,
@@ -191,7 +198,7 @@ impl Summarizer {
 
         let result = self
             .client
-            .complete(&prompt, SUMMARY_STOP_TOKENS, &sampling)
+            .complete(prompt, SUMMARY_STOP_TOKENS, &sampling)
             .await;
         let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
         match &result {
