@@ -21,9 +21,8 @@ use adamantine_gui::library::regex_editor::{
 use adamantine_gui::library::regex_list::{REGEX_ERROR_SELECTOR, regex_rule_switch_selector};
 use adamantine_gui::library::{
     BACK_SELECTOR as LIBRARY_BACK_SELECTOR, CLOSE_SELECTOR as LIBRARY_CLOSE_SELECTOR,
-    DETAIL_SELECTOR as LIBRARY_DETAIL_SELECTOR, EMPTY_SELECTOR, FILTER_SELECTOR,
-    FILTER_SELECTOR as LIBRARY_FILTER_SELECTOR, IMPORT_SELECTOR, Kind, LIBRARY_SELECTOR,
-    NEW_SELECTOR, object_selector, rail_selector,
+    DETAIL_SELECTOR as LIBRARY_DETAIL_SELECTOR, EMPTY_SELECTOR, FILTER_SELECTOR, IMPORT_SELECTOR,
+    Kind, LIBRARY_SELECTOR, NEW_SELECTOR, object_selector, rail_selector,
 };
 use adamantine_gui::ordered_list::{
     handle_selector as ordered_handle_selector, row_selector as ordered_row_selector,
@@ -126,6 +125,12 @@ fn open_regex_rules_in(
     click(&mut visual, leak(rail_selector(Kind::RegexRule)));
     press(&mut visual, filter_shortcut());
     (view, visual, stored_ids())
+}
+
+fn delete_behind_the_app(id: Uuid) {
+    stored_database()
+        .delete_regex_rule(id)
+        .expect("the rule is deleted behind the app");
 }
 
 fn rule_row(id: Uuid) -> &'static str {
@@ -357,7 +362,7 @@ async fn a_failed_write_reverts_the_row_and_says_why_below_the_list(cx: &mut Tes
     );
     let shown = rendered(&mut visual, REGEX_ERROR_SELECTOR).expect("the error is drawn");
     let first_row = rendered(&mut visual, rule_row(ids[0])).expect("the row is drawn");
-    let filter = bounds_of(&mut visual, LIBRARY_FILTER_SELECTOR);
+    let filter = bounds_of(&mut visual, FILTER_SELECTOR);
     assert!(
         first_row.top() - filter.bottom() < px(16.),
         "no room is kept above the rules: {filter:?} {first_row:?}"
@@ -390,9 +395,7 @@ async fn leaving_the_kind_dismisses_why_a_change_failed(cx: &mut TestAppContext)
     let _data_dir = isolated_data_dir();
     let (view, mut visual, ids) = open_regex_rules(cx, &three_rules());
     click(&mut visual, rule_row(ids[0]));
-    stored_database()
-        .delete_regex_rule(ids[0])
-        .expect("the rule is deleted behind the app");
+    delete_behind_the_app(ids[0]);
     press(&mut visual, "space");
     assert!(list_note(&view, &visual).is_some());
 
@@ -487,7 +490,7 @@ async fn moves_made_while_one_is_stored_wait_their_turn(cx: &mut TestAppContext)
     click(&mut visual, rule_row(ids[0]));
     let held = hold_write_lock();
 
-    visual.simulate_keystrokes("alt-down alt-down");
+    press_unsettled(&mut visual, "alt-down alt-down");
     assert!(view.read_with(&visual, |view, _| view.work_busy()));
     store_what_waits(held, &mut visual);
 
@@ -544,11 +547,9 @@ async fn a_failed_change_says_why_and_the_one_asked_for_after_it_is_still_stored
     let _data_dir = isolated_data_dir();
     let (view, mut visual, ids) = open_regex_rules(cx, &chained_rules());
     click(&mut visual, rule_row(ids[0]));
-    stored_database()
-        .delete_regex_rule(ids[0])
-        .expect("the rule is deleted behind the app");
+    delete_behind_the_app(ids[0]);
     let held = hold_write_lock();
-    visual.simulate_keystrokes("space down space");
+    press_unsettled(&mut visual, "space down space");
     store_what_waits(held, &mut visual);
 
     assert_eq!(stored_ids(), [ids[1], ids[2]]);
@@ -571,9 +572,7 @@ async fn a_failed_move_shows_the_rules_as_they_are_stored(cx: &mut TestAppContex
     let _data_dir = isolated_data_dir();
     let (view, mut visual, ids) = open_regex_rules(cx, &chained_rules());
     click(&mut visual, rule_row(ids[1]));
-    stored_database()
-        .delete_regex_rule(ids[1])
-        .expect("the rule is deleted behind the app");
+    delete_behind_the_app(ids[1]);
 
     press(&mut visual, "alt-up");
 
@@ -690,9 +689,7 @@ async fn a_failed_duplicate_or_delete_says_why_above_the_list(cx: &mut TestAppCo
     let _data_dir = isolated_data_dir();
     let (view, mut visual, ids) = open_regex_rules(cx, &three_rules());
     click(&mut visual, rule_row(ids[0]));
-    stored_database()
-        .delete_regex_rule(ids[0])
-        .expect("the rule is deleted behind the app");
+    delete_behind_the_app(ids[0]);
 
     press(&mut visual, DUPLICATE_ITEM_KEYS);
 
@@ -705,9 +702,7 @@ async fn a_failed_duplicate_or_delete_says_why_above_the_list(cx: &mut TestAppCo
 
     click(&mut visual, rule_row(ids[1]));
     press(&mut visual, "delete");
-    stored_database()
-        .delete_regex_rule(ids[1])
-        .expect("the rule is deleted behind the app");
+    delete_behind_the_app(ids[1]);
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
 
     let error = list_note(&view, &visual).expect("the failure is shown");
@@ -725,9 +720,7 @@ async fn a_refused_delete_that_finds_no_rule_left_leaves_the_narrow_details(
     let (_view, mut visual, ids) = open_regex_rules_in(cx, &[only], NARROW_WINDOW);
     click(&mut visual, rule_row(ids[0]));
     click(&mut visual, action(Kind::RegexRule, Act::Delete));
-    stored_database()
-        .delete_regex_rule(ids[0])
-        .expect("the rule is deleted behind the app");
+    delete_behind_the_app(ids[0]);
 
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
 
@@ -787,9 +780,7 @@ async fn a_refused_delete_in_the_narrow_details_is_raised_as_a_toast(cx: &mut Te
     let (_view, mut visual, ids) = open_regex_rules_in(cx, &three_rules(), NARROW_WINDOW);
     click(&mut visual, rule_row(ids[0]));
     click(&mut visual, action(Kind::RegexRule, Act::Delete));
-    stored_database()
-        .delete_regex_rule(ids[0])
-        .expect("the rule is deleted behind the app");
+    delete_behind_the_app(ids[0]);
 
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
 
@@ -805,14 +796,11 @@ async fn a_change_that_fails_after_the_library_closed_is_raised_as_a_toast(
     let feedback = capture_feedback(cx);
     let (view, mut visual, ids) = open_regex_rules(cx, &three_rules());
     click(&mut visual, rule_row(ids[0]));
-    stored_database()
-        .delete_regex_rule(ids[0])
-        .expect("the rule is deleted behind the app");
+    delete_behind_the_app(ids[0]);
     let held = hold_write_lock();
-    visual.simulate_keystrokes("space");
+    press_unsettled(&mut visual, "space");
 
-    let close = rendered(&mut visual, LIBRARY_CLOSE_SELECTOR).expect("Close is drawn");
-    visual.simulate_click(close.center(), Modifiers::none());
+    click_unsettled(&mut visual, LIBRARY_CLOSE_SELECTOR);
     assert!(library_closed(&view, &visual));
     store_what_waits(held, &mut visual);
 
@@ -826,12 +814,9 @@ async fn a_change_that_fails_and_finds_no_rule_left_is_raised_as_a_toast(cx: &mu
     let [only, ..] = three_rules();
     let (_view, mut visual, ids) = open_regex_rules(cx, &[only]);
     click(&mut visual, rule_row(ids[0]));
-    stored_database()
-        .delete_regex_rule(ids[0])
-        .expect("the rule is deleted behind the app");
+    delete_behind_the_app(ids[0]);
 
-    visual.simulate_keystrokes("space");
-    settle_stored_work(&mut visual);
+    press(&mut visual, "space");
 
     assert!(rendered(&mut visual, EMPTY_SELECTOR).is_some());
     assert_toast_text(&feedback, "Could not change the regex rules");
@@ -1211,9 +1196,7 @@ async fn saving_an_edit_rebuilds_the_chat_and_a_failed_write_keeps_the_editor_an
 
     press(&mut visual, "f2");
     replace_text(&mut visual, REGEX_EDITOR_REPLACEMENT_SELECTOR, "hue");
-    stored_database()
-        .delete_regex_rule(ids[0])
-        .expect("the rule is deleted behind the app");
+    delete_behind_the_app(ids[0]);
 
     press(&mut visual, SAVE_DRAFT_KEYS);
 
