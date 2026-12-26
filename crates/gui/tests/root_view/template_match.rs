@@ -96,6 +96,16 @@ fn wait_for_banner(view: &Entity<AppView>, visual: &mut VisualTestContext) -> St
     banner_text(view, visual).expect("the banner is shown")
 }
 
+/// [`open_chat_against`] under Ask, and the banner it raises.
+fn open_with_banner(
+    cx: &mut TestAppContext,
+    server: &MockServer,
+) -> (Entity<AppView>, VisualTestContext, String) {
+    let (view, mut visual) = open_chat_against(cx, server, matching(ServerTemplateMatch::Ask));
+    let banner = wait_for_banner(&view, &mut visual);
+    (view, visual, banner)
+}
+
 /// Whether the button `selector` names is filled with the primary button colour.
 fn is_primary(visual: &mut VisualTestContext, selector: &'static str) -> bool {
     let bounds = bounds_of(visual, selector);
@@ -132,9 +142,7 @@ async fn a_confident_match_is_offered_and_switch_makes_it_the_instruct_default(
     cx: &mut TestAppContext,
 ) {
     let (_runtime, server, _data_dir) = template_fixture(CHATML_TEMPLATE);
-    let (view, mut visual) = open_chat_against(cx, &server, matching(ServerTemplateMatch::Ask));
-
-    let text = wait_for_banner(&view, &mut visual);
+    let (view, mut visual, text) = open_with_banner(cx, &server);
 
     assert_eq!(
         text,
@@ -155,8 +163,7 @@ async fn a_confident_match_is_offered_and_switch_makes_it_the_instruct_default(
 #[gpui::test]
 async fn a_switch_that_cannot_be_saved_brings_the_banner_back(cx: &mut TestAppContext) {
     let (_runtime, server, _data_dir) = template_fixture(CHATML_TEMPLATE);
-    let (view, mut visual) = open_chat_against(cx, &server, matching(ServerTemplateMatch::Ask));
-    let offered = wait_for_banner(&view, &mut visual);
+    let (view, mut visual, offered) = open_with_banner(cx, &server);
     std::fs::write(adamantine_config::config_path(), "instruct_preset = nope\n")
         .expect("config.toml is writable");
 
@@ -288,9 +295,7 @@ async fn a_best_guess_states_its_similarity_and_compare_opens_the_presets_editor
     cx: &mut TestAppContext,
 ) {
     let (_runtime, server, _data_dir) = template_fixture(NEAR_CHATML_TEMPLATE);
-    let (view, mut visual) = open_chat_against(cx, &server, matching(ServerTemplateMatch::Ask));
-
-    let text = wait_for_banner(&view, &mut visual);
+    let (view, mut visual, text) = open_with_banner(cx, &server);
 
     let prefix = "The loaded model's chat template is closest to ChatML (";
     let suffix = "% similar); you are using Mistral V3-Tekken.";
@@ -328,9 +333,7 @@ async fn a_best_guess_states_its_similarity_and_compare_opens_the_presets_editor
 #[gpui::test]
 async fn a_template_like_no_preset_offers_the_instruct_presets(cx: &mut TestAppContext) {
     let (_runtime, server, _data_dir) = template_fixture(UNLIKE_ANY_TEMPLATE);
-    let (view, mut visual) = open_chat_against(cx, &server, matching(ServerTemplateMatch::Ask));
-
-    let text = wait_for_banner(&view, &mut visual);
+    let (_view, mut visual, text) = open_with_banner(cx, &server);
 
     assert_eq!(
         text,
@@ -352,20 +355,16 @@ async fn a_template_like_no_preset_offers_the_instruct_presets(cx: &mut TestAppC
 #[gpui::test]
 async fn a_template_that_cannot_be_read_is_not_called_unlike_every_preset(cx: &mut TestAppContext) {
     let (_runtime, server, _data_dir) = template_fixture("{% for message in messages %}");
-    let (view, mut visual) = open_chat_against(cx, &server, matching(ServerTemplateMatch::Ask));
+    let (_view, mut visual, text) = open_with_banner(cx, &server);
 
-    assert_eq!(
-        wait_for_banner(&view, &mut visual),
-        "The loaded model's chat template could not be read."
-    );
+    assert_eq!(text, "The loaded model's chat template could not be read.");
     assert!(rendered(&mut visual, TEMPLATE_OPEN_PRESETS_SELECTOR).is_some());
 }
 
 #[gpui::test]
 async fn dismiss_closes_the_banner_and_the_template_is_not_offered_again(cx: &mut TestAppContext) {
     let (runtime, server, _data_dir) = template_fixture(CHATML_TEMPLATE);
-    let (view, mut visual) = open_chat_against(cx, &server, matching(ServerTemplateMatch::Ask));
-    wait_for_banner(&view, &mut visual);
+    let (view, mut visual, _) = open_with_banner(cx, &server);
 
     click(&mut visual, TEMPLATE_DISMISS_SELECTOR);
     wait_until(&mut visual, |_| {
@@ -463,8 +462,7 @@ async fn a_template_that_arrives_during_a_restore_is_matched_after_it(cx: &mut T
 #[gpui::test]
 async fn forget_brings_back_the_suggestion_dismissed_for_the_loaded_model(cx: &mut TestAppContext) {
     let (_runtime, server, _data_dir) = template_fixture(CHATML_TEMPLATE);
-    let (view, mut visual) = open_chat_against(cx, &server, matching(ServerTemplateMatch::Ask));
-    let offered = wait_for_banner(&view, &mut visual);
+    let (view, mut visual, offered) = open_with_banner(cx, &server);
     click(&mut visual, TEMPLATE_DISMISS_SELECTOR);
     wait_until(&mut visual, |visual| banner_text(&view, visual).is_none());
 
@@ -560,8 +558,7 @@ async fn moving_off_the_matching_preset_raises_the_banner(cx: &mut TestAppContex
 #[gpui::test]
 async fn choosing_never_takes_the_banner_away(cx: &mut TestAppContext) {
     let (_runtime, server, _data_dir) = template_fixture(CHATML_TEMPLATE);
-    let (view, mut visual) = open_chat_against(cx, &server, matching(ServerTemplateMatch::Ask));
-    wait_for_banner(&view, &mut visual);
+    let (view, mut visual, _) = open_with_banner(cx, &server);
 
     choose_match_mode(&mut visual, ServerTemplateMatch::Never);
 
@@ -652,8 +649,7 @@ async fn leaving_never_while_the_server_is_away_matches_the_model_that_comes_bac
 #[gpui::test]
 async fn choosing_always_switches_to_the_match_on_screen(cx: &mut TestAppContext) {
     let (_runtime, server, _data_dir) = template_fixture(CHATML_TEMPLATE);
-    let (view, mut visual) = open_chat_against(cx, &server, matching(ServerTemplateMatch::Ask));
-    wait_for_banner(&view, &mut visual);
+    let (view, mut visual, _) = open_with_banner(cx, &server);
 
     choose_match_mode(&mut visual, ServerTemplateMatch::Always);
 
@@ -797,8 +793,7 @@ async fn who_speaks_next_is_never_under_another_card_and_a_note_moves_nothing(
 #[gpui::test]
 async fn a_line_reaches_over_the_banner_no_further_than_it_must(cx: &mut TestAppContext) {
     let (_runtime, server, _data_dir) = template_fixture(CHATML_TEMPLATE);
-    let (view, mut visual) = open_chat_against(cx, &server, matching(ServerTemplateMatch::Ask));
-    wait_for_banner(&view, &mut visual);
+    let (_view, mut visual, _) = open_with_banner(cx, &server);
     type_message(&mut visual, &"line\n".repeat(6));
     for height in [MIN_WINDOW_HEIGHT, MIN_WINDOW_HEIGHT + 40.] {
         visual.simulate_resize(size(px(MIN_WINDOW_WIDTH), px(height)));
