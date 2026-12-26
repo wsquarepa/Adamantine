@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use adamantine_core::crypto::CryptoError;
 use adamantine_core::redact::JsonError;
-use adamantine_core::text::format_size;
+use adamantine_core::text::{MADE_BEFORE_4_0_0, format_size};
 
 use crate::index::SCHEMA_VERSION;
 
@@ -80,13 +80,10 @@ pub enum BackupError {
         source: JsonError,
     },
 
-    /// A read-only open refused an index that needs migration.
-    #[error("backup index {path} is at version {version} and must be migrated to {current}")]
-    IndexOutdated {
-        path: PathBuf,
-        version: u32,
-        current: u32,
-    },
+    /// A version before 4.0.0 wrote the index. Nothing replaces it, because that version still reads
+    /// it and its backups.
+    #[error("the backup index {path} {MADE_BEFORE_4_0_0}; keep that version to read it")]
+    OlderIndex { path: PathBuf },
 
     /// A newer build wrote the index. Nothing replaces it, because this build would drop what it
     /// does not know.
@@ -319,42 +316,6 @@ pub enum BackupError {
         path: PathBuf,
         #[source]
         source: rusqlite::Error,
-    },
-
-    // ---- migration ----
-    /// Decrypting a backup file during migration failed.
-    #[error("decrypt {id} with current KEK")]
-    MigrationDecrypt {
-        id: String,
-        #[source]
-        source: Box<BackupError>,
-    },
-
-    /// Migration of encrypted index was attempted without a KEK.
-    #[error(
-        "the backup index is from an older version, and the passkey is needed to update it: \
-         give it with --passkey or ADAMANTINE_PASSKEY"
-    )]
-    MigrationEncryptedNoKek,
-
-    /// The on-disk type-3 header unwraps to a different DEK than the index entry.
-    #[error(
-        "base {id}: on-disk header DEK does not match index wrapped DEK \
-         (file may be tampered; refusing to reconcile metadata)"
-    )]
-    MigrationV3HeaderMismatch { id: String },
-
-    /// An unknown migration version was requested.
-    #[error("no migration registered for version {version}")]
-    MigrationUnknownVersion { version: u32 },
-
-    /// A migration of the index to the next format failed.
-    #[error("v{from} -> v{to} migration failed")]
-    Migration {
-        from: u32,
-        to: u32,
-        #[source]
-        source: Box<BackupError>,
     },
 }
 

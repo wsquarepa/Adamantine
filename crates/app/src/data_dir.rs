@@ -341,9 +341,9 @@ fn error_causes<'a>(
     std::iter::successors(Some(error), |error| error.source())
 }
 
-/// The refusal, in `error` or its causes, of a database, a copy or a backup that a version before
-/// 4.0.0 made. Both front ends say nothing but this refusal then: no key opens what is refused, and
-/// what the open was for does not matter.
+/// The refusal, in `error` or its causes, of a database, a copy, a backup or a backup index that a
+/// version before 4.0.0 made. Both front ends say nothing but this refusal then: no key opens what
+/// is refused, and what the open was for does not matter.
 pub fn made_before_4_0_0<'a>(
     error: &'a (dyn std::error::Error + 'static),
 ) -> Option<&'a (dyn std::error::Error + 'static)> {
@@ -354,6 +354,10 @@ pub fn made_before_4_0_0<'a>(
                 Some(DatabaseReplaceError::OlderDatabase(_))
             )
             || matches!(cause.downcast_ref(), Some(RestoreError::OlderBackup))
+            || matches!(
+                as_backup_error(*cause),
+                Some(BackupError::OlderIndex { .. })
+            )
             || matches!(cause.downcast_ref(), Some(DataDirError::OlderDatabase(_)))
             || matches!(
                 cause.downcast_ref(),

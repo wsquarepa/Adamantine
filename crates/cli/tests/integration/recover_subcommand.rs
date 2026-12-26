@@ -9,7 +9,7 @@ use adamantine_app::backup_rebuild::{Rebuild, rebuild_backup_index};
 use adamantine_app::data_dir::cli_command;
 use adamantine_app::operation_progress::OperationProgress;
 use adamantine_app::writer_lock::WriterLock;
-use adamantine_backup::index::{BackupEntry, SCHEMA_VERSION, load_index, save_index};
+use adamantine_backup::index::{BackupEntry, SCHEMA_VERSION, load_index};
 use adamantine_backup::rekey::{journal_path, prepare_rekey, sidecar_path};
 use adamantine_backup::snapshot::create_snapshot;
 use adamantine_core::config::BackupConfig;
@@ -133,25 +133,6 @@ fn recover_verify_passes_clean_chain() {
     assert!(
         backup_files(&backups_dir) == before,
         "verifying a clean index changed the backups directory"
-    );
-}
-
-#[test]
-fn read_only_recover_refuses_old_index_without_writing() {
-    let dir = common::temp_dir();
-    let data_dir = dir.path();
-    common::seed_persona_db(&data_dir.join("data.db"));
-    create_snapshot(data_dir, None, &BackupConfig::default()).expect("create snapshot");
-
-    let index_path = data_dir.join("backups/index.json");
-    let mut index = load_index(&index_path).expect("load backup index");
-    index.version = 2;
-    save_index(&index_path, &index).expect("save version 2 index");
-
-    assert_refuses_maintenance(
-        data_dir,
-        &["--no-encrypt"],
-        &[&["list"], &["verify"], &["verify", "--full"]],
     );
 }
 
@@ -1696,15 +1677,23 @@ fn a_backup_index_of_another_version_is_refused_by_every_command_and_left_as_it_
     let index = load_index(&path).unwrap();
     let point = &index.entries[0].id;
     let newer = SCHEMA_VERSION + 1;
-    for (version, code, refusal) in [(
-        newer,
-        1,
-        format!(
-            "the backup index {} has version {newer}, newer than the {SCHEMA_VERSION} this \
-             version of the app knows; update the app to open it\n",
-            path.display()
+    for (version, code, refusal) in [
+        (
+            SCHEMA_VERSION - 1,
+            3,
+            "was made by a version before 4.0.0 and cannot be opened; keep that version to read it"
+                .to_owned(),
         ),
-    )] {
+        (
+            newer,
+            1,
+            format!(
+                "has version {newer}, newer than the {SCHEMA_VERSION} this version of the app \
+                 knows; update the app to open it"
+            ),
+        ),
+    ] {
+        let refusal = format!("the backup index {} {refusal}\n", path.display());
         let mut other = serde_json::to_value(&index).unwrap();
         other["version"] = version.into();
         other["entries"][0]["of another version"] = true.into();

@@ -415,7 +415,7 @@ mod tests {
     fn assert_recovers(dir: &Path, stop: &Stop, state: &str) -> Vec<State> {
         // A kill in the middle of an atomic write leaves its temporary file.
         let torn_write = dir.join("backups/.index.json.00000000.tmp");
-        std::fs::write(torn_write, "{ \"version\": 3, \"ent").unwrap();
+        std::fs::write(torn_write, "{ \"version\": ").unwrap();
         let other = if stop.opens_with == OLD { NEW } else { OLD };
         assert!(
             matches!(

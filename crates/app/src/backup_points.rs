@@ -2,9 +2,9 @@
 //! taking one on demand.
 //!
 //! [`list_backup_points`] and [`back_up_now`] open the backup index for writing, which can resolve
-//! a re-key journal, migrate the index and save it (ADR-0024). The caller holds the writer lock and
-//! runs each as a data operation (see [`crate::data_operation`]), so no other writer to the index
-//! runs meanwhile.
+//! a re-key journal and save the index (ADR-0024). The caller holds the writer lock and runs each
+//! as a data operation (see [`crate::data_operation`]), so no other writer to the index runs
+//! meanwhile.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -291,7 +291,7 @@ mod tests {
 
     use adamantine_backup::index::{
         BackupEntry, BackupFileKind, BackupIndex, BackupType, FingerprintField, KeyStatus,
-        backup_filename,
+        SCHEMA_VERSION, backup_filename,
     };
     use adamantine_core::config::BackupConfig;
     use chrono::{DateTime, FixedOffset, Utc};
@@ -419,7 +419,7 @@ mod tests {
         let current = "1a2b3c4d5e6f708192a3b4c5d6e7f801";
         let earlier = "99887766554433221100ffeeddccbbaa";
         let index = BackupIndex {
-            version: 3,
+            version: SCHEMA_VERSION,
             unusable: Vec::new(),
             entries: vec![
                 entry(
@@ -496,7 +496,7 @@ mod tests {
             None,
         );
         let index = BackupIndex {
-            version: 3,
+            version: SCHEMA_VERSION,
             unusable: Vec::new(),
             entries: vec![plain, encrypted],
         };
@@ -521,7 +521,7 @@ mod tests {
     #[test]
     fn a_point_shows_its_local_time_age_and_stored_size() {
         let index = BackupIndex {
-            version: 3,
+            version: SCHEMA_VERSION,
             unusable: Vec::new(),
             entries: vec![entry(
                 "p",
@@ -550,7 +550,7 @@ mod tests {
     fn points_taken_in_the_same_minute_are_told_apart_by_their_seconds() {
         let base = |id, taken| entry(id, BackupType::Base, None, taken, None);
         let index = BackupIndex {
-            version: 3,
+            version: SCHEMA_VERSION,
             unusable: Vec::new(),
             entries: vec![
                 base("second", "2026-11-30T09:05:42Z"),

@@ -1,10 +1,11 @@
 //! Backup index types and persistence for tracking backup chains.
 
+use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::fmt;
 use std::path::Path;
 
-use adamantine_core::crypto::{KeySet, sync_dir, write_atomic};
+use adamantine_core::crypto::{KeySet, write_atomic};
 use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::{Deserialize, Serialize};
 
@@ -155,9 +156,10 @@ pub struct BackupIndex {
     pub unusable: Vec<String>,
 }
 
-/// On-disk schema version for the backup index. Version 2 introduces per-chain DEK wrapping.
-/// Version 3 embeds the wrapped DEK in the base-file header for self-describing recovery.
-pub const SCHEMA_VERSION: u32 = 3;
+/// The version of the backup index and of the files it lists. No other is opened, and versions before
+/// 4.0.0 used every number below it. A new optional field needs no new version: a build that does
+/// not know the field reads the index without it, and drops it when it next saves.
+pub const SCHEMA_VERSION: u32 = 4;
 
 impl Default for BackupIndex {
     fn default() -> Self {
@@ -487,14 +489,15 @@ pub fn is_safe_backup_filename(name: &str) -> bool {
         && !name.chars().any(|c| c.is_ascii_control())
 }
 
-/// Loads a `BackupIndex` from the given path.
+/// Loads a `BackupIndex` from the given path, without writing.
 ///
 /// Returns an empty index at `SCHEMA_VERSION` when the file does not exist.
-/// Returns [`BackupError::NewerIndex`] for an index that a newer build wrote, and an error if any
-/// entry contains an unsafe filename (absolute path, `..`, separators).
+/// Returns [`BackupError::OlderIndex`] or [`BackupError::NewerIndex`] for an index of another
+/// version, and an error if any entry contains an unsafe filename (absolute path, `..`, separators).
 ///
-/// Low-level load with no migrations. Use [`open_index_read_only`] for read-only
-/// access to a live index or [`open_index`] when holding the writer lock.
+/// While a passkey change is pending (see [`crate::rekey::change_is_pending`]), the index lists every
+/// point, but the keys and file hashes it has for them can be those from before the change. Use
+/// [`open_index`] when holding the writer lock.
 pub fn load_index(path: &Path) -> Result<BackupIndex> {
     let data = match std::fs::read(path) {
         Ok(data) => data,
@@ -513,11 +516,19 @@ pub fn load_index(path: &Path) -> Result<BackupIndex> {
     };
     // On its own, because what else an index of another version holds may not parse here.
     let IndexVersion { version } = serde_json::from_slice(&data).map_err(unparsed)?;
-    if version > SCHEMA_VERSION {
-        return Err(BackupError::NewerIndex {
-            path: path.to_owned(),
-            found: version,
-        });
+    match version.cmp(&SCHEMA_VERSION) {
+        Ordering::Less => {
+            return Err(BackupError::OlderIndex {
+                path: path.to_owned(),
+            });
+        }
+        Ordering::Greater => {
+            return Err(BackupError::NewerIndex {
+                path: path.to_owned(),
+                found: version,
+            });
+        }
+        Ordering::Equal => {}
     }
     let index: BackupIndex = serde_json::from_slice(&data).map_err(unparsed)?;
 
@@ -528,25 +539,6 @@ pub fn load_index(path: &Path) -> Result<BackupIndex> {
 #[derive(Deserialize)]
 struct IndexVersion {
     version: u32,
-}
-
-/// Opens the index at `path` without writing. A missing index returns an empty index.
-///
-/// While a passkey change is pending (see [`crate::rekey::change_is_pending`]), the index lists every
-/// point, but the keys and file hashes it has for them can be those from before the change.
-///
-/// Returns [`BackupError::IndexOutdated`] if the index requires migration. Index read, parse, and
-/// validation errors are propagated.
-pub fn open_index_read_only(path: &Path) -> Result<BackupIndex> {
-    let index = load_index(path)?;
-    if index.version < SCHEMA_VERSION {
-        return Err(BackupError::IndexOutdated {
-            path: path.to_owned(),
-            version: index.version,
-            current: SCHEMA_VERSION,
-        });
-    }
-    Ok(index)
 }
 
 /// Persists a `BackupIndex` to the given path using an atomic write.
@@ -561,10 +553,9 @@ pub fn save_index(path: &Path, index: &BackupIndex) -> Result<()> {
     ))
 }
 
-/// Loads an index under the caller's writer lock, settling any pending passkey change (see
-/// [`crate::rekey::settle_rekey`] for what it refuses) and persisting any pending migrations.
-/// Callers without keys (e.g., unencrypted data dirs, or ops that will only read raw file
-/// hashes) pass `None`; in that case only the unencrypted migration branch runs.
+/// Loads the index at `path` under the caller's writer lock, once a pending passkey change is settled
+/// with `keys`, `None` for an unencrypted data directory (see [`crate::rekey::settle_rekey`] for what
+/// it refuses). Errors otherwise as [`load_index`] does.
 pub fn open_index(path: &Path, keys: Option<&KeySet>) -> Result<BackupIndex> {
     let backups_dir = path.parent().ok_or_else(|| BackupError::NoParent {
         path: path.to_owned(),
@@ -573,24 +564,12 @@ pub fn open_index(path: &Path, keys: Option<&KeySet>) -> Result<BackupIndex> {
         path: backups_dir.to_owned(),
     })?;
     crate::rekey::settle_rekey(data_dir, keys)?;
-    let mut index = load_index(path)?;
-    let starting_version = index.version;
-    crate::migrations::run_migrations(&mut index, backups_dir, keys.map(KeySet::backup_key))?;
-    if index.version != starting_version {
-        // A migrated index must not outlive, in a power cut, the files it describes.
-        sync_dir(backups_dir).map_err(BackupError::io(
-            "a change could not be flushed to disk",
-            backups_dir,
-        ))?;
-        save_index(path, &index)?;
-    }
-    Ok(index)
+    load_index(path)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::key_set;
     use tempfile::TempDir;
 
     fn make_base_entry(id: &str) -> BackupEntry {
@@ -755,22 +734,25 @@ mod tests {
         let backups_dir = dir.path().join("backups");
         std::fs::create_dir(&backups_dir).unwrap();
         let path = backups_dir.join("index.json");
-        let version = SCHEMA_VERSION + 1;
-        let other = format!(r#"{{"version": {version}, "entries": "of another form"}}"#);
-        std::fs::write(&path, &other).unwrap();
         std::fs::write(crate::rekey::journal_path(&backups_dir), "of another form").unwrap();
 
-        for refused in [
-            load_index(&path).map(drop),
-            open_index(&path, None).map(drop),
-            crate::snapshot::rebuild_index(&backups_dir, None).map(drop),
-        ] {
-            assert!(
-                matches!(&refused, Err(BackupError::NewerIndex { found, .. }) if *found == version),
-                "{refused:?}"
-            );
+        for version in [SCHEMA_VERSION - 1, SCHEMA_VERSION + 1] {
+            let other = format!(r#"{{"version": {version}, "entries": "of another form"}}"#);
+            std::fs::write(&path, &other).unwrap();
+
+            for refused in [
+                load_index(&path).map(drop),
+                open_index(&path, None).map(drop),
+                crate::snapshot::rebuild_index(&backups_dir, None).map(drop),
+            ] {
+                match refused {
+                    Err(BackupError::OlderIndex { .. }) if version < SCHEMA_VERSION => {}
+                    Err(BackupError::NewerIndex { found, .. }) if found == version => {}
+                    other => panic!("version {version}: {other:?}"),
+                }
+            }
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), other);
         }
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), other);
     }
 
     #[test]
@@ -914,46 +896,6 @@ mod tests {
             ids("absent"),
             Err(BackupError::UnknownPoint { .. })
         ));
-    }
-
-    #[test]
-    fn open_index_runs_migrations_on_outdated_index() {
-        let tmp = TempDir::new().unwrap();
-        let data_dir = tmp.path();
-        let backups_dir = data_dir.join("backups");
-        std::fs::create_dir_all(&backups_dir).unwrap();
-        let keys = key_set(data_dir, "pw");
-
-        let plaintext = b"x" as &[u8];
-        let id = "20260421T010000.000Z".to_string();
-        let filename = backup_filename(&id, &crate::index::BackupFileKind::Base);
-        let payload = crate::crypto::encrypt_payload(plaintext, keys.backup_key()).unwrap();
-        adamantine_core::crypto::write_atomic(&backups_dir.join(&filename), &payload).unwrap();
-
-        let legacy = BackupIndex {
-            version: 1,
-            unusable: Vec::new(),
-            entries: vec![BackupEntry {
-                id,
-                entry_type: BackupType::Base,
-                filename,
-                base_id: None,
-                plaintext_hash: "u".into(),
-                file_hash: "u".into(),
-                plaintext_size: plaintext.len() as u64,
-                stored_size: payload.len() as u64,
-                encrypted: true,
-                created_at: Utc::now(),
-                wrapped_dek: None,
-                kek_fingerprint: None,
-            }],
-        };
-        let index_path = backups_dir.join("index.json");
-        save_index(&index_path, &legacy).unwrap();
-
-        let opened = open_index(&index_path, Some(&keys)).unwrap();
-        assert_eq!(opened.version, SCHEMA_VERSION);
-        assert!(opened.entries[0].wrapped_dek.is_some());
     }
 }
 

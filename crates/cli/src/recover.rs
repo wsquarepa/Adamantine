@@ -10,9 +10,7 @@ use adamantine_app::data_dir::cli_command;
 use adamantine_app::operation_progress::OperationProgress;
 use adamantine_backup::crypto::compute_kek_fingerprint;
 use adamantine_backup::error::BackupError;
-use adamantine_backup::index::{
-    BackupIndex, KeyStatus, backup_file_ids, open_index, open_index_read_only,
-};
+use adamantine_backup::index::{BackupIndex, KeyStatus, backup_file_ids, load_index, open_index};
 use adamantine_backup::rekey::change_is_pending;
 use adamantine_backup::verify::verify_chain_with_index;
 use adamantine_core::crypto::KeySet;
@@ -57,7 +55,7 @@ pub fn run(
         Some(RecoverCommand::Verify { full, .. }) => {
             let (index, change_pending) = recovery.open_read_only()?;
             if change_pending? {
-                return Err(needs_maintenance(data_dir, "a passkey change is pending"));
+                return Err(needs_maintenance(data_dir));
             }
             recovery.verify(&index, archived_passkey, *full)
         }
@@ -385,22 +383,15 @@ impl Recovery<'_> {
     /// Opens the backup index without writing it, for `list` and `verify`, and says whether a
     /// passkey change is pending, or why that cannot be told, which `list` shows the points with.
     ///
-    /// Errors with [`needs_maintenance`] when the index format is older than this build, which
-    /// only a writing open migrates, and otherwise as [`require_listed_backups`] does.
+    /// Errors as [`require_listed_backups`] does.
     fn open_read_only(&self) -> Result<(BackupIndex, Result<bool, BackupError>)> {
         let backups_dir = self.data_dir.join("backups");
         // Before the index, so that one read in the middle of a change the app is making counts
         // as such.
         let change_pending = change_is_pending(&backups_dir);
-        match open_index_read_only(&backups_dir.join("index.json")) {
-            Err(outdated @ BackupError::IndexOutdated { .. }) => {
-                Err(needs_maintenance(self.data_dir, &error_chain(&outdated)))
-            }
-            opened => Ok((
-                require_listed_backups(self.data_dir, opened)?,
-                change_pending,
-            )),
-        }
+        let index =
+            require_listed_backups(self.data_dir, load_index(&backups_dir.join("index.json")))?;
+        Ok((index, change_pending))
     }
 
     /// The keys of an archived chain, from `passkey` or the one the user is asked for, or `None`
@@ -426,9 +417,7 @@ impl Recovery<'_> {
 
 /// `opened`, the index of `data_dir`, or a refusal that names `rebuild-index` when the index is
 /// missing, unreadable or empty while there are backup files it should list. When the index is empty
-/// because a rebuild could use none of the files, that is said on stderr instead. An index of an
-/// older format that could not be updated is refused under a line that names `rebuild-index` too,
-/// which leaves out the files that stop the update.
+/// because a rebuild could use none of the files, that is said on stderr instead.
 pub(crate) fn require_listed_backups(
     data_dir: &Path,
     opened: Result<BackupIndex, BackupError>,
@@ -436,15 +425,6 @@ pub(crate) fn require_listed_backups(
     let unusable = match &opened {
         Ok(index) if index.entries.is_empty() => index.unusable.as_slice(),
         Err(error) if error.is_unreadable_index() => &[],
-        Err(BackupError::Migration { .. }) => {
-            return opened.with_context(|| {
-                format!(
-                    "the backup index could not be updated; check the passkey, and if it is right, \
-                     run `{} recover rebuild-index`, then run this again",
-                    cli_command(data_dir)
-                )
-            });
-        }
         _ => return Ok(opened?),
     };
     let backups_dir = data_dir.join("backups");
@@ -474,10 +454,13 @@ pub(crate) fn require_listed_backups(
     Ok(opened?)
 }
 
-/// The refusal of an index that only a writing open can bring up to date, which the app runs
-/// after unlock and `rebuild-index` without one. `reason` goes to the log.
-fn needs_maintenance(data_dir: &Path, reason: &str) -> anyhow::Error {
-    tracing::warn!(reason = reason, "recover.maintenance_refused");
+/// The refusal to verify during a pending passkey change, which only a writing open settles. The app
+/// runs one after unlock, and `rebuild-index` works without one.
+fn needs_maintenance(data_dir: &Path) -> anyhow::Error {
+    tracing::warn!(
+        reason = "a passkey change is pending",
+        "recover.maintenance_refused"
+    );
     anyhow::anyhow!(
         "The backup index needs maintenance; unlock this data directory in Adamantine Chat or, if \
          it does not open, run `{} recover rebuild-index`, then run this again",

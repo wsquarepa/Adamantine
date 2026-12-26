@@ -171,8 +171,8 @@ pub fn prepare_rekey(data_dir: &Path, old_keys: &KeySet, new_keys: &KeySet) -> R
 /// the backups can show a mistyped one: while `keys` open no chain, the copy of the index that an
 /// older build left stays, since it can hold the only keys under the right one.
 ///
-/// Errors with [`BackupError::NewerIndex`] before it looks for a journal, which is then of another
-/// version too.
+/// Errors with [`BackupError::OlderIndex`] or [`BackupError::NewerIndex`] before it looks for a
+/// journal, which is then of another version too.
 ///
 /// With a journal, this errors with [`BackupError::RekeyJournalDamaged`] when it does not parse,
 /// with [`BackupError::RekeyJournalNoKek`] when there are no `keys`, with
@@ -181,7 +181,7 @@ pub fn prepare_rekey(data_dir: &Path, old_keys: &KeySet, new_keys: &KeySet) -> R
 /// passkeys. Each of them, and a failure to read or write a file, leaves the journal in place.
 pub fn settle_rekey(data_dir: &Path, keys: Option<&KeySet>) -> Result<()> {
     let backups_dir = data_dir.join("backups");
-    if let Err(refusal @ BackupError::NewerIndex { .. }) =
+    if let Err(refusal @ (BackupError::OlderIndex { .. } | BackupError::NewerIndex { .. })) =
         load_index(&backups_dir.join("index.json"))
     {
         return Err(refusal);
