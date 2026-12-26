@@ -16,6 +16,19 @@ use crate::link_reveal;
 use crate::new_chat::NextStep;
 use crate::settings_modal::{FocusSearch, LeavePasskeyForm};
 
+/// A shortcut of the platform's primary modifier and a key. `KeyBinding::new` takes explicit
+/// modifiers, so the modifier is chosen here.
+macro_rules! primary_key {
+    ($key:literal) => {
+        if cfg!(target_os = "macos") {
+            concat!("cmd-", $key)
+        } else {
+            concat!("ctrl-", $key)
+        }
+    };
+}
+pub(crate) use primary_key;
+
 pub(crate) const APP_CONTEXT: &str = "AppView";
 /// The toolkit's own context of a text field.
 const TEXT_FIELD_CONTEXT: &str = "Input";
@@ -51,40 +64,20 @@ pub(crate) const RADIO_CONTEXT: &str = "RadioButton";
 
 /// Makes a new object in the focused list: a Library object, a chat, or, from a chip's menu, a
 /// sampling preset, a system prompt, a World book or a character.
-pub const NEW_ITEM_KEYS: &str = if cfg!(target_os = "macos") {
-    "cmd-n"
-} else {
-    "ctrl-n"
-};
+pub const NEW_ITEM_KEYS: &str = primary_key!("n");
 
 /// Duplicates the selected Library object, or the highlighted sampling preset or system prompt of
 /// a chip's menu.
-pub const DUPLICATE_ITEM_KEYS: &str = if cfg!(target_os = "macos") {
-    "cmd-d"
-} else {
-    "ctrl-d"
-};
+pub const DUPLICATE_ITEM_KEYS: &str = primary_key!("d");
 
 /// Saves the draft an editor holds.
-pub const SAVE_DRAFT_KEYS: &str = if cfg!(target_os = "macos") {
-    "cmd-s"
-} else {
-    "ctrl-s"
-};
+pub const SAVE_DRAFT_KEYS: &str = primary_key!("s");
 
 /// Expands the focused long-text field, or collapses it.
-pub const EXPAND_FIELD_KEYS: &str = if cfg!(target_os = "macos") {
-    "cmd-shift-e"
-} else {
-    "ctrl-shift-e"
-};
+pub const EXPAND_FIELD_KEYS: &str = primary_key!("shift-e");
 
 /// Takes a wizard to its next step.
-pub const NEXT_STEP_KEYS: &str = if cfg!(target_os = "macos") {
-    "cmd-enter"
-} else {
-    "ctrl-enter"
-};
+pub const NEXT_STEP_KEYS: &str = primary_key!("enter");
 
 /// What the app calls the key that sends while "Send with Enter" is off. Shift+Enter sends then too,
 /// but this one sends whatever the setting.
@@ -94,11 +87,7 @@ pub(crate) const MODIFIER_ENTER_LABEL: &str = if cfg!(target_os = "macos") {
     "Ctrl+Enter"
 };
 
-const FILTER_KEYS: &str = if cfg!(target_os = "macos") {
-    "cmd-f"
-} else {
-    "ctrl-f"
-};
+const FILTER_KEYS: &str = primary_key!("f");
 
 /// [`FILTER_KEYS`] as the UI names it.
 pub(crate) const FILTER_KEYS_LABEL: &str = if cfg!(target_os = "macos") {
@@ -108,11 +97,7 @@ pub(crate) const FILTER_KEYS_LABEL: &str = if cfg!(target_os = "macos") {
 };
 
 /// Sidebar, messages and composer focus shortcuts, in that order.
-pub const PANE_FOCUS_KEYS: [&str; 3] = if cfg!(target_os = "macos") {
-    ["cmd-1", "cmd-2", "cmd-3"]
-} else {
-    ["ctrl-1", "ctrl-2", "ctrl-3"]
-};
+pub const PANE_FOCUS_KEYS: [&str; 3] = [primary_key!("1"), primary_key!("2"), primary_key!("3")];
 
 actions!(
     adamantine_keyboard,

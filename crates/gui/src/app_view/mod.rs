@@ -101,7 +101,9 @@ use self::work::Work;
 use crate::chat_view::{ChatView, ChatViewEvent};
 use crate::composer_chips::ChipEvent;
 use crate::field_menu::FieldMenu;
-use crate::keyboard::{APP_CONTEXT, FocusComposer, FocusMessages, FocusSidebar, Pane, SearchChats};
+use crate::keyboard::{
+    APP_CONTEXT, FocusComposer, FocusMessages, FocusSidebar, Pane, SearchChats, primary_key,
+};
 use crate::launch::{Startup, Target};
 use crate::library::turn_prompt_preview::TurnPromptPreviewPane;
 use crate::open_dialogs::lies_beneath_dialogs;
@@ -125,31 +127,12 @@ actions!(
     ]
 );
 
-/// `KeyBinding::new` takes explicit modifiers, so the platform's primary modifier is chosen here.
-pub const TOGGLE_SIDEBAR_KEYS: &str = if cfg!(target_os = "macos") {
-    "cmd-b"
-} else {
-    "ctrl-b"
-};
-
-pub const OPEN_SETTINGS_KEYS: &str = if cfg!(target_os = "macos") {
-    "cmd-,"
-} else {
-    "ctrl-,"
-};
-
-pub const OPEN_COMMAND_DRAWER_KEYS: &str = if cfg!(target_os = "macos") {
-    "cmd-k"
-} else {
-    "ctrl-k"
-};
+pub const TOGGLE_SIDEBAR_KEYS: &str = primary_key!("b");
+pub const OPEN_SETTINGS_KEYS: &str = primary_key!(",");
+pub const OPEN_COMMAND_DRAWER_KEYS: &str = primary_key!("k");
 
 /// Attaches files to the composer's draft through the platform's dialog (ADR-0011).
-pub const ATTACH_FILES_KEYS: &str = if cfg!(target_os = "macos") {
-    "cmd-o"
-} else {
-    "ctrl-o"
-};
+pub const ATTACH_FILES_KEYS: &str = primary_key!("o");
 
 /// Where the once-per-session look for a newer release stands.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
