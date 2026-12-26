@@ -75,34 +75,68 @@ fn is_in_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_' || c == '$' || !c.is_ascii()
 }
 
-/// How many statements `sql` holds, and where in them its end is.
-fn walk(mut sql: &str) -> (usize, Place) {
+/// Whether `token` is a quoted name, a string or a comment that runs to the end of the SQL.
+fn is_open(token: &str) -> bool {
+    let closed_by = |close| token.len() > 1 && token.ends_with(close);
+    match token.chars().next() {
+        Some(quote @ ('\'' | '"' | '`')) => !closed_by(quote),
+        Some('[') => !closed_by(']'),
+        _ => token.starts_with("/*"),
+    }
+}
+
+/// What the tokens of some SQL show.
+struct Walk {
+    statements: usize,
+    /// Where in the statements the SQL ends.
+    place: Place,
+    /// Where the last statement starts, when it has a quote or comment without its end.
+    open_from: Option<usize>,
+}
+
+fn walk(sql: &str) -> Walk {
     let mut place = Place::BetweenStatements;
     let mut statements = 0;
-    while let Some((token, rest)) = next_token(sql) {
-        let is_open_comment = token.starts_with("/*");
-        if place == Place::BetweenStatements && token != ";" && !is_open_comment {
-            statements += 1;
+    let mut start = 0;
+    let mut open_from = None;
+    let mut unread = sql;
+    while let Some((token, rest)) = next_token(unread) {
+        if place == Place::BetweenStatements && token != ";" {
+            start = sql.len() - rest.len() - token.len();
+            statements += usize::from(!token.starts_with("/*"));
         }
+        open_from = is_open(token).then_some(start);
         place = place.after(token);
-        sql = rest;
+        unread = rest;
     }
-    (statements, place)
+    Walk {
+        statements,
+        place,
+        open_from,
+    }
 }
 
 /// Whether every statement in `sql` has its end. Holds for blank SQL and for comments alone.
 pub fn is_finished(sql: &str) -> bool {
-    let (_, place) = walk(sql);
-    place == Place::BetweenStatements
+    walk(sql).place == Place::BetweenStatements
+}
+
+/// Cuts from `sql` a last statement with a quote or comment that has no end. It takes in all that
+/// follows, so where it was meant to end is not known.
+pub fn split_open_statement(sql: &str) -> (&str, Option<&str>) {
+    match walk(sql).open_from {
+        Some(start) => (&sql[..start], Some(&sql[start..])),
+        None => (sql, None),
+    }
 }
 
 /// Accepts `sql` when it holds one statement, with or without its end. Errors with
 /// [`DbError::BlankSql`] when it holds none, and with [`DbError::SeveralStatements`] when it holds
 /// more.
 pub fn single_statement(sql: &str) -> Result<(), DbError> {
-    match walk(sql) {
-        (0, _) => Err(DbError::BlankSql),
-        (1, _) => Ok(()),
+    match walk(sql).statements {
+        0 => Err(DbError::BlankSql),
+        1 => Ok(()),
         _ => Err(DbError::SeveralStatements),
     }
 }

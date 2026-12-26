@@ -20,7 +20,7 @@ use rustyline::DefaultEditor;
 use rustyline::error::ReadlineError;
 
 use super::format::Format;
-use super::parser::is_finished;
+use super::parser::{is_finished, split_open_statement};
 use super::{DbContext, advise};
 
 const HISTORY_FILE: &str = ".db_shell_history";
@@ -241,8 +241,10 @@ fn print_help() {
     );
 }
 
-/// Runs the statements of `sql`, printing what each gave, up to the first that fails.
+/// Runs the statements of `sql`, printing what each gave, up to the first that fails. One with a
+/// quote or comment that has no end fails without running.
 fn run_statements(state: &ShellState, sql: &str) -> Result<()> {
+    let (sql, open) = split_open_statement(sql);
     let mut started = std::time::Instant::now();
     let print = |rows: QueryRows| {
         if rows.headers.is_empty() {
@@ -257,7 +259,13 @@ fn run_statements(state: &ShellState, sql: &str) -> Result<()> {
         started = std::time::Instant::now();
         Ok(())
     };
-    state.db.execute_script(sql, print).map_err(advise)
+    state.db.execute_script(sql, print).map_err(advise)?;
+    match open.and_then(|open| open.lines().next()) {
+        Some(line) => anyhow::bail!(
+            "not run from here on, because a quote or comment is never closed: {line}"
+        ),
+        None => Ok(()),
+    }
 }
 
 fn print_rows(state: &ShellState, rows: &QueryRows) -> Result<()> {

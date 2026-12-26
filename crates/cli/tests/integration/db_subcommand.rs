@@ -1182,15 +1182,49 @@ fn the_last_statement_of_a_script_runs_without_its_semicolon() {
     );
     let database = Database::open(&database, None).expect("open db");
     assert_eq!(database.load_persona(&alice).expect("load alice").name, "X");
+}
 
-    std::fs::write(&script, "SELECT 'open;\nSELECT 'later';\n").expect("write the script");
-    for input in [
-        format!(".read {}\n", script.display()),
-        "SELECT 'open;\n".to_owned(),
+#[test]
+fn what_a_quote_or_comment_without_its_end_swallows_is_named_and_not_run() {
+    let dir = common::temp_dir();
+    let database = dir.path().join("data.db");
+    let alice = common::seed_persona_db(&database);
+    let script = dir.path().join("script.sql");
+
+    for left_out in [
+        "/* open\nUPDATE personas SET name = 'X';\n",
+        "UPDATE personas SET name = 'X' /* WHERE 0;\n",
+        "UPDATE personas SET name = 'X;\n",
+        "SELECT `open;\nUPDATE personas SET name = 'X';\n",
+        "SELECT [open;\nUPDATE personas SET name = 'X';\n",
     ] {
-        let output = run_shell(dir.path(), None, &["--private"], &input);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(stderr.contains("unrecognized token"), "{input}: {stderr}");
+        let sql = format!("SELECT 1;\n{left_out}");
+        std::fs::write(&script, &sql).expect("write the script");
+        for input in [format!(".read {}\n", script.display()), sql.clone()] {
+            let output = run_shell(
+                dir.path(),
+                None,
+                &["--write", "--private"],
+                &format!(".mode csv\n.headers off\n.write on\n{input}"),
+            );
+
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let first_line = left_out.lines().next().expect("a line");
+            assert_eq!(
+                stderr,
+                format!(
+                    "not run from here on, because a quote or comment is never closed: {first_line}\n"
+                ),
+                "{input}"
+            );
+            assert_eq!(String::from_utf8_lossy(&output.stdout), "1\n", "{input}");
+            let database = Database::open(&database, None).expect("open db");
+            assert_eq!(
+                database.load_persona(&alice).expect("load alice").name,
+                "alice",
+                "{input}"
+            );
+        }
     }
 }
 
