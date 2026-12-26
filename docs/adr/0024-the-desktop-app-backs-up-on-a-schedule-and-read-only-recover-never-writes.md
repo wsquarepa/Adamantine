@@ -1,7 +1,5 @@
 # The desktop app backs up on a schedule, and read-only recover never writes
 
-Amends ADR-0003 (the pre-import backup uses the user's `[backup]` config).
-
 3.x took a backup when each run ended. The desktop app runs for days, so it takes a backup:
 
 - on close, only when the database's plaintext hash differs from the latest backup point's;
