@@ -49,6 +49,19 @@ pub fn folded_name(name: &str) -> String {
     name.trim().to_lowercase()
 }
 
+/// Whether `text` contains `part`, ignoring the case of every letter. Each character is folded by
+/// itself and a final sigma as any other, since [`str::to_lowercase`] writes a sigma by its place
+/// in the word, which differs between a word and a part of it.
+pub fn contains_ignoring_case(text: &str, part: &str) -> bool {
+    fn folded(text: &str) -> String {
+        text.chars()
+            .flat_map(char::to_lowercase)
+            .map(|c| if c == 'ς' { 'σ' } else { c })
+            .collect()
+    }
+    folded(text).contains(&folded(part))
+}
+
 /// `first` when `taken` does not hold it, else the first of `numbered(2)`, `numbered(3)` and so
 /// on that `taken` does not hold. `taken` is asked about each candidate as written, so a caller
 /// whose names are unique ignoring case compares folded names there.

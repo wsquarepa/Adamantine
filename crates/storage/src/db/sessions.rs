@@ -16,7 +16,7 @@ use adamantine_core::group_chat::{
 use adamantine_core::persona::PersonaId;
 use adamantine_core::session::{Message, MessageTree, Node, NodeId, Role, Session, now_iso8601};
 use adamantine_core::system_prompt::{CharacterPresence, built_in_for};
-use adamantine_core::text::error_chain;
+use adamantine_core::text::{contains_ignoring_case, error_chain};
 
 type SessionRow = (
     Option<String>, // model
@@ -1359,7 +1359,6 @@ impl Database {
     /// The ids of the sessions whose custom or derived name holds `substring`, ignoring case. The
     /// names are compared here because SQLite folds the case of ASCII letters only.
     pub fn session_ids_matching_name(&self, substring: &str) -> Result<Vec<String>> {
-        let wanted = substring.to_lowercase();
         let mut stmt = self
             .conn
             .prepare("SELECT id, display_name, custom_name FROM sessions ORDER BY id")
@@ -1370,7 +1369,7 @@ impl Database {
                 let matches = names
                     .iter()
                     .flatten()
-                    .any(|name| name.to_lowercase().contains(&wanted));
+                    .any(|name| contains_ignoring_case(name, substring));
                 matches.then(|| row.get::<_, String>(0)).transpose()
             })
             .map_err(query_error("failed to execute session lookup"))?;
@@ -2345,10 +2344,21 @@ mod tests {
     fn name_lookup_ignores_the_case_of_every_letter() {
         let mut db = setup_db();
         db.insert_session("sess", &blank_session(), None).unwrap();
-        db.rename_session("sess", "Émile").unwrap();
 
-        assert_eq!(db.session_ids_matching_name("émile").unwrap(), ["sess"]);
-        assert_eq!(db.session_ids_matching_name("ÉMI").unwrap(), ["sess"]);
+        for (name, part) in [
+            ("Émile", "émile"),
+            ("Émile", "ÉMI"),
+            ("ΠΑΣΟΚ", "ΠΑΣ"),
+            ("ΌΣ", "όσ"),
+            ("Όσκαρ", "ΌΣ"),
+        ] {
+            db.rename_session("sess", name).unwrap();
+            assert_eq!(
+                db.session_ids_matching_name(part).unwrap(),
+                ["sess"],
+                "{part} in {name}"
+            );
+        }
     }
 
     #[test]

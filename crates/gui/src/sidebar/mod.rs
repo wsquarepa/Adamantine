@@ -20,6 +20,7 @@ use std::sync::Arc;
 use adamantine_app::conversation_export::ExportFormat;
 use adamantine_app::sessions_store::SessionSummary;
 use adamantine_core::character::CharacterId;
+use adamantine_core::text::contains_ignoring_case;
 use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, Image,
     InteractiveElement as _, IntoElement, ParentElement, Pixels, Render, ScrollHandle,
@@ -109,11 +110,6 @@ pub fn hit_row_selector(index: usize) -> String {
 /// Names the last message's line in a session row so headless tests can find it.
 pub fn preview_selector(id: &str) -> String {
     format!("session-preview-{id}")
-}
-
-/// Whether a session named `name` is among those the search for `query` shows.
-fn matches_search(name: &str, query: &str) -> bool {
-    name.to_lowercase().contains(&query.to_lowercase())
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -278,7 +274,7 @@ impl Sidebar {
     pub fn shown_sessions(&self) -> impl Iterator<Item = &SessionSummary> {
         self.sessions
             .iter()
-            .filter(|session| matches_search(&session.name, &self.query))
+            .filter(|session| contains_ignoring_case(&session.name, &self.query))
     }
 
     /// The heading of the Sessions group of the search results, or `None` when the query is
@@ -318,7 +314,7 @@ impl Sidebar {
             self.row_menu.update(cx, |menu, cx| menu.close(cx));
         }
         let focus_is_hidden = self.sessions.iter().any(|session| {
-            !matches_search(&session.name, &self.query)
+            !contains_ignoring_case(&session.name, &self.query)
                 && self.row_focus[&session.id].is_focused(window)
         });
         if menu_row_is_gone || focus_is_hidden {

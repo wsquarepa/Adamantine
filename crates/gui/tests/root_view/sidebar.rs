@@ -615,7 +615,7 @@ fn typing_goes_to_the_search_field(view: &Entity<AppView>, visual: &mut VisualTe
 #[gpui::test]
 async fn the_search_field_filters_rows_by_name_under_the_chats_heading(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, ids) = seeded_startup(&[("Dragon plans", 1), ("Castle", 1), ("A dragonfly", 0)]);
+    let (startup, ids) = seeded_startup(&[("Dragon plans", 1), ("ΠΑΣΟΚ", 1), ("A dragonfly", 0)]);
     let (view, mut visual) = open_visual_app_with(cx, startup);
     assert_eq!(rendered(&mut visual, CHATS_HEADING_SELECTOR), None);
     let open = open_id(&view, &visual);
@@ -634,6 +634,10 @@ async fn the_search_field_filters_rows_by_name_under_the_chats_heading(cx: &mut 
     assert!(rendered(&mut visual, leak(row_selector(&ids[0]))).is_some());
     assert_eq!(open_id(&view, &visual), open, "filtering opens nothing");
     assert_eq!(listed_names(&view, &visual).len(), 3);
+
+    search_chats(&mut visual, "ΠΑΣ");
+
+    assert_eq!(shown_names(&view, &visual), ["ΠΑΣΟΚ"]);
 
     // Every row's last message says "message 0", which is not its name.
     search_chats(&mut visual, "message");
