@@ -360,20 +360,16 @@ impl ChatView {
     }
 
     /// The paperclip at the start of the composer footer, while attachments are turned on.
-    pub(super) fn attach_button(&self, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn attach_button(&self, cx: &mut Context<Self>) -> Option<Button> {
         self.files.enabled.then(|| {
-            div()
-                .flex_shrink_0()
+            Button::new(ATTACH_SELECTOR)
                 .debug_selector(|| ATTACH_SELECTOR.to_owned())
-                .child(
-                    Button::new(ATTACH_SELECTOR)
-                        .ghost()
-                        .small()
-                        .icon(IconName::Paperclip)
-                        .accessibility_label("Attach files")
-                        .tooltip("Attach files")
-                        .on_click(cx.listener(|view, _, window, cx| view.attach_files(window, cx))),
-                )
+                .ghost()
+                .small()
+                .icon(IconName::Paperclip)
+                .accessibility_label("Attach files")
+                .tooltip("Attach files")
+                .on_click(cx.listener(|view, _, window, cx| view.attach_files(window, cx)))
         })
     }
 
@@ -397,6 +393,7 @@ impl ChatView {
             .enumerate()
             .map(|(index, (refusal, focus))| {
                 let dismiss = close_button(("chat-attach-refusal-dismiss", index), DISMISS_LABEL)
+                    .debug_selector(|| format!("chat-attach-refusal-dismiss-{index}"))
                     .track_focus(focus)
                     .on_click(cx.listener(move |view, _, window, cx| {
                         view.dismiss_refusal(index, window, cx);
@@ -416,12 +413,7 @@ impl ChatView {
                             .text_color(danger)
                             .child(refusal.clone()),
                     )
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .debug_selector(|| format!("chat-attach-refusal-dismiss-{index}"))
-                            .child(dismiss),
-                    )
+                    .child(dismiss)
             });
         Some(
             v_flex()

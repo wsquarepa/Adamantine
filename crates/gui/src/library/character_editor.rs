@@ -509,6 +509,7 @@ impl CharacterEditor {
     /// A greeting row's content: its field and its Remove.
     fn greeting_row(&self, index: usize, cx: &Context<Self>) -> impl IntoElement + use<> {
         let remove = remove_button(("remove-greeting", index), remove_greeting_label(index))
+            .debug_selector(|| remove_greeting_selector(index))
             .on_click(cx.listener(move |editor, _, window, cx| {
                 editor.remove_greeting(index, window, cx);
             }));
@@ -524,11 +525,7 @@ impl CharacterEditor {
                     .debug_selector(move || alternate_greeting_selector(index))
                     .child(self.greetings[index].text.clone()),
             )
-            .child(
-                div()
-                    .debug_selector(move || remove_greeting_selector(index))
-                    .child(remove),
-            )
+            .child(remove)
     }
 
     fn alternate_greetings_list(&self, cx: &Context<Self>) -> impl IntoElement + use<> {

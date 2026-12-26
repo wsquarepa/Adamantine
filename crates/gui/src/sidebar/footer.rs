@@ -46,6 +46,7 @@ impl Sidebar {
 
     pub(super) fn footer(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         let gear = icon_button("open-settings", IconName::Settings, "Settings")
+            .debug_selector(|| SETTINGS_BUTTON_SELECTOR.to_owned())
             .tooltip("Settings")
             .ghost()
             .on_click(cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::OpenSettings)));
@@ -56,11 +57,7 @@ impl Sidebar {
             .child(
                 h_flex()
                     .items_center()
-                    .child(
-                        div()
-                            .debug_selector(|| SETTINGS_BUTTON_SELECTOR.to_owned())
-                            .child(gear),
-                    )
+                    .child(gear)
                     .when(self.working, |gear| {
                         gear.child(
                             div()

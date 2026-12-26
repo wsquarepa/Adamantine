@@ -190,18 +190,13 @@ pub(crate) fn details_button(
     report: SharedString,
     show: fn(&'static str, SharedString, &mut Window, &mut App),
 ) -> impl IntoElement {
-    let id = selector.clone();
-    div()
-        .debug_selector(move || selector.to_string())
-        .flex_shrink_0()
-        .child(
-            Button::new(id)
-                .link()
-                .xsmall()
-                .label("Details")
-                .accessibility_label(format!("Details of {title}"))
-                .on_click(move |_, window, cx| show(title, report.clone(), window, cx)),
-        )
+    Button::new(selector.clone())
+        .debug_selector(|| selector.to_string())
+        .link()
+        .xsmall()
+        .label("Details")
+        .accessibility_label(format!("Details of {title}"))
+        .on_click(move |_, window, cx| show(title, report.clone(), window, cx))
 }
 
 /// A line kept for `message` whether or not there is one.

@@ -358,6 +358,7 @@ impl ChatView {
         let question = self.paste_confirm(cx)?;
         let theme = cx.theme();
         let paste_as_text = Button::new(PASTE_AS_TEXT_SELECTOR)
+            .debug_selector(|| PASTE_AS_TEXT_SELECTOR.to_owned())
             .small()
             .primary()
             .track_focus(&self.paste_focus)
@@ -366,6 +367,7 @@ impl ChatView {
                 view.end_paste_offer(window, cx);
             }));
         let attach = Button::new(PASTE_ATTACH_SELECTOR)
+            .debug_selector(|| PASTE_ATTACH_SELECTOR.to_owned())
             .small()
             .outline()
             .label(ATTACH_LABEL)
@@ -386,18 +388,8 @@ impl ChatView {
                     view.end_paste_offer(window, cx);
                 }))
                 .child(div().min_w_0().truncate().child(question))
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .debug_selector(|| PASTE_AS_TEXT_SELECTOR.to_owned())
-                        .child(paste_as_text),
-                )
-                .child(
-                    div()
-                        .flex_shrink_0()
-                        .debug_selector(|| PASTE_ATTACH_SELECTOR.to_owned())
-                        .child(attach),
-                )
+                .child(paste_as_text)
+                .child(attach)
                 .into_any_element(),
         )
     }

@@ -52,14 +52,10 @@ impl AppView {
         } else {
             (IconName::PanelLeft, "Collapse sidebar")
         };
-        div()
+        icon_button("toggle-sidebar", icon, name)
             .debug_selector(|| TOGGLE_SIDEBAR_SELECTOR.to_owned())
-            .flex_shrink_0()
-            .child(
-                icon_button("toggle-sidebar", icon, name)
-                    .tooltip(name)
-                    .ghost()
-                    .on_click(cx.listener(|view, _, window, cx| view.toggle_sidebar(window, cx))),
-            )
+            .tooltip(name)
+            .ghost()
+            .on_click(cx.listener(|view, _, window, cx| view.toggle_sidebar(window, cx)))
     }
 }

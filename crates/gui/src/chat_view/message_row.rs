@@ -787,18 +787,16 @@ impl ChatView {
     ) -> Vec<AnyElement> {
         let (toggle_selector, body_selector) = selectors;
         let muted = cx.theme().muted_foreground;
-        let button = Button::new(("chat-reasoning", index))
+        let toggle = Button::new(("chat-reasoning", index))
+            .debug_selector(|| toggle_selector)
+            .self_start()
             .ghost()
             .h_auto()
             .p_0()
             .accessibility_label(label.clone())
             .aria_expanded(open)
             .on_click(cx.listener(move |view, _, window, cx| toggle(view, window, cx)))
-            .child(thought_toggle_face(index, label, open, cx));
-        let toggle = div()
-            .self_start()
-            .debug_selector(|| toggle_selector)
-            .child(button)
+            .child(thought_toggle_face(index, label, open, cx))
             .into_any_element();
         let thinking = open.then(|| {
             div()

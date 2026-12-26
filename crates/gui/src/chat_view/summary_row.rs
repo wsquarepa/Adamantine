@@ -138,23 +138,20 @@ impl ChatView {
             return parts;
         }
         let toggle_label = if expanded { "Show less" } else { "Show more" };
-        let toggle = div()
-            .self_start()
+        let toggle = Button::new(("chat-summary-toggle", index))
             .debug_selector(|| summary_toggle_selector(index))
+            .self_start()
+            .ghost()
+            .h_auto()
+            .p_0()
+            .aria_expanded(expanded)
+            .accessibility_label(toggle_label)
+            .on_click(cx.listener(move |view, _, _, cx| view.toggle_summary(index, cx)))
             .child(
-                Button::new(("chat-summary-toggle", index))
-                    .ghost()
-                    .h_auto()
-                    .p_0()
-                    .aria_expanded(expanded)
-                    .accessibility_label(toggle_label)
-                    .on_click(cx.listener(move |view, _, _, cx| view.toggle_summary(index, cx)))
-                    .child(
-                        div()
-                            .text_size(SECONDARY_SIZE)
-                            .text_color(cx.theme().muted_foreground)
-                            .child(toggle_label),
-                    ),
+                div()
+                    .text_size(SECONDARY_SIZE)
+                    .text_color(cx.theme().muted_foreground)
+                    .child(toggle_label),
             );
         parts.push(toggle.into_any_element());
         parts

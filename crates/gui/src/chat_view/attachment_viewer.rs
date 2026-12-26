@@ -444,13 +444,10 @@ impl ChatView {
             let shown = shown.clone();
             let action = shown.read(cx).summary_action().map(|label| {
                 let viewer = shown.clone();
-                div()
+                Button::new(ATTACHMENT_VIEWER_SUMMARIZE_SELECTOR)
                     .debug_selector(|| ATTACHMENT_VIEWER_SUMMARIZE_SELECTOR.to_owned())
-                    .child(
-                        Button::new(ATTACHMENT_VIEWER_SUMMARIZE_SELECTOR)
-                            .label(label)
-                            .on_click(move |_, _, cx| viewer.update(cx, |v, cx| v.summarize(cx))),
-                    )
+                    .label(label)
+                    .on_click(move |_, _, cx| viewer.update(cx, |v, cx| v.summarize(cx)))
             });
             dialog
                 .title(

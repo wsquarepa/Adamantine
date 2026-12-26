@@ -122,12 +122,11 @@ fn line_with_buttons(
         .pb(FAILURE_PADDING_BOTTOM)
         .gap(STATUS_GAP)
         .child(text)
-        .children(buttons.into_iter().map(|(selector, button)| {
-            div()
-                .flex_shrink_0()
-                .debug_selector(|| selector.to_owned())
-                .child(button)
-        }))
+        .children(
+            buttons
+                .into_iter()
+                .map(|(selector, button)| button.debug_selector(|| selector.to_owned())),
+        )
 }
 
 fn headline() -> Div {
@@ -709,13 +708,14 @@ impl ChatView {
     /// The round button's shape and focus, which Send and Stop share.
     fn round_button(&self, id: &'static str) -> Button {
         Button::new(id)
+            .debug_selector(|| id.to_owned())
             .track_focus(&self.action_focus)
             .size(ACTION_SIZE)
             .p_0()
             .rounded(ACTION_RADIUS)
     }
 
-    fn send_button(&self, cx: &mut Context<Self>) -> Div {
+    fn send_button(&self, cx: &mut Context<Self>) -> Button {
         let unavailable = self.send_unavailable_reason(cx);
         let enabled = unavailable.is_none();
         let theme = cx.theme();
@@ -725,8 +725,7 @@ impl ChatView {
             theme.muted_foreground
         };
         let disabled_fill = theme.secondary;
-        let button = self
-            .round_button(SEND_SELECTOR)
+        self.round_button(SEND_SELECTOR)
             .primary()
             .when(!enabled, |button| button.bg(disabled_fill))
             .disabled(!enabled)
@@ -740,14 +739,10 @@ impl ChatView {
             )
             .on_click(cx.listener(|view, _, window, cx| {
                 view.act(view.enter_does(cx), window, cx);
-            }));
-        div()
-            .flex_shrink_0()
-            .debug_selector(|| SEND_SELECTOR.to_owned())
-            .child(button)
+            }))
     }
 
-    fn stop_button(&self, cx: &mut Context<Self>) -> Div {
+    fn stop_button(&self, cx: &mut Context<Self>) -> Button {
         let theme = cx.theme();
         let (fill, square) = (theme.danger, theme.danger_foreground);
         // The toolkit's danger button is a pale tint of the colour, and the design's is solid.
@@ -756,8 +751,7 @@ impl ChatView {
             .foreground(square)
             .hover(theme.danger_hover)
             .active(theme.danger_active);
-        let button = self
-            .round_button(STOP_SELECTOR)
+        self.round_button(STOP_SELECTOR)
             .custom(solid)
             .bg(fill)
             .accessibility_label("Stop")
@@ -772,11 +766,7 @@ impl ChatView {
                 if click.click_count() <= 1 {
                     view.stop_generation();
                 }
-            }));
-        div()
-            .flex_shrink_0()
-            .debug_selector(|| STOP_SELECTOR.to_owned())
-            .child(button)
+            }))
     }
 
     /// Why the last request gave no whole reply, or what the user did failed, with a Retry when a

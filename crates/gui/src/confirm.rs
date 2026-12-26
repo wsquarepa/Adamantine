@@ -498,15 +498,13 @@ impl Render for Question {
             .map(|(answer, label)| {
                 let (question, chosen) = (question.clone(), answer.chosen.clone());
                 let selector = answer.selector;
-                let button = Button::new(selector)
+                Button::new(selector)
+                    .debug_selector(|| selector.to_owned())
                     .with_variant(answer.variant)
                     .label(label)
                     .track_focus(&answer.focus)
                     .disabled(working)
-                    .on_click(move |_, window, cx| choose(&question, &chosen, window, cx));
-                div()
-                    .debug_selector(move || selector.to_owned())
-                    .child(button)
+                    .on_click(move |_, window, cx| choose(&question, &chosen, window, cx))
             });
         let passkey = self.passkey.as_ref().map(|passkey| {
             div()

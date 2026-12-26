@@ -737,17 +737,14 @@ fn open_report(
     let copy = cx.new(|_| CopyTextButton::new(FEEDBACK_REPORT_COPY_SELECTOR, report.clone()));
     open_dialog(window, cx, move |dialog, _, _| {
         let answer = answer.clone().map(|answer| {
-            div()
-                .debug_selector(move || answer.selector.to_owned())
-                .child(
-                    Button::new(answer.selector)
-                        .primary()
-                        .label(answer.label)
-                        .on_click(move |_, window, cx| {
-                            close_top_dialog(window, cx);
-                            (answer.chosen)(window, cx);
-                        }),
-                )
+            Button::new(answer.selector)
+                .debug_selector(|| answer.selector.to_owned())
+                .primary()
+                .label(answer.label)
+                .on_click(move |_, window, cx| {
+                    close_top_dialog(window, cx);
+                    (answer.chosen)(window, cx);
+                })
         });
         dialog
             .title(title)

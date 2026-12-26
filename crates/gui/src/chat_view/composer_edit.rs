@@ -127,6 +127,7 @@ impl ChatView {
         self.composer_edit.as_ref()?;
         let theme = cx.theme();
         let cancel = Button::new(COMPOSER_EDIT_CANCEL_SELECTOR)
+            .debug_selector(|| COMPOSER_EDIT_CANCEL_SELECTOR.to_owned())
             .ghost()
             .xsmall()
             // Escape in the composer already cancels from the keyboard, and a Cancel here would
@@ -152,12 +153,7 @@ impl ChatView {
                     .text_size(SECONDARY_SIZE)
                     .text_color(theme.muted_foreground)
                     .child(div().min_w_0().truncate().child(EDITING_LABEL))
-                    .child(
-                        div()
-                            .flex_shrink_0()
-                            .debug_selector(|| COMPOSER_EDIT_CANCEL_SELECTOR.to_owned())
-                            .child(cancel),
-                    ),
+                    .child(cancel),
             ),
         )
     }

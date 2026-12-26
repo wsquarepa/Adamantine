@@ -381,22 +381,16 @@ impl InstructEditor {
                             ),
                     )
                     .child(
-                        div()
-                            .debug_selector({
-                                let remove = remove.clone();
-                                move || remove
-                            })
-                            .child(
-                                remove_button(
-                                    SharedString::from(remove),
-                                    format!("Remove stop sequence {}", position + 1),
-                                )
-                                .on_click(cx.listener(
-                                    move |editor, _, window, cx| {
-                                        editor.remove_stop(position, window, cx);
-                                    },
-                                )),
-                            ),
+                        remove_button(
+                            SharedString::from(remove.clone()),
+                            format!("Remove stop sequence {}", position + 1),
+                        )
+                        .debug_selector(|| remove)
+                        .on_click(cx.listener(
+                            move |editor, _, window, cx| {
+                                editor.remove_stop(position, window, cx);
+                            },
+                        )),
                     ),
             }
         });
