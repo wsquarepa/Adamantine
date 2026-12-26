@@ -38,23 +38,14 @@ enum CloseProgress {
     FinishingWrites,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Ordered by which one wins: the failed backup of an interactive request would keep the window
+/// open.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 enum CloseRequest {
     /// The user asked for it.
     #[default]
     Interactive,
     Signal,
-}
-
-impl CloseRequest {
-    /// The request that answers both `self` and `other`: a signal wins over an interactive
-    /// request, whose failed backup would keep the window open.
-    fn joined(self, other: Self) -> Self {
-        match (self, other) {
-            (Self::Signal, _) | (_, Self::Signal) => Self::Signal,
-            (Self::Interactive, Self::Interactive) => Self::Interactive,
-        }
-    }
 }
 
 /// One attempt to close the window. [`AppView::stay_open`] puts a new one in its place, so what
@@ -63,7 +54,7 @@ impl CloseRequest {
 pub(super) struct Closing {
     /// Tells this attempt from the ones before it.
     attempt: usize,
-    /// The requests made so far, joined.
+    /// The one that wins of the requests made so far.
     request: CloseRequest,
     progress: CloseProgress,
     /// Whether the request waits for the database to come back from its loan.
@@ -141,7 +132,7 @@ impl AppView {
         cx: &mut Context<Self>,
     ) -> bool {
         self.save_geometry_now(window, cx);
-        let request = self.closing.request.joined(request);
+        let request = self.closing.request.max(request);
         self.closing.request = request;
         let interactive = request == CloseRequest::Interactive;
         if let Some(question) = self.closing.question
