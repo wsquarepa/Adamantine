@@ -76,7 +76,6 @@ pub fn inject_author_notes(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::session::{Message, Role};
 
     fn user(content: &str) -> Message {
         Message {
