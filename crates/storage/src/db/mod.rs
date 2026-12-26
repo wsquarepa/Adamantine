@@ -140,19 +140,29 @@ fn require_current_schema(found: Option<i64>, path: &Path) -> Result<()> {
     Ok(())
 }
 
-/// The `file:` URI of the database at `path` with the options `query`. Its bytes are
-/// percent-encoded, so a path that is not UTF-8 still names the file.
-fn file_uri(path: &Path, query: &str) -> Result<url::Url> {
+/// The `file:` URI of the database at `path` with the options `query`, such as `mode=ro`, to open or
+/// attach it by. Its bytes are percent-encoded, so a path that is not UTF-8 still names the file.
+/// Errors with [`DbError::Io`] when `path` is empty or the current directory cannot be found.
+pub fn file_uri(path: &Path, query: &str) -> Result<String> {
     let absolute = std::path::absolute(path).map_err(|source| DbError::Io {
         context: format!("failed to resolve the database {}", path.display()),
         source,
     })?;
-    let mut uri = url::Url::from_file_path(&absolute).map_err(|()| DbError::Io {
+    let uri = url::Url::from_file_path(&absolute).map_err(|()| DbError::Io {
         context: format!("cannot express {} as a file URI", absolute.display()),
         source: std::io::Error::from(std::io::ErrorKind::InvalidInput),
     })?;
-    uri.set_query(Some(query));
-    Ok(uri)
+    Ok(sqlite_uri(&uri, query))
+}
+
+/// `SQLite` refuses a URI that names a server, as that of a file on a Windows network share does, and
+/// takes the server at the start of the path instead.
+fn sqlite_uri(uri: &url::Url, query: &str) -> String {
+    let server = uri
+        .host_str()
+        .map(|server| format!("//{server}"))
+        .unwrap_or_default();
+    format!("file://{server}{}?{query}", uri.path())
 }
 
 /// Selects SQLite's in-memory file system in a database's URI.
@@ -736,6 +746,16 @@ mod tests {
             assert!(first.load_persona(id).is_ok() && second.load_persona(id).is_ok());
             assert!(other.load_persona(id).is_err());
         }
+    }
+
+    #[test]
+    fn the_uri_of_a_file_on_a_network_share_names_no_server() {
+        let share = url::Url::parse("file://server/share/a%20copy.db").unwrap();
+
+        assert_eq!(
+            super::sqlite_uri(&share, "mode=ro"),
+            "file:////server/share/a%20copy.db?mode=ro"
+        );
     }
 
     #[test]

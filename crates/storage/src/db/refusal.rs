@@ -111,7 +111,7 @@ pub(super) fn name_interrupted_change(error: DbError, path: &Path) -> DbError {
 /// decrypts it.
 pub fn connect_to_file_alone(file: &Path, key: Option<&DerivedKey>) -> Result<Connection> {
     let conn = Connection::open_with_flags(
-        file_uri(file, "immutable=1")?.as_str(),
+        file_uri(file, "immutable=1")?,
         OpenFlags::SQLITE_OPEN_READ_ONLY
             | OpenFlags::SQLITE_OPEN_NO_MUTEX
             | OpenFlags::SQLITE_OPEN_URI,

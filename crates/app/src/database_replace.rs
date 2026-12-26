@@ -12,7 +12,9 @@ use adamantine_backup::snapshot::{Snapshot, create_snapshot};
 use adamantine_core::config::BackupConfig;
 use adamantine_core::crypto::{DerivedKey, KeySet, holds_database, sqlite_sidecars};
 use adamantine_storage::db::migrations::schema_version;
-use adamantine_storage::db::{BASE_VERSION, CURRENT_VERSION, Database, connect_without_a_trace};
+use adamantine_storage::db::{
+    BASE_VERSION, CURRENT_VERSION, Database, connect_without_a_trace, file_uri,
+};
 use adamantine_storage::{DbError, OlderDatabase};
 use rusqlite::{Connection, OpenFlags};
 use thiserror::Error;
@@ -64,16 +66,14 @@ pub enum DatabaseReplaceError {
         #[source]
         source: io::Error,
     },
-    #[error(
-        "the path {} is not valid UTF-8, which SQLCipher needs to attach it",
-        .0.display()
-    )]
-    NonUtf8Path(PathBuf),
+    /// `damage` is the first thing that `SQLite` found.
+    #[error("the copy {} is damaged ({damage}); use another copy", .path.display())]
+    DamagedCopy { path: PathBuf, damage: String },
     #[error("failed to {action}")]
     BuildReplacement {
         action: &'static str,
         #[source]
-        source: rusqlite::Error,
+        source: Box<DbError>,
     },
     #[error("failed to create the new database {}", .path.display())]
     CreateReplacement {
@@ -156,8 +156,13 @@ fn copy_schema_version(copy: &Path) -> Result<Option<i64>, DatabaseReplaceError>
 /// That `copy` is an Adamantine database of this build's schema version, see
 /// [`check_copy_and_index`] for its errors. Nothing is written to it.
 pub fn check_copy_version(copy: &Path) -> Result<(), DatabaseReplaceError> {
+    require_current_version(copy_schema_version(copy)?, copy)
+}
+
+/// The checks of [`check_copy_version`] on `found`, what [`own_schema_version`] gives for `copy`.
+fn require_current_version(found: Option<i64>, copy: &Path) -> Result<(), DatabaseReplaceError> {
     let path = || copy.to_path_buf();
-    match copy_schema_version(copy)? {
+    match found {
         None => Err(DatabaseReplaceError::AnotherDatabase { path: path() }),
         Some(CURRENT_VERSION) => Ok(()),
         Some(..BASE_VERSION) => Err(OlderDatabase { path: path() }.into()),
@@ -241,7 +246,8 @@ pub fn check_replacement(
 /// In order: the copy and the live database are checked ([`check_replacement`]); a backup of the
 /// live one is taken with `backup_config`, whatever its `enabled` says (ADR-0003), which fails with
 /// [`DatabaseReplaceError::IndexUnavailable`] when a journal that matches neither passkey keeps the
-/// backup index from opening; the copy is exported into a new file beside the live database; and
+/// backup index from opening; the copy is looked through for damage, which refuses it with
+/// [`DatabaseReplaceError::DamagedCopy`], and exported into a new file beside the live database; and
 /// that file takes the place of the live one ([`replace_live_database`]), which is refused while
 /// another program keeps changes in the WAL from being moved into the live database. A live database
 /// whose file is missing or empty is neither checked nor backed up. After an error, a kill or a power
@@ -281,38 +287,68 @@ pub fn replace_database(
     Ok(backup)
 }
 
+fn failed_to<E: Into<DbError>>(action: &'static str) -> impl FnOnce(E) -> DatabaseReplaceError {
+    move |source| DatabaseReplaceError::BuildReplacement {
+        action,
+        source: Box::new(source.into()),
+    }
+}
+
 /// Writes the plaintext copy at `copy` into the empty file `replacement` as a database, encrypted
 /// with `key` when there is one.
+///
+/// The copy was checked before the backup, which can take long, and another program can change it
+/// meanwhile. So it is attached in a way that creates no file, looked through and read in one
+/// transaction, and what was written must have the version of this build. Errors with
+/// [`DatabaseReplaceError::DamagedCopy`] for a copy that is not whole.
 fn build_replacement(
     replacement: &Path,
     copy: &Path,
     key: Option<&DerivedKey>,
 ) -> Result<(), DatabaseReplaceError> {
-    let step = |action| move |source| DatabaseReplaceError::BuildReplacement { action, source };
-    let connection = Connection::open(replacement).map_err(step("open the new database"))?;
+    let mut connection =
+        Connection::open(replacement).map_err(failed_to("open the new database"))?;
     if let Some(key) = key {
         connection
             .execute_batch(&key.key_pragma())
-            .map_err(step("set the key of the new database"))?;
+            .map_err(failed_to("set the key of the new database"))?;
     }
     // Closing a database does not report that its write-ahead log could not be moved into its file,
     // as on a full disk. Without a journal, every page is in the file once the copy succeeds, and a
     // copy that fails is discarded.
     connection
         .execute_batch("PRAGMA journal_mode = OFF; PRAGMA foreign_keys = ON;")
-        .map_err(step("set up the new database"))?;
-    let copy_path = copy
-        .to_str()
-        .ok_or_else(|| DatabaseReplaceError::NonUtf8Path(copy.to_path_buf()))?;
-    let script = format!(
-        "ATTACH DATABASE '{}' AS plain KEY '';\n\
-         SELECT sqlcipher_export('main', 'plain');\n\
-         DETACH DATABASE plain;",
-        copy_path.replace('\'', "''")
-    );
+        .map_err(failed_to("set up the new database"))?;
+    let uri = file_uri(copy, "mode=ro").map_err(failed_to("find the copy"))?;
     connection
-        .execute_batch(&script)
-        .map_err(step("copy the plaintext copy into the new database"))
+        .execute("ATTACH DATABASE ?1 AS plain KEY ''", [uri])
+        .map_err(failed_to("open the copy"))?;
+    let read = connection
+        .transaction()
+        .map_err(failed_to("begin to read the copy"))?;
+    require_undamaged(&read, copy)?;
+    read.execute_batch("SELECT sqlcipher_export('main', 'plain');")
+        .and_then(|()| read.commit())
+        .map_err(failed_to("write the copy into the new database"))?;
+    let written = own_schema_version(&connection).map_err(failed_to("read the new database"))?;
+    require_current_version(written, copy)
+}
+
+/// Errors with [`DatabaseReplaceError::DamagedCopy`] when `SQLite` finds damage in the copy, attached
+/// to `connection` as `plain`. Reading a damaged table can leave out rows without an error.
+fn require_undamaged(connection: &Connection, copy: &Path) -> Result<(), DatabaseReplaceError> {
+    let found: String = connection
+        .query_row("PRAGMA plain.integrity_check(1)", [], |row| row.get(0))
+        .map_err(failed_to("look for damage in the copy"))?;
+    if found == "ok" {
+        return Ok(());
+    }
+    // The line before it says only which attached database is meant.
+    let damage = found.lines().last().unwrap_or_default().to_owned();
+    Err(DatabaseReplaceError::DamagedCopy {
+        path: copy.to_path_buf(),
+        damage,
+    })
 }
 
 /// The database at `path`, then the files `SQLite` keeps beside it.
@@ -460,6 +496,56 @@ mod tests {
         for left in replacement_files(dir.path()) {
             assert!(!left.exists(), "{}", left.display());
         }
+    }
+
+    /// Another program can take the copy away or empty it while the backup is made.
+    #[test]
+    fn a_copy_that_is_gone_or_emptied_when_it_is_read_is_an_error() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let gone = dir.path().join("gone.db");
+        let emptied = dir.path().join("emptied.db");
+        std::fs::write(&emptied, b"").expect("an empty file");
+
+        for copy in [&gone, &emptied] {
+            let built = build_replacement(&dir.path().join("replacement.db"), copy, None);
+
+            assert!(built.is_err(), "{}", copy.display());
+        }
+        assert!(!gone.exists());
+    }
+
+    #[test]
+    fn a_damaged_copy_is_refused_and_the_database_stays() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let source = tempfile::tempdir().expect("temp dir");
+        let live = Database::open(&dir.path().join(DATABASE_FILE), None).expect("a database");
+        add_persona(&live, "live");
+        drop(live);
+        let copy = plaintext_copy(source.path(), "lost-with-the-damage");
+        let (page, page_size): (u32, u32) = Connection::open(&copy)
+            .and_then(|database| {
+                database.query_row(
+                    "SELECT rootpage, page_size FROM sqlite_schema, pragma_page_size
+                     WHERE name = 'personas'",
+                    [],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+            })
+            .expect("the table has a page");
+        let mut bytes = std::fs::read(&copy).expect("the copy");
+        // The number of rows on the page: SQLite reads the table as empty without an error.
+        let row_count = usize::try_from((page - 1) * page_size + 3).expect("an offset");
+        bytes[row_count..][..2].fill(0);
+        std::fs::write(&copy, bytes).expect("the copy is damaged");
+
+        let error = replace_database(dir.path(), None, &copy, &BackupConfig::default())
+            .expect_err("the copy is damaged");
+
+        assert!(
+            matches!(&error, DatabaseReplaceError::DamagedCopy { damage, .. } if damage.contains("on page")),
+            "{error}"
+        );
+        assert_eq!(live_personas(dir.path()), ["live"]);
     }
 
     #[cfg(unix)]
