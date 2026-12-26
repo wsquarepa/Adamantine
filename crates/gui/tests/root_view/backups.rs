@@ -251,20 +251,6 @@ fn back_up_now_succeeds_then_fails_and_moves_no_row(
     std::fs::remove_file(adamantine_config::config_path()).expect("config is repaired");
 }
 
-#[gpui::test]
-async fn what_back_up_now_says_in_its_row_moves_no_row_at_the_smallest_window(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let startup = plaintext_startup();
-    take_points(1);
-    let (view, mut visual) = open_visual_app_with(cx, startup);
-    visual.simulate_resize(size(px(480.), px(360.)));
-    open_settings_at(&mut visual, Section::DataSecurity);
-
-    back_up_now_succeeds_then_fails_and_moves_no_row(&view, &mut visual);
-}
-
 /// Takes a point, fails to, and restores, in a window of `window`, and checks that what is said of
 /// each moves no row: the restore's result stands beside the backup points' heading.
 fn what_back_up_now_and_a_restore_say_moves_no_row(cx: &mut TestAppContext, window: Size<Pixels>) {
@@ -319,8 +305,7 @@ async fn what_back_up_now_and_a_restore_say_moves_no_row_at_a_normal_window(
 async fn what_back_up_now_and_a_restore_say_moves_no_row_at_the_smallest_window(
     cx: &mut TestAppContext,
 ) {
-    let window = size(px(MIN_WINDOW_WIDTH), px(MIN_WINDOW_HEIGHT));
-    what_back_up_now_and_a_restore_say_moves_no_row(cx, window);
+    what_back_up_now_and_a_restore_say_moves_no_row(cx, size(px(480.), px(360.)));
 }
 
 #[gpui::test]
