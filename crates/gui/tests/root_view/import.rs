@@ -2475,6 +2475,7 @@ async fn an_unreadable_themes_folder_holds_back_a_batch_with_a_theme_and_says_wh
         status.contains("themes folder"),
         "the status names the themes folder: {status}"
     );
+    assert_eq!(spoken(&mut visual, "Alert"), [(status, String::new())]);
     assert!(
         import_rows(&view, &mut visual)
             .iter()
