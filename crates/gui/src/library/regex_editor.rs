@@ -27,7 +27,6 @@ use crate::feedback_line::{Tone, beside, feedback_line, kept_line, summed_up_lin
 use crate::theme::type_scale::SUPPORTING_SIZE;
 use crate::tooltip::tooltipped;
 
-pub const REGEX_EDITOR_SELECTOR: &str = "regex-editor";
 pub const REGEX_EDITOR_PATTERN_SELECTOR: &str = "regex-editor-pattern";
 pub const REGEX_EDITOR_PATTERN_ERROR_SELECTOR: &str = "regex-editor-pattern-error";
 pub const REGEX_EDITOR_REPLACEMENT_SELECTOR: &str = "regex-editor-replacement";
@@ -503,13 +502,6 @@ impl Render for RegexEditor {
                 )),
             )
             .child(self.preview_section(window, cx));
-        editor_page(
-            REGEX_EDITOR_SELECTOR,
-            &self.head,
-            self.head.form(fields),
-            None,
-            None,
-            cx,
-        )
+        editor_page(&self.head, self.head.form(fields), None, None, cx)
     }
 }

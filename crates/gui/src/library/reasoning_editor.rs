@@ -15,7 +15,6 @@ use super::preset_form::{
 use super::request::Draft;
 use crate::dialog_controls::field_label;
 
-pub const REASONING_EDITOR_SELECTOR: &str = "reasoning-editor";
 pub const REASONING_EDITOR_PREFIX_SELECTOR: &str = "reasoning-editor-prefix";
 pub const REASONING_EDITOR_SUFFIX_SELECTOR: &str = "reasoning-editor-suffix";
 
@@ -127,13 +126,6 @@ impl Render for ReasoningEditor {
             ))
             .children(under_fields);
         let body = self.form.page(fields, window, cx);
-        editor_page(
-            REASONING_EDITOR_SELECTOR,
-            &self.form.head,
-            body,
-            above_footer,
-            None,
-            cx,
-        )
+        editor_page(&self.form.head, body, above_footer, None, cx)
     }
 }

@@ -28,7 +28,6 @@ use crate::radio_group::{RadioOption, radio_group};
 use crate::theme::mode_label;
 use crate::theme::type_scale::SUPPORTING_SIZE;
 
-pub const THEME_EDITOR_SELECTOR: &str = "theme-editor";
 pub const THEME_EDITOR_MODE_SELECTOR: &str = "theme-editor-mode";
 pub const THEME_EDITOR_RESET_COLOURS_SELECTOR: &str = "theme-editor-reset-colours";
 
@@ -615,7 +614,6 @@ impl Render for ThemeEditor {
             .child(self.colours.clone());
         let notice = self.file_notice_view(Layout::of(window, cx), cx);
         editor_page(
-            THEME_EDITOR_SELECTOR,
             &self.head,
             self.head.form(fields),
             notice,

@@ -14,7 +14,6 @@ use super::preset_form::{
 use super::request::Draft;
 use crate::long_text::{LongTextField, LongTextSelectors};
 
-pub const CONTEXT_EDITOR_SELECTOR: &str = "context-editor";
 pub const CONTEXT_EDITOR_STORY_SELECTOR: &str = "context-editor-story-string";
 pub const CONTEXT_EDITOR_EXPAND_SELECTOR: &str = "context-editor-expand";
 
@@ -105,13 +104,6 @@ impl Render for ContextEditor {
                 .children(under_fields);
             self.form.page(fields, window, cx)
         };
-        editor_page(
-            CONTEXT_EDITOR_SELECTOR,
-            &self.form.head,
-            body,
-            above_footer,
-            None,
-            cx,
-        )
+        editor_page(&self.form.head, body, above_footer, None, cx)
     }
 }

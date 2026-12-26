@@ -19,7 +19,6 @@ use super::request::Draft;
 use crate::dialog_controls::{add_button, field_label, remove_button};
 use crate::ordered_list::{Filtering, OrderedList, OrderedRow, RowMoved};
 
-pub const INSTRUCT_EDITOR_SELECTOR: &str = "instruct-editor";
 pub const INSTRUCT_STOP_ADD_SELECTOR: &str = "instruct-editor-stop-add";
 pub const INSTRUCT_SYSTEM_SAME_AS_USER_SELECTOR: &str = "instruct-editor-system-same-as-user";
 pub const INSTRUCT_SEQUENCES_AS_STOP_STRINGS_SELECTOR: &str =
@@ -483,14 +482,7 @@ impl Render for InstructEditor {
             )
             .child(self.stop_section(cx));
         let body = self.form.page(fields, window, cx);
-        editor_page(
-            INSTRUCT_EDITOR_SELECTOR,
-            &self.form.head,
-            body,
-            None,
-            None,
-            cx,
-        )
+        editor_page(&self.form.head, body, None, None, cx)
     }
 }
 

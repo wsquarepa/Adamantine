@@ -25,9 +25,7 @@ use adamantine_gui::library::editor::{
     EDITOR_CANCEL_SELECTOR, EDITOR_ERROR_SELECTOR, EDITOR_NAME_ERROR_SELECTOR,
     EDITOR_NAME_SELECTOR, EDITOR_SAVE_SELECTOR,
 };
-use adamantine_gui::library::system_prompt_editor::{
-    SYSTEM_PROMPT_EDITOR_SELECTOR, SystemPromptEditorStart,
-};
+use adamantine_gui::library::system_prompt_editor::SystemPromptEditorStart;
 use adamantine_gui::library::theme_colours::{THEME_COLOUR_FILTER_SELECTOR, colour_group_selector};
 use adamantine_gui::library::theme_editor::{
     THEME_EDITOR_MODE_SELECTOR, THEME_EDITOR_RESET_COLOURS_SELECTOR,
@@ -1276,12 +1274,12 @@ async fn opening_themes_from_a_toast_preserves_an_outside_editors_return_path(
         );
     });
     wait_until(&mut visual, |visual| {
-        rendered(visual, SYSTEM_PROMPT_EDITOR_SELECTOR).is_some()
+        editor_shown(visual, Kind::SystemPrompt)
     });
     advance_feedback_clock(&visual, Duration::from_secs(1));
 
     click(&mut visual, "theme-fallback-open-themes");
-    assert!(rendered(&mut visual, SYSTEM_PROMPT_EDITOR_SELECTOR).is_some());
+    assert!(editor_shown(&mut visual, Kind::SystemPrompt));
     press(&mut visual, "escape");
 
     assert!(

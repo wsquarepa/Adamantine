@@ -28,8 +28,8 @@ use adamantine_gui::composer_chips::{
 use adamantine_gui::confirm::{CONFIRM_ACCEPT_SELECTOR, CONFIRM_CANCEL_SELECTOR};
 use adamantine_gui::keyboard::{DUPLICATE_ITEM_KEYS, NEW_ITEM_KEYS, SAVE_DRAFT_KEYS};
 use adamantine_gui::launch::Startup;
+use adamantine_gui::library::Kind;
 use adamantine_gui::library::editor::EDITOR_NAME_SELECTOR;
-use adamantine_gui::library::system_prompt_editor::SYSTEM_PROMPT_EDITOR_SELECTOR;
 use adamantine_gui::panes::CHAT_SELECTOR;
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, answer_quit_signal};
 use gpui::{
@@ -862,7 +862,7 @@ async fn new_from_the_chip_links_the_saved_prompt_and_returns_to_the_chat(cx: &m
     click(&mut visual, PROMPT_CHIP_SELECTOR);
     click(&mut visual, PROMPT_NEW_SELECTOR);
     wait_until(&mut visual, |visual| {
-        rendered(visual, SYSTEM_PROMPT_EDITOR_SELECTOR).is_some()
+        editor_shown(visual, Kind::SystemPrompt)
     });
     assert_eq!(open_menu(&view, &visual), None);
     click(&mut visual, EDITOR_NAME_SELECTOR);
@@ -886,7 +886,7 @@ async fn duplicate_from_the_chip_copies_the_row_without_picking_it_first(cx: &mu
     click(&mut visual, PROMPT_CHIP_SELECTOR);
     click(&mut visual, leak(prompt_duplicate_selector(muse)));
     wait_until(&mut visual, |visual| {
-        rendered(visual, SYSTEM_PROMPT_EDITOR_SELECTOR).is_some()
+        editor_shown(visual, Kind::SystemPrompt)
     });
     assert_eq!(linked_prompt(&id).id, ASSISTANT_SYSTEM_PROMPT_ID);
     press(&mut visual, SAVE_DRAFT_KEYS);
@@ -908,7 +908,7 @@ async fn cancelling_an_editor_opened_from_the_chip_links_nothing(cx: &mut TestAp
     click(&mut visual, PROMPT_CHIP_SELECTOR);
     click(&mut visual, PROMPT_NEW_SELECTOR);
     wait_until(&mut visual, |visual| {
-        rendered(visual, SYSTEM_PROMPT_EDITOR_SELECTOR).is_some()
+        editor_shown(visual, Kind::SystemPrompt)
     });
     press(&mut visual, "escape");
     saved_and_back_in_the_chat(&view, &mut visual);
@@ -925,7 +925,7 @@ async fn edit_from_the_chip_opens_an_unlinked_prompt_and_keeps_the_link(cx: &mut
     click(&mut visual, PROMPT_CHIP_SELECTOR);
     click(&mut visual, leak(prompt_edit_selector(muse)));
     wait_until(&mut visual, |visual| {
-        rendered(visual, SYSTEM_PROMPT_EDITOR_SELECTOR).is_some()
+        editor_shown(visual, Kind::SystemPrompt)
     });
     click(&mut visual, EDITOR_NAME_SELECTOR);
     press(

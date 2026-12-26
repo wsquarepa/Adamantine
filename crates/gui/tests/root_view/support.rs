@@ -70,7 +70,7 @@ use adamantine_gui::import_view::{
 use adamantine_gui::keyboard::{PANE_FOCUS_KEYS, SAVE_DRAFT_KEYS};
 use adamantine_gui::launch::{self, Startup, Target};
 use adamantine_gui::library::actions::{Act, action_selector};
-use adamantine_gui::library::editor::DraftHead;
+use adamantine_gui::library::editor::{DraftHead, editor_selector};
 use adamantine_gui::library::items::macro_row_selector;
 use adamantine_gui::library::sampling_editor::parameter_selector;
 use adamantine_gui::library::theme_list::theme_selector;
@@ -1977,6 +1977,10 @@ pub(crate) fn new_chat_card(name: &str) -> String {
 /// The wizard's card for the persona named `name`, or for no persona.
 pub(crate) fn new_chat_persona(name: Option<&str>) -> String {
     new_chat_persona_selector(name.map(persona_id).as_ref())
+}
+
+pub(crate) fn editor_shown(visual: &mut VisualTestContext, kind: Kind) -> bool {
+    rendered(visual, leak(editor_selector(kind))).is_some()
 }
 
 /// The Library's card of `kind` for the object named `name`.

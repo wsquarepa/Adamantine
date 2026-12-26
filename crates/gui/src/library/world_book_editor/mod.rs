@@ -31,7 +31,6 @@ use crate::keyboard::LIBRARY_DETAIL_VIEW_CONTEXT;
 use crate::long_text::{LongTextEvent, LongTextField};
 use crate::ordered_list::{OrderedList, RowMoved};
 
-const WORLD_BOOK_EDITOR_SELECTOR: &str = "world-book-editor";
 /// The way back from the form to the list where only one of them is on show.
 pub const ENTRY_BACK_SELECTOR: &str = "world-book-entry-back";
 pub const ENTRY_FILTER_SELECTOR: &str = "world-book-entry-filter";
@@ -690,23 +689,16 @@ impl Render for WorldBookEditor {
             }
         };
         let alone = to_list.is_some();
-        editor_page(
-            WORLD_BOOK_EDITOR_SELECTOR,
-            &self.head,
-            body,
-            None,
-            to_list,
-            cx,
-        )
-        .when(alone, |page| {
-            page.key_context(LIBRARY_DETAIL_VIEW_CONTEXT)
-                .on_action(cx.listener(|editor, _: &CloseDetail, window, cx| {
-                    editor.show_list(window, cx);
-                }))
-        })
-        .on_action(cx.listener(|editor, _: &NewItem, window, cx| {
-            editor.new_entry(window, cx);
-        }))
+        editor_page(&self.head, body, None, to_list, cx)
+            .when(alone, |page| {
+                page.key_context(LIBRARY_DETAIL_VIEW_CONTEXT)
+                    .on_action(cx.listener(|editor, _: &CloseDetail, window, cx| {
+                        editor.show_list(window, cx);
+                    }))
+            })
+            .on_action(cx.listener(|editor, _: &NewItem, window, cx| {
+                editor.new_entry(window, cx);
+            }))
     }
 }
 

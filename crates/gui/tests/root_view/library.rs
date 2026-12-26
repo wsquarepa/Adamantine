@@ -27,11 +27,11 @@ use adamantine_gui::library::actions::Act;
 use adamantine_gui::library::editing::{BREADCRUMB_SELECTOR, EDITOR_BACK_SELECTOR};
 use adamantine_gui::library::editor::{EDITOR_NAME_ERROR_SELECTOR, EDITOR_NAME_SELECTOR};
 use adamantine_gui::library::macro_editor::{
-    MACRO_EDITOR_ARGUMENTS_SELECTOR, MACRO_EDITOR_SELECTOR, MACRO_EDITOR_TEMPLATE_ERROR_SELECTOR,
+    MACRO_EDITOR_ARGUMENTS_SELECTOR, MACRO_EDITOR_TEMPLATE_ERROR_SELECTOR,
     MACRO_EDITOR_TEMPLATE_HELP_SELECTOR, MACRO_EDITOR_TEMPLATE_SELECTOR, MacroEditor,
 };
 use adamantine_gui::library::system_prompt_editor::{
-    SYSTEM_PROMPT_EDITOR_SELECTOR, SYSTEM_PROMPT_USAGE_SELECTOR, SystemPromptEditorStart,
+    SYSTEM_PROMPT_USAGE_SELECTOR, SystemPromptEditorStart,
 };
 use adamantine_gui::library::{
     BACK_SELECTOR as LIBRARY_BACK_SELECTOR,
@@ -1705,7 +1705,7 @@ async fn system_prompt_drafts_create_validate_and_rename_in_place(cx: &mut TestA
     type_text(&mut visual, "**Speak plainly.**");
     press(&mut visual, SAVE_DRAFT_KEYS);
     wait_until(&mut visual, |visual| {
-        rendered(visual, SYSTEM_PROMPT_EDITOR_SELECTOR).is_none()
+        !editor_shown(visual, Kind::SystemPrompt)
     });
     let created = stored_database()
         .list_system_prompts()
@@ -1732,7 +1732,7 @@ async fn system_prompt_drafts_create_validate_and_rename_in_place(cx: &mut TestA
     type_text(&mut visual, "Directions revised");
     press(&mut visual, SAVE_DRAFT_KEYS);
     wait_until(&mut visual, |visual| {
-        rendered(visual, SYSTEM_PROMPT_EDITOR_SELECTOR).is_none()
+        !editor_shown(visual, Kind::SystemPrompt)
     });
     assert_eq!(
         stored_database()
@@ -1905,7 +1905,7 @@ async fn a_system_prompt_editor_asked_for_while_the_library_edits_says_why_it_di
     let shown = capture_feedback(cx);
     click(&mut visual, leak(rail_selector(Kind::SystemPrompt)));
     click(&mut visual, LIBRARY_NEW_SELECTOR);
-    assert!(rendered(&mut visual, SYSTEM_PROMPT_EDITOR_SELECTOR).is_some());
+    assert!(editor_shown(&mut visual, Kind::SystemPrompt));
 
     view.update(&mut visual, |view, cx| {
         view.open_system_prompt_editor(
@@ -1996,7 +1996,7 @@ async fn a_system_prompt_editor_asked_for_a_deleted_prompt_says_it_no_longer_exi
     open_stale(&mut visual);
     wait_until(&mut visual, |_| !shown.borrow().is_empty());
     assert_toast_text(&shown, "The system prompt no longer exists");
-    assert!(rendered(&mut visual, SYSTEM_PROMPT_EDITOR_SELECTOR).is_none());
+    assert!(!editor_shown(&mut visual, Kind::SystemPrompt));
 }
 
 #[gpui::test]
@@ -2021,7 +2021,7 @@ async fn a_system_prompt_copy_opened_from_chat_returns_its_new_id_after_save(
         );
     });
     wait_until(&mut visual, |visual| {
-        rendered(visual, SYSTEM_PROMPT_EDITOR_SELECTOR).is_some()
+        editor_shown(visual, Kind::SystemPrompt)
     });
     press(&mut visual, SAVE_DRAFT_KEYS);
     wait_until(&mut visual, |_| saved.get().is_some());
@@ -2064,7 +2064,7 @@ async fn macro_draft_creates_and_edits_a_stored_macro(cx: &mut TestAppContext) {
     type_text(&mut visual, "sample");
     press(&mut visual, "escape");
     assert!(!guard_open(&mut visual));
-    assert!(rendered(&mut visual, MACRO_EDITOR_SELECTOR).is_none());
+    assert!(!editor_shown(&mut visual, Kind::Macro));
 }
 
 #[gpui::test]
@@ -2097,7 +2097,7 @@ async fn renaming_a_macro_onto_another_macros_name_in_any_case_is_refused_at_the
         below
     );
     assert!(rendered(&mut visual, EDITOR_NAME_ERROR_SELECTOR).is_some());
-    assert!(rendered(&mut visual, MACRO_EDITOR_SELECTOR).is_some());
+    assert!(editor_shown(&mut visual, Kind::Macro));
     let stored = |name| {
         stored_database()
             .find_macro(name)
@@ -2227,7 +2227,7 @@ async fn macro_editor_refuses_invalid_values_and_previews_sample_arguments(
     type_text(&mut visual, "Translate {{0}}.");
     assert!(rendered(&mut visual, MACRO_EDITOR_TEMPLATE_ERROR_SELECTOR).is_some());
     press(&mut visual, SAVE_DRAFT_KEYS);
-    assert!(rendered(&mut visual, MACRO_EDITOR_SELECTOR).is_some());
+    assert!(editor_shown(&mut visual, Kind::Macro));
     assert!(stored_database().find_macro("new-macro").unwrap().is_none());
     press(&mut visual, SELECT_ALL_KEYS);
     type_text(&mut visual, "# Translate *{{}}*\nfor {{char}}.");

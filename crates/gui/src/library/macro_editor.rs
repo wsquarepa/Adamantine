@@ -19,7 +19,6 @@ use crate::long_text::{LongTextEvent, LongTextField, LongTextSelectors};
 /// Short enough to show whole in its two lines in the smallest window.
 const TEMPLATE_HELP: &str =
     "{{1}} is the first word after the name, {{2..}} the second onwards, {{}} all of them.";
-pub const MACRO_EDITOR_SELECTOR: &str = "macro-editor";
 pub const MACRO_EDITOR_TEMPLATE_SELECTOR: &str = "macro-editor-template";
 pub const MACRO_EDITOR_TEMPLATE_ERROR_SELECTOR: &str = "macro-editor-template-error";
 pub const MACRO_EDITOR_TEMPLATE_HELP_SELECTOR: &str = "macro-editor-template-help";
@@ -183,7 +182,7 @@ impl Render for MacroEditor {
         if self.template.read(cx).is_expanded() {
             let body = room().p(PADDING).child(self.template.clone());
             let notice = error.map(IntoElement::into_any_element);
-            return editor_page(MACRO_EDITOR_SELECTOR, &self.head, body, notice, None, cx);
+            return editor_page(&self.head, body, notice, None, cx);
         }
 
         let about_template = error.unwrap_or_else(|| {
@@ -218,13 +217,6 @@ impl Render for MacroEditor {
                     .child(field_label("Result"))
                     .child(marked("macro-editor-preview", result)),
             );
-        editor_page(
-            MACRO_EDITOR_SELECTOR,
-            &self.head,
-            self.head.form(fields),
-            None,
-            None,
-            cx,
-        )
+        editor_page(&self.head, self.head.form(fields), None, None, cx)
     }
 }

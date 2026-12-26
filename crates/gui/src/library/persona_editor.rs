@@ -21,7 +21,6 @@ use super::{Kind, LibraryEvent, PADDING};
 use crate::dialog_controls::room;
 use crate::long_text::{LongTextField, LongTextSelectors};
 
-pub const PERSONA_EDITOR_SELECTOR: &str = "persona-editor";
 /// The editor's Change picture…, which changes the draft's picture.
 pub const PERSONA_EDITOR_PICTURE_SELECTOR: &str = "persona-editor-picture";
 
@@ -195,6 +194,6 @@ impl Render for PersonaEditor {
             let fields = v_flex().child(identity).child(self.description.clone());
             self.head.form(fields)
         };
-        editor_page(PERSONA_EDITOR_SELECTOR, &self.head, body, None, None, cx)
+        editor_page(&self.head, body, None, None, cx)
     }
 }

@@ -30,6 +30,10 @@ pub const EDITOR_SAVE_SELECTOR: &str = "library-editor-save";
 /// The one line a narrow editor keeps for what is wrong with its draft.
 const EDITOR_NOTICE_SELECTOR: &str = "library-editor-notice";
 
+pub fn editor_selector(kind: Kind) -> String {
+    format!("{}-editor", kind.key())
+}
+
 /// Names the open editor that asked for a save, so that the answer reaches it and no editor opened
 /// since.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -266,7 +270,6 @@ const NOTICE_MAX_HEIGHT: Pixels = px(120.);
 /// `notice` is what the editor says of the draft as it is edited. It takes its height from the end
 /// of the body, so that nothing on show moves for it.
 pub(super) fn editor_page<E: LibraryEditor>(
-    selector: &'static str,
     head: &DraftHead,
     body: Div,
     notice: Option<AnyElement>,
@@ -283,7 +286,7 @@ pub(super) fn editor_page<E: LibraryEditor>(
         .primary()
         .on_click(cx.listener(|_, _, _, cx| cx.emit(EditorEvent::Save)));
     v_flex()
-        .debug_selector(move || selector.to_owned())
+        .debug_selector(|| editor_selector(E::KIND))
         .size_full()
         .child(body)
         .children(notice.map(|notice| scrolling_notice(div().px(PADDING).pb(GAP).child(notice))))

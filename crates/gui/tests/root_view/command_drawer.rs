@@ -27,9 +27,7 @@ use crate::fake_servers::*;
 use crate::support::*;
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 use adamantine_gui::library::editor::EDITOR_NAME_SELECTOR;
-use adamantine_gui::library::macro_editor::{
-    MACRO_EDITOR_SELECTOR, MACRO_EDITOR_TEMPLATE_SELECTOR,
-};
+use adamantine_gui::library::macro_editor::MACRO_EDITOR_TEMPLATE_SELECTOR;
 use adamantine_gui::library::{Kind, NEW_SELECTOR as LIBRARY_NEW_SELECTOR, rail_selector};
 
 /// Replaces the whole of the focused composer's text with `text`, as selecting it and typing does.
@@ -929,10 +927,7 @@ async fn without_macros_the_list_offers_new_macro_which_returns_to_the_composer(
 
     press_enter(&mut visual);
     settle_stored_work(&mut visual);
-    assert!(
-        rendered(&mut visual, MACRO_EDITOR_SELECTOR).is_some(),
-        "a new draft"
-    );
+    assert!(editor_shown(&mut visual, Kind::Macro), "a new draft");
     assert!(!drawer_open(&view, &visual));
     press(&mut visual, "escape");
     assert!(library_closed(&view, &visual));

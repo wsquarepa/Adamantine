@@ -21,7 +21,6 @@ use super::request::{Draft, LibraryRequest};
 use super::{Kind, LibraryEvent};
 use crate::dialog_controls::{field_label, labelled_button, pointer_slider};
 
-pub const EDITOR_SELECTOR: &str = "sampling-editor";
 pub const EDITOR_RESET_SELECTOR: &str = "sampling-editor-reset";
 
 const NEW_PRESET_TITLE: &str = "New preset";
@@ -263,7 +262,6 @@ impl Render for SamplingEditor {
             .child(self.head.name_field())
             .children(self.rows.iter().map(|row| self.parameter_row(row)));
         editor_page(
-            EDITOR_SELECTOR,
             &self.head,
             self.head.form(fields),
             None,

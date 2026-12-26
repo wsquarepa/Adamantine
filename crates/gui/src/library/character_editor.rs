@@ -28,7 +28,6 @@ use crate::dialog_controls::{add_button, field_label, remove_button, room};
 use crate::long_text::{LongTextField, LongTextSelectors};
 use crate::ordered_list::{Filtering, OrderedList, OrderedRow, RowMoved};
 
-pub const CHARACTER_EDITOR_SELECTOR: &str = "character-editor";
 /// The scrolling page that holds the sections.
 pub const CHARACTER_EDITOR_FIELDS_SELECTOR: &str = "character-editor-fields";
 /// The editor's Change picture…, which changes the draft's picture.
@@ -693,6 +692,6 @@ impl Render for CharacterEditor {
             Some(field) => room().p(PADDING).child(field),
             None => self.fields(cx),
         };
-        editor_page(CHARACTER_EDITOR_SELECTOR, &self.head, body, None, None, cx)
+        editor_page(&self.head, body, None, None, cx)
     }
 }

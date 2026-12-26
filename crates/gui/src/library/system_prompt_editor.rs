@@ -15,7 +15,6 @@ use super::{Kind, LibraryEvent, PADDING, session_count};
 use crate::dialog_controls::room;
 use crate::long_text::{LongTextField, LongTextSelectors};
 
-pub const SYSTEM_PROMPT_EDITOR_SELECTOR: &str = "system-prompt-editor";
 pub const SYSTEM_PROMPT_USAGE_SELECTOR: &str = "system-prompt-editor-usage";
 const BODY_SELECTORS: LongTextSelectors =
     LongTextSelectors::new("system-prompt-editor-body", "system-prompt-editor-expand");
@@ -173,14 +172,7 @@ impl Render for SystemPromptEditor {
             };
             self.head.form(fields.child(self.body.clone()))
         };
-        editor_page(
-            SYSTEM_PROMPT_EDITOR_SELECTOR,
-            &self.head,
-            body,
-            None,
-            None,
-            cx,
-        )
+        editor_page(&self.head, body, None, None, cx)
     }
 }
 
