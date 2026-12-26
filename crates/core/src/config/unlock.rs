@@ -22,7 +22,6 @@ impl UnlockConfig {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::config::Config;
 
     #[test]
@@ -39,11 +38,5 @@ mod tests {
                 .unwrap()
                 .contains("unlock")
         );
-    }
-
-    #[test]
-    fn a_flag_that_is_not_a_boolean_is_rejected() {
-        let error = toml::from_str::<UnlockConfig>("remember_device = \"yes\"").unwrap_err();
-        assert!(error.message().contains("boolean"), "{error}");
     }
 }

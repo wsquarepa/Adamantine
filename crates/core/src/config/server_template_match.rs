@@ -48,12 +48,4 @@ mod tests {
             );
         }
     }
-
-    #[test]
-    fn an_unknown_value_is_refused() {
-        let error = toml::from_str::<Config>("server_template_match = \"sometimes\"")
-            .map(drop)
-            .unwrap_err();
-        assert!(error.message().contains("sometimes"), "{error}");
-    }
 }

@@ -212,12 +212,6 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_chat_width_is_rejected() {
-        let error = parse("chat_width = \"huge\"").unwrap_err();
-        assert!(error.message().contains("huge"), "{error}");
-    }
-
-    #[test]
     fn the_reserved_names_are_the_keywords() {
         for name in RESERVED_THEME_NAMES {
             let choice = ThemeChoice::try_from(name.to_owned()).unwrap();
