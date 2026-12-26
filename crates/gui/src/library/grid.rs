@@ -21,6 +21,7 @@ use crate::cut_text::kept_cut;
 use crate::keyboard::{CARD_GRID_CONTEXT, PickCard};
 use crate::portrait::{Face, PortraitId};
 use crate::portrait_card::{self, CardState, portrait_card};
+use crate::text_filter::matches_query;
 use crate::theme;
 use crate::tooltip::tooltipped;
 
@@ -74,17 +75,12 @@ fn shared_width(width: Pixels, columns: usize) -> Pixels {
     ((width - GAP * (columns - 1) as f32) / columns as f32).floor()
 }
 
-/// Whether `name` contains `query`, ignoring case.
-pub(crate) fn name_matches(name: &str, query: &str) -> bool {
-    name.to_lowercase().contains(&query.to_lowercase())
-}
-
-/// Positions of the entries whose name [matches](name_matches) `query`.
+/// Positions of the entries whose name [matches](matches_query) `query`.
 pub(crate) fn matching_positions<Id>(entries: &[LibraryEntry<Id>], query: &str) -> Vec<usize> {
     entries
         .iter()
         .enumerate()
-        .filter(|(_, entry)| name_matches(&entry.name, query))
+        .filter(|(_, entry)| matches_query(&entry.name, query))
         .map(|(position, _)| position)
         .collect()
 }

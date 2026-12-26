@@ -374,10 +374,10 @@ impl Sidebar {
         }));
     }
 
-    /// The trimmed query the Messages group shows hits for or is being searched for, or `None`
+    /// The query the Messages group shows hits for or is being searched for, or `None`
     /// below [`MIN_QUERY_CHARS`].
     pub(crate) fn message_query(&self) -> Option<&str> {
-        let query = self.query.trim();
+        let query = self.query.as_str();
         (query.chars().count() >= MIN_QUERY_CHARS).then_some(query)
     }
 

@@ -656,6 +656,26 @@ async fn the_search_field_filters_rows_by_name_under_the_chats_heading(cx: &mut 
 }
 
 #[gpui::test]
+async fn the_search_field_leaves_out_the_spaces_around_the_query(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (startup, _) = seeded_startup(&[("Dragon plans", 1), ("Castle", 1)]);
+    let (view, mut visual) = open_visual_app_with(cx, startup);
+
+    search_chats(&mut visual, " Castle ");
+
+    assert_eq!(shown_names(&view, &visual), ["Castle"]);
+
+    search_chats(&mut visual, " ");
+
+    assert_eq!(shown_names(&view, &visual), ["Castle", "Dragon plans"]);
+    assert_eq!(
+        chats_heading(&view, &visual),
+        None,
+        "nothing is searched for"
+    );
+}
+
+#[gpui::test]
 async fn the_arrows_move_only_over_the_rows_the_filter_shows(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, ids) = seeded_startup(&[("Keep one", 0), ("Hidden", 0), ("Keep two", 0)]);

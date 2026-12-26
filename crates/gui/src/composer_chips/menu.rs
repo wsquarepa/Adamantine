@@ -47,6 +47,7 @@ use crate::keyboard::{
 use crate::library::{DuplicateItem, EditItem, NewItem};
 use crate::long_text::LongTextField;
 use crate::portrait::portrait;
+use crate::text_filter::matches_query;
 use crate::theme::type_scale::{CONTEXT_STRIP_SIZE, SECONDARY_SIZE};
 
 const MENU_WIDTH: Pixels = px(320.);
@@ -268,12 +269,11 @@ impl MenuView {
     }
 }
 
-/// The rows whose label contains `query`, ignoring case.
+/// The rows whose label [matches](matches_query) `query`.
 fn matching(rows: &[Row], query: &str) -> Vec<usize> {
-    let query = query.trim().to_lowercase();
     rows.iter()
         .enumerate()
-        .filter(|(_, row)| row.label.to_lowercase().contains(&query))
+        .filter(|(_, row)| matches_query(&row.label, query))
         .map(|(index, _)| index)
         .collect()
 }

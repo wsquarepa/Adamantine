@@ -431,6 +431,20 @@ async fn a_library_filter_with_no_match_is_not_an_empty_kind(cx: &mut TestAppCon
 }
 
 #[gpui::test]
+async fn the_library_filter_leaves_out_the_spaces_around_the_name(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (startup, _) = library_startup();
+    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+
+    type_text(&mut visual, &format!(" {BOB_NAME} "));
+
+    assert_eq!(
+        card_labels(&view, &visual),
+        [format!("{BOB_NAME}, Used by no sessions")]
+    );
+}
+
+#[gpui::test]
 async fn the_change_picture_button_stands_out_from_the_detail_panel_in_both_themes(
     cx: &mut TestAppContext,
 ) {

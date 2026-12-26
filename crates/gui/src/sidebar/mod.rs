@@ -20,7 +20,6 @@ use std::sync::Arc;
 use adamantine_app::conversation_export::ExportFormat;
 use adamantine_app::sessions_store::SessionSummary;
 use adamantine_core::character::CharacterId;
-use adamantine_core::text::contains_ignoring_case;
 use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable, Image,
     InteractiveElement as _, IntoElement, ParentElement, Pixels, Render, ScrollHandle,
@@ -37,6 +36,7 @@ use crate::keyboard::{CursorDirection, NextItem, PreviousItem, SIDEBAR_CONTEXT, 
 use crate::library::NewItem;
 use crate::panes::{SIDEBAR_HEADING, SIDEBAR_SELECTOR};
 use crate::row_menu::RowMenu;
+use crate::text_filter::matches_query;
 use crate::theme::type_scale::SECONDARY_SIZE;
 
 const SIDEBAR_PADDING: Pixels = px(16.);
@@ -265,7 +265,7 @@ impl Sidebar {
         &self.sessions
     }
 
-    /// What the search field holds.
+    /// What the search field holds, without the spaces around it.
     pub fn query(&self) -> &str {
         &self.query
     }
@@ -274,7 +274,7 @@ impl Sidebar {
     pub fn shown_sessions(&self) -> impl Iterator<Item = &SessionSummary> {
         self.sessions
             .iter()
-            .filter(|session| contains_ignoring_case(&session.name, &self.query))
+            .filter(|session| matches_query(&session.name, &self.query))
     }
 
     /// The heading of the Sessions group of the search results, or `None` when the query is
@@ -287,7 +287,7 @@ impl Sidebar {
     /// Shows the sessions whose name has `query`. A rename of a row that goes out of sight is
     /// dropped.
     fn filter(&mut self, query: String, cx: &mut Context<Self>) {
-        self.query = query;
+        self.query = query.trim().to_owned();
         let renamed_row_is_hidden = self.renaming.as_ref().is_some_and(|renaming| {
             !self
                 .shown_sessions()
@@ -314,7 +314,7 @@ impl Sidebar {
             self.row_menu.update(cx, |menu, cx| menu.close(cx));
         }
         let focus_is_hidden = self.sessions.iter().any(|session| {
-            !contains_ignoring_case(&session.name, &self.query)
+            !matches_query(&session.name, &self.query)
                 && self.row_focus[&session.id].is_focused(window)
         });
         if menu_row_is_gone || focus_is_hidden {

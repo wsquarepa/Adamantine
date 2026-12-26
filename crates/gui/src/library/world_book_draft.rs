@@ -1,6 +1,7 @@
 //! What the World book editor edits, and what it says about an entry: the draft a save stores,
 //! an entry's row label, the filter's match and the name a new book starts with.
 
+use crate::text_filter::matches_query;
 use adamantine_core::text::{first_free_name, folded_name};
 use adamantine_core::worldinfo::{Entry, WorldBook};
 use uuid::Uuid;
@@ -84,14 +85,12 @@ pub(super) fn entry_label(entry: &Entry, position: usize, total: usize) -> Strin
     label
 }
 
-/// Whether the filter `query` keeps the entry: it is a substring, in any capitalisation, of the
-/// title or of a key.
+/// Whether the filter `query` keeps the entry: the title or a key [matches](matches_query) it.
 pub(super) fn entry_matches(entry: &Entry, query: &str) -> bool {
-    let query = query.to_lowercase();
     std::iter::once(&entry.title)
         .chain(&entry.keys)
         .chain(&entry.secondary_keys)
-        .any(|text| text.to_lowercase().contains(&query))
+        .any(|text| matches_query(text, query))
 }
 
 /// Why the entry never activates and what helps against that, as the form's hint says it, or
@@ -155,14 +154,14 @@ mod tests {
     }
 
     #[test]
-    fn the_filter_matches_titles_and_keys_in_any_capitalisation() {
+    fn the_filter_matches_titles_and_keys_in_any_capitalisation_and_with_spaces_around_it() {
         let harbour = Entry {
             secondary_keys: vec!["Ships".to_owned()],
             ..entry("Harbour", &["docks"])
         };
 
         assert!(entry_matches(&harbour, "HARB"));
-        assert!(entry_matches(&harbour, "dock"));
+        assert!(entry_matches(&harbour, " docks "));
         assert!(entry_matches(&harbour, "ship"));
         assert!(!entry_matches(&harbour, "lighthouse"));
         assert!(entry_matches(&harbour, ""));

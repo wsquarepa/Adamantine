@@ -46,6 +46,7 @@ pub mod sidebar;
 pub mod single_instance;
 pub mod slash_commands;
 pub mod startup;
+mod text_filter;
 pub mod theme;
 pub mod tokio_bridge;
 mod tooltip;

@@ -15,13 +15,14 @@ use gpui_component::menu::PopupMenuItem;
 use gpui_component::text::TextViewState;
 use uuid::Uuid;
 
-use super::grid::{Layout, name_matches};
+use super::grid::Layout;
 use super::items::{Item, RowId};
 use super::request::{LibraryRequest, RowItem, with_preset_kind};
 use super::{Kind, Library};
 use crate::keyboard::{CursorDirection, cursor_index};
 use crate::markdown::{markdown_state, prepare};
 use crate::row_menu::RowMenu;
+use crate::text_filter::matches_query;
 
 /// A row whose name is replaced by an input while it is renamed.
 pub(super) struct Renaming {
@@ -148,7 +149,7 @@ impl Browser {
             .all()
             .iter()
             .enumerate()
-            .filter(|(_, item)| name_matches(item.name(), &self.query))
+            .filter(|(_, item)| matches_query(item.name(), &self.query))
             .map(|(index, _)| index)
             .collect();
     }

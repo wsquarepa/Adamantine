@@ -16,6 +16,7 @@ use serde_json::{Map, Value};
 use super::colour_field::{ColourField, ColourFieldEvent, ColourKey};
 use super::toolkit_colour::resolved_colour;
 use crate::dialog_controls::search_field;
+use crate::text_filter::matches_query;
 use crate::theme::app_colours::{DefaultColour, app_colour_defaults};
 use crate::theme::toolkit_colour_keys;
 
@@ -220,16 +221,15 @@ impl ThemeColours {
 
 impl Render for ThemeColours {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let query = self.filter.read(cx).value().trim().to_lowercase();
-        let filtering = !query.is_empty();
+        let query = self.filter.read(cx).value();
+        let filtering = !query.trim().is_empty();
         let visible = |fields: &[Entity<ColourField>]| -> Vec<_> {
             fields
                 .iter()
                 .filter(|field| {
                     let field = field.read(cx);
-                    !filtering
-                        || field.key().to_lowercase().contains(&query)
-                        || field.label().to_lowercase().contains(&query)
+                    matches_query(field.key(), &query)
+                        || matches_query(field.label(), &query)
                         || !field.is_valid(cx)
                         || field.is_focused(window, cx)
                 })
