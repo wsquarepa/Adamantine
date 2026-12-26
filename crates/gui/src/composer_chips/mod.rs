@@ -377,13 +377,21 @@ impl ComposerChips {
     /// What is said under the chips: why the last change was refused, else why the first chip that
     /// could not read its choices could not.
     pub fn error(&self) -> Option<&str> {
-        self.refused
-            .as_ref()
-            .or(self.replacements.failure())
-            .or(self.sampling.as_ref().err())
-            .or(self.world_books.failure())
-            .or(self.prompt.failure())
-            .map(SharedString::as_ref)
+        self.titled_error().map(|(_, error)| error.as_ref())
+    }
+
+    /// [`Self::error`] after the title of its Details window.
+    fn titled_error(&self) -> Option<(&'static str, &SharedString)> {
+        let refused = self.refused.as_ref();
+        refused
+            .map(|refused| ("Session not changed", refused))
+            .or_else(|| {
+                (self.replacements.failure())
+                    .or(self.sampling.as_ref().err())
+                    .or(self.world_books.failure())
+                    .or(self.prompt.failure())
+                    .map(|unread| ("Choices not read", unread))
+            })
     }
 
     /// The message of a failed reading, which takes the place of a refused change's.
@@ -1032,9 +1040,9 @@ impl Render for ComposerChips {
         // messages.
         let error = self
             .session_open
-            .then(|| self.error())
+            .then(|| self.titled_error())
             .flatten()
-            .map(|error| {
+            .map(|(title, error)| {
                 let theme = cx.theme();
                 deferred(
                     div()
@@ -1050,8 +1058,8 @@ impl Render for ComposerChips {
                         .bg(theme.popover)
                         .child(feedback_line(
                             ERROR_SELECTOR,
-                            "Session not changed",
-                            error.to_owned(),
+                            title,
+                            error.clone(),
                             Tone::Failed,
                         )),
                 )

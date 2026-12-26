@@ -1557,6 +1557,30 @@ async fn a_note_that_cannot_be_stored_says_so_on_the_chips(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+async fn details_of_choices_that_cannot_be_read_do_not_say_a_change_was_refused(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
+    let feedback = capture_feedback(cx);
+    let (startup, _) = startup_with_roles(&[(Role::User, "Hi")]);
+    std::fs::write(adamantine_config::config_path(), "tls_skip_verify = nope\n")
+        .expect("config.toml is writable");
+    let (_view, mut visual) = open_visual_app_with(cx, startup);
+    // Details is drawn once the line has no room for the whole reason.
+    resize(&mut visual, NARROWEST);
+    draw_next_frame(&mut visual);
+    draw_next_frame(&mut visual);
+
+    click(&mut visual, details_of("composer-chips-error"));
+
+    assert_report_text(
+        &feedback,
+        "Choices not read",
+        &["The World books cannot be listed"],
+    );
+}
+
+#[gpui::test]
 async fn a_note_open_when_another_session_opens_is_stored_for_its_own_session(
     cx: &mut TestAppContext,
 ) {
