@@ -7,8 +7,10 @@
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 
 use super::named_rows::{NamedTable, require_row, stored_name};
+use super::sessions::note_depth;
 use super::{Database, StoredPicture, author_note_columns, picture_key, pictures};
 use crate::error::{DbError, ObjectKind, Result, query_error};
+use adamantine_core::author_note::AuthorNote;
 use adamantine_core::character::{CharacterCard, CharacterId};
 use adamantine_core::session::now_iso8601;
 use adamantine_core::text::folded_name;
@@ -26,22 +28,6 @@ fn not_found(id: &CharacterId) -> DbError {
         id: id.uuid(),
     }
 }
-
-/// Column tuple selected by `load_character`, in `SELECT` order.
-type CharacterRow = (
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    String,
-    Option<String>,
-    i64,
-    Option<String>,
-);
 
 fn alternate_greetings_json(card: &CharacterCard) -> Result<String> {
     serde_json::to_string(&card.alternate_greetings).map_err(|source| DbError::Json {
@@ -241,79 +227,42 @@ impl Database {
     /// Errors with [`DbError::NotFound`] when there is none.
     pub fn load_character(&self, id: &CharacterId) -> Result<CharacterCard> {
         adamantine_core::timed_result!(tracing::Level::INFO, "db.character.load", id = tracing::field::display(id) ; {
-            let (
-                name,
-                description,
-                personality,
-                scenario,
-                first_mes,
-                mes_example,
-                system_prompt,
-                post_history_instructions,
-                alternate_greetings_json,
-                author_note_text,
-                author_note_depth,
-                creator_notes,
-            ): CharacterRow = self.conn.query_row(
+            let (alternate_greetings, card) = self.conn.query_row(
                 "SELECT name, description, personality, scenario, first_mes, mes_example,
                         system_prompt, post_history_instructions, alternate_greetings,
                         author_note, author_note_depth, creator_notes
                  FROM characters WHERE id = ?1",
-                params![id.to_string()],
+                [id.to_string()],
                 |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                        row.get(5)?,
-                        row.get(6)?,
-                        row.get(7)?,
-                        row.get(8)?,
-                        row.get(9)?,
-                        row.get(10)?,
-                        row.get(11)?,
-                    ))
+                    let card = CharacterCard {
+                        name: row.get(0)?,
+                        description: row.get(1)?,
+                        personality: row.get(2)?,
+                        scenario: row.get(3)?,
+                        first_mes: row.get(4)?,
+                        mes_example: row.get(5)?,
+                        system_prompt: row.get(6)?,
+                        post_history_instructions: row.get(7)?,
+                        alternate_greetings: Vec::new(),
+                        author_note: AuthorNote::from_row_parts(
+                            row.get(9)?,
+                            note_depth(id, row.get(10)?),
+                        ),
+                        creator_notes: row.get(11)?,
+                    };
+                    Ok((row.get::<_, String>(8)?, card))
                 },
             )
             .map_err(|source| match source {
                 rusqlite::Error::QueryReturnedNoRows => not_found(id),
                 source => query_error(format_args!("failed to load character {id}"))(source),
             })?;
-
-            let alternate_greetings: Vec<String> =
-                serde_json::from_str(&alternate_greetings_json)
-                    .map_err(|source| DbError::Json {
-                        context: format!("failed to deserialize alternate_greetings of character {id}"),
-                        source: source.into(),
-                    })?;
-            let depth = u32::try_from(author_note_depth).unwrap_or_else(|_| {
-                tracing::warn!(
-                    id = %id,
-                    raw = author_note_depth,
-                    default = adamantine_core::author_note::DEFAULT_DEPTH,
-                    "db.character.load.author_note_depth_out_of_range"
-                );
-                adamantine_core::author_note::DEFAULT_DEPTH
-            });
-            let author_note = adamantine_core::author_note::AuthorNote::from_row_parts(
-                author_note_text,
-                depth,
-            );
-            Ok(CharacterCard {
-                name,
-                description,
-                creator_notes,
-                personality,
-                scenario,
-                first_mes,
-                mes_example,
-                system_prompt,
-                post_history_instructions,
-                alternate_greetings,
-                author_note,
-            })
+            let alternate_greetings = serde_json::from_str(&alternate_greetings)
+                .map_err(|source| DbError::Json {
+                    context: format!("failed to deserialize alternate_greetings of character {id}"),
+                    source: source.into(),
+                })?;
+            Ok(CharacterCard { alternate_greetings, ..card })
         })
     }
 

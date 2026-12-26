@@ -1,12 +1,17 @@
 //! Session persistence: insert, load, list, delete, and incremental message updates.
 
 use std::collections::HashMap;
+use std::fmt::Display;
 
-use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehavior, params};
+use rusqlite::types::Type;
+use rusqlite::{Connection, OptionalExtension as _, Row, Transaction, TransactionBehavior, params};
 use uuid::Uuid;
 
 use super::named_rows::{ListedText, listed_text};
-use super::{Database, author_note_columns, listed_uuid, read_rows, read_uuid, sampling_presets};
+use super::{
+    Database, author_note_columns, listed_uuid, read_optional_uuid, read_rows, read_uuid,
+    sampling_presets,
+};
 use crate::error::{DbError, ObjectKind, Result, query_error};
 use adamantine_core::author_note::{AuthorNote, DEFAULT_DEPTH};
 use adamantine_core::character::CharacterId;
@@ -17,15 +22,6 @@ use adamantine_core::persona::PersonaId;
 use adamantine_core::session::{Message, MessageTree, Node, NodeId, Role, Session, now_iso8601};
 use adamantine_core::system_prompt::built_in_for;
 use adamantine_core::text::{contains_ignoring_case, error_chain};
-
-type SessionRow = (
-    Option<PersonaId>,
-    Option<i64>,    // head_id
-    Option<String>, // chat_mode
-    Option<String>, // scenario
-    Option<String>, // author_note
-    i64,            // author_note_depth
-);
 
 pub struct SessionListEntry {
     pub id: String,
@@ -319,6 +315,33 @@ fn session_name(conn: &Connection, id: &str) -> Result<String> {
     .ok_or_else(|| DbError::SessionNotFound { id: id.to_owned() })
 }
 
+/// The message in `row`, without its children, and the child its branch follows.
+fn read_message(row: &Row<'_>) -> rusqlite::Result<(Node, Option<NodeId>)> {
+    let node_id = |link: Option<i64>| link.map(|id| id as NodeId);
+    let id: i64 = row.get(0)?;
+    let role: String = row.get(3)?;
+    let role = role.parse().map_err(|_| {
+        let reason = format!("invalid role in message {id}: {role}");
+        rusqlite::Error::FromSqlConversionFailure(3, Type::Text, reason.into())
+    })?;
+    let node = Node {
+        id: id as NodeId,
+        parent: node_id(row.get(1)?),
+        children: Vec::new(),
+        message: Message {
+            role,
+            content: row.get(4)?,
+            timestamp: row.get(5)?,
+            thought_seconds: row
+                .get::<_, Option<i64>>(6)?
+                .and_then(|seconds| u32::try_from(seconds).ok()),
+            speaker: read_optional_uuid(row, 7)?.map(CharacterId::from_uuid),
+            pre_turn_action_points: row.get(8)?,
+        },
+    };
+    Ok((node, node_id(row.get(2)?)))
+}
+
 /// Loads all message rows for `session_id` and assembles the arena tree.
 /// `head_id` comes from the sessions row.
 fn load_message_tree(
@@ -326,84 +349,21 @@ fn load_message_tree(
     session_id: &str,
     head_id: Option<i64>,
 ) -> Result<MessageTree> {
-    let mut stmt = conn
-        .prepare(
-            "SELECT id, parent_id, preferred_child_id, role, content, timestamp, thought_seconds, speaker_id, pre_turn_action_points
-             FROM messages WHERE session_id = ?1 ORDER BY id",
-        )
-        .map_err(query_error("failed to prepare message query"))?;
+    let rows = read_rows(
+        conn,
+        "SELECT id, parent_id, preferred_child_id, role, content, timestamp, thought_seconds, speaker_id, pre_turn_action_points
+         FROM messages WHERE session_id = ?1 ORDER BY id",
+        [session_id],
+        read_message,
+    )
+    .map_err(query_error("failed to read message row"))?;
 
-    let mut nodes: Vec<Node> = Vec::new();
+    let mut nodes: Vec<Node> = Vec::with_capacity(rows.len());
     let mut preferred_child: HashMap<NodeId, NodeId> = HashMap::new();
-
-    let rows = stmt
-        .query_map(params![session_id], |row| {
-            let msg_id: i64 = row.get(0)?;
-            let parent_id: Option<i64> = row.get(1)?;
-            let preferred_child_id: Option<i64> = row.get(2)?;
-            let role_str: String = row.get(3)?;
-            let content: String = row.get(4)?;
-            let timestamp: String = row.get(5)?;
-            let thought_seconds: Option<i64> = row.get(6)?;
-            let speaker = super::read_optional_uuid(row, 7)?.map(CharacterId::from_uuid);
-            let pre_turn_action_points: Option<String> = row.get(8)?;
-            Ok((
-                msg_id,
-                parent_id,
-                preferred_child_id,
-                role_str,
-                content,
-                timestamp,
-                thought_seconds,
-                speaker,
-                pre_turn_action_points,
-            ))
-        })
-        .map_err(query_error("failed to query messages"))?;
-
-    for row in rows {
-        let (
-            msg_id,
-            parent_id,
-            preferred_child_id,
-            role_str,
-            content,
-            timestamp,
-            thought_seconds,
-            speaker,
-            pre_turn_action_points,
-        ) = row.map_err(query_error("failed to read message row"))?;
-
-        let role: Role = role_str.parse().map_err(|_| {
-            query_error(format_args!("invalid role in message {msg_id}: {role_str}"))(
-                rusqlite::Error::InvalidColumnType(
-                    3,
-                    role_str.clone(),
-                    rusqlite::types::Type::Text,
-                ),
-            )
-        })?;
-        let thought_seconds: Option<u32> =
-            thought_seconds.and_then(|seconds| u32::try_from(seconds).ok());
-
-        let node = Node {
-            id: msg_id as usize,
-            parent: parent_id.map(|p| p as usize),
-            children: Vec::new(),
-            message: Message {
-                role,
-                content,
-                timestamp,
-                thought_seconds,
-                speaker,
-                pre_turn_action_points,
-            },
-        };
-
-        if let Some(child_id) = preferred_child_id {
-            preferred_child.insert(msg_id as usize, child_id as usize);
+    for (node, child) in rows {
+        if let Some(child) = child {
+            preferred_child.insert(node.id, child);
         }
-
         nodes.push(node);
     }
 
@@ -464,7 +424,7 @@ fn load_session_cast(conn: &Connection, id: &str) -> Result<Session> {
             params![id],
             |row| {
                 Ok((
-                    super::read_optional_uuid(row, 0)?.map(PersonaId::from_uuid),
+                    read_optional_uuid(row, 0)?.map(PersonaId::from_uuid),
                     row.get(1)?,
                     row.get(2)?,
                 ))
@@ -536,15 +496,15 @@ fn read_last_message(
     }
 }
 
-/// The author's note depth stored as `raw` for the session `session_id`. A value no depth can
-/// have is logged and read as [`DEFAULT_DEPTH`].
-fn note_depth(session_id: &str, raw: i64) -> u32 {
+/// The author's note depth stored as `raw` for the session or character `owner`. A value no depth
+/// can have is logged and read as [`DEFAULT_DEPTH`].
+pub(super) fn note_depth(owner: impl Display, raw: i64) -> u32 {
     u32::try_from(raw).unwrap_or_else(|_| {
         tracing::warn!(
-            session_id,
+            %owner,
             raw,
             default = DEFAULT_DEPTH,
-            "db.session.author_note_depth_out_of_range"
+            "db.author_note_depth_out_of_range"
         );
         DEFAULT_DEPTH
     })
@@ -940,55 +900,38 @@ impl Database {
     /// no such session exists.
     pub fn load_session(&self, id: &str) -> Result<Session> {
         adamantine_core::timed_result!(tracing::Level::INFO, "db.session.load", session_id = id ; {
-                let (
-                    persona,
-                    head_id,
-                    chat_mode_str,
-                    scenario,
-                    author_note_text,
-                    author_note_depth,
-                ): SessionRow = self.conn
-                    .query_row(
-                        "SELECT persona_id, head_id,
-                                chat_mode, scenario,
-                                author_note, author_note_depth
-                         FROM sessions WHERE id = ?1",
-                        params![id],
-                        |row| {
-                            Ok((
-                                super::read_optional_uuid(row, 0)?.map(PersonaId::from_uuid),
-                                row.get(1)?,
-                                row.get(2)?,
-                                row.get(3)?,
+            let (head_id, session) = self.conn
+                .query_row(
+                    "SELECT persona_id, head_id, chat_mode, scenario, author_note, author_note_depth
+                     FROM sessions WHERE id = ?1",
+                    [id],
+                    |row| {
+                        let session = Session {
+                            tree: MessageTree::default(),
+                            worldbooks: Vec::new(),
+                            persona: read_optional_uuid(row, 0)?.map(PersonaId::from_uuid),
+                            scenario: row.get(3)?,
+                            characters: Vec::new(),
+                            chat_mode: stored_chat_mode(
+                                row.get::<_, Option<String>>(2)?.as_deref(),
+                            ),
+                            author_note: AuthorNote::from_row_parts(
                                 row.get(4)?,
-                                row.get(5)?,
-                            ))
-                        },
-                    )
-                    .optional()
-                    .map_err(query_error(format_args!("failed to load session {id}")))?
-                    .ok_or_else(|| DbError::SessionNotFound { id: id.to_owned() })?;
-
-                let chat_mode = stored_chat_mode(chat_mode_str.as_deref());
-
-                let tree = load_message_tree(&self.conn, id, head_id)?;
-                let worldbooks = load_session_worldbooks(&self.conn, id)?;
-                let characters = load_session_characters(&self.conn, id)?;
-
-                let author_note = AuthorNote::from_row_parts(
-                    author_note_text,
-                    note_depth(id, author_note_depth),
-                );
-
-                Ok(Session {
-                    tree,
-                    worldbooks,
-                    persona,
-                    scenario,
-                    characters,
-                    chat_mode,
-                    author_note,
-                })
+                                note_depth(id, row.get(5)?),
+                            ),
+                        };
+                        Ok((row.get(1)?, session))
+                    },
+                )
+                .optional()
+                .map_err(query_error(format_args!("failed to load session {id}")))?
+                .ok_or_else(|| DbError::SessionNotFound { id: id.to_owned() })?;
+            Ok(Session {
+                tree: load_message_tree(&self.conn, id, head_id)?,
+                worldbooks: load_session_worldbooks(&self.conn, id)?,
+                characters: load_session_characters(&self.conn, id)?,
+                ..session
+            })
         })
     }
 
