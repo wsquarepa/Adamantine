@@ -33,9 +33,14 @@ fn compute_prunable_entries(
     mut is_usable: impl FnMut(Point<'_>) -> bool,
 ) -> Vec<String> {
     let now = Utc::now();
-    let keep_all_cutoff = now - Duration::days(config.keep_all_days as i64);
-    let keep_daily_cutoff = now - Duration::days(config.keep_daily_days as i64);
-    let keep_weekly_cutoff = now - Duration::days(config.keep_weekly_days as i64);
+    // More days than there are before `now` reach back to the first moment there is.
+    let days_ago = |days: u32| {
+        now.checked_sub_signed(Duration::days(i64::from(days)))
+            .unwrap_or(DateTime::<Utc>::MIN_UTC)
+    };
+    let keep_all_cutoff = days_ago(config.keep_all_days);
+    let keep_daily_cutoff = days_ago(config.keep_daily_days);
+    let keep_weekly_cutoff = days_ago(config.keep_weekly_days);
 
     #[derive(PartialEq, Eq, Hash)]
     enum PeriodKey {
@@ -234,6 +239,33 @@ mod tests {
             index.entries.push(make_entry(id, base_id, created_at));
         }
         index
+    }
+
+    #[test]
+    fn a_tier_of_any_length_reaches_back_to_every_older_point() {
+        let day = Utc::now() - Duration::days(3000);
+        let monday = day - Duration::days(i64::from(day.weekday().num_days_from_monday()));
+        let index = index_of(&[
+            ("monday", None, monday),
+            ("tuesday", None, monday + Duration::days(1)),
+        ]);
+        let ever = u32::MAX;
+
+        for (tiers, prunable) in [
+            ([ever, 30, 90], &[][..]),
+            ([7, ever, 90], &[]),
+            ([7, 30, ever], &["monday"]),
+        ] {
+            let [keep_all_days, keep_daily_days, keep_weekly_days] = tiers;
+            let config = BackupConfig {
+                keep_all_days,
+                keep_daily_days,
+                keep_weekly_days,
+                ..default_config()
+            };
+            let found = compute_prunable_entries(&index, &config, |_| true);
+            assert_eq!(found, prunable, "{tiers:?}");
+        }
     }
 
     #[test]
