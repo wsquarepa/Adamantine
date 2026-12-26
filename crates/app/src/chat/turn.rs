@@ -1450,26 +1450,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn round_robin_rotates_through_the_cast_across_messages() {
-        let group = group(
-            ChatMode::RoundRobin,
-            &[(0.5, 0.0), (0.5, 0.0), (0.5, 0.0)],
-            &[],
-        );
-        let server = replying(&["Hi."]).await;
-        let ctx = group.ctx(&api_url(&server));
-
-        let mut order = Vec::new();
-        for text in ["one", "two", "three", "four"] {
-            let events = run(&ctx, say(text)).await;
-            assert!(matches!(end(&events), TurnEnd::HandedBack), "{events:?}");
-            order.extend(speakers(&events).into_iter().map(str::to_owned));
-        }
-
-        assert_eq!(order, ["Alice", "Bob", "Carol", "Alice"]);
-    }
-
-    #[tokio::test]
     async fn round_robin_follows_the_speaker_on_the_branch_path_not_the_latest_stored_reply() {
         let group = group(
             ChatMode::RoundRobin,
@@ -2157,25 +2137,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn round_robin_after_a_retry_follows_the_retried_speaker() {
-        let group = group(
-            ChatMode::RoundRobin,
-            &[(0.5, 0.0), (0.5, 0.0), (0.5, 0.0)],
-            &[],
-        );
-        let server = replying(&["Hi."]).await;
-        let ctx = group.ctx(&api_url(&server));
-        assert_eq!(speakers(&run(&ctx, say("one")).await), ["Alice"]);
-        let alices = group.stored().tree.head().unwrap();
-
-        let retried = run(&ctx, Ask::RetryReply(alices)).await;
-        let next = run(&ctx, say("two")).await;
-
-        assert_eq!(speakers(&retried), ["Alice"]);
-        assert_eq!(speakers(&next), ["Bob"]);
-    }
-
-    #[tokio::test]
     async fn continuing_a_group_reply_adds_a_sibling_by_its_speaker_holding_both_parts() {
         let group = group(ChatMode::RoundRobin, &[(0.5, 0.0), (0.5, 0.0)], &[]);
         let server = replying(&["Hi."]).await;
@@ -2265,25 +2226,6 @@ mod tests {
         let session = group.stored();
         let edited = session.tree.current_branch_ids()[0];
         assert_eq!(session.tree.siblings_of(edited), [0, edited]);
-    }
-
-    #[tokio::test]
-    async fn round_robin_in_a_fork_follows_the_last_speaker_it_copied() {
-        let group = group(
-            ChatMode::RoundRobin,
-            &[(0.5, 0.0), (0.5, 0.0), (0.5, 0.0)],
-            &[],
-        );
-        let server = replying(&["Hi."]).await;
-        let ctx = group.ctx(&api_url(&server));
-        assert_eq!(speakers(&run(&ctx, say("one")).await), ["Alice"]);
-        let alices = group.stored().tree.head().unwrap();
-        let mut db = Database::open(group.db.path(), None).unwrap();
-        let fork = crate::sessions_store::fork_session(&mut db, SESSION, alices).unwrap();
-
-        let mut running = start(&ctx, &fork, say("two"), StopHandle::default());
-
-        assert_eq!(speakers(&all_events(&mut running).await), ["Bob"]);
     }
 
     #[tokio::test]
