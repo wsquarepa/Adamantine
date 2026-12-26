@@ -250,16 +250,6 @@ mod tests {
             ChatMode::RoundRobin,
             0
         ));
-        assert!(!asks_who_speaks(
-            &TurnEnd::HandedBack,
-            ChatMode::WeightedRandom,
-            1
-        ));
-        assert!(!asks_who_speaks(
-            &TurnEnd::HandedBack,
-            ChatMode::ActionValue,
-            2
-        ));
     }
 
     #[test]

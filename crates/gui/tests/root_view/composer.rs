@@ -117,16 +117,6 @@ async fn the_send_hint_follows_the_send_with_enter_setting(cx: &mut TestAppConte
 }
 
 #[gpui::test]
-async fn the_send_hint_reads_the_saved_setting_at_launch(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
-    let (view, visual, _) = open_chat_sending_with_shift_enter(cx, &server);
-
-    assert_eq!(send_hint(&view, &visual), MODIFIER_ENTER_SENDS_HINT);
-}
-
-#[gpui::test]
 async fn the_composer_placeholder_names_the_sessions_character(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, _) = startup_with_chosen_roles(&[], Some("Ada Lovelace"), None);

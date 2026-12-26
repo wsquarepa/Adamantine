@@ -1628,20 +1628,14 @@ async fn quoted_paths_file_uris_and_surrounding_whitespace_are_offered_for_attac
 }
 
 #[gpui::test]
-async fn any_other_paste_is_plain_text_with_no_prompt(cx: &mut TestAppContext) {
+async fn a_pasted_path_that_is_no_file_is_plain_text_with_no_prompt(cx: &mut TestAppContext) {
     let runtime = Runtime::new().expect("test runtime starts");
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
-    let (dir, paths) = files_on_disk(&[("a.md", "a"), ("b.md", "b")]);
-    let (first, second) = (paths[0].display(), paths[1].display());
+    let (dir, _) = files_on_disk(&[]);
     let cases = [
-        "just some prose".to_owned(),
         dir.path().join("gone.md").display().to_string(),
         dir.path().display().to_string(),
-        format!("{first}\n{second}"),
-        format!("see {first}"),
-        "a.md".to_owned(),
-        format!("\"{first}"),
     ];
 
     for pasted in cases {

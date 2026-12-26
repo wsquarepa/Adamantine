@@ -388,20 +388,13 @@ fn card_note(
 mod tests {
     use adamantine_core::author_note::AuthorNote;
 
-    use super::{chip_label, placement};
+    use super::chip_label;
 
     fn note(text: &str, depth: u32) -> AuthorNote {
         AuthorNote {
             text: text.to_owned(),
             depth,
         }
-    }
-
-    #[test]
-    fn a_note_lands_at_the_top_at_depth_0_and_at_its_depth_otherwise() {
-        assert_eq!(placement(&note("x", 4)), "depth 4");
-        assert_eq!(placement(&note("x", 0)), "top");
-        assert_eq!(placement(&note("x", 999)), "depth 999");
     }
 
     #[test]

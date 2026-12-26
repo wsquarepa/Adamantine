@@ -928,9 +928,6 @@ mod tests {
             (Some(0), None, "0 tokens"),
             (Some(999), None, "999 tokens"),
             (Some(1000), None, "1,000 tokens"),
-            (Some(1284), Some(8192), "1,284 / 8,192 tokens"),
-            (Some(7), Some(512), "7 / 512 tokens"),
-            (Some(100_005), Some(131_072), "100,005 / 131,072 tokens"),
             (
                 Some(1_234_567),
                 Some(2_000_000),

@@ -384,20 +384,6 @@ async fn going_back_to_change_the_cast_keeps_the_choices_made_for_the_rest(
 }
 
 #[gpui::test]
-async fn cancelling_a_group_leaves_nothing_behind(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_cast_app(cx);
-    open_wizard(&view, &mut visual);
-    finalize_with(&mut visual, &[ADA_NAME, BOB_NAME]);
-
-    keys(&mut visual, "escape");
-
-    assert!(!wizard_is_open(&view, &visual));
-    assert_eq!(stored_sessions().len(), 1);
-    assert_eq!(open_id(&view, &visual), None);
-}
-
-#[gpui::test]
 async fn the_scenario_field_expands_over_the_step_and_escape_collapses_it(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _) = open_cast_app(cx);

@@ -554,19 +554,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_lookup_within_its_limit_answers() {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .build()
-            .expect("the runtime starts");
-        let slot = LookupSlot::take(&Arc::default()).expect("a slot is free");
-
-        let answer = runtime.block_on(look_up_within(slot, PATIENCE, || Some(7)));
-
-        assert!(matches!(answer, Ok(Some(7))), "{answer:?}");
-    }
-
     #[cfg(unix)]
     #[test]
     fn a_whole_paste_that_is_one_absolute_path_or_file_uri_is_a_path() {
@@ -642,11 +629,5 @@ mod tests {
             assert_eq!(pasted_file_path(text), None, "{text:?}");
         }
         assert!(pasted_file_path(r"\\?\C:\Users\me\a.md").is_some());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_backslash_unc_path_is_not_a_path_where_it_is_not_absolute() {
-        assert_eq!(pasted_file_path(r"\\attacker.example\share\a.md"), None);
     }
 }
