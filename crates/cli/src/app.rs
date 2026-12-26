@@ -153,6 +153,8 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
     }
 
     let writes_data = writes_data(&args, crate::interactive::is_interactive());
+    let only_reads_backups =
+        !writes_data && matches!(args.command, Some(cli::Command::Recover { .. }));
     let (data_dir, origin) = match &args.data {
         Some(path)
             if matches!(args.command, Some(cli::Command::Recover { .. }))
@@ -214,7 +216,7 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
         tracing::Level::INFO,
         "startup.phase",
         phase = "ensure_dirs" ;
-        { prepare_data_dir(&data_dir, origin) }
+        { prepare_data_dir(&data_dir, origin, !only_reads_backups) }
     )?;
 
     let environment = Environment::from_process();
@@ -441,11 +443,14 @@ fn has_backup_files(data_dir: &Path) -> bool {
     backup_file_ids(&data_dir.join("backups")).is_ok_and(|ids| !ids.is_empty())
 }
 
-fn prepare_data_dir(data_dir: &Path, origin: DataDirOrigin) -> Result<()> {
+/// Makes `data_dir` the directory of this process, and creates it when it is missing and `creates`.
+fn prepare_data_dir(data_dir: &Path, origin: DataDirOrigin, creates: bool) -> Result<()> {
     if origin != DataDirOrigin::Default {
         adamantine_config::set_data_dir(data_dir.to_path_buf())?;
     }
-    adamantine_config::ensure_dirs()?;
+    if creates {
+        adamantine_config::ensure_dirs()?;
+    }
     Ok(())
 }
 
@@ -574,8 +579,9 @@ fn open_turn_database(
     Ok((SaveMode::PendingPasskey, None, None))
 }
 
-/// Resolves recovery keys without creating a missing salt for an existing database.
-/// Errors for a missing salt, unavailable noninteractive passkey, or failed derivation.
+/// Resolves recovery keys without creating a missing salt, without which there are none: `None` for a
+/// directory that has no database either. Errors for a database without its salt, unavailable
+/// noninteractive passkey, or failed derivation.
 fn resolve_recover_keys(
     args: &Args,
     data_dir: &std::path::Path,
@@ -585,12 +591,12 @@ fn resolve_recover_keys(
     if args.no_encrypt {
         return Ok(None);
     }
-    if let Some(passkey) = passkey {
-        return Ok(Some(validation::derive_keys(data_dir, passkey)?));
-    }
     require_salt(data_dir)?;
     if !data_dir.join(".salt").exists() {
         return Ok(None);
+    }
+    if let Some(passkey) = passkey {
+        return Ok(Some(validation::derive_keys(data_dir, passkey)?));
     }
     if let Some(keys) = validation::automatic_keys(sources, data_dir, KeyUse::KeysOnly)? {
         return Ok(Some(keys.keys));

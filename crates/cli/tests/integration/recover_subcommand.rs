@@ -1323,6 +1323,48 @@ fn recover_directory_with_archived_backup() -> tempfile::TempDir {
     dir_b
 }
 
+fn recover_with_a_passkey(data: &Path, arguments: &[&str]) -> Command {
+    let mut command = Command::new(client_bin());
+    command
+        .arg("-d")
+        .arg(data)
+        .args(["--passkey", "pw", "recover"])
+        .args(arguments);
+    command
+}
+
+#[test]
+fn a_read_only_recover_command_creates_nothing_in_an_empty_or_a_mistyped_directory() {
+    for (command, said) in [
+        ("list", "No backup points found.\n"),
+        ("verify", "Checked 0 backup(s).\nAll checks passed.\n"),
+    ] {
+        let parent = common::temp_dir();
+        let empty = parent.path().join("empty");
+        std::fs::create_dir(&empty).unwrap();
+        for data in [&empty, &parent.path().join("mistyped")] {
+            let output = recover_with_a_passkey(data, &[command]).output().unwrap();
+
+            assert_eq!(output.status.code(), Some(0), "{output:?}");
+            assert_eq!(String::from_utf8_lossy(&output.stdout), said);
+        }
+        let left: Vec<_> = std::fs::read_dir(parent.path()).unwrap().collect();
+        assert_eq!(left.len(), 1, "{left:?}");
+        assert_eq!(common::files_below(parent.path()).len(), 0);
+    }
+}
+
+#[test]
+fn a_recover_command_that_writes_creates_no_salt() {
+    let dir = common::temp_dir();
+
+    recover_with_a_passkey(dir.path(), &["restore", "--yes", "nosuch"])
+        .output()
+        .unwrap();
+
+    assert!(!dir.path().join(".salt").exists());
+}
+
 #[test]
 fn recover_verify_rejects_an_empty_archived_passkey() {
     let dir = recover_directory_with_archived_backup();

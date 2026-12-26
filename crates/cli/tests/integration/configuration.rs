@@ -183,14 +183,13 @@ trigger_percent = 0
 // ---------------------------------------------------------------------------
 
 #[test]
-fn validate_data_dir_creates_missing_dir() {
+fn validate_data_dir_accepts_a_missing_dir_and_does_not_create_it() {
     let parent = common::temp_dir();
     let new_path = parent.path().join("brand_new");
-    assert!(!new_path.exists());
 
     let contents = validate_data_dir(&new_path, false).unwrap();
     assert_eq!(contents, DataDirContents::Fresh);
-    assert!(new_path.is_dir());
+    assert!(!new_path.exists());
 }
 
 #[test]

@@ -33,12 +33,6 @@ pub enum DataDirCheckError {
         #[source]
         source: io::Error,
     },
-    #[error("failed to create --data directory: {}", .path.display())]
-    Create {
-        path: PathBuf,
-        #[source]
-        source: io::Error,
-    },
     #[error(
         "the data directory has data.db but no .salt: {}\n\
          pass {} --no-encrypt to open it as plaintext, or restore the .salt file before proceeding",
@@ -110,7 +104,7 @@ pub fn is_adamantine_data_dir(path: &Path, no_encrypt: bool) -> bool {
 /// Errors as [`validate_data_dir`] does, and with [`DataDirCheckError::Lock`] when the lock of a
 /// directory it would refuse cannot be probed.
 pub fn validate_before_lock(data_path: &Path, no_encrypt: bool) -> Result<(), DataDirCheckError> {
-    let Err(refusal) = inspect(data_path, no_encrypt) else {
+    let Err(refusal) = validate_data_dir(data_path, no_encrypt) else {
         return Ok(());
     };
     if writer_lock::is_held(data_path)? {
@@ -135,22 +129,6 @@ pub enum DataDirContents {
     Existing,
 }
 
-/// Validates and prepares a `--data` directory, creating it when missing.
-///
-pub fn validate_data_dir(
-    data_path: &Path,
-    no_encrypt: bool,
-) -> Result<DataDirContents, DataDirCheckError> {
-    let contents = inspect(data_path, no_encrypt)?;
-    if !data_path.exists() {
-        std::fs::create_dir_all(data_path).map_err(|source| DataDirCheckError::Create {
-            path: data_path.to_path_buf(),
-            source,
-        })?;
-    }
-    Ok(contents)
-}
-
 /// Refuses a directory whose keys are asked for when nothing in it is encrypted, or its `.salt` is
 /// lost. Errors with [`DataDirCheckError::DatabaseWithoutSalt`].
 pub fn require_salt(data_path: &Path) -> Result<(), DataDirCheckError> {
@@ -163,7 +141,12 @@ pub fn require_salt(data_path: &Path) -> Result<(), DataDirCheckError> {
     Ok(())
 }
 
-fn inspect(data_path: &Path, no_encrypt: bool) -> Result<DataDirContents, DataDirCheckError> {
+/// Checks a `--data` directory by the marker rules of this module, creating and writing nothing. One
+/// that is missing passes.
+pub fn validate_data_dir(
+    data_path: &Path,
+    no_encrypt: bool,
+) -> Result<DataDirContents, DataDirCheckError> {
     let path_str = data_path.display().to_string();
     adamantine_core::timed_result!(tracing::Level::INFO, "validation.data_dir", path = path_str.as_str(), no_encrypt = no_encrypt ; {
         if !data_path.exists() {
