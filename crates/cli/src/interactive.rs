@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use std::io::{self, IsTerminal, Write};
 
 use anyhow::{Context, Result};
-use dialoguer::console::{Key, Style, Term, style, truncate_str};
+use dialoguer::console::{Key, Style, Term, measure_text_width, style, truncate_str};
 use dialoguer::theme::{ColorfulTheme, Theme as _};
 
 const ARROW_VISIBLE: usize = 9;
@@ -127,6 +127,12 @@ pub fn select<T: std::fmt::Display>(prompt: &str, items: &[T]) -> Result<Option<
     })
 }
 
+/// How many rows of a terminal `columns` wide lie above the end of `text`, which starts a row and has
+/// no line breaks. A row filled to its last column does not start another.
+fn rows_above_end(text: &str, columns: u16) -> usize {
+    measure_text_width(text).saturating_sub(1) / usize::from(columns)
+}
+
 /// Show a yes/no confirm prompt.
 ///
 /// Returns `Ok(None)` when the user cancels with Esc, Ctrl+C or `q`.
@@ -148,7 +154,9 @@ pub fn confirm(prompt: &str, default: bool) -> Result<Option<bool>> {
         };
         let mut answered = String::new();
         let _ = theme.format_confirm_prompt_selection(&mut answered, prompt, answer);
+        let (_, columns) = term.size();
         term.clear_line()
+            .and_then(|()| term.clear_last_lines(rows_above_end(&question, columns)))
             .and_then(|()| term.write_line(&answered))
             .context("failed to show the answer")?;
         Ok(answer)
@@ -245,6 +253,18 @@ mod tests {
             ("", false),
         ] {
             assert_eq!(is_yes(line), yes, "{line:?}");
+        }
+    }
+
+    #[test]
+    fn only_visible_text_past_the_last_column_wraps() {
+        for (width, rows) in [(1, 0), (80, 0), (81, 1), (160, 1), (161, 2)] {
+            let text = Style::new()
+                .bold()
+                .force_styling(true)
+                .apply_to("x".repeat(width))
+                .to_string();
+            assert_eq!(rows_above_end(&text, 80), rows, "{width}");
         }
     }
 
