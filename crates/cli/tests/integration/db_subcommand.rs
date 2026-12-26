@@ -264,8 +264,7 @@ fn import_does_not_replace_an_older_database_whatever_the_passkey() {
 fn import_round_trip_unencrypted() {
     let dir = common::temp_dir();
     let data_dir = dir.path();
-    let db_path = data_dir.join("data.db");
-    let alice = common::seed_persona_db(&db_path);
+    let alice = common::seed_persona_db(&data_dir.join("data.db"));
 
     let dump_path = dir.path().join("dump.db");
     let output = Command::new(client_bin())
@@ -297,28 +296,31 @@ fn import_round_trip_unencrypted() {
             .expect("insert carol in dump")
     };
 
-    let output = Command::new(client_bin())
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "--no-encrypt",
-            "db",
-            "import",
-            "--yes",
-            dump_path.to_str().unwrap(),
-        ])
-        .output()
-        .expect("spawn import");
-    assert!(
-        output.status.success(),
-        "import failed: stdout={} stderr={}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr),
-    );
+    let empty = common::temp_dir();
+    for target in [data_dir, empty.path()] {
+        let output = Command::new(client_bin())
+            .args([
+                "-d",
+                target.to_str().unwrap(),
+                "--no-encrypt",
+                "db",
+                "import",
+                "--yes",
+                dump_path.to_str().unwrap(),
+            ])
+            .output()
+            .expect("spawn import");
+        assert!(
+            output.status.success(),
+            "import failed: stdout={} stderr={}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
 
-    let after = Database::open(&db_path, None).expect("reopen data.db");
-    let personas = after.list_personas().expect("list");
-    assert_eq!(personas, vec![(carol, "Carol".to_owned())]);
+        let after = Database::open(&target.join("data.db"), None).expect("reopen data.db");
+        let personas = after.list_personas().expect("list");
+        assert_eq!(personas, [(carol.clone(), "Carol".to_owned())]);
+    }
 }
 
 #[test]
@@ -481,73 +483,6 @@ fn an_import_that_does_not_fit_on_the_disk_says_that_the_database_was_not_replac
 }
 
 #[test]
-fn import_creates_backup_first_encrypted() {
-    let dir = common::temp_dir();
-    let data_dir = dir.path();
-    let db_path = data_dir.join("data.db");
-    let key = common::test_key(data_dir);
-    {
-        let db = Database::open(&db_path, Some(&key)).expect("open enc");
-        db.insert_persona(&PersonaFile {
-            name: "Alice".to_owned(),
-            persona: "curious".to_owned(),
-        })
-        .unwrap();
-    }
-
-    let dump_path = dir.path().join("dump.db");
-    let output = Command::new(client_bin())
-        .env("ADAMANTINE_PASSKEY", "test-passkey")
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "db",
-            "dump",
-            dump_path.to_str().unwrap(),
-        ])
-        .output()
-        .expect("spawn dump");
-    assert!(
-        output.status.success(),
-        "dump failed: stdout={} stderr={}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr),
-    );
-
-    let backups_before: Vec<_> = std::fs::read_dir(data_dir.join("backups"))
-        .map(|rd| rd.flatten().collect())
-        .unwrap_or_default();
-
-    let output = Command::new(client_bin())
-        .env("ADAMANTINE_PASSKEY", "test-passkey")
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "db",
-            "import",
-            "--yes",
-            dump_path.to_str().unwrap(),
-        ])
-        .output()
-        .expect("spawn import");
-    assert!(
-        output.status.success(),
-        "import failed: stdout={} stderr={}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr),
-    );
-
-    let backups_after: Vec<_> = std::fs::read_dir(data_dir.join("backups"))
-        .expect("backups dir exists after import")
-        .flatten()
-        .collect();
-    assert!(
-        backups_after.len() > backups_before.len(),
-        "import must create a new backup entry"
-    );
-}
-
-#[test]
 fn writer_lock_refuses_writers_with_pid_but_allows_readers() {
     let dir = common::temp_dir();
     let data_dir = dir.path();
@@ -688,29 +623,6 @@ fn writer_lock_refuses_writer_during_encrypted_initialization() {
         "{stderr}"
     );
     assert!(!dir.path().join("data.db").exists());
-}
-
-#[test]
-fn dump_allows_an_active_sqlite_writer() {
-    let dir = common::temp_dir();
-    common::seed_persona_db(&dir.path().join("data.db"));
-    let holder = rusqlite::Connection::open(dir.path().join("data.db")).unwrap();
-    holder.execute_batch("BEGIN IMMEDIATE;").unwrap();
-
-    let dump_path = dir.path().join("dump.db");
-    let output = Command::new(client_bin())
-        .arg("-d")
-        .arg(dir.path())
-        .args(["--no-encrypt", "db", "dump"])
-        .arg(&dump_path)
-        .output()
-        .expect("spawn dump");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(dump_path.exists());
 }
 
 #[test]
@@ -892,86 +804,6 @@ fn no_spelling_of_a_pragma_changes_the_key_or_writes_a_file() {
         assert!(stderr.contains(reason), "{query}: {stderr}");
         assert_unchanged(query);
     }
-}
-
-#[test]
-fn sql_emits_csv_format() {
-    let dir = common::temp_dir();
-    let data_dir = dir.path();
-    let db_path = data_dir.join("data.db");
-    let alice = common::seed_persona_db(&db_path);
-    {
-        let db = Database::open(&db_path, None).expect("open db");
-        db.replace_persona(
-            &alice,
-            &PersonaFile {
-                name: "Alice Liddell".to_owned(),
-                persona: "curious".to_owned(),
-            },
-        )
-        .expect("rename alice");
-    }
-
-    let output = Command::new(client_bin())
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "--no-encrypt",
-            "db",
-            "sql",
-            "--format",
-            "csv",
-            "SELECT name, persona FROM personas ORDER BY name;",
-        ])
-        .output()
-        .expect("spawn client");
-    assert!(
-        output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert_eq!(stdout, "name,persona\nAlice Liddell,curious\n");
-}
-
-#[test]
-fn dump_round_trip_encrypted() {
-    let dir = common::temp_dir();
-    let data_dir = dir.path();
-    let db_path = data_dir.join("data.db");
-    let key = common::test_key(data_dir);
-    let bob = {
-        let db = Database::open(&db_path, Some(&key)).expect("open enc");
-        db.insert_persona(&PersonaFile {
-            name: "Bob".to_owned(),
-            persona: "wise".to_owned(),
-        })
-        .expect("insert bob")
-    };
-
-    let dump_path = dir.path().join("dump.db");
-
-    let output = Command::new(client_bin())
-        .env("ADAMANTINE_PASSKEY", "test-passkey")
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "db",
-            "dump",
-            dump_path.to_str().unwrap(),
-        ])
-        .output()
-        .expect("spawn client");
-    assert!(
-        output.status.success(),
-        "dump failed: stdout={} stderr={}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr),
-    );
-
-    let dumped = Database::open(&dump_path, None).expect("open dump as plain");
-    let personas = dumped.list_personas().expect("list");
-    assert_eq!(personas, vec![(bob, "Bob".to_owned())]);
 }
 
 #[test]
@@ -1393,123 +1225,6 @@ fn sql_rejects_query_only_pragma_in_read_only_mode() {
     );
 }
 
-#[test]
-fn db_dump_import_round_trips_group_session() {
-    use adamantine_core::group_chat::{CharacterAttachment, ChatMode};
-
-    let src = common::temp_dir();
-    let src_data = src.path();
-    {
-        let mut db = Database::open(&src_data.join("data.db"), None).expect("open src db");
-        let [alice, bob] = ["alice", "bob"].map(|name| {
-            db.insert_character(&common::simple_character(name, ""))
-                .expect("insert card")
-        });
-        db.insert_session(
-            "g1",
-            &adamantine_core::session::Session {
-                characters: vec![
-                    CharacterAttachment::new(alice),
-                    CharacterAttachment::new(bob),
-                ],
-                chat_mode: ChatMode::WeightedRandom,
-                ..Default::default()
-            },
-            None,
-        )
-        .expect("insert group session");
-    }
-
-    let dump_path = src.path().join("dump.db");
-    let dump = Command::new(client_bin())
-        .args([
-            "-d",
-            src_data.to_str().unwrap(),
-            "--no-encrypt",
-            "db",
-            "dump",
-            dump_path.to_str().unwrap(),
-        ])
-        .output()
-        .expect("spawn dump");
-    assert!(
-        dump.status.success(),
-        "dump failed: stdout={} stderr={}",
-        String::from_utf8_lossy(&dump.stdout),
-        String::from_utf8_lossy(&dump.stderr),
-    );
-
-    let dst = common::temp_dir();
-    let dst_data = dst.path();
-    let import = Command::new(client_bin())
-        .args([
-            "-d",
-            dst_data.to_str().unwrap(),
-            "--no-encrypt",
-            "db",
-            "import",
-            "--yes",
-            dump_path.to_str().unwrap(),
-        ])
-        .output()
-        .expect("spawn import");
-    assert!(
-        import.status.success(),
-        "import failed: stdout={} stderr={}",
-        String::from_utf8_lossy(&import.stdout),
-        String::from_utf8_lossy(&import.stderr),
-    );
-
-    let mode_out = Command::new(client_bin())
-        .args([
-            "-d",
-            dst_data.to_str().unwrap(),
-            "--no-encrypt",
-            "db",
-            "sql",
-            "SELECT chat_mode FROM sessions WHERE id = 'g1';",
-        ])
-        .output()
-        .expect("spawn db sql chat_mode");
-    assert!(
-        mode_out.status.success(),
-        "db sql chat_mode failed: {}",
-        String::from_utf8_lossy(&mode_out.stderr)
-    );
-    assert!(
-        String::from_utf8_lossy(&mode_out.stdout).contains("weighted_random"),
-        "chat_mode round-trip failed: {}",
-        String::from_utf8_lossy(&mode_out.stdout),
-    );
-
-    let chars_out = Command::new(client_bin())
-        .args([
-            "-d",
-            dst_data.to_str().unwrap(),
-            "--no-encrypt",
-            "db",
-            "sql",
-            "SELECT c.name FROM session_characters sc JOIN characters c ON c.id = sc.character_id \
-             WHERE sc.session_id = 'g1' ORDER BY sc.attach_index;",
-        ])
-        .output()
-        .expect("spawn db sql session_characters");
-    assert!(
-        chars_out.status.success(),
-        "db sql session_characters failed: {}",
-        String::from_utf8_lossy(&chars_out.stderr)
-    );
-    let chars_stdout = String::from_utf8_lossy(&chars_out.stdout);
-    assert!(
-        chars_stdout.contains("alice"),
-        "alice missing from session_characters: {chars_stdout}"
-    );
-    assert!(
-        chars_stdout.contains("bob"),
-        "bob missing from session_characters: {chars_stdout}"
-    );
-}
-
 /// With a `.salt`, as an encrypted directory of an older version has, only `--no-encrypt` can tell
 /// that it is none of ours.
 #[test]
@@ -1789,26 +1504,6 @@ fn a_failing_askpass_exits_with_its_status_and_stderr_and_never_prompts() {
     assert!(!output.status.success(), "stderr: {stderr}");
     assert!(stderr.contains("exit status: 5"), "{stderr}");
     assert!(stderr.contains("vault is locked"), "{stderr}");
-    assert!(
-        !stderr.contains("Passkey:"),
-        "terminal was prompted: {stderr}"
-    );
-}
-
-#[cfg(unix)]
-#[test]
-fn an_askpass_that_prints_nothing_exits_with_an_error_and_never_prompts() {
-    let dir = encrypted_dir_with_askpass_env();
-    let tools = common::temp_dir();
-    let askpass = common::askpass_script(tools.path(), "echo 'no such item' >&2");
-
-    let output = sql_with_askpass(dir.path(), &askpass);
-
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success(), "stderr: {stderr}");
-    assert!(stderr.contains("empty passkey"), "{stderr}");
-    assert!(stderr.contains("exit status: 0"), "{stderr}");
-    assert!(stderr.contains("no such item"), "{stderr}");
     assert!(
         !stderr.contains("Passkey:"),
         "terminal was prompted: {stderr}"

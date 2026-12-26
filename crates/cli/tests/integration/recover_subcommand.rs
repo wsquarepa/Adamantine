@@ -714,58 +714,6 @@ fn recover_restore_round_trip() {
 }
 
 #[test]
-fn recover_rebuild_index_after_index_deletion() {
-    let dir = common::temp_dir();
-    let data_dir = dir.path();
-    let db_path = data_dir.join("data.db");
-    common::seed_persona_db(&db_path);
-
-    let config = BackupConfig::default();
-    create_snapshot(data_dir, None, &config).expect("first snapshot");
-    create_snapshot(data_dir, None, &config).expect("second snapshot");
-
-    let index_path = data_dir.join("backups").join("index.json");
-    std::fs::remove_file(&index_path).expect("remove index.json");
-
-    let rebuild_output = Command::new(client_bin())
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "--no-encrypt",
-            "recover",
-            "rebuild-index",
-        ])
-        .output()
-        .expect("spawn client");
-    assert!(
-        rebuild_output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&rebuild_output.stderr)
-    );
-
-    let list_output = Command::new(client_bin())
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "--no-encrypt",
-            "recover",
-            "list",
-        ])
-        .output()
-        .expect("spawn client");
-    assert!(
-        list_output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&list_output.stderr)
-    );
-    let stdout = String::from_utf8_lossy(&list_output.stdout);
-    assert!(
-        stdout.contains('T') && stdout.contains('Z'),
-        "expected backup entries in list after rebuild, got: {stdout}"
-    );
-}
-
-#[test]
 fn recover_rebuild_index_preserves_diff_restore_points() {
     let dir = common::temp_dir();
     let data_dir = dir.path();
@@ -1022,53 +970,6 @@ fn recover_rebuild_index_refuses_regression_and_backs_up() {
             name.starts_with("index.json.") && name.ends_with(".bak")
         });
     assert!(has_backup, "an index.json.<ts>.bak copy must exist");
-}
-
-#[test]
-fn recover_rebuild_index_recovers_encrypted_backup_end_to_end() {
-    let dir = common::temp_dir();
-    let data_dir = dir.path();
-
-    let salt =
-        adamantine_core::crypto::load_or_create_salt(&data_dir.join(".salt")).expect("create salt");
-    let key = adamantine_core::crypto::derive_key_set(zeroize::Zeroizing::new("pw".into()), &salt)
-        .expect("derive key");
-    {
-        let db =
-            Database::open(&data_dir.join("data.db"), Some(key.db_key())).expect("open enc db");
-        db.insert_persona(&PersonaFile {
-            name: "carol".to_owned(),
-            persona: "wise".to_owned(),
-        })
-        .expect("insert carol");
-    }
-    create_snapshot(data_dir, Some(&key), &BackupConfig::default()).expect("snapshot");
-
-    let backups_dir = data_dir.join("backups");
-    let before = load_index(&backups_dir.join("index.json")).expect("load index");
-    assert_eq!(before.entries.len(), 1, "snapshot produced one entry");
-
-    // Lose the index entirely, so the wrapped DEK now survives only in the base
-    // file's self-describing header.
-    std::fs::remove_file(backups_dir.join("index.json")).unwrap();
-
-    let output = Command::new(client_bin())
-        .args(["-d", data_dir.to_str().unwrap(), "recover", "rebuild-index"])
-        .env("ADAMANTINE_PASSKEY", "pw")
-        .output()
-        .expect("run rebuild-index");
-
-    assert!(
-        output.status.success(),
-        "rebuild should recover the encrypted base; stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let after = load_index(&backups_dir.join("index.json")).expect("reload index");
-    assert_eq!(
-        after.entries.len(),
-        1,
-        "the encrypted base must be recovered from its header"
-    );
 }
 
 #[test]

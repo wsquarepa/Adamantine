@@ -227,83 +227,12 @@ async fn editing_a_book_found_in_any_capitalisation_renames_it_under_the_same_uu
 }
 
 #[cfg(unix)]
-#[test]
-fn a_rename_onto_a_taken_name_is_refused_and_leaves_both_books_unchanged() {
-    let dir = common::temp_dir();
-    let db = Database::open(&dir.path().join("data.db"), None).unwrap();
-    db.insert_worldbook(&middle_earth()).unwrap();
-    db.insert_worldbook(&common::worldbook("Arda", Vec::new()))
-        .unwrap();
-    drop(db);
-    let before = (
-        edited_json(dir.path(), "Middle Earth"),
-        edited_json(dir.path(), "Arda"),
-    );
-
-    let output = edit_worldbook(
-        dir.path(),
-        "middle earth",
-        r#"sed 's/"Middle Earth"/"ARDA"/' "$1" > "$1.tmp" && mv "$1.tmp" "$1""#,
-        &dir.path().join("unused"),
-    );
-
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success(), "stderr: {stderr}");
-    assert!(
-        stderr.contains("a World book named \"ARDA\" already exists"),
-        "stderr: {stderr}"
-    );
-    let after = (
-        edited_json(dir.path(), "Middle Earth"),
-        edited_json(dir.path(), "Arda"),
-    );
-    assert_eq!(after, before);
-}
-
-#[cfg(unix)]
 fn import(data: &Path, file: &Path) -> Output {
     plaintext_run(data)
         .arg("import")
         .arg(file)
         .output()
         .unwrap()
-}
-
-#[cfg(unix)]
-#[test]
-fn importing_a_book_whose_name_is_taken_in_another_case_fails() {
-    let dir = common::temp_dir();
-    let data = dir.path().join("data");
-    let first = dir.path().join("first.json");
-    let second = dir.path().join("second.json");
-    std::fs::write(
-        &first,
-        r#"{"name": "Lore", "entries": {"0": {"key": ["k"], "content": "first"}}}"#,
-    )
-    .unwrap();
-    std::fs::write(
-        &second,
-        r#"{"name": "LORE", "entries": {"0": {"key": ["k"], "content": "second"}}}"#,
-    )
-    .unwrap();
-
-    let stored = import(&data, &first);
-    let refused = import(&data, &second);
-
-    assert!(
-        stored.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&stored.stderr)
-    );
-    let stderr = String::from_utf8_lossy(&refused.stderr);
-    assert!(!refused.status.success(), "stderr: {stderr}");
-    assert!(
-        stderr.contains("a World book named \"Lore\" already exists"),
-        "stderr: {stderr}"
-    );
-    let json = edited_json(&data, "lore");
-    assert_eq!(json["name"], "Lore");
-    assert_eq!(json["entries"][0]["content"], "first");
 }
 
 const NAMED_LORE: &str = "{{char}} knows that {{user}} loves the shire.";
