@@ -553,7 +553,7 @@ async fn a_restore_waits_for_the_summary_being_stored(cx: &mut TestAppContext) {
     let mut chat = WaitingSend::condensing(cx);
     wait_for_idle_chat(&chat.view, &mut chat.visual);
     ask_for_a_restore(&chat.view, &mut chat.visual);
-    let (release, holder) = hold_write_lock();
+    let write_lock = hold_write_lock();
     chat.held.release();
     // The summary arrives meanwhile, and then waits for the write lock.
     std::thread::sleep(Duration::from_millis(200));
@@ -564,8 +564,7 @@ async fn a_restore_waits_for_the_summary_being_stored(cx: &mut TestAppContext) {
     run_while_held(&mut chat.visual);
     let waited = rendered(&mut chat.visual, LOAN_PROGRESS_SELECTOR).is_some();
     let unchanged = std::fs::read(&database).expect("the database reads") == before;
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
+    release_write_lock(write_lock);
     wait_for_restore(&chat.view, &mut chat.visual);
 
     assert!(waited, "the restore ended while the summary was stored");
@@ -671,13 +670,12 @@ async fn a_stop_while_the_finished_summary_is_stored_lets_the_send_go_on(cx: &mu
             && status(&view, visual).as_deref() == Some(CONDENSING_STATUS)
     });
 
-    let (release, holder) = hold_write_lock();
+    let write_lock = hold_write_lock();
     held.release();
     // The summary arrives meanwhile, and then waits for the write lock.
     std::thread::sleep(Duration::from_millis(200));
     press(&mut visual, "escape");
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
+    release_write_lock(write_lock);
     wait_for_idle_chat(&view, &mut visual);
 
     assert_eq!(stored_summaries(&id).len(), 1);
@@ -1109,7 +1107,7 @@ async fn a_refused_send_puts_its_files_back_first_and_under_the_cap(cx: &mut Tes
             .iter()
             .any(|label| label.ends_with("700 tokens"))
     });
-    let (release, holder) = hold_write_lock_then(refusing_message("Go on"));
+    let held = hold_write_lock_then(refusing_message("Go on"));
     send(&mut visual, "Go on");
     attach(&mut visual, &paths[1..]);
     wait_until(&mut visual, |visual| {
@@ -1117,8 +1115,7 @@ async fn a_refused_send_puts_its_files_back_first_and_under_the_cap(cx: &mut Tes
             .iter()
             .any(|label| label.ends_with("tokens"))
     });
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
+    release_write_lock(held);
 
     wait_until(&mut visual, |visual| chat_error(&view, visual).is_some());
 

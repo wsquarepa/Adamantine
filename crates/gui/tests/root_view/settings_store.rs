@@ -223,7 +223,7 @@ async fn settings_stops_listing_a_preset_whose_delete_was_under_way_as_it_opened
         leak(object_selector(Kind::InstructPreset, deleted.id)),
     );
     press(&mut visual, "delete");
-    let (release, holder) = hold_write_lock();
+    let held = hold_write_lock();
 
     click_unsettled(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     press_unsettled(&mut visual, "escape");
@@ -237,9 +237,7 @@ async fn settings_stops_listing_a_preset_whose_delete_was_under_way_as_it_opened
         })
     };
     assert!(listed(&visual), "Settings opened before the delete is over");
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
-    settle_stored_work(&mut visual);
+    store_what_waits(held, &mut visual);
 
     assert!(!listed(&visual));
 }

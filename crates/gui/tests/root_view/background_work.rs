@@ -186,14 +186,13 @@ async fn closing_waits_for_a_write_of_every_kind(cx: &mut TestAppContext) {
         let _data_dir = isolated_data_dir();
         let (view, mut visual) = open_visual_app_with(cx, startup_after(prepare_database));
         write.prepare(&view, &mut visual);
-        let (release, holder) = hold_write_lock();
+        let held = hold_write_lock();
         write.ask(&mut visual);
 
         assert!(!visual.simulate_close(), "{write:?}");
         run_while_held(&mut visual);
         let closed = cx.update(|cx| cx.windows().is_empty());
-        release.send(()).expect("the lock holder is waiting");
-        holder.join().expect("the lock holder ends");
+        release_write_lock(held);
         wait_until(&mut visual, |_| cx.update(|cx| cx.windows().is_empty()));
 
         if closed {
@@ -284,7 +283,7 @@ async fn a_close_that_waits_for_a_write_waits_for_a_restore_begun_meanwhile(
     Write::Fork.prepare(&view, &mut visual);
     assert!(!visual.simulate_close(), "the window waits for the backup");
     wait_for_the_closing_backup_to_begin(&view, &mut visual);
-    let (release, holder) = hold_write_lock();
+    let held = hold_write_lock();
     Write::Fork.ask(&mut visual);
     wait_for_the_closing_backup_to_end(&view, &mut visual);
 
@@ -292,8 +291,7 @@ async fn a_close_that_waits_for_a_write_waits_for_a_restore_begun_meanwhile(
     show_listed_points(&view, &mut visual, 1);
     click_unsettled(&mut visual, leak(restore_selector(&point)));
     click_unsettled(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
+    release_write_lock(held);
     wait_until(&mut visual, |_| cx.update(|cx| cx.windows().is_empty()));
 
     assert!(Write::Fork.is_stored_in(&safety_copy()), "the restore ran");
@@ -330,13 +328,12 @@ async fn a_restore_waits_for_a_session_write_asked_for_while_its_dialog_is_open(
     show_data_security(&mut visual);
     show_listed_points(&view, &mut visual, 1);
     click_unsettled(&mut visual, leak(restore_selector(&point)));
-    let (release, holder) = hold_write_lock();
+    let held = hold_write_lock();
     ask_for_a_session(&view, &mut visual);
 
     click_unsettled(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     run_while_held(&mut visual);
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
+    release_write_lock(held);
     wait_for_restore(&view, &mut visual);
 
     assert_eq!(session_count(&safety_copy()), 2);
@@ -355,7 +352,7 @@ async fn replacing_the_database_waits_for_a_write_so_the_backup_holds_it(cx: &mu
     let (view, mut visual) = open_visual_app_with(cx, startup_after(prepare_database));
     let (_copy_dir, copy) = plaintext_copy_with_session("copied", "From the file");
     Write::Fork.prepare(&view, &mut visual);
-    let (release, holder) = hold_write_lock();
+    let held = hold_write_lock();
     Write::Fork.ask(&mut visual);
 
     show_data_security(&mut visual);
@@ -366,8 +363,7 @@ async fn replacing_the_database_waits_for_a_write_so_the_backup_holds_it(cx: &mu
     });
     click_unsettled(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     run_while_held(&mut visual);
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
+    release_write_lock(held);
     wait_for_restore(&view, &mut visual);
 
     let points = indexed_points_newest_first();
@@ -401,8 +397,7 @@ async fn a_passkey_change_waits_for_a_write(cx: &mut TestAppContext) {
         open_visual_app_with_config(cx, Config::default(), encrypted_startup());
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     ask_for_a_passkey_change(&mut visual);
-    let (release, holder) =
-        hold_write_lock_of(Some(derived_keys(PASSKEY).db_key().clone()), String::new());
+    let held = hold_write_lock_of(Some(derived_keys(PASSKEY).db_key().clone()), String::new());
     ask_for_a_session(&view, &mut visual);
 
     click_unsettled(&mut visual, CHANGE_PASSKEY_SELECTOR);
@@ -414,8 +409,7 @@ async fn a_passkey_change_waits_for_a_write(cx: &mut TestAppContext) {
         "the form waits with the change it asked for"
     );
     let began = data_dir.path().join("backups").exists();
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
+    release_write_lock(held);
     wait_until(&mut visual, |visual| {
         view.read_with(visual, |view, cx| view.passkey_dialog(cx).is_none())
     });
@@ -443,8 +437,7 @@ async fn a_passkey_change_waits_for_a_write_asked_for_as_it_begins(cx: &mut Test
     let mut config = HeldFile::new(adamantine_config::config_path());
     click_unsettled(&mut visual, CHANGE_PASSKEY_SELECTOR);
     wait_until(&mut visual, |_| config.has_reader());
-    let (release, holder) =
-        hold_write_lock_of(Some(derived_keys(PASSKEY).db_key().clone()), String::new());
+    let held = hold_write_lock_of(Some(derived_keys(PASSKEY).db_key().clone()), String::new());
 
     // A held file can be read once, and storing the session reads the config too.
     std::fs::remove_file(adamantine_config::config_path()).expect("the file is taken away");
@@ -453,8 +446,7 @@ async fn a_passkey_change_waits_for_a_write_asked_for_as_it_begins(cx: &mut Test
     config.release();
     run_while_held(&mut visual);
     let began = data_dir.path().join("backups").exists();
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
+    release_write_lock(held);
     wait_until(&mut visual, |visual| {
         view.read_with(visual, |view, cx| view.passkey_dialog(cx).is_none())
     });
@@ -598,7 +590,7 @@ async fn the_end_of_a_loan_closes_its_own_dialog_and_not_one_opened_over_it(
     let point = indexed_points_newest_first().remove(0);
     let (view, mut visual) = open_visual_app_with(cx, startup);
     Write::RegexRule.prepare(&view, &mut visual);
-    let (release, holder) = hold_write_lock();
+    let held = hold_write_lock();
     Write::RegexRule.ask(&mut visual);
     press_unsettled(&mut visual, "escape");
     show_data_security(&mut visual);
@@ -607,8 +599,7 @@ async fn the_end_of_a_loan_closes_its_own_dialog_and_not_one_opened_over_it(
     click_unsettled(&mut visual, CONFIRM_ACCEPT_SELECTOR);
 
     open_dialog_on_top(&mut visual);
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
+    release_write_lock(held);
     wait_until(&mut visual, |visual| !input_blocked(&view, visual));
     settle_stored_work(&mut visual);
 
@@ -623,7 +614,7 @@ async fn a_change_to_the_configuration_waits_for_the_database_write_before_it(
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_visual_app_with(cx, startup_after(prepare_database));
     Write::Fork.prepare(&view, &mut visual);
-    let (release, holder) = hold_write_lock();
+    let held = hold_write_lock();
     Write::Fork.ask(&mut visual);
 
     press_unsettled(&mut visual, OPEN_SETTINGS_KEYS);
@@ -633,9 +624,7 @@ async fn a_change_to_the_configuration_waits_for_the_database_write_before_it(
     let overtook = adamantine_config::load()
         .expect("the configuration loads")
         .tls_skip_verify;
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
-    settle_stored_work(&mut visual);
+    store_what_waits(held, &mut visual);
 
     assert!(!overtook, "the configuration was written first");
     assert!(saved_config().tls_skip_verify);
@@ -649,14 +638,13 @@ fn change_a_setting_behind_a_held_write(
     visual: &mut VisualTestContext,
 ) -> impl FnOnce() + use<> {
     Write::Fork.prepare(view, visual);
-    let (release, holder) = hold_write_lock();
+    let held = hold_write_lock();
     Write::Fork.ask(visual);
     press_unsettled(visual, OPEN_SETTINGS_KEYS);
     click_unsettled(visual, section_selector(Section::Connection));
     click_unsettled(visual, TLS_SELECTOR);
     move || {
-        release.send(()).expect("the lock holder is waiting");
-        holder.join().expect("the lock holder ends");
+        release_write_lock(held);
     }
 }
 
@@ -722,14 +710,12 @@ fn delete_bob_then_open_settings(
     );
     press(&mut visual, "delete");
     let key = derived_keys(PASSKEY).db_key().clone();
-    let (release, holder) = hold_write_lock_of(Some(key), sql(&bob));
+    let held = hold_write_lock_of(Some(key), sql(&bob));
     click_unsettled(&mut visual, CONFIRM_ACCEPT_SELECTOR);
 
     click_unsettled(&mut visual, REMEMBERED_DEVICE_SETTINGS_SELECTOR);
     settings_modal(&view, &visual);
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
-    settle_stored_work(&mut visual);
+    store_what_waits(held, &mut visual);
     (view, visual)
 }
 

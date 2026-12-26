@@ -237,7 +237,7 @@ async fn the_wizard_takes_no_input_while_it_creates_the_session(cx: &mut TestApp
     let (view, mut visual, _, _) = open_wizard_app(cx, Some(CHARLES));
     walk_to_the_last_step(&mut visual, &[ADA]);
     let create = bounds_of(&mut visual, WIZARD_NEXT_SELECTOR);
-    let (release, holder) = hold_write_lock();
+    let held = hold_write_lock();
     click_unsettled(&mut visual, WIZARD_NEXT_SELECTOR);
 
     assert_eq!(bounds_of(&mut visual, WIZARD_NEXT_SELECTOR), create);
@@ -249,9 +249,7 @@ async fn the_wizard_takes_no_input_while_it_creates_the_session(cx: &mut TestApp
     click_unsettled(&mut visual, WIZARD_BACK_SELECTOR);
     assert_eq!(announced(&view, &visual), "Step 3 of 3");
     assert_eq!(chosen_preset(&view, &visual), DEFAULT_SAMPLING_PRESET_ID);
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
-    settle_stored_work(&mut visual);
+    store_what_waits(held, &mut visual);
 
     assert!(!wizard_is_open(&view, &visual));
     let created = open_id(&view, &visual).expect("the new session is open");
@@ -267,15 +265,13 @@ fn create_a_refused_session(
 ) -> (Entity<AppView>, VisualTestContext) {
     let (view, mut visual, _, _) = open_wizard_app(cx, Some(CHARLES));
     walk_to_the_last_step(&mut visual, &[ADA]);
-    let (release, holder) = hold_write_lock_then(
+    let held = hold_write_lock_then(
         "CREATE TRIGGER refuse BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT, 'the session is refused'); END"
             .to_owned(),
     );
     click_unsettled(&mut visual, WIZARD_NEXT_SELECTOR);
     meanwhile(&mut visual);
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
-    settle_stored_work(&mut visual);
+    store_what_waits(held, &mut visual);
     (view, visual)
 }
 
@@ -1778,11 +1774,7 @@ async fn an_import_that_ends_after_the_library_closed_still_lists_its_characters
     visual.simulate_path_prompt_response(|_| Some(paths));
     settle_stored_work(&mut visual);
     import_rows(&view, &mut visual);
-    let holder = rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("the database opens");
-    holder
-        .execute_batch("BEGIN IMMEDIATE")
-        .expect("the write lock is taken");
+    let held = hold_write_lock();
 
     click(&mut visual, IMPORT_COMMIT_SELECTOR);
     press(&mut visual, "escape");
@@ -1793,9 +1785,7 @@ async fn an_import_that_ends_after_the_library_closed_still_lists_its_characters
         !visual.did_prompt_for_paths(),
         "no other import can start while this one runs"
     );
-    holder
-        .execute_batch("ROLLBACK")
-        .expect("the lock is released");
+    store_what_waits(held, &mut visual);
 
     assert_eq!(
         listed_cards(&view, &mut visual),

@@ -536,9 +536,8 @@ async fn opening_another_session_leaves_nothing_of_the_former_whatever_it_was_do
         wait_until(&mut visual, |visual| {
             open_id(&view, visual).as_ref() == Some(&ids[0])
         });
-        if let Some((release, holder)) = held {
-            release.send(()).expect("the lock holder is waiting");
-            holder.join().expect("the lock holder ends");
+        if let Some(held) = held {
+            release_write_lock(held);
         }
         settle_stored_work(&mut visual);
 
@@ -622,13 +621,12 @@ async fn switching_sessions_before_the_request_starts_sends_no_request(cx: &mut 
     let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (startup, ids) = seeded_startup(&[("Other", 0), ("Busy", 0)]);
     let (view, mut visual) = open_chatting(cx, &format!("{}/v1", server.uri()), startup);
-    let (release, holder) = hold_write_lock();
+    let held = hold_write_lock();
     send(&mut visual, "Please answer");
 
     click_row(&mut visual, &ids[0]);
     assert_eq!(open_id(&view, &visual), Some(ids[0].clone()));
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
+    release_write_lock(held);
     wait_until(&mut visual, |_| !stored_messages(&ids[1]).is_empty());
     send(&mut visual, "Next question");
     wait_until(&mut visual, |_| stored_messages(&ids[0]).len() == 2);

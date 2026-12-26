@@ -384,14 +384,13 @@ async fn a_rows_preview_follows_the_partial_reply_left_by_opening_another_sessio
     send_until(&view, &mut visual, "Hello", "Half a");
 
     // The listing that shows the other session is over before the partial reply is stored.
-    let (release, holder) = hold_write_lock();
+    let held = hold_write_lock();
     click_unsettled(&mut visual, leak(row_selector(&ids[0])));
     wait_until(&mut visual, |visual| {
         open_id(&view, visual).as_ref() == Some(&ids[0])
     });
     assert_eq!(first_preview(&view, &visual).as_deref(), Some("You: Hello"));
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
+    release_write_lock(held);
 
     wait_until(&mut visual, |visual| {
         first_preview(&view, visual).as_deref() == Some("Half a")
@@ -799,7 +798,7 @@ async fn a_stored_rename_leaves_the_name_typed_since_into_the_same_row(cx: &mut 
     let _data_dir = isolated_data_dir();
     let (startup, _) = seeded_startup(&[("Alpha", 0)]);
     let (view, mut visual) = open_visual_app_with(cx, startup);
-    let (release, holder) = hold_write_lock();
+    let held = hold_write_lock();
     press_unsettled(&mut visual, PANE_FOCUS_KEYS[0]);
     press_unsettled(&mut visual, "down f2");
     replace_edited_text(&mut visual, "Wild");
@@ -807,9 +806,7 @@ async fn a_stored_rename_leaves_the_name_typed_since_into_the_same_row(cx: &mut 
 
     press_unsettled(&mut visual, "escape f2");
     replace_edited_text(&mut visual, "Second!");
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
-    settle_stored_work(&mut visual);
+    store_what_waits(held, &mut visual);
     assert!(is_renaming(&view, &visual));
     press(&mut visual, "enter");
 

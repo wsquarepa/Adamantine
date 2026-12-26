@@ -523,12 +523,11 @@ async fn a_message_refused_after_another_was_begun_is_in_a_report_with_its_files
     let (_files, paths) = files_on_disk(&[("notes.md", "NOTES TEXT")]);
     attach(&mut visual, &paths);
     wait_for_counted_thumbnails(&view, &mut visual, 1);
-    let (release, holder) = hold_write_lock_then(refusing_message("Summarise it"));
+    let held = hold_write_lock_then(refusing_message("Summarise it"));
     send(&mut visual, "Summarise it");
     paste_into_composer(&mut visual, "Another thought");
 
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
+    release_write_lock(held);
     wait_until(&mut visual, |visual| chat_error(&view, visual).is_some());
 
     assert_eq!(composer_text(&view, &visual), "Another thought");

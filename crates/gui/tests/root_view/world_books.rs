@@ -344,16 +344,14 @@ async fn an_editor_opened_before_a_rename_is_stored_starts_from_the_new_name(
     let (startup, books) = world_books_startup();
     let (view, mut visual) = open_library_on(cx, startup, Kind::WorldBook);
     click(&mut visual, book_row(books.alpha));
-    let (release, holder) = hold_write_lock();
+    let held = hold_write_lock();
     press_unsettled(&mut visual, "f2");
     press_unsettled(&mut visual, "ctrl-a");
     type_text(&mut visual, "Middle Earth");
     press_unsettled(&mut visual, "enter");
 
     click_unsettled(&mut visual, action(Kind::WorldBook, Act::Edit));
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
-    settle_stored_work(&mut visual);
+    store_what_waits(held, &mut visual);
     assert!(editor_open(&view, &visual));
     save(&mut visual);
 
@@ -1971,16 +1969,14 @@ async fn an_export_neither_waits_for_a_write_nor_holds_one_up(cx: &mut TestAppCo
     click(&mut visual, book_row(books.beta));
     let out = tempfile::tempdir().expect("a directory to save in");
     let file = out.path().join("beta.json");
-    let (release, holder) = hold_write_lock();
+    let held = hold_write_lock();
     visual.simulate_keystrokes(DUPLICATE_ITEM_KEYS);
 
     // `click` would wait for the write, so the click is dispatched without it.
     let export = bounds_of(&mut visual, action(Kind::WorldBook, Act::Export));
     visual.simulate_click(export.center(), Modifiers::none());
     wait_until(&mut visual, |visual| visual.did_prompt_for_new_path());
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
-    settle_stored_work(&mut visual);
+    store_what_waits(held, &mut visual);
     assert!(stored_book_named("beta (copy)").is_some());
 
     answer_save_dialog(&mut visual, Some(file.clone()));

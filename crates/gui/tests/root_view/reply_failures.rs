@@ -271,11 +271,10 @@ async fn a_long_reply_stays_drawn_while_it_is_stored(cx: &mut TestAppContext) {
 /// Presses Save and then Enter while another writer holds the write lock, whose `writes` land just
 /// before the Save's.
 fn save_and_press_enter(visual: &mut VisualTestContext, writes: &str) {
-    let (release, holder) = hold_write_lock_then(writes.to_owned());
+    let held = hold_write_lock_then(writes.to_owned());
     click_unsettled(visual, SAVE_UNSAVED_SELECTOR);
     press_enter(visual);
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
+    release_write_lock(held);
 }
 
 #[gpui::test]
@@ -341,7 +340,7 @@ async fn what_a_save_holds_back_says_so_and_keeps_its_text(cx: &mut TestAppConte
 
     let save_button = bounds_of(&mut visual, SAVE_UNSAVED_SELECTOR);
 
-    let (release, holder) = hold_write_lock_then("DROP TRIGGER refuse_replies;".to_owned());
+    let held = hold_write_lock_then("DROP TRIGGER refuse_replies;".to_owned());
     click_unsettled(&mut visual, SAVE_UNSAVED_SELECTOR);
     assert_eq!(bounds_of(&mut visual, SAVE_UNSAVED_SELECTOR), save_button);
     for typed in ["And then", "/retry", "/continue"] {
@@ -364,8 +363,7 @@ async fn what_a_save_holds_back_says_so_and_keeps_its_text(cx: &mut TestAppConte
         Some("Save or cancel the open edit first.")
     );
 
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
+    release_write_lock(held);
     wait_until(&mut visual, |visual| draft(&view, visual).is_none());
     settle_stored_work(&mut visual);
     assert_eq!(
@@ -646,11 +644,7 @@ async fn closing_the_window_waits_for_the_reply_of_the_session_just_left(cx: &mu
     let (startup, ids) = seeded_startup(&[("Other", 0), ("Busy", 0)]);
     let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
     send_until(&view, &mut visual, "Hello", "Half a");
-    let holder = rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("the database opens");
-    holder
-        .execute_batch("BEGIN IMMEDIATE")
-        .expect("the write lock is taken");
+    let held = hold_write_lock();
     click_row(&mut visual, &ids[0]);
     assert_eq!(open_id(&view, &visual), Some(ids[0].clone()));
 
@@ -660,9 +654,7 @@ async fn closing_the_window_waits_for_the_reply_of_the_session_just_left(cx: &mu
         std::thread::sleep(Duration::from_millis(10));
     }
     assert_eq!(cx.update(|cx| cx.windows().len()), 1, "the window waits");
-    holder
-        .execute_batch("ROLLBACK")
-        .expect("the lock is released");
+    store_what_waits(held, &mut visual);
     wait_until(&mut visual, |_| cx.update(|cx| cx.windows().is_empty()));
 
     assert_eq!(
@@ -782,14 +774,12 @@ async fn leaving_a_reply_that_is_not_stored_for_another_session_asks_first(
         refuse_replies();
         send_message(&view, &mut visual, "Hello");
 
-        let (release, holder) = hold_write_lock();
+        let held = hold_write_lock();
         if saved_before {
             click_unsettled(&mut visual, SAVE_UNSAVED_SELECTOR);
         }
         click_unsettled(&mut visual, leak(row_selector(&ids[0])));
-        release.send(()).expect("the lock holder is waiting");
-        holder.join().expect("the lock holder ends");
-        settle_stored_work(&mut visual);
+        store_what_waits(held, &mut visual);
 
         let kept = Some("Half a".to_owned());
         assert_eq!(draft(&view, &visual), kept, "{saved_before}");
@@ -817,7 +807,7 @@ async fn what_a_turn_left_for_another_session_cannot_store_is_in_a_report(cx: &m
         let (startup, ids) = seeded_startup(&[("Other", 0), ("Busy", 0)]);
         let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
         type_message(&mut visual, "Hello");
-        let (release, holder) = if text == "Half a" {
+        let held = if text == "Half a" {
             press_enter(&mut visual);
             wait_for_draft(&view, &mut visual, text);
             hold_write_lock_then(refusing_message(text))
@@ -830,8 +820,7 @@ async fn what_a_turn_left_for_another_session_cannot_store_is_in_a_report(cx: &m
         wait_until(&mut visual, |visual| {
             open_id(&view, visual).as_ref() == Some(&ids[0])
         });
-        release.send(()).expect("the lock holder is waiting");
-        holder.join().expect("the lock holder ends");
+        release_write_lock(held);
 
         wait_until(&mut visual, |visual| {
             rendered(visual, FEEDBACK_DETAILS_SELECTOR).is_some()
@@ -904,12 +893,11 @@ async fn a_reply_keeps_its_row_and_save_when_the_request_waiting_behind_it_is_re
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &FOUR_MESSAGES);
     refuse_replies();
     send_until(&view, &mut visual, "Hello", "Half a");
-    let (release, holder) = hold_write_lock();
+    let held = hold_write_lock();
     submit(&mut visual, "/retry");
 
     edit_row(&mut visual, 1, ", edited");
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
+    release_write_lock(held);
     wait_until(&mut visual, |visual| {
         chat_note(&view, visual).as_deref() == Some(EDIT_IS_OPEN)
     });

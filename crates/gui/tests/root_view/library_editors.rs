@@ -238,9 +238,7 @@ async fn a_picture_that_arrives_around_a_save_stays_in_the_draft(cx: &mut TestAp
                 click_unsettled(&mut visual, CLOSE_SELECTOR);
                 click_unsettled(&mut visual, UNSAVED_SAVE_SELECTOR);
                 assert!(!guard_open(&mut visual), "{case}");
-                let (release, holder) = held;
-                release.send(()).expect("the lock holder is waiting");
-                holder.join().expect("the lock holder ends");
+                release_write_lock(held);
                 // The way out that the save was to take asks again about what is still missing.
                 wait_until(&mut visual, guard_open);
                 click_unsettled(&mut visual, UNSAVED_CANCEL_SELECTOR);

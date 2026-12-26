@@ -213,11 +213,7 @@ async fn a_passkey_changed_in_settings_cannot_be_abandoned_midway_and_returns_to
     let (view, mut visual) = open_passkey_form_in_settings(cx);
     type_passkey_entries(&mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
     // The re-key waits while another connection writes.
-    let writer = rusqlite::Connection::open(data_dir.path().join("data.db")).expect("it opens");
-    writer
-        .execute_batch(&derived_keys(PASSKEY).db_key().key_pragma())
-        .and_then(|()| writer.execute_batch("BEGIN IMMEDIATE"))
-        .expect("the database is locked");
+    let held = hold_write_lock_of(Some(derived_keys(PASSKEY).db_key().clone()), String::new());
     let form = passkey_form(&view, &visual);
     let buttons = [CANCEL_PASSKEY_SELECTOR, CHANGE_PASSKEY_SELECTOR];
     let idle = buttons.map(|button| bounds_of(&mut visual, button));
@@ -234,7 +230,7 @@ async fn a_passkey_changed_in_settings_cannot_be_abandoned_midway_and_returns_to
         Some(DataOperation::PasskeyChange)
     );
 
-    drop(writer);
+    release_write_lock(held);
     wait_until(&mut visual, |visual| {
         view.read_with(visual, |view, cx| view.passkey_dialog(cx).is_none())
     });

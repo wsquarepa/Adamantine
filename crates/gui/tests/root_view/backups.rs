@@ -657,16 +657,10 @@ async fn an_import_replace_after_a_damaged_full_backup_says_so_in_its_status_and
     damage_the_newest_point();
     ask_to_replace(&mut visual);
     // The backup waits for this lock, so the commit is still running when the Library closes.
-    let holder = rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("the database opens");
-    holder
-        .execute_batch("BEGIN IMMEDIATE")
-        .expect("the write lock is taken");
+    let held = hold_write_lock();
     click(&mut visual, IMPORT_COMMIT_SELECTOR);
     click(&mut visual, LIBRARY_CLOSE_SELECTOR);
-    holder
-        .execute_batch("ROLLBACK")
-        .expect("the lock is released");
+    store_what_waits(held, &mut visual);
     wait_until(&mut visual, |visual| toast_count(visual) > 0);
     assert_toast_text(&feedback, SAID);
 }

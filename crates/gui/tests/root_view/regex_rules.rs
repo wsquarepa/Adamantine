@@ -485,13 +485,11 @@ async fn moves_made_while_one_is_stored_wait_their_turn(cx: &mut TestAppContext)
     let _data_dir = isolated_data_dir();
     let (view, mut visual, ids) = open_regex_rules(cx, &chained_rules());
     click(&mut visual, rule_row(ids[0]));
-    let (release, holder) = hold_write_lock();
+    let held = hold_write_lock();
 
     visual.simulate_keystrokes("alt-down alt-down");
     assert!(view.read_with(&visual, |view, _| view.work_busy()));
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
-    settle_stored_work(&mut visual);
+    store_what_waits(held, &mut visual);
 
     assert_eq!(stored_ids(), [ids[1], ids[2], ids[0]]);
     assert!(rendered(&mut visual, "Moved to position 3 of 3").is_some());
@@ -514,14 +512,12 @@ async fn a_move_made_before_a_delete_is_stored_lands_where_the_list_showed_it(
         let (_view, mut visual, ids) = open_regex_rules(cx, &rules);
         click(&mut visual, rule_row(ids[0]));
         press(&mut visual, "delete");
-        let (release, holder) = hold_write_lock();
+        let held = hold_write_lock();
         click_unsettled(&mut visual, CONFIRM_ACCEPT_SELECTOR);
 
         click_unsettled(&mut visual, rule_row(ids[from]));
         press_unsettled(&mut visual, keys);
-        release.send(()).expect("the lock holder is waiting");
-        holder.join().expect("the lock holder ends");
-        settle_stored_work(&mut visual);
+        store_what_waits(held, &mut visual);
 
         assert_eq!(stored_names(), expected, "{keys}");
     }
@@ -532,13 +528,11 @@ async fn a_repeated_duplicate_key_stores_one_copy(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (_view, mut visual, ids) = open_regex_rules(cx, &chained_rules());
     click(&mut visual, rule_row(ids[0]));
-    let (release, holder) = hold_write_lock();
+    let held = hold_write_lock();
 
     press_unsettled(&mut visual, DUPLICATE_ITEM_KEYS);
     press_unsettled(&mut visual, DUPLICATE_ITEM_KEYS);
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
-    settle_stored_work(&mut visual);
+    store_what_waits(held, &mut visual);
 
     assert_eq!(stored_ids().len(), ids.len() + 1);
 }
@@ -553,11 +547,9 @@ async fn a_failed_change_says_why_and_the_one_asked_for_after_it_is_still_stored
     stored_database()
         .delete_regex_rule(ids[0])
         .expect("the rule is deleted behind the app");
-    let (release, holder) = hold_write_lock();
+    let held = hold_write_lock();
     visual.simulate_keystrokes("space down space");
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
-    settle_stored_work(&mut visual);
+    store_what_waits(held, &mut visual);
 
     assert_eq!(stored_ids(), [ids[1], ids[2]]);
     assert_eq!(
@@ -816,15 +808,13 @@ async fn a_change_that_fails_after_the_library_closed_is_raised_as_a_toast(
     stored_database()
         .delete_regex_rule(ids[0])
         .expect("the rule is deleted behind the app");
-    let (release, holder) = hold_write_lock();
+    let held = hold_write_lock();
     visual.simulate_keystrokes("space");
 
     let close = rendered(&mut visual, LIBRARY_CLOSE_SELECTOR).expect("Close is drawn");
     visual.simulate_click(close.center(), Modifiers::none());
     assert!(library_closed(&view, &visual));
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
-    settle_stored_work(&mut visual);
+    store_what_waits(held, &mut visual);
 
     assert_toast_text(&feedback, "Could not change the regex rules");
 }

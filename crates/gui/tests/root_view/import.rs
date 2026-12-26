@@ -370,17 +370,11 @@ async fn a_toasts_details_ask_about_a_changed_draft_before_they_show_the_import(
     let position = somewhere_in_the_window(&mut visual);
     drop_files(&mut visual, position, &paths);
     import_rows(&view, &mut visual);
-    let holder = rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("the database opens");
-    holder
-        .execute_batch("BEGIN IMMEDIATE")
-        .expect("the write lock is taken");
+    let held = hold_write_lock();
     click(&mut visual, IMPORT_COMMIT_SELECTOR);
     press(&mut visual, "escape");
     assert!(library_closed(&view, &visual));
-    holder
-        .execute_batch("ROLLBACK")
-        .expect("the lock is released");
+    store_what_waits(held, &mut visual);
     wait_until(&mut visual, |visual| toast_count(visual) > 0);
     press_library_button(&mut visual);
     show_presets(&mut visual);
@@ -1026,15 +1020,14 @@ async fn a_macro_list_that_lands_while_the_drawer_is_open_leaves_the_highlight(
     let position = somewhere_in_the_window(&mut visual);
     drop_files(&mut visual, position, &paths);
     import_rows(&view, &mut visual);
-    let (release, holder) = hold_write_lock();
+    let held = hold_write_lock();
     click_unsettled(&mut visual, IMPORT_COMMIT_SELECTOR);
     press_unsettled(&mut visual, "escape");
     paste_into_composer(&mut visual, "/c");
     press_unsettled(&mut visual, "down");
     assert_eq!(highlighted_command(&view, &visual), Some("/clear"));
 
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
+    release_write_lock(held);
     wait_until(&mut visual, |visual| toast_count(visual) > 0);
     settle_stored_work(&mut visual);
 
@@ -1077,11 +1070,7 @@ async fn a_commit_that_ends_after_the_library_closed_is_a_toast_that_reopens_the
     assert_eq!(ready_count(&view, &visual), 3);
     store_grace_behind_the_import_view();
     // Another connection holds the write lock, so the commit waits on its first row.
-    let holder = rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("the database opens");
-    holder
-        .execute_batch("BEGIN IMMEDIATE")
-        .expect("the write lock is taken");
+    let held = hold_write_lock();
 
     click(&mut visual, IMPORT_COMMIT_SELECTOR);
     assert_eq!(
@@ -1090,9 +1079,7 @@ async fn a_commit_that_ends_after_the_library_closed_is_a_toast_that_reopens_the
     );
     press(&mut visual, "escape");
     assert!(library_closed(&view, &visual));
-    holder
-        .execute_batch("ROLLBACK")
-        .expect("the lock is released");
+    store_what_waits(held, &mut visual);
     wait_until(&mut visual, |visual| toast_count(visual) > 0);
 
     assert_toast_text(&feedback, "Imported 2 of 3, 1 failed");
@@ -1149,9 +1136,7 @@ fn import_behind_the_read_of(
     // Whatever reads the config from here on gets a file; the held read keeps the FIFO.
     std::fs::rename(&replacement, &config_path).expect("the config is back");
     let toasts = toast_count(visual);
-    let (release, holder) = write_lock;
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
+    release_write_lock(write_lock);
     wait_until(visual, |visual| toast_count(visual) > toasts);
 
     held_read.release();
@@ -1236,26 +1221,18 @@ async fn a_toasts_details_leave_an_import_that_is_still_committing_in_place(
     let position = somewhere_in_the_window(&mut visual);
     drop_files(&mut visual, position, &paths);
     import_rows(&view, &mut visual);
-    let holder = rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("the database opens");
-    holder
-        .execute_batch("BEGIN IMMEDIATE")
-        .expect("the write lock is taken");
+    let held = hold_write_lock();
     click(&mut visual, IMPORT_COMMIT_SELECTOR);
     press(&mut visual, "escape");
     assert!(library_closed(&view, &visual));
-    holder
-        .execute_batch("ROLLBACK")
-        .expect("the lock is released");
+    store_what_waits(held, &mut visual);
     wait_until(&mut visual, |visual| toast_count(visual) > 0);
     let (_others, others) =
         files_on_disk(&[("dana.json", r#"{"name": "Dana", "description": "d"}"#)]);
     drop_files(&mut visual, position, &others);
     import_rows(&view, &mut visual);
     let committing = import_view(&view, &visual).expect("the second Import view is open");
-    holder
-        .execute_batch("BEGIN IMMEDIATE")
-        .expect("the write lock is taken again");
+    let held = hold_write_lock();
     click(&mut visual, IMPORT_COMMIT_SELECTOR);
     assert_eq!(
         running_operation(&view, &visual),
@@ -1265,9 +1242,7 @@ async fn a_toasts_details_leave_an_import_that_is_still_committing_in_place(
     open_toast_details(&mut visual);
 
     assert_eq!(import_view(&view, &visual), Some(committing.clone()));
-    holder
-        .execute_batch("ROLLBACK")
-        .expect("the lock is released");
+    store_what_waits(held, &mut visual);
     wait_for_commit_end(&committing, &mut visual);
     assert_eq!(
         import_status(&view, &visual).as_deref(),
@@ -1299,11 +1274,7 @@ async fn a_replace_aborted_after_the_library_closed_is_a_toast_whose_details_try
     std::fs::create_dir_all(&backups).expect("the backups directory is made");
     std::fs::set_permissions(&backups, std::fs::Permissions::from_mode(0o555))
         .expect("the backups directory is read-only");
-    let holder = rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("the database opens");
-    holder
-        .execute_batch("BEGIN IMMEDIATE")
-        .expect("the write lock is taken");
+    let held = hold_write_lock();
 
     click(&mut visual, IMPORT_COMMIT_SELECTOR);
     assert_eq!(
@@ -1312,9 +1283,7 @@ async fn a_replace_aborted_after_the_library_closed_is_a_toast_whose_details_try
     );
     click(&mut visual, LIBRARY_CLOSE_SELECTOR);
     assert!(library_closed(&view, &visual));
-    holder
-        .execute_batch("ROLLBACK")
-        .expect("the lock is released");
+    store_what_waits(held, &mut visual);
     wait_until(&mut visual, |visual| toast_count(visual) > 0);
 
     assert_toast_mentions(
@@ -2380,19 +2349,13 @@ async fn the_open_chat_uses_the_presets_and_prompts_of_an_import_that_ends_after
     let position = somewhere_in_the_window(&mut visual);
     drop_files(&mut visual, position, &paths);
     import_rows(&view, &mut visual);
-    let holder = rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("the database opens");
-    holder
-        .execute_batch("BEGIN IMMEDIATE")
-        .expect("the write lock is taken");
+    let held = hold_write_lock();
     let import = import_view(&view, &visual).expect("the Import view is open");
     click(&mut visual, IMPORT_COMMIT_SELECTOR);
     press(&mut visual, "escape");
     assert!(library_closed(&view, &visual));
 
-    holder
-        .execute_batch("ROLLBACK")
-        .expect("the lock is released");
+    store_what_waits(held, &mut visual);
     wait_for_commit_end(&import, &mut visual);
 
     let db = stored_database();

@@ -360,7 +360,7 @@ async fn edit_is_offered_again_once_the_message_sent_is_stored(cx: &mut TestAppC
     let editing = |visual: &VisualTestContext| {
         editing_in_composer(&view, visual) || chat_value(&view, visual, |chat, _| chat.is_editing())
     };
-    let (release, holder) = hold_write_lock();
+    let held = hold_write_lock();
     send(&mut visual, "Next question");
 
     for row in [0, 1] {
@@ -370,8 +370,7 @@ async fn edit_is_offered_again_once_the_message_sent_is_stored(cx: &mut TestAppC
             "a refused message finds the composer free"
         );
     }
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
+    release_write_lock(held);
     wait_for_draft(&view, &mut visual, "Half of");
 
     for row in [0, 1] {

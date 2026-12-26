@@ -566,9 +566,8 @@ async fn closing_after_a_first_send_stores_the_message_and_asks_nothing(cx: &mut
             for _ in 0..1 + usize::from(asks_again) {
                 assert!(!visual.simulate_close(), "{case}");
             }
-            if let Some((release, holder)) = held {
-                release.send(()).expect("the lock holder is waiting");
-                holder.join().expect("the lock holder ends");
+            if let Some(held) = held {
+                release_write_lock(held);
             }
             wait_until(&mut visual, |_| {
                 cx.update(|cx| cx.windows().is_empty()) || !last_question(&feedback).is_empty()

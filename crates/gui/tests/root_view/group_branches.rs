@@ -159,7 +159,7 @@ async fn a_group_retry_heads_its_reply_row_with_the_speaker_as_soon_as_it_starts
     click(&mut visual, PROMPT_CHIP_SELECTOR);
     click(&mut visual, PROMPT_NOTE_SELECTOR);
     visual.simulate_input("It rains");
-    let (release, holder) = hold_write_lock();
+    let held = hold_write_lock();
     press_unsettled(&mut visual, "escape");
     click_unsettled(&mut visual, leak(retry_row_selector(2)));
 
@@ -170,8 +170,7 @@ async fn a_group_retry_heads_its_reply_row_with_the_speaker_as_soon_as_it_starts
     );
     assert_eq!(header_of(&view, &visual, 2).name, BOB);
 
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
+    release_write_lock(held);
     wait_until(&mut visual, |visual| {
         replies.release();
         !is_generating(&view, visual)

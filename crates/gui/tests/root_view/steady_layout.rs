@@ -887,13 +887,12 @@ async fn the_start_screen_docks_only_after_storage_and_chips_leave_the_buttons_i
         let top = bounds_of(&mut visual, COMPOSER_CARD_SELECTOR);
         let buttons = footer_places(&mut visual);
         type_message(&mut visual, "First");
-        let (release, holder) = hold_write_lock();
+        let held = hold_write_lock();
         press_enter(&mut visual);
         assert_eq!(start_places(&mut visual), fixed);
         assert_eq!(bounds_of(&mut visual, COMPOSER_CARD_SELECTOR), top);
         assert_eq!(open_id(&view, &visual), None);
-        release.send(()).expect("the write can proceed");
-        holder.join().expect("the lock holder ends");
+        release_write_lock(held);
         wait_until(&mut visual, |visual| shown_texts(&view, visual).len() == 2);
         wait_for_idle_chat(&view, &mut visual);
         draw_again(&mut visual);

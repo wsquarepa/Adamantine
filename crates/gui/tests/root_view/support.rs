@@ -1889,13 +1889,22 @@ pub(crate) fn hold_write_lock_of(
     (release_tx, holder)
 }
 
-/// Lets go of the write lock and waits until everything that waited for it is shown.
-pub(crate) fn store_what_waits(
+/// Lets go of the write lock and waits until the holder has released it.
+#[track_caller]
+pub(crate) fn release_write_lock(
     (release, holder): (std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>),
-    visual: &mut VisualTestContext,
 ) {
     release.send(()).expect("the lock holder is waiting");
     holder.join().expect("the lock holder ends");
+}
+
+/// Lets go of the write lock and waits until everything that waited for it is shown.
+#[track_caller]
+pub(crate) fn store_what_waits(
+    held: (std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>),
+    visual: &mut VisualTestContext,
+) {
+    release_write_lock(held);
     settle_stored_work(visual);
 }
 
