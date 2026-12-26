@@ -813,47 +813,37 @@ async fn a_portrait_with_damaged_pixels_opens_at_its_shape_and_the_reason_is_sho
 
 #[gpui::test]
 async fn a_replys_buttons_stay_put_as_it_ends_and_those_that_wait_say_so(cx: &mut TestAppContext) {
-    a_replys_buttons_stay_put_as_it_ends_and_those_that_wait_say_so_at(cx, WIDE);
-}
+    for window in [WIDE, NARROWEST] {
+        let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Partial"])]);
+        let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
+        resize(&mut visual, window);
+        send_until(&view, &mut visual, "Go", "Partial");
+        let buttons = [
+            retry_row_selector,
+            copy_selector,
+            edit_selector,
+            fork_selector,
+            raw_toggle_selector,
+        ]
+        .map(|selector| leak(selector(1)));
+        hover(&mut visual, DRAFT_SELECTOR);
+        let streaming = buttons.map(|button| bounds_of(&mut visual, button));
 
-#[gpui::test]
-async fn a_replys_buttons_stay_put_as_it_ends_and_those_that_wait_say_so_in_the_narrowest_window(
-    cx: &mut TestAppContext,
-) {
-    a_replys_buttons_stay_put_as_it_ends_and_those_that_wait_say_so_at(cx, NARROWEST);
-}
+        hover(&mut visual, leak(raw_toggle_selector(1)));
+        visual.executor().advance_clock(Duration::from_secs(1));
+        visual.run_until_parked();
+        let waits = "Wait for the reply, or press Esc to stop it.";
+        assert!(rendered(&mut visual, waits).is_some(), "{window:?}");
 
-fn a_replys_buttons_stay_put_as_it_ends_and_those_that_wait_say_so_at(
-    cx: &mut TestAppContext,
-    window: (f32, f32),
-) {
-    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Partial"])]);
-    let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
-    resize(&mut visual, window);
-    send_until(&view, &mut visual, "Go", "Partial");
-    let buttons = [
-        retry_row_selector,
-        copy_selector,
-        edit_selector,
-        fork_selector,
-        raw_toggle_selector,
-    ]
-    .map(|selector| leak(selector(1)));
-    hover(&mut visual, DRAFT_SELECTOR);
-    let streaming = buttons.map(|button| bounds_of(&mut visual, button));
-
-    hover(&mut visual, leak(raw_toggle_selector(1)));
-    visual.executor().advance_clock(Duration::from_secs(1));
-    visual.run_until_parked();
-    assert!(rendered(&mut visual, "Wait for the reply, or press Esc to stop it.").is_some());
-
-    stream.release();
-    wait_for_idle_chat(&view, &mut visual);
-    hover(&mut visual, leak(message_selector(1)));
-    assert_eq!(
-        buttons.map(|button| bounds_of(&mut visual, button)),
-        streaming
-    );
+        stream.release();
+        wait_for_idle_chat(&view, &mut visual);
+        hover(&mut visual, leak(message_selector(1)));
+        assert_eq!(
+            buttons.map(|button| bounds_of(&mut visual, button)),
+            streaming,
+            "{window:?}"
+        );
+    }
 }
 
 #[gpui::test]

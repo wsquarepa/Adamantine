@@ -1039,53 +1039,48 @@ async fn an_unsummarized_stored_file_offers_summarize_now_and_shows_the_summary_
 
 #[gpui::test]
 async fn the_viewers_summary_comes_under_the_text_and_moves_nothing(cx: &mut TestAppContext) {
-    the_viewers_summary_comes_under_the_text_and_moves_nothing_at(cx, WIDE);
-}
+    for window in [WIDE, NARROWEST] {
+        let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+        let held = HeldSummaries::start(&runtime);
+        let (view, mut visual, _) = open_chat_over_stored_file(cx, &server, summarizing_at(&held));
+        resize(&mut visual, window);
+        open_stored_viewer(&view, &mut visual);
+        let placed = |visual: &mut VisualTestContext| {
+            [
+                ATTACHMENT_VIEWER_TEXT_SELECTOR,
+                ATTACHMENT_VIEWER_COPY_SELECTOR,
+            ]
+            .map(|selector| bounds_of(visual, selector))
+        };
+        let [text, copy] = placed(&mut visual);
 
-#[gpui::test]
-async fn the_viewers_summary_comes_under_the_text_and_moves_nothing_in_the_narrowest_window(
-    cx: &mut TestAppContext,
-) {
-    the_viewers_summary_comes_under_the_text_and_moves_nothing_at(cx, NARROWEST);
-}
+        wait_for_summarize_offer(&view, &mut visual);
+        draw_again(&mut visual);
+        assert_eq!(placed(&mut visual), [text, copy], "{window:?}");
+        let summarize = bounds_of(&mut visual, ATTACHMENT_VIEWER_SUMMARIZE_SELECTOR);
+        assert_eq!(
+            summarize.center().y,
+            copy.center().y,
+            "{window:?}: in the footer row"
+        );
+        assert!(
+            summarize.right() <= copy.left(),
+            "{window:?} {summarize:?} {copy:?}"
+        );
+        assert!(copy.bottom() <= px(window.1), "{window:?} {copy:?}");
 
-fn the_viewers_summary_comes_under_the_text_and_moves_nothing_at(
-    cx: &mut TestAppContext,
-    window: (f32, f32),
-) {
-    let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
-    let held = HeldSummaries::start(&runtime);
-    let (view, mut visual, _) = open_chat_over_stored_file(cx, &server, summarizing_at(&held));
-    resize(&mut visual, window);
-    open_stored_viewer(&view, &mut visual);
-    let placed = |visual: &mut VisualTestContext| {
-        [
-            ATTACHMENT_VIEWER_TEXT_SELECTOR,
-            ATTACHMENT_VIEWER_COPY_SELECTOR,
-        ]
-        .map(|selector| bounds_of(visual, selector))
-    };
-    let [text, copy] = placed(&mut visual);
+        click(&mut visual, ATTACHMENT_VIEWER_SUMMARIZE_SELECTOR);
+        held.release();
+        wait_for_summary(&view, &mut visual, SUMMARY);
+        draw_again(&mut visual);
 
-    wait_for_summarize_offer(&view, &mut visual);
-    draw_again(&mut visual);
-    assert_eq!(placed(&mut visual), [text, copy]);
-    let summarize = bounds_of(&mut visual, ATTACHMENT_VIEWER_SUMMARIZE_SELECTOR);
-    assert_eq!(summarize.center().y, copy.center().y, "in the footer row");
-    assert!(summarize.right() <= copy.left(), "{summarize:?} {copy:?}");
-    assert!(copy.bottom() <= px(window.1), "{copy:?}");
-
-    click(&mut visual, ATTACHMENT_VIEWER_SUMMARIZE_SELECTOR);
-    held.release();
-    wait_for_summary(&view, &mut visual, SUMMARY);
-    draw_again(&mut visual);
-
-    assert_eq!(placed(&mut visual), [text, copy]);
-    let summary = bounds_of(&mut visual, ATTACHMENT_VIEWER_SUMMARY_SELECTOR);
-    assert!(
-        summary.top() >= text.bottom() && summary.bottom() <= copy.top(),
-        "{text:?} {summary:?} {copy:?}"
-    );
+        assert_eq!(placed(&mut visual), [text, copy], "{window:?}");
+        let summary = bounds_of(&mut visual, ATTACHMENT_VIEWER_SUMMARY_SELECTOR);
+        assert!(
+            summary.top() >= text.bottom() && summary.bottom() <= copy.top(),
+            "{window:?} {text:?} {summary:?} {copy:?}"
+        );
+    }
 }
 
 #[gpui::test]
