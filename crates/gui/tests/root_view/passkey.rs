@@ -11,7 +11,9 @@ use adamantine_app::remembered_device::{CredentialStore, CredentialStoreError};
 use adamantine_app::sessions_store::{self};
 use adamantine_app::writer_lock::WriterLock;
 use adamantine_backup::index::BackupType;
-use adamantine_core::config::{BackupConfig, Config};
+use adamantine_core::config::BackupConfig;
+#[cfg(unix)]
+use adamantine_core::config::Config;
 use adamantine_core::session::Role;
 use adamantine_gui::app_view::{
     AppView, FEEDBACK_CLOSE_SELECTOR, FEEDBACK_DETAILS_SELECTOR, FeedbackText, Screen,
