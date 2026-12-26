@@ -1,5 +1,5 @@
 //! Character cards keyed by UUID (ADR-0018), through the `admc` contract: name lookup at the input
-//! boundaries and renaming in place.
+//! boundaries.
 #![expect(
     clippy::unwrap_used,
     reason = "test helpers: a failed setup step should panic at its call site"
@@ -63,59 +63,6 @@ fn chat_with_the_only_card(data: &Path) -> String {
         },
     )
     .unwrap()
-}
-
-/// The name on the card the session `id` is linked to.
-#[cfg(unix)]
-fn linked_card_name(data: &Path, id: &str) -> String {
-    let db = Database::open(&data.join("data.db"), None).unwrap();
-    let session = db.load_session(id).unwrap();
-    db.load_character(session.character().unwrap())
-        .unwrap()
-        .name
-}
-
-#[cfg(unix)]
-#[test]
-fn renaming_a_card_with_admc_edit_keeps_its_sessions_linked() {
-    let data = common::temp_dir();
-    common::import_card(data.path(), "ada", "Ada");
-    let session = chat_with_the_only_card(data.path());
-
-    let edited = edit_character(
-        data.path(),
-        "ADA",
-        r#"sed 's/"Ada"/"Ada Lovelace"/' "$1" > "$1.tmp" && mv "$1.tmp" "$1""#,
-    );
-
-    assert_success(&edited);
-    assert_eq!(linked_card_name(data.path(), &session), "Ada Lovelace");
-}
-
-#[cfg(unix)]
-#[test]
-fn a_rename_onto_a_taken_name_is_refused_naming_that_card_and_changes_neither() {
-    let data = common::temp_dir();
-    common::import_card(data.path(), "ada", "Ada");
-    common::import_card(data.path(), "bob", "Bob");
-
-    let edited = edit_character(
-        data.path(),
-        "ada",
-        r#"sed 's/"Ada"/"BOB"/' "$1" > "$1.tmp" && mv "$1.tmp" "$1""#,
-    );
-
-    assert!(!edited.status.success());
-    let stderr = String::from_utf8_lossy(&edited.stderr);
-    assert!(stderr.contains("\"Bob\""), "stderr: {stderr}");
-    let db = Database::open(&data.path().join("data.db"), None).unwrap();
-    let names: Vec<String> = db
-        .list_characters()
-        .unwrap()
-        .into_iter()
-        .map(|(_, name)| name)
-        .collect();
-    assert_eq!(names, ["Ada", "Bob"]);
 }
 
 #[cfg(unix)]

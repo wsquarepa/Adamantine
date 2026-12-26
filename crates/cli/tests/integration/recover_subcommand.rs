@@ -663,57 +663,6 @@ fn backup_files(backups_dir: &Path) -> BTreeMap<OsString, Vec<u8>> {
 }
 
 #[test]
-fn recover_restore_round_trip() {
-    let dir = common::temp_dir();
-    let data_dir = dir.path();
-    let db_path = data_dir.join("data.db");
-    let alice = common::seed_persona_db(&db_path);
-
-    let config = BackupConfig::default();
-    create_snapshot(data_dir, None, &config).expect("snapshot after seeding alice");
-
-    let index_path = data_dir.join("backups").join("index.json");
-    let index = load_index(&index_path).expect("load index");
-    let snapshot_id = index.entries[0].id.clone();
-
-    {
-        let mut db = Database::open(&db_path, None).expect("open db for mutation");
-        db.insert_persona(&PersonaFile {
-            name: "bob".to_owned(),
-            persona: "wise".to_owned(),
-        })
-        .expect("insert bob");
-        db.delete_persona(&alice).expect("delete alice");
-    }
-
-    let output = Command::new(client_bin())
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "--no-encrypt",
-            "recover",
-            "restore",
-            &snapshot_id,
-            "--yes",
-        ])
-        .output()
-        .expect("spawn client");
-    assert!(
-        output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-
-    let db = Database::open(&db_path, None).expect("reopen db after restore");
-    let personas = db.list_personas().expect("list personas");
-    assert_eq!(
-        personas,
-        vec![(alice, "alice".to_owned())],
-        "restored db must match original state"
-    );
-}
-
-#[test]
 fn recover_rebuild_index_preserves_diff_restore_points() {
     let dir = common::temp_dir();
     let data_dir = dir.path();

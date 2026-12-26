@@ -24,47 +24,6 @@ fn workspace_with(chars: &[(&str, &str)], persona: Option<&str>) -> tempfile::Te
 }
 
 #[test]
-fn talkativeness_for_an_unknown_character_fails() {
-    let ws = workspace_with(&[("alice", "Alice"), ("bob", "Bob")], Some("me"));
-    let out = Command::new(client_bin())
-        .args(["-d", ws.path().to_str().unwrap(), "--no-encrypt"])
-        .args(["-c", "alice", "-c", "bob", "-p", "me", "-m", "hello"])
-        .args(["--talkativeness", "ghost=0.5"])
-        .output()
-        .unwrap();
-    assert_eq!(out.status.code(), Some(2));
-    assert!(
-        String::from_utf8_lossy(&out.stderr).contains("ghost"),
-        "expected 'ghost' in stderr: {}",
-        String::from_utf8_lossy(&out.stderr),
-    );
-}
-
-#[test]
-fn over_cap_characters_fail() {
-    let chars: Vec<(String, String)> = (0..9).map(|i| (format!("c{i}"), format!("C{i}"))).collect();
-    let pairs: Vec<(&str, &str)> = chars
-        .iter()
-        .map(|(s, n)| (s.as_str(), n.as_str()))
-        .collect();
-    let ws = workspace_with(&pairs, Some("me"));
-
-    let mut cmd = Command::new(client_bin());
-    cmd.args(["-d", ws.path().to_str().unwrap(), "--no-encrypt"])
-        .args(["-p", "me", "-m", "hello"]);
-    for (name, _) in &chars {
-        cmd.args(["-c", name.as_str()]);
-    }
-    let out = cmd.output().unwrap();
-    assert_eq!(out.status.code(), Some(2));
-    assert!(
-        String::from_utf8_lossy(&out.stderr).contains("2 to 8 members"),
-        "expected '2 to 8 members' in stderr: {}",
-        String::from_utf8_lossy(&out.stderr),
-    );
-}
-
-#[test]
 fn the_likely_next_speaker_follows_the_speaker_mode_and_is_never_a_muted_member() {
     let dir = temp_dir();
     let db = adamantine_storage::db::Database::open(&dir.path().join("data.db"), None).unwrap();

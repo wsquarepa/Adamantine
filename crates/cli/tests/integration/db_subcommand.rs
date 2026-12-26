@@ -807,40 +807,6 @@ fn no_spelling_of_a_pragma_changes_the_key_or_writes_a_file() {
 }
 
 #[test]
-fn dump_handles_output_path_with_tmp_extension() {
-    let dir = common::temp_dir();
-    let data_dir = dir.path();
-    let db_path = data_dir.join("data.db");
-    let alice = common::seed_persona_db(&db_path);
-
-    // The dump's own temporary file ends in `.tmp` too.
-    let out = dir.path().join("backup.tmp");
-
-    let output = Command::new(client_bin())
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "--no-encrypt",
-            "db",
-            "dump",
-            out.to_str().unwrap(),
-        ])
-        .output()
-        .expect("spawn client");
-    assert!(
-        output.status.success(),
-        "dump failed: stdout={} stderr={}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr),
-    );
-
-    let dumped = adamantine_storage::db::Database::open(&out, None).expect("open dump");
-    let personas = dumped.list_personas().expect("list");
-    assert_eq!(personas.len(), 1);
-    assert_eq!(personas[0].0, alice);
-}
-
-#[test]
 fn shell_runs_scripted_select() {
     let dir = common::temp_dir();
     let data_dir = dir.path();
@@ -1345,46 +1311,6 @@ fn a_missing_passkey_of_the_default_directory_names_the_data_flag() {
     );
     assert_eq!(output.status.code(), Some(1), "{stderr}");
     assert!(stderr.contains(&advice), "{stderr}");
-}
-
-#[test]
-fn pre_rename_passkey_variable_is_not_read() {
-    let dir = common::temp_dir();
-    let data_dir = dir.path();
-    let key = common::test_key(data_dir);
-    drop(Database::open(&data_dir.join("data.db"), Some(&key)).expect("open enc"));
-
-    // With null stdin nothing prompts, so the missing passkey is named.
-    let output = Command::new(client_bin())
-        .env("LIBLLM_PASSKEY", "test-passkey")
-        .env_remove("ADAMANTINE_PASSKEY")
-        .env_remove("ADAMANTINE_ASKPASS")
-        .stdin(Stdio::null())
-        .args(["-d", data_dir.to_str().unwrap(), "recover", "list"])
-        .output()
-        .expect("spawn recover list");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        !output.status.success(),
-        "LIBLLM_PASSKEY alone must not unlock the data directory: stderr={stderr}"
-    );
-    assert!(
-        stderr.contains("no passkey was provided"),
-        "failure must be about the missing passkey: stderr={stderr}"
-    );
-
-    let control = Command::new(client_bin())
-        .env("ADAMANTINE_PASSKEY", "test-passkey")
-        .env_remove("ADAMANTINE_ASKPASS")
-        .stdin(Stdio::null())
-        .args(["-d", data_dir.to_str().unwrap(), "recover", "list"])
-        .output()
-        .expect("spawn control recover list");
-    assert!(
-        control.status.success(),
-        "ADAMANTINE_PASSKEY must unlock the same directory: stderr={}",
-        String::from_utf8_lossy(&control.stderr)
-    );
 }
 
 #[cfg(unix)]

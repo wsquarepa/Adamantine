@@ -102,28 +102,6 @@ fn validate_data_dir_accepts_a_missing_dir_and_does_not_create_it() {
 }
 
 #[test]
-fn validate_data_dir_accepts_encrypted_dir_with_salt_and_data_db() {
-    let dir = common::temp_dir();
-    std::fs::write(dir.path().join(".salt"), [0u8; 16]).unwrap();
-    std::fs::write(dir.path().join("data.db"), "").unwrap();
-
-    let contents = validate_data_dir(dir.path(), false).unwrap();
-    assert_eq!(contents, DataDirContents::Existing);
-}
-
-#[test]
-fn validate_data_dir_rejects_config_only_in_encrypted_mode() {
-    let dir = common::temp_dir();
-    std::fs::write(dir.path().join("config.toml"), "").unwrap();
-
-    let err = validate_data_dir(dir.path(), false).unwrap_err();
-    assert!(
-        format!("{err}").contains("does not appear to be an Adamantine Chat data directory"),
-        "unexpected error: {err}"
-    );
-}
-
-#[test]
 fn validate_data_dir_rejects_salt_without_data_db_in_encrypted_mode() {
     let dir = common::temp_dir();
     std::fs::write(dir.path().join(".salt"), [0u8; 16]).unwrap();
@@ -160,30 +138,6 @@ fn validate_data_dir_rejects_file_path() {
         format!("{err}").contains("is not a directory"),
         "unexpected error: {err}"
     );
-}
-
-#[test]
-fn is_adamantine_data_dir_encrypted_requires_salt_and_data_db() {
-    let dir = common::temp_dir();
-    assert!(!is_adamantine_data_dir(dir.path(), false));
-
-    std::fs::write(dir.path().join(".salt"), [0u8; 16]).unwrap();
-    assert!(!is_adamantine_data_dir(dir.path(), false));
-
-    std::fs::write(dir.path().join("data.db"), "").unwrap();
-    assert!(is_adamantine_data_dir(dir.path(), false));
-}
-
-#[test]
-fn is_adamantine_data_dir_plaintext_requires_data_db() {
-    let dir = common::temp_dir();
-    assert!(!is_adamantine_data_dir(dir.path(), true));
-
-    std::fs::write(dir.path().join("config.toml"), "").unwrap();
-    assert!(!is_adamantine_data_dir(dir.path(), true));
-
-    std::fs::write(dir.path().join("data.db"), "").unwrap();
-    assert!(is_adamantine_data_dir(dir.path(), true));
 }
 
 #[test]

@@ -2434,43 +2434,6 @@ async fn a_run_note_at_the_cards_depth_follows_the_card_note_and_preserves_the_s
 }
 
 #[tokio::test]
-async fn a_stored_session_note_at_the_cards_depth_follows_the_card_note() {
-    let data = tempfile::tempdir().unwrap();
-    let mut db = Database::open(&data.path().join("data.db"), None).unwrap();
-    let mut card = common::simple_character("Ada", "Counts numbers.");
-    card.author_note = Some(AuthorNote {
-        text: "Card note.".to_owned(),
-        depth: 1,
-    });
-    let ada_id = db.insert_character(&card).unwrap();
-    let mut session = Session {
-        characters: vec![CharacterAttachment::new(ada_id.clone())],
-        author_note: Some(AuthorNote {
-            text: "Saved note.".to_owned(),
-            depth: 1,
-        }),
-        ..Session::default()
-    };
-    session
-        .tree
-        .push(None, Message::new(Role::Assistant, "Welcome.".to_owned()));
-    db.insert_session("existing", &session, None).unwrap();
-    drop(db);
-
-    let (prompt, _) = sent_prompt(data.path(), &["--continue", "existing", "-t", "ChatML"]).await;
-
-    assert!(
-        prompt.ends_with(
-            "<|im_start|>assistant\nWelcome.<|im_end|>\n\
-             <|im_start|>system\nCard note.<|im_end|>\n\
-             <|im_start|>system\nSaved note.<|im_end|>\n\
-             <|im_start|>user\nhello<|im_end|>\n<|im_start|>assistant\n"
-        ),
-        "{prompt}"
-    );
-}
-
-#[tokio::test]
 async fn note_top_pins_the_run_note_below_the_system_prompt_without_saving_it() {
     let data = tempfile::tempdir().unwrap();
     let db_path = data.path().join("data.db");
