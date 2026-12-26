@@ -11,6 +11,8 @@ main() {
     JSON=$(mktemp)
     TMPFILE=$(mktemp)
     trap 'rm -f "$JSON" "$TMPFILE"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
     select_channel
     detect_platform
     resolve_install_dir
