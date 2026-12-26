@@ -396,6 +396,34 @@ async fn a_rows_preview_follows_the_reply_that_arrives(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
+async fn a_rows_preview_follows_the_partial_reply_left_by_opening_another_session(
+    cx: &mut TestAppContext,
+) {
+    let runtime = Runtime::new().expect("test runtime starts");
+    let stream = ScriptedStream::start(&runtime, vec![phase(&["Half a"])]);
+    let _data_dir = isolated_data_dir();
+    let (startup, ids) = seeded_startup(&[("Other", 0), ("Busy", 0)]);
+    let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
+    type_message(&mut visual, "Hello");
+    press_enter(&mut visual);
+    wait_for_draft(&view, &mut visual, "Half a");
+
+    // The listing that shows the other session is over before the partial reply is stored.
+    let (release, holder) = hold_write_lock();
+    click_unsettled(&mut visual, leak(row_selector(&ids[0])));
+    wait_until(&mut visual, |visual| {
+        open_id(&view, visual).as_ref() == Some(&ids[0])
+    });
+    assert_eq!(first_preview(&view, &visual).as_deref(), Some("You: Hello"));
+    release.send(()).expect("the lock holder is waiting");
+    holder.join().expect("the lock holder ends");
+
+    wait_until(&mut visual, |visual| {
+        first_preview(&view, visual).as_deref() == Some("Half a")
+    });
+}
+
+#[gpui::test]
 async fn a_groups_row_previews_each_message_as_it_is_stored(cx: &mut TestAppContext) {
     let runtime = Runtime::new().expect("test runtime starts");
     let replies = ScriptedReplies::start(&runtime, &["A1", "B1"]);

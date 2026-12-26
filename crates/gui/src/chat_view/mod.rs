@@ -484,8 +484,8 @@ pub enum ChatViewEvent {
     /// A message was submitted with no session open. The owner creates one and submits the
     /// composer again once it is shown.
     StartSession,
-    /// The turn that runs stored a message or a reply. The owner lists the sessions again, and the
-    /// chat keeps showing the messages of the turn.
+    /// The turn that runs, or one whose session is no longer shown, stored a message or a reply.
+    /// The owner lists the sessions again, and the chat keeps showing the messages of the turn.
     Stored,
     /// A generation ended: the reply, the partial reply or only the user message is stored.
     Settled,
@@ -1849,7 +1849,7 @@ impl ChatView {
             while let Some(event) = events.recv().await {
                 let applied = this.update_in(cx, |view, window, cx| {
                     if is_left.get() {
-                        turn::report_if_lost(&ask, &event, window, cx);
+                        Self::apply_left(&ask, &event, window, cx);
                     } else {
                         view.apply(event, window, cx);
                     }

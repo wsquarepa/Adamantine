@@ -28,9 +28,25 @@ const REPLY_NOT_SAVED: &str = "A reply is not saved";
 /// The title of the report of a message that is in no composer any more.
 pub(crate) const MESSAGE_NOT_SENT: &str = "A message was not sent";
 
+/// Whether `event` says that the turn stored a message or a reply.
+fn is_of_a_store(event: &TurnEvent) -> bool {
+    matches!(
+        event,
+        TurnEvent::Posted
+            | TurnEvent::ReplyStored { .. }
+            | TurnEvent::Ended(
+                TurnEnd::Stopped { node_id: Some(_) }
+                    | TurnEnd::Failed {
+                        node_id: Some(_),
+                        ..
+                    }
+            )
+    )
+}
+
 /// Reports what the user loses by `event` of a turn whose session is no longer shown: the reply
 /// that arrived, or the message that `ask` posts.
-pub(super) fn report_if_lost(ask: &Ask, event: &TurnEvent, window: &mut Window, cx: &mut App) {
+fn report_if_lost(ask: &Ask, event: &TurnEvent, window: &mut Window, cx: &mut App) {
     match event {
         TurnEvent::Ended(TurnEnd::StorageFailed {
             error,
@@ -120,6 +136,19 @@ impl ChatView {
             if applied.is_err() {
                 return;
             }
+        }
+    }
+
+    /// Takes in `event` of the turn of `ask`, whose session is no longer shown.
+    pub(super) fn apply_left(
+        ask: &Ask,
+        event: &TurnEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        report_if_lost(ask, event, window, cx);
+        if is_of_a_store(event) {
+            cx.emit(ChatViewEvent::Stored);
         }
     }
 
