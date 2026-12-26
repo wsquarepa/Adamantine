@@ -189,7 +189,6 @@ impl Database {
 #[cfg(test)]
 mod tests {
     use adamantine_core::session::Session;
-    use adamantine_core::worldinfo::{Entry, WorldBook};
 
     use super::*;
 

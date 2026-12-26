@@ -1157,10 +1157,7 @@ impl Database {
 
 #[cfg(test)]
 mod tests {
-    use rusqlite::params;
-
     use adamantine_core::files::{FileSummary, build_snapshot_body, content_hash_hex};
-    use adamantine_core::session::{Message, MessageTree, Role, Session};
 
     use super::*;
     use crate::db::test_rows::{
@@ -1175,18 +1172,9 @@ mod tests {
         let db = Database::in_memory();
         store_characters(
             db.conn(),
-            &[
-                "TestChar",
-                "OtherChar",
-                "ada",
-                "bob",
-                "alice",
-                "charlie",
-                "bram",
-                "legacy",
-            ],
+            &["TestChar", "ada", "bob", "alice", "charlie", "bram"],
         );
-        store_personas(db.conn(), &["TestUser", "charles", "me"]);
+        store_personas(db.conn(), &["TestUser", "charles"]);
         for (id, name) in [(BOOK_ONE, "one"), (BOOK_TWO, "two")] {
             db.conn()
                 .execute(
@@ -1655,7 +1643,6 @@ mod tests {
     /// A stored group of Alice (talkativeness 0.5, action value 1.5) and Bob (0.25, 2.5) whose
     /// branch is `make_session_with_messages`'s.
     fn stored_group(db: &mut Database) {
-        use adamantine_core::group_chat::CharacterAttachment;
         let member = |name: &str, talkativeness, action_points| CharacterAttachment {
             id: character(name),
             talkativeness,
@@ -1688,7 +1675,6 @@ mod tests {
 
     #[test]
     fn a_turn_stored_with_its_reply_changes_the_stored_action_values() {
-        use adamantine_core::group_chat::ActionValueChange;
         let mut db = setup_db();
         stored_group(&mut db);
         // Bob's action value changed after the turn was chosen: the change applies to it as stored.
@@ -1717,7 +1703,6 @@ mod tests {
 
     #[test]
     fn a_reply_to_a_message_that_is_gone_is_refused_and_changes_no_action_value() {
-        use adamantine_core::group_chat::ActionValueChange;
         let mut db = setup_db();
         stored_group(&mut db);
         let gone = Under::Message(Some(9));
@@ -2126,8 +2111,6 @@ mod tests {
 
     #[test]
     fn save_and_load_group_session_round_trips_attachments_and_settings() {
-        use adamantine_core::group_chat::{CharacterAttachment, ChatMode};
-
         let mut db = setup_db();
 
         let session = Session {

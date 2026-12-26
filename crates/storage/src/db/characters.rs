@@ -359,9 +359,6 @@ impl Database {
 
 #[cfg(test)]
 mod tests {
-    use adamantine_core::author_note::AuthorNote;
-    use adamantine_core::character::CharacterCard;
-
     use super::*;
 
     fn named(name: &str) -> CharacterCard {

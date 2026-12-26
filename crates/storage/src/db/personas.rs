@@ -203,8 +203,6 @@ impl Database {
 
 #[cfg(test)]
 mod tests {
-    use adamantine_core::persona::PersonaFile;
-
     use super::*;
 
     fn persona(name: &str, text: &str) -> PersonaFile {
