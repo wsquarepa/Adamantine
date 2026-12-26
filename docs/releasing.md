@@ -42,7 +42,7 @@ The icon sources are in `packaging/icons/`. The 256 and 512 pixel PNGs are commi
 4. Build once in a clean directory with `makepkg` (no `-i`) to confirm it still builds.
 5. Commit only `PKGBUILD` here, then push `PKGBUILD` and `.SRCINFO` from the AUR checkout.
 
-`depends` is the measured link set of the release binaries (`ldd target/release/adamantine` and `admc`, each library mapped with `pacman -Qo`) plus the libraries the GUI loads at run time with `dlopen` (Wayland client, Vulkan loader). When the GUI's dependencies change, re-measure with `ldd` and `strings -a target/release/adamantine | rg 'lib[a-zA-Z0-9-]+\.so'`, then update `depends` and `makedepends` to match.
+`depends` is the measured link set of the release binaries (`ldd target/release/adamantine` and `admc`, each library mapped with `pacman -Qo`) plus the libraries the GUI loads at run time with `dlopen` (Wayland client, Vulkan loader) and `hicolor-icon-theme`, which owns the icon directories. When the GUI's dependencies change, re-measure with `ldd` and `strings -a target/release/adamantine | rg 'lib[a-zA-Z0-9-]+\.so'`, then update `depends` and `makedepends` to match.
 
 ## Manual smoke checklist
 
