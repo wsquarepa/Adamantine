@@ -799,7 +799,7 @@ fn markdown_lists_each_attached_file_under_its_user_message_in_the_chips_size_fo
 
     assert!(
         markdown.contains(&format!(
-            "## User · {SENT_AT}\n\nsee files\n\n*Attached: notes.txt (1.5 KB)*\n*Attached: todo.md (13 B)*\n\n---"
+            "## User · {SENT_AT}\n\nsee files\n\n*Attached: notes.txt (1.5 KB)*\n\n*Attached: todo.md (13 B)*\n\n---"
         )),
         "{markdown}"
     );

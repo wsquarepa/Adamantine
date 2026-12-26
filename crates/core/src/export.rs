@@ -247,18 +247,15 @@ pub fn render_markdown(description: &ExportDescription) -> String {
         } else {
             msg.content.clone()
         };
-        let attached: Vec<String> = msg
+        let attached = msg
             .attachments
             .iter()
-            .map(|file| format!("*{}*", file.line(&markdown_escape(&file.name))))
+            .map(|file| format!("*{}*", file.line(&markdown_escape(&file.name))));
+        let sections: Vec<String> = (msg.kind == RowKind::Message)
+            .then_some(body)
+            .into_iter()
+            .chain(attached)
             .collect();
-        let sections: Vec<String> = [
-            (msg.kind == RowKind::Message).then_some(body),
-            (!attached.is_empty()).then(|| attached.join("\n")),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
         out.push_str(&format!(
             "## {} · {}{}\n\n{}\n\n---\n\n",
             markdown_escape(&msg.speaker),
