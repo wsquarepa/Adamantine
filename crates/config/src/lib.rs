@@ -80,7 +80,7 @@ static DATA_DIR_OVERRIDE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::ne
 // Tests use a thread-local so parallel integration tests in the same binary
 // can each pin their own tempdir without a global serialization lock. Any
 // production code that runs on a worker thread (e.g. `tokio::task::spawn_blocking`)
-// must NOT read `data_dir()` / `salt_path()` there. Instead, capture paths on the
+// must NOT read `data_dir()` there. Instead, capture paths on the
 // thread that called `set_data_dir` and pass them in.
 #[cfg(feature = "test-support")]
 thread_local! {
@@ -119,10 +119,6 @@ pub fn data_dir() -> PathBuf {
 #[cfg(feature = "test-support")]
 pub fn data_dir() -> PathBuf {
     DATA_DIR_OVERRIDE.with(|cell| cell.borrow().clone().unwrap_or_else(default_data_dir))
-}
-
-pub fn salt_path() -> PathBuf {
-    data_dir().join(".salt")
 }
 
 pub fn ensure_dirs() -> Result<(), ConfigError> {
@@ -632,13 +628,5 @@ mod tests {
             error_chain(&error).starts_with(&format!("failed to read config {}: ", path.display()))
         );
         assert_eq!(std::fs::read(&path).unwrap(), [0xff]);
-    }
-
-    #[test]
-    fn salt_path_under_data_dir() {
-        let dir = tempfile::tempdir().unwrap();
-        set_data_dir(dir.path().to_path_buf()).ok();
-        let path = salt_path();
-        assert_eq!(path, dir.path().join(".salt"));
     }
 }
