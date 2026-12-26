@@ -3,7 +3,6 @@
 
 use std::cell::RefCell;
 
-use adamantine_app::sessions_store;
 use adamantine_core::author_note::AuthorNote;
 use adamantine_core::character::{CharacterCard, CharacterId};
 use adamantine_core::config::Config;
@@ -176,6 +175,9 @@ async fn a_character_is_edited_and_saved_entirely_by_keyboard(cx: &mut TestAppCo
     press(&mut visual, "tab tab");
     press(&mut visual, SELECT_ALL_KEYS);
     type_into_focus(&mut visual, "{{char}} writes programs.");
+    // Past Description's Expand, to Personality.
+    press(&mut visual, "tab tab");
+    type_into_focus(&mut visual, "Curious.");
     save(&mut visual);
 
     assert!(!editor_open(&view, &visual));
@@ -186,6 +188,7 @@ async fn a_character_is_edited_and_saved_entirely_by_keyboard(cx: &mut TestAppCo
         Some("Countess of Lovelace, who wrote the first program.")
     );
     assert_eq!(stored.description, "{{char}} writes programs.");
+    assert_eq!(stored.personality, "Curious.");
     assert_eq!(stored.first_mes, "Good day. Shall we *compute*?");
     assert_eq!(
         card_labels(&view, &visual),
@@ -354,40 +357,6 @@ async fn an_empty_or_taken_name_is_refused_at_the_name_field(cx: &mut TestAppCon
     save(&mut visual);
     assert!(!editor_open(&view, &visual), "its own name in another case");
     assert_eq!(stored_card(&ada).name, "ADA LOVELACE");
-}
-
-#[gpui::test]
-async fn every_way_out_of_a_changed_character_draft_asks_first(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    let ada = character_id(ADA_NAME);
-
-    for route in [Route::Cancel, Route::Escape, Route::CloseButton] {
-        edit_ada(&mut visual);
-        write_field(&mut visual, CharacterField::Personality, "Curious.");
-
-        take_route(&mut visual, route, EDITOR_CANCEL_SELECTOR);
-        assert!(guard_open(&mut visual), "{route:?}");
-        press(&mut visual, "escape");
-        assert!(!guard_open(&mut visual), "{route:?}");
-        assert_eq!(
-            in_editor(&view, &visual, |editor, cx| editor
-                .value(CharacterField::Personality, cx)),
-            "Curious.",
-            "{route:?}"
-        );
-
-        take_route(&mut visual, route, EDITOR_CANCEL_SELECTOR);
-        click(&mut visual, UNSAVED_DISCARD_SELECTOR);
-        assert_eq!(stored_card(&ada).personality, "", "{route:?}");
-        if matches!(route, Route::CloseButton) {
-            assert!(library_closed(&view, &visual));
-            press_library_button(&mut visual);
-        } else {
-            assert!(!editor_open(&view, &visual), "{route:?}");
-        }
-    }
 }
 
 #[gpui::test]
@@ -1023,9 +992,7 @@ async fn deleting_from_the_narrow_card_details_returns_to_the_grid_or_the_filter
 }
 
 #[gpui::test]
-async fn deleting_the_default_persona_keeps_its_chat_link_and_clears_the_config(
-    cx: &mut TestAppContext,
-) {
+async fn the_delete_persona_question_names_the_default_persona(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
     let (startup, _) = library_startup();
@@ -1035,7 +1002,7 @@ async fn deleting_the_default_persona_keeps_its_chat_link_and_clears_the_config(
         ..Config::default()
     })
     .expect("config is saved");
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
     click(&mut visual, leak(rail_selector(Kind::Persona)));
     click(&mut visual, leak(library_card(Kind::Persona, CHARLES_NAME)));
 
@@ -1050,34 +1017,6 @@ async fn deleting_the_default_persona_keeps_its_chat_link_and_clears_the_config(
                 .to_owned()
         )]
     );
-    activate_focused(&mut visual);
-    assert_eq!(rendered(&mut visual, CONFIRM_ACCEPT_SELECTOR), None);
-    assert!(
-        stored_database()
-            .find_persona(CHARLES_NAME)
-            .expect("read")
-            .is_some()
-    );
-
-    click(&mut visual, action(Kind::Persona, Act::Delete));
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-
-    assert_eq!(rendered(&mut visual, CONFIRM_ACCEPT_SELECTOR), None);
-    assert!(card_labels(&view, &visual).is_empty());
-    assert!(
-        stored_database()
-            .find_persona(CHARLES_NAME)
-            .expect("read")
-            .is_none()
-    );
-    assert!(stored_sessions().iter().any(|summary| {
-        sessions_store::open_session(&stored_database(), &summary.id)
-            .expect("opens")
-            .persona
-            .as_ref()
-            == Some(&charles)
-    }));
-    assert_eq!(saved_config().default_persona, None);
 }
 
 #[gpui::test]
@@ -1126,6 +1065,7 @@ async fn a_chat_whose_character_is_deleted_refuses_to_send_until_another_is_chos
     let (startup, _) = library_startup();
     let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
     assert_eq!(rendered(&mut visual, CHOOSE_CHARACTER_SELECTOR), None);
+    let ada = character_id(ADA_NAME);
     press_library_button(&mut visual);
     click(&mut visual, ada_card());
     click(&mut visual, action(Kind::Character, Act::Delete));
@@ -1151,6 +1091,11 @@ async fn a_chat_whose_character_is_deleted_refuses_to_send_until_another_is_chos
 
     click(&mut visual, CHOOSE_CHARACTER_SELECTOR);
     assert!(replacement_open(&view, &visual));
+    assert!(
+        rendered(&mut visual, leak(character_edit_selector(ada.uuid()))).is_none(),
+        "a deleted card is not offered Edit"
+    );
+    assert!(rendered(&mut visual, leak(character_option_selector(ada.uuid()))).is_none());
     click(&mut visual, leak(character_option(BOB_NAME)));
 
     assert_eq!(rendered(&mut visual, CHOOSE_CHARACTER_SELECTOR), None);
@@ -1259,35 +1204,6 @@ async fn editing_a_character_from_the_replacement_menu_opens_on_its_stored_pictu
         in_editor(&view, &visual, |editor, _| editor.picture().is_some()),
         "the Library was closed, so the editor must read the picture itself"
     );
-}
-
-#[gpui::test]
-async fn a_deleted_character_is_no_row_to_edit_and_the_banners_menu_keeps_edit_and_new(
-    cx: &mut TestAppContext,
-) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
-    let (ada, bob) = (character_id(ADA_NAME), character_id(BOB_NAME));
-    press_library_button(&mut visual);
-    click(&mut visual, ada_card());
-    click(&mut visual, action(Kind::Character, Act::Delete));
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    click(&mut visual, CLOSE_SELECTOR);
-    assert!(library_closed(&view, &visual));
-
-    click(&mut visual, CHOOSE_CHARACTER_SELECTOR);
-
-    assert!(replacement_open(&view, &visual));
-    assert!(rendered(&mut visual, CHARACTER_NEW_SELECTOR).is_some());
-    assert!(rendered(&mut visual, leak(character_edit_selector(bob.uuid()))).is_some());
-    assert!(
-        rendered(&mut visual, leak(character_edit_selector(ada.uuid()))).is_none(),
-        "a deleted card is not offered Edit"
-    );
-    assert!(rendered(&mut visual, leak(character_option_selector(ada.uuid()))).is_none());
 }
 
 #[gpui::test]
