@@ -2378,7 +2378,13 @@ async fn the_prompt_of_an_editors_preview_stays_in_place_when_the_first_render_a
         resize(&mut visual, window);
         click(&mut visual, instruct_row(chatml_id()));
         click_without_running_tasks(&mut visual, action(Kind::InstructPreset, Act::Edit));
-        draw_again(&mut visual);
+        // The editor opens once a read ends; a task at a time stops short of the first render.
+        step_until(&mut visual, |visual| {
+            library(&view, visual).read_with(visual, |library, _| {
+                library.editor::<InstructEditor>().is_some()
+            })
+        });
+        visual.update(|window, cx| window.draw(cx).clear(cx));
         let preview = instruct_preview(&view, &visual);
         assert_eq!(
             preview.read_with(&visual, |preview, _| preview.source()),
