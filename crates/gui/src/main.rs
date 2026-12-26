@@ -1,4 +1,9 @@
 //! The `adamantine` desktop app.
+//!
+//! On Windows a release build has no console: closing one ends the process at once, without the
+//! question about unsaved work or the closing backup. Its stdout and stderr go nowhere unless the
+//! program that starts it redirects them.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::cell::Cell;
 use std::process::ExitCode;
