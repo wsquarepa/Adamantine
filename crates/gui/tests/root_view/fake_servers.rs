@@ -40,6 +40,11 @@ pub(crate) fn start_mock_backend(runtime: &Runtime) -> MockServer {
     })
 }
 
+/// A mock on the test's runtime that answers not found until the test mounts something.
+pub(crate) fn bare_server(runtime: &Runtime) -> MockServer {
+    runtime.block_on(MockServer::start())
+}
+
 pub(crate) fn mock_backend_url(server: &MockServer) -> String {
     format!("{}/v1", server.uri())
 }
@@ -548,7 +553,7 @@ pub(crate) fn probed_server(
     context_size: usize,
     base_tokens: usize,
 ) -> MockServer {
-    let server = runtime.block_on(MockServer::start());
+    let server = bare_server(runtime);
     mock_models(runtime, &server, models_response());
     mock_props_and_tokenizer(runtime, &server, context_size, base_tokens);
     server

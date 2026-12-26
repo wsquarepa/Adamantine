@@ -51,9 +51,8 @@ use adamantine_protocol::client::ApiClient;
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, point, px, size};
 use gpui_component::Theme;
 use serde_json::{Value, json};
-use tokio::runtime::Runtime;
 use wiremock::matchers::{basic_auth, header, method, path, query_param};
-use wiremock::{Match, Mock, MockServer, ResponseTemplate};
+use wiremock::{Match, Mock, ResponseTemplate};
 
 use crate::fake_servers::*;
 use crate::support::*;
@@ -729,9 +728,7 @@ async fn a_search_that_matches_the_open_section_keeps_it_selected(cx: &mut TestA
 async fn the_default_preset_selects_list_names_save_identities_and_shape_the_next_prompt(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, _id) = open_chat(cx, &mock_backend_url(&server), &[]);
     let chatml = builtin_instruct_presets()
         .into_iter()
@@ -811,9 +808,7 @@ async fn a_long_preset_name_stays_on_one_line_inside_its_option(cx: &mut TestApp
 async fn an_instruct_preset_chosen_in_the_saved_config_shapes_the_next_turn_without_a_restart(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, _id) = open_chat(cx, &mock_backend_url(&server), &[]);
     send_message(&view, &mut visual, "first");
     let chatml = builtin_instruct_presets()
@@ -838,9 +833,7 @@ async fn an_instruct_preset_chosen_in_the_saved_config_shapes_the_next_turn_with
 async fn the_send_with_enter_switch_starts_on_saves_and_changes_what_the_composer_does(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, id) = open_chat(cx, &mock_backend_url(&server), &[]);
     open_settings(&mut visual);
     let settings = settings_modal(&view, &visual);
@@ -976,8 +969,7 @@ fn auth_typed_in_settings_is_sent_with_requests(
     fields: &[(Field, &str)],
     saved: Auth,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = runtime.block_on(MockServer::start());
+    let (runtime, server, _data_dir) = server_fixture(bare_server);
     runtime.block_on(
         Mock::given(method("GET"))
             .and(path("/v1/models"))
@@ -985,7 +977,6 @@ fn auth_typed_in_settings_is_sent_with_requests(
             .respond_with(models_response())
             .mount(&server),
     );
-    let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_pointing_at(cx, &server, Environment::default());
     open_settings_at(&mut visual, Section::Connection);
     assert!(
@@ -1083,8 +1074,7 @@ async fn a_query_parameter_typed_in_settings_is_sent_with_requests(cx: &mut Test
 async fn a_field_left_by_pressing_test_connection_is_saved_before_the_test(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = runtime.block_on(MockServer::start());
+    let (runtime, server, _data_dir) = server_fixture(bare_server);
     runtime.block_on(
         Mock::given(method("GET"))
             .and(path("/v1/models"))
@@ -1095,7 +1085,6 @@ async fn a_field_left_by_pressing_test_connection_is_saved_before_the_test(
             .respond_with(models_response())
             .mount(&server),
     );
-    let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_pointing_at(cx, &server, Environment::default());
     open_settings_at(&mut visual, Section::Connection);
     choose_auth(&mut visual, AuthKind::Bearer);
@@ -1182,10 +1171,8 @@ async fn secret_fields_are_masked_and_url_is_not(cx: &mut TestAppContext) {
 async fn a_test_result_goes_once_the_settings_it_tested_are_no_longer_in_use(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = runtime.block_on(MockServer::start());
+    let (runtime, server, _data_dir) = server_fixture(bare_server);
     mock_models(&runtime, &server, models_response());
-    let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_pointing_at(cx, &server, Environment::default());
     open_settings_at(&mut visual, Section::Connection);
     let result = test_the_connection(&view, &mut visual);
@@ -1202,13 +1189,11 @@ async fn a_test_result_goes_once_the_settings_it_tested_are_no_longer_in_use(
 
 #[gpui::test]
 async fn a_test_still_running_with_old_settings_is_dropped(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = runtime.block_on(MockServer::start());
+    let (runtime, server, _data_dir) = server_fixture(bare_server);
     mock_models(&runtime, &server, models_response());
     let held = HeldReplies::start(&runtime, &server, |request| {
         request.starts_with("GET /v1/models ")
     });
-    let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_chatting(cx, &held.api_url, plaintext_startup());
     open_settings_at(&mut visual, Section::Connection);
     let settings = settings_modal(&view, &visual);
@@ -1898,10 +1883,8 @@ async fn turning_attachments_off_in_settings_ends_every_way_of_attaching_and_on_
 
 #[gpui::test]
 async fn the_trigger_set_in_settings_changes_when_the_next_send_condenses(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
+    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     summaries(&runtime, &server, summary_reply(), None);
-    let _data_dir = isolated_data_dir();
     let texts = [long("one"), long("two"), long("three"), long("four")];
     let (view, mut visual, id) = open_chat_configured(
         cx,
@@ -1940,10 +1923,8 @@ async fn the_trigger_set_in_settings_changes_when_the_next_send_condenses(cx: &m
 
 #[gpui::test]
 async fn turning_condensing_off_in_settings_stops_it_at_once(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, &long("story").repeat(3));
+    let (runtime, server, _data_dir) = streaming_backend_fixture(&long("story").repeat(3));
     summaries(&runtime, &server, summary_reply(), None);
-    let _data_dir = isolated_data_dir();
     let (view, mut visual, id) = open_chat_configured(
         cx,
         condensing(),
@@ -1966,11 +1947,9 @@ async fn turning_condensing_off_in_settings_stops_it_at_once(cx: &mut TestAppCon
 async fn the_summary_url_and_prompt_set_in_settings_shape_the_next_summary_request(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, &long("story").repeat(3));
+    let (runtime, server, _data_dir) = streaming_backend_fixture(&long("story").repeat(3));
     let summarizer = start_mock_backend(&runtime);
     summaries(&runtime, &summarizer, summary_reply(), None);
-    let _data_dir = isolated_data_dir();
     let (_view, mut visual, id) = open_chat_configured(
         cx,
         condensing(),
@@ -2568,10 +2547,8 @@ async fn saving_the_instruct_default_edited_from_settings_stores_it_and_returns_
 async fn a_connection_test_keeps_its_row_the_height_it_had_and_gives_a_failure_under_details(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = runtime.block_on(MockServer::start());
+    let (runtime, server, _data_dir) = server_fixture(bare_server);
     mock_models(&runtime, &server, ResponseTemplate::new(401));
-    let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
     let (view, mut visual) = open_pointing_at(cx, &server, Environment::default());
     open_settings_at(&mut visual, Section::Connection);
@@ -2638,12 +2615,10 @@ async fn a_connection_test_says_a_token_that_cannot_be_sent_in_a_plain_sentence(
 
 #[gpui::test]
 async fn a_refused_connection_test_leads_with_the_servers_reason(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = runtime.block_on(MockServer::start());
+    let (runtime, server, _data_dir) = server_fixture(bare_server);
     let body = json!({ "error": { "code": 500, "message": "Internal error" } });
     let refusal = ResponseTemplate::new(500).set_body_json(body);
     mock_models(&runtime, &server, refusal);
-    let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_pointing_at(cx, &server, Environment::default());
     open_settings_at(&mut visual, Section::Connection);
 

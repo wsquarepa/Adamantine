@@ -868,8 +868,7 @@ async fn a_session_with_history_is_counted_before_typing_and_again_when_another_
 
 #[gpui::test]
 async fn a_probe_of_a_replaced_server_is_ignored(cx: &mut TestAppContext) {
-    let (runtime, slow, _data_dir) =
-        server_fixture(|runtime| runtime.block_on(MockServer::start()));
+    let (runtime, slow, _data_dir) = server_fixture(bare_server);
     mock_models(&runtime, &slow, models_response());
     mock_props_and_tokenizer(&runtime, &slow, PROBED_CONTEXT_SIZE, 11);
     let held = HeldReplies::start(&runtime, &slow, |request| {
@@ -926,8 +925,7 @@ async fn a_setting_that_leaves_the_connection_alone_does_not_probe_again(cx: &mu
 async fn a_tokenizer_that_stops_answering_leaves_an_estimate_until_a_probe_finds_it_again(
     cx: &mut TestAppContext,
 ) {
-    let (runtime, server, _data_dir) =
-        server_fixture(|runtime| runtime.block_on(MockServer::start()));
+    let (runtime, server, _data_dir) = server_fixture(bare_server);
     mock_models(&runtime, &server, models_response());
     let answering = Arc::new(AtomicBool::new(true));
     let still_answering = answering.clone();
@@ -962,8 +960,7 @@ async fn a_tokenizer_that_stops_answering_leaves_an_estimate_until_a_probe_finds
 
 #[gpui::test]
 async fn a_server_down_at_startup_is_probed_again_at_the_next_count(cx: &mut TestAppContext) {
-    let (runtime, server, _data_dir) =
-        server_fixture(|runtime| runtime.block_on(MockServer::start()));
+    let (runtime, server, _data_dir) = server_fixture(bare_server);
     let up = Arc::new(AtomicBool::new(false));
     let still_up = up.clone();
     runtime.block_on(
@@ -996,8 +993,7 @@ async fn a_server_down_at_startup_is_probed_again_at_the_next_count(cx: &mut Tes
 
 #[gpui::test]
 async fn typing_while_the_server_is_down_probes_it_once_per_pause(cx: &mut TestAppContext) {
-    let (runtime, server, _data_dir) =
-        server_fixture(|runtime| runtime.block_on(MockServer::start()));
+    let (runtime, server, _data_dir) = server_fixture(bare_server);
     mock_models(&runtime, &server, ResponseTemplate::new(503));
     let (view, mut visual, _) = open_chat(cx, &mock_backend_url(&server), &[]);
     let wait_for_failed_probe = |visual: &mut VisualTestContext| {

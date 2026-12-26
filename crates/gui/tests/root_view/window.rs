@@ -35,9 +35,8 @@ use gpui::{
     point, px, size,
 };
 use gpui_component::Theme;
-use tokio::runtime::Runtime;
-use wiremock::MockServer;
 
+use crate::fake_servers::bare_server;
 use crate::late_answers::open_app_with_settings_toast;
 use crate::support::*;
 
@@ -45,9 +44,7 @@ use crate::support::*;
 async fn a_backend_that_answers_the_model_request_with_not_found_is_reported_as_failed(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = runtime.block_on(MockServer::start());
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(bare_server);
 
     let (view, mut visual) = open_pointing_at(cx, &server, Environment::default());
 
