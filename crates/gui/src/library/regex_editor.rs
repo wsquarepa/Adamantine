@@ -22,7 +22,7 @@ use super::editor::{
 use super::regex_list::{scope_label, target_label};
 use super::request::{Draft, LibraryRequest};
 use super::{GAP, Kind, LibraryEvent};
-use crate::dialog_controls::{field_label, result_box};
+use crate::dialog_controls::{field_label, fill_textarea, result_box};
 use crate::feedback_line::{Tone, beside, feedback_line, kept_line, summed_up_line};
 use crate::theme::type_scale::SUPPORTING_SIZE;
 use crate::tooltip::tooltipped;
@@ -43,7 +43,7 @@ const UNCOMPILED: &str = "Fix the pattern to save";
 const RESULT_HEIGHT: Pixels = px(96.);
 const PATTERN_HELP: &str = "Uses the Rust regex syntax. Start the pattern with (?i) to ignore \
     case, (?m) to let ^ and $ match at each line, or (?s) to let . match a new line. In the \
-    replacement, $1 or ${name} inserts a captured group.";
+    replacement, $1 or ${name} inserts a captured group. Shift+Enter adds a line.";
 
 /// Names a scope's checkbox so headless tests can click it.
 pub fn regex_scope_selector(scope: Scope) -> &'static str {
@@ -151,9 +151,7 @@ impl RegexEditor {
                 .auto_grow(1, 6)
                 .submit_on_enter(true)
         });
-        pattern.update(cx, |pattern, cx| {
-            pattern.set_value(rule.pattern.clone(), window, cx);
-        });
+        fill_textarea(&pattern, &rule.pattern, window, cx);
         let replacement = cx.new(|cx| TextareaState::new(window, cx).auto_grow(2, 6));
         replacement.update(cx, |replacement, cx| {
             replacement.set_value(rule.replacement.clone(), window, cx);

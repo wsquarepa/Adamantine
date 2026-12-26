@@ -179,7 +179,7 @@ In an instruct preset, **System same as user** makes system turns use the Input 
 
 Built-in instruct, context and reasoning presets can be edited, except Raw and Off. **Restore built-in** puts an edited one back, and **Restore deleted built-ins** on their lists brings deleted ones back.
 
-Regex rules apply in the order of their list. A rule has the message roles it applies to and where: in the display, in the prompt, in a reply as it is stored, or in an export. Its editor shows what the pattern and replacement make of a sample text.
+Regex rules apply in the order of their list. A rule has the message roles it applies to and where: in the display, in the prompt, in a reply as it is stored, or in an export. Its editor shows what the pattern and replacement make of a sample text. Shift+Enter adds a line to the pattern.
 
 ### Importing files
 

@@ -14,7 +14,7 @@ use gpui::{
 use gpui_base::A11yDisabledExt as _;
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::dialog::{Cancel, Dialog, DialogEntrance};
-use gpui_component::input::{Escape, Input, InputState, Textarea, TextareaState};
+use gpui_component::input::{Escape, Input, InputState, Position, Textarea, TextareaState};
 use gpui_component::scroll::ScrollableElement as _;
 use gpui_component::slider::Slider;
 use gpui_component::{
@@ -383,6 +383,21 @@ pub(crate) fn result_box(
 /// equal rank look alike.
 pub(crate) fn field_label(text: impl Into<SharedString>) -> Div {
     div().text_sm().child(text.into())
+}
+
+/// Puts `text` in a text area, with the caret after it.
+pub(crate) fn fill_textarea(
+    state: &Entity<TextareaState>,
+    text: &str,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let last_line = u32::try_from(text.matches('\n').count()).unwrap_or(u32::MAX);
+    state.update(cx, |state, cx| {
+        state.set_value(text.to_owned(), window, cx);
+        // The column is clamped to the line's end.
+        state.set_cursor_position(Position::new(last_line, u32::MAX), window, cx);
+    });
 }
 
 /// A search field with its icon and a button that clears it, named `label` for a screen reader. The

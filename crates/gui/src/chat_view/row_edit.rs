@@ -9,9 +9,10 @@ use adamantine_storage::db::Database;
 use gpui::{
     App, AppContext as _, Context, Entity, Focusable as _, SharedString, Subscription, Window,
 };
-use gpui_component::input::{InputEvent, Position, TextareaState};
+use gpui_component::input::{InputEvent, TextareaState};
 
 use super::{ChatView, ChatViewEvent, Progress, Save};
+use crate::dialog_controls::fill_textarea;
 
 /// Why an edit is not saved yet: a reply or condensing that stores messages runs, and the edit
 /// would end it.
@@ -91,12 +92,7 @@ impl ChatView {
                 .auto_grow(1, usize::MAX)
                 .submit_on_enter(true)
         });
-        let last_line = u32::try_from(original.matches('\n').count()).unwrap_or(u32::MAX);
-        state.update(cx, |state, cx| {
-            state.set_value(original.clone(), window, cx);
-            // The column is clamped to the line's end, which puts the caret after the text.
-            state.set_cursor_position(Position::new(last_line, u32::MAX), window, cx);
-        });
+        fill_textarea(&state, &original, window, cx);
         let subscription = cx.subscribe_in(
             &state,
             window,

@@ -1403,6 +1403,15 @@ async fn a_pattern_of_several_lines_is_kept_until_it_is_edited(cx: &mut TestAppC
     assert!(!editor_open(&view, &visual));
 
     press(&mut visual, "f2");
+    click(&mut visual, EDITOR_NAME_SELECTOR);
+    press(&mut visual, "tab");
+    type_text(&mut visual, "s");
+    assert_eq!(
+        editor_value(&view, &visual, |editor, cx| editor.pattern(cx)),
+        format!("{PATTERN}s"),
+        "the caret starts after the pattern"
+    );
+    press(&mut visual, "backspace");
     type_in_field(&mut visual, EDITOR_NAME_SELECTOR, "American spelling");
     press(&mut visual, SAVE_DRAFT_KEYS);
 
