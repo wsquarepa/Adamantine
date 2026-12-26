@@ -177,10 +177,11 @@ pub(crate) fn take_text(
     text
 }
 
-/// The "Remember on this device" checkbox and the note on what it stores. `toggle` flips the state.
+/// The "Remember on this device" checkbox and the note on what it stores. `on_click` gets the state
+/// asked for.
 fn remember_option(
     checked: bool,
-    toggle: impl Fn(&mut Window, &mut gpui::App) + 'static,
+    on_click: impl Fn(&bool, &mut Window, &mut gpui::App) + 'static,
     cx: &gpui::App,
 ) -> gpui::Div {
     v_flex()
@@ -190,7 +191,7 @@ fn remember_option(
                 Checkbox::new("remember-device")
                     .label(REMEMBER_LABEL)
                     .checked(checked)
-                    .on_click(move |_, window, cx| toggle(window, cx)),
+                    .on_click(on_click),
             ),
         )
         .child(
@@ -358,7 +359,6 @@ impl UnlockScreen {
 
 impl Render for UnlockScreen {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let this = cx.weak_entity();
         let form = v_flex()
             .w(FORM_WIDTH)
             .gap(FORM_GAP)
@@ -376,13 +376,10 @@ impl Render for UnlockScreen {
             .children(self.can_remember.then(|| {
                 remember_option(
                     self.remember,
-                    move |_, cx| {
-                        this.update(cx, |screen, cx| {
-                            screen.remember = !screen.remember;
-                            cx.notify();
-                        })
-                        .ok();
-                    },
+                    cx.listener(|screen, checked: &bool, _, cx| {
+                        screen.remember = *checked;
+                        cx.notify();
+                    }),
                     cx,
                 )
             }))
@@ -535,7 +532,6 @@ impl FirstRunScreen {
 
 impl Render for FirstRunScreen {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let this = cx.weak_entity();
         let form = v_flex()
             .debug_selector(|| FIRST_RUN_FORM_SELECTOR.to_owned())
             .w(FORM_WIDTH)
@@ -557,13 +553,10 @@ impl Render for FirstRunScreen {
             .children(self.can_remember.then(|| {
                 remember_option(
                     self.remember,
-                    move |_, cx| {
-                        this.update(cx, |screen, cx| {
-                            screen.remember = !screen.remember;
-                            cx.notify();
-                        })
-                        .ok();
-                    },
+                    cx.listener(|screen, checked: &bool, _, cx| {
+                        screen.remember = *checked;
+                        cx.notify();
+                    }),
                     cx,
                 )
             }))
