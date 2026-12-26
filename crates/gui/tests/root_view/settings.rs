@@ -2938,11 +2938,9 @@ async fn a_text_whose_whole_write_failed_is_marked_in_its_row_until_it_is_saved(
     };
     let before = places(&mut visual);
     press(&mut visual, "tab");
-    settle_stored_work(&mut visual);
     std::fs::write(adamantine_config::config_path(), config).expect("config is repaired");
 
     click(&mut visual, TLS_SELECTOR);
-    settle_stored_work(&mut visual);
 
     let refusal = |view, visual: &VisualTestContext| {
         settings_modal(view, visual).read_with(visual, |settings, _| {
@@ -2956,7 +2954,6 @@ async fn a_text_whose_whole_write_failed_is_marked_in_its_row_until_it_is_saved(
 
     click(&mut visual, Field::ApiUrl.selector());
     press(&mut visual, "tab");
-    settle_stored_work(&mut visual);
     assert_eq!(refusal(&view, &visual), None);
     assert_eq!(saved_config().api_url.as_deref(), Some(url));
 }
@@ -3140,7 +3137,6 @@ async fn closing_over_a_setting_that_cannot_be_saved_asks_once_and_cancel_keeps_
             "{typed}"
         );
         click(&mut visual, CONFIRM_CANCEL_SELECTOR);
-        settle_stored_work(&mut visual);
         assert_eq!(shown_field(&view, &visual, Field::ApiUrl), typed);
 
         assert_eq!(

@@ -720,7 +720,6 @@ async fn the_jumped_message_shows_its_ring_after_enter_and_not_after_a_click(
     search(&mut visual, "lighthouse");
 
     click(&mut visual, leak(hit_row_selector(0)));
-    settle_stored_work(&mut visual);
     assert_eq!(focused_message(&view, &mut visual), Some(1));
     assert!(!ring_drawn_around(&mut visual, leak(message_selector(1))));
 
@@ -770,7 +769,6 @@ fn open_branched(cx: &mut TestAppContext) -> (Entity<AppView>, VisualTestContext
     ]);
     let (view, mut visual) = open_visual_app_with(cx, startup);
     click_row(&mut visual, &ids[0]);
-    settle_stored_work(&mut visual);
     assert_eq!(shown_texts(&view, &visual), ["Which way?", "Go west."]);
     (view, visual, ids)
 }
@@ -782,7 +780,6 @@ async fn enter_on_a_hit_on_another_branch_opens_it_focused_and_stores_that_branc
     let _data_dir = isolated_data_dir();
     let (view, mut visual, ids) = open_branched(cx);
     click_row(&mut visual, &ids[1]);
-    settle_stored_work(&mut visual);
 
     jump_to_first_hit(&mut visual, "lighthouse");
 
@@ -796,9 +793,7 @@ async fn enter_on_a_hit_on_another_branch_opens_it_focused_and_stores_that_branc
 
     search(&mut visual, "");
     click_row(&mut visual, &ids[1]);
-    settle_stored_work(&mut visual);
     click_row(&mut visual, &ids[0]);
-    settle_stored_work(&mut visual);
 
     assert_eq!(
         shown_texts(&view, &visual),
@@ -829,7 +824,6 @@ async fn a_hit_in_a_long_chat_not_open_shows_no_other_part_of_it_first(cx: &mut 
         let (startup, ids) = seeded(&[("Long", &long), ("Elsewhere", &[(Role::User, "Hello")])]);
         let (view, mut visual) = open_visual_app_with(cx, startup);
         click_row(&mut visual, &ids[1]);
-        settle_stored_work(&mut visual);
         search(&mut visual, "lighthouse");
         let list = bounds_of(&mut visual, MESSAGE_LIST_SELECTOR);
         let row = leak(message_selector(hit));
@@ -887,7 +881,6 @@ fn open_thoughtful(cx: &mut TestAppContext) -> (Entity<AppView>, VisualTestConte
     adamantine_config::save(&reasoning_config()).expect("config is saved");
     let (view, mut visual) = open_visual_app_with_config(cx, reasoning_config(), startup);
     click_row(&mut visual, &ids[1]);
-    settle_stored_work(&mut visual);
     (view, visual, ids)
 }
 
@@ -918,7 +911,6 @@ async fn a_hit_inside_reasoning_already_expanded_keeps_it_expanded(cx: &mut Test
     let _data_dir = isolated_data_dir();
     let (view, mut visual, ids) = open_thoughtful(cx);
     click_row(&mut visual, &ids[0]);
-    settle_stored_work(&mut visual);
     click(&mut visual, leak(reasoning_toggle_selector(1)));
     assert!(reasoning_open(&view, &visual, 1));
 
@@ -1029,9 +1021,7 @@ async fn a_jump_into_the_open_session_while_it_generates_says_to_wait_and_leaves
     );
     search(&mut visual, "");
     click_row(&mut visual, &ids[0]);
-    settle_stored_work(&mut visual);
     click_row(&mut visual, &ids[1]);
-    settle_stored_work(&mut visual);
 
     assert_eq!(
         shown_texts(&view, &visual)[..3],
@@ -1102,7 +1092,6 @@ async fn a_jump_drops_the_reason_a_reply_failed_only_when_it_moves_the_branch(
     );
     click(&mut visual, leak(retry_row_selector(1)));
     wait_for_idle_chat(&view, &mut visual);
-    settle_stored_work(&mut visual);
     assert_eq!(shown_texts(&view, &visual)[1], "Half a");
     let reason = chat_error(&view, &visual);
     assert!(reason.is_some());
@@ -1143,7 +1132,6 @@ async fn deleting_a_hits_session_removes_its_hits_without_retyping(cx: &mut Test
 
     ask_to_delete(&view, &mut visual, &ids[0]);
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    settle_stored_work(&mut visual);
 
     assert_eq!(query(&view, &visual), "lighthouse");
     assert_eq!(
@@ -1244,7 +1232,6 @@ async fn a_hit_whose_session_is_gone_says_so_inline_and_leaves_the_open_session(
 
     let harbour = hit_of(&view, &visual, "Harbour");
     click(&mut visual, leak(hit_row_selector(harbour)));
-    settle_stored_work(&mut visual);
 
     assert_eq!(
         unopened_hit_line(&view, &visual),
@@ -1263,7 +1250,6 @@ async fn a_hit_whose_session_is_gone_says_so_inline_and_leaves_the_open_session(
     click(&mut visual, SEARCH_FIELD_SELECTOR);
     press(&mut visual, "down");
     activate_focused(&mut visual);
-    settle_stored_work(&mut visual);
 
     assert_eq!(
         open_id(&view, &visual).as_deref(),
@@ -1294,7 +1280,6 @@ async fn a_hit_whose_message_is_gone_says_so_inline_and_leaves_the_open_session(
         .expect("the reply is deleted");
 
     click(&mut visual, leak(hit_row_selector(0)));
-    settle_stored_work(&mut visual);
 
     assert_eq!(
         unopened_hit_line(&view, &visual),
@@ -1386,12 +1371,10 @@ async fn a_search_the_store_cannot_run_is_a_failure_toast_with_details(cx: &mut 
     wait_for_restore(&view, &mut visual);
     press(&mut visual, "escape");
     assert!(view.read_with(&visual, |view, _| view.settings_modal().is_none()));
-    settle_stored_work(&mut visual);
 
     for query in ["lighthouse", "session:harbour lighthouse"] {
         visual.update(|window, cx| window.clear_notifications(cx));
         search(&mut visual, query);
-        settle_stored_work(&mut visual);
 
         assert_eq!(
             messages_note(&view, &visual),
@@ -1464,7 +1447,6 @@ async fn a_hit_a_display_rule_puts_inside_the_reasoning_opens_it(cx: &mut TestAp
     adamantine_config::save(&reasoning_config()).expect("config is saved");
     let (view, mut visual) = open_visual_app_with_config(cx, reasoning_config(), startup);
     click_row(&mut visual, &ids[1]);
-    settle_stored_work(&mut visual);
 
     jump_to_first_hit(&mut visual, "lighthouse");
 
@@ -1564,7 +1546,6 @@ async fn a_search_and_the_deletion_of_a_hits_session_show_during_a_round(cx: &mu
 
     ask_to_delete(&view, &mut visual, &id);
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    settle_stored_work(&mut visual);
 
     assert!(is_generating(&view, &visual));
     assert_eq!(
@@ -1620,7 +1601,6 @@ async fn during_a_round_only_a_change_to_a_session_among_the_hits_searches_again
 
     ask_to_delete(&view, &mut visual, &deleted);
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    settle_stored_work(&mut visual);
 
     assert_eq!(unopened_hit_line(&view, &visual), line, "after a deletion");
 

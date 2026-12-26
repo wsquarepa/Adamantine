@@ -907,7 +907,6 @@ async fn deleting_from_the_narrow_card_details_returns_to_the_grid_or_the_filter
 
     click(&mut visual, action(Kind::Character, Act::Delete));
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    settle_stored_work(&mut visual);
 
     assert_eq!(rendered(&mut visual, DETAIL_SELECTOR), None);
     assert_eq!(
@@ -931,7 +930,6 @@ async fn deleting_from_the_narrow_card_details_returns_to_the_grid_or_the_filter
     assert!(rendered(&mut visual, BACK_SELECTOR).is_some());
     click(&mut visual, action(Kind::Persona, Act::Delete));
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    settle_stored_work(&mut visual);
 
     assert_eq!(rendered(&mut visual, DETAIL_SELECTOR), None);
     assert!(card_labels(&view, &visual).is_empty());
@@ -994,7 +992,6 @@ async fn settings_shows_no_default_persona_once_the_default_is_deleted(cx: &mut 
     click(&mut visual, leak(library_card(Kind::Persona, CHARLES)));
     click(&mut visual, action(Kind::Persona, Act::Delete));
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    settle_stored_work(&mut visual);
     click(&mut visual, CLOSE_SELECTOR);
     assert!(library_closed(&view, &visual));
     click(&mut visual, SETTINGS_BUTTON_SELECTOR);

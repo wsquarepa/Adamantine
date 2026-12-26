@@ -993,7 +993,6 @@ async fn keyboard_only_unlock_create_send_stop_retry_and_switch_branches(cx: &mu
     assert!(rendered(&mut visual, CHAT_SELECTOR).is_some());
     assert!(listed_names(&view, &visual).is_empty());
 
-    settle_stored_work(&mut visual);
     visual.simulate_keystrokes(OPEN_COMMAND_DRAWER_KEYS);
     visual.simulate_input("clear");
     activate_focused(&mut visual);

@@ -2285,7 +2285,6 @@ async fn an_unreadable_themes_folder_holds_back_a_batch_with_a_theme_and_says_wh
     import_rows(&view, &mut visual);
 
     click(&mut visual, IMPORT_COMMIT_SELECTOR);
-    settle_stored_work(&mut visual);
 
     let status = import_status(&view, &visual).expect("a status says why");
     assert!(
@@ -2408,7 +2407,6 @@ async fn the_open_chat_uses_the_presets_and_prompts_of_an_import_that_ends_after
     click(&mut visual, IMPORT_COMMIT_SELECTOR);
     press(&mut visual, "escape");
     assert!(library_closed(&view, &visual));
-    settle_stored_work(&mut visual);
 
     holder
         .execute_batch("ROLLBACK")

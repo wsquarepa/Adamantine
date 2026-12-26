@@ -214,7 +214,6 @@ async fn a_message_switched_to_its_end_by_key_from_below_its_header_stays_in_vie
     assert!(name(&mut visual, REPLY).bottom() < list.top());
 
     press(&mut visual, "left");
-    settle_stored_work(&mut visual);
     draw_next_frame(&mut visual);
 
     let row = bounds_of(&mut visual, leak(message_selector(REPLY)));
@@ -395,7 +394,6 @@ async fn an_edit_saved_as_a_new_version_leaves_the_header_in_place(cx: &mut Test
         assert_eq!(place, header, "{window:?}");
 
         press(&mut visual, "enter");
-        settle_stored_work(&mut visual);
         draw_next_frame(&mut visual);
 
         assert_ne!(version(&view, &visual, REPLY), versions);

@@ -1789,7 +1789,6 @@ fn edit_theme(visual: &mut VisualTestContext, name: &str) {
 
 fn save_draft(visual: &mut VisualTestContext) {
     press(visual, SAVE_DRAFT_KEYS);
-    settle_stored_work(visual);
 }
 
 #[gpui::test]

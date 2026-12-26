@@ -362,7 +362,7 @@ async fn review_roles_opens_the_library_and_no_chip_menu(cx: &mut TestAppContext
 
     click(&mut visual, REVIEW_SESSION_ROLES_SELECTOR);
 
-    wait_until(&mut visual, |visual| !library_closed(&view, visual));
+    assert!(!library_closed(&view, &visual));
     assert_eq!(open_menu(&view, &visual), None);
 }
 
@@ -965,7 +965,6 @@ async fn the_chip_says_when_a_card_overrides_or_extends_the_prompt_or_a_group_ma
     new_chat_with(&view, &mut visual, "Grace Hopper");
     click(&mut visual, PROMPT_CHIP_SELECTOR);
     click(&mut visual, PROMPT_EDIT_CHARACTER_SELECTOR);
-    wait_until(&mut visual, |visual| !library_closed(&view, visual));
     assert_eq!(
         editor_breadcrumb(&view, &visual).as_deref(),
         Some("Library / Characters / Grace Hopper"),
@@ -989,7 +988,6 @@ async fn edit_character_in_the_prompt_menu_says_when_its_card_was_deleted_since(
     .expect("Grace is deleted");
 
     click(&mut visual, PROMPT_EDIT_CHARACTER_SELECTOR);
-    wait_until(&mut visual, |_| !shown.borrow().is_empty());
 
     assert_toast_text(&shown, "Could not open the character");
     assert!(
@@ -1076,7 +1074,6 @@ async fn the_note_is_stored_when_its_field_loses_focus_and_a_change_of_text_is_s
     write_note(&mut visual, NOTE_TEXT);
     assert_eq!(stored_note(&id).text, "");
     click(&mut visual, PROMPT_DEPTH_SELECTOR);
-    settle_stored_work(&mut visual);
 
     assert_eq!(stored_note(&id).text, NOTE_TEXT);
     let writes = Rc::new(RefCell::new(Vec::new()));
@@ -1237,7 +1234,7 @@ async fn a_one_character_session_shows_its_cards_note_read_only(cx: &mut TestApp
     assert!(rendered(&mut visual, PROMPT_EDIT_CHARACTER_SELECTOR).is_none());
     assert_eq!(stored_note(&id).text, "");
     click(&mut visual, PROMPT_CARD_NOTE_EDIT_CHARACTER_SELECTOR);
-    wait_until(&mut visual, |visual| !library_closed(&view, visual));
+    assert!(!library_closed(&view, &visual));
 }
 
 #[gpui::test]
@@ -1360,7 +1357,6 @@ async fn a_note_open_when_another_chip_menu_opens_is_stored_first(cx: &mut TestA
     write_note(&mut visual, NOTE_TEXT);
 
     click(&mut visual, SAMPLING_CHIP_SELECTOR);
-    settle_stored_work(&mut visual);
 
     assert_eq!(open_menu(&view, &visual), Some(ChipKind::Sampling));
     assert_eq!(stored_note(&id).text, NOTE_TEXT);
@@ -1381,7 +1377,6 @@ async fn a_note_that_was_not_stored_is_stored_again_when_the_menu_closes(cx: &mu
     click(&mut visual, PROMPT_DEPTH_SELECTOR);
     press(&mut visual, SELECT_ALL_KEYS);
     paste_into_focus(&mut visual, "6");
-    settle_stored_work(&mut visual);
     assert!(chips_value(&view, &visual, |chips| chips.error().is_some()));
     assert_eq!(stored_note(&id).text, "");
     stored_database()
@@ -1389,7 +1384,6 @@ async fn a_note_that_was_not_stored_is_stored_again_when_the_menu_closes(cx: &mu
         .expect("the trigger is dropped");
 
     press(&mut visual, "escape");
-    settle_stored_work(&mut visual);
 
     let stored = stored_note(&id);
     assert_eq!((stored.text.as_str(), stored.depth), (NOTE_TEXT, 6));
@@ -1417,7 +1411,6 @@ async fn why_a_change_was_refused_during_a_round_is_said_until_one_is_stored(
     send_until(&view, &mut visual, "Hello both", "A1");
     let assistant = prompt_option(ASSISTANT_SYSTEM_PROMPT_ID);
     pick(&mut visual, PROMPT_CHIP_SELECTOR, assistant.clone());
-    settle_stored_work(&mut visual);
     assert!(refused(&visual));
 
     replies.release();
@@ -1430,7 +1423,6 @@ async fn why_a_change_was_refused_during_a_round_is_said_until_one_is_stored(
         .execute_batch("DROP TRIGGER refuse_prompt")
         .expect("the trigger is dropped");
     pick(&mut visual, PROMPT_CHIP_SELECTOR, assistant);
-    settle_stored_work(&mut visual);
 
     assert!(is_generating(&view, &visual));
     assert!(!refused(&visual), "the change is stored now");
@@ -1455,7 +1447,6 @@ async fn why_a_change_was_refused_is_said_until_that_change_is_stored(cx: &mut T
         ))
         .expect("the trigger is made");
         let assert_says = |visual: &mut VisualTestContext, reason: Option<&str>, after: &str| {
-            settle_stored_work(visual);
             let said = roles_error(&view, visual);
             let drawn = rendered(visual, "composer-chips-error").is_some();
             assert_eq!(drawn, reason.is_some(), "{window:?}, {after}: {said:?}");
@@ -1472,7 +1463,6 @@ async fn why_a_change_was_refused_is_said_until_that_change_is_stored(cx: &mut T
         resize(&mut visual, window);
         assert_says(&mut visual, Some(NOTE), "the note is refused");
         pick(&mut visual, PROMPT_CHIP_SELECTOR, prompt_option(muse));
-        settle_stored_work(&mut visual);
         assert_eq!(chip_label(&view, &visual, ChipKind::Prompt), "Muse");
         assert_says(&mut visual, Some(NOTE), "the prompt is stored");
         click(&mut visual, SAMPLING_CHIP_SELECTOR);
@@ -1506,15 +1496,12 @@ async fn another_session_says_nothing_of_a_refused_change_and_a_kept_note_is_sai
     click(&mut visual, PROMPT_CHIP_SELECTOR);
     write_note(&mut visual, NOTE_TEXT);
     press(&mut visual, "escape");
-    settle_stored_work(&mut visual);
     let refused = roles_error(&view, &visual);
     assert!(refused.is_some());
 
     click_row(&mut visual, &ids[0]);
-    settle_stored_work(&mut visual);
     assert_eq!(roles_error(&view, &visual), None);
     click_row(&mut visual, &ids[1]);
-    settle_stored_work(&mut visual);
 
     assert_eq!(roles_error(&view, &visual), refused, "the text is kept");
 }
@@ -1720,7 +1707,6 @@ async fn a_note_refused_on_closing_is_asked_about_once(cx: &mut TestAppContext) 
             "the question comes before the backup"
         );
         click(&mut visual, CONFIRM_CANCEL_SELECTOR);
-        settle_stored_work(&mut visual);
         if reopened {
             click(&mut visual, PROMPT_CHIP_SELECTOR);
             assert_eq!(input_text(&mut visual, PROMPT_NOTE_SELECTOR), NOTE_TEXT);
@@ -1762,7 +1748,6 @@ async fn closing_names_every_session_whose_note_was_refused(cx: &mut TestAppCont
          Closing discards them."
     );
     click(&mut visual, CONFIRM_CANCEL_SELECTOR);
-    settle_stored_work(&mut visual);
     for (id, note) in [(&ids[1], NOTE_TEXT), (&ids[0], "Another note")] {
         click_row(&mut visual, id);
         click(&mut visual, PROMPT_CHIP_SELECTOR);

@@ -165,7 +165,6 @@ async fn an_encrypted_directory_asks_first_with_cancel_focused_and_enter_does_no
         None,
         "Cancel has the focus"
     );
-    visual.run_until_parked();
     assert_eq!(entries(out.path()), Vec::<PathBuf>::new());
     assert_eq!(toast_count(&mut visual), 0);
 

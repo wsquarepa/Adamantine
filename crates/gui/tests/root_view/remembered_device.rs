@@ -157,7 +157,6 @@ async fn a_keyring_that_waits_for_the_user_holds_up_neither_the_chats_nor_the_cl
         wait_until(&mut visual, |_| store.has_asked());
 
         wait_for_layout(&view, &mut visual);
-        settle_stored_work(&mut visual);
         open_settings(&mut visual);
         assert!(rendered(&mut visual, SETTINGS_SELECTOR).is_some());
         drop(view);

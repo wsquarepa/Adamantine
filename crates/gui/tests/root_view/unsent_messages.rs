@@ -39,7 +39,6 @@ async fn an_unsent_message_and_its_files_wait_in_the_session_they_were_made_in(
     visual.run_until_parked();
 
     click_row(&mut visual, &ids[1]);
-    settle_stored_work(&mut visual);
 
     assert_eq!(composer_text(&view, &visual), "");
     assert_eq!(thumbnails(&view, &visual), Vec::<String>::new());
@@ -628,7 +627,6 @@ async fn a_first_send_that_fails_behind_another_session_says_where_the_message_i
         turn.take(&view, &mut visual, &ids[0]);
         visual.run_until_parked();
         store_what_waits(held, &mut visual);
-        settle_stored_work(&mut visual);
 
         assert_eq!(open_id(&view, &visual).as_ref(), Some(&ids[0]), "{turn:?}");
         assert_eq!(chat_error(&view, &visual), None, "{turn:?}");
@@ -674,7 +672,6 @@ async fn a_first_send_that_fails_behind_a_chat_from_the_wizard_says_why(cx: &mut
     }
 
     store_what_waits(held, &mut visual);
-    settle_stored_work(&mut visual);
 
     let stored = stored_sessions();
     assert_eq!(stored.len(), 1);

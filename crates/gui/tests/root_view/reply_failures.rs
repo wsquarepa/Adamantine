@@ -609,12 +609,10 @@ async fn the_reason_goes_with_the_branch_it_is_about(cx: &mut TestAppContext) {
     );
     click(&mut visual, leak(retry_row_selector(1)));
     wait_for_idle_chat(&view, &mut visual);
-    settle_stored_work(&mut visual);
     shown_failure(&view, &visual);
     assert_eq!(shown_texts(&view, &visual), ["Question", "Half a"]);
 
     click(&mut visual, leak(previous_selector(1)));
-    settle_stored_work(&mut visual);
 
     assert_eq!(shown_texts(&view, &visual), ["Question", "Old answer"]);
     assert_eq!(chat_error(&view, &visual), None);
@@ -801,7 +799,6 @@ async fn leaving_a_reply_that_is_not_stored_for_another_session_asks_first(
 
         click_row(&mut visual, &ids[0]);
         click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-        settle_stored_work(&mut visual);
         assert_eq!(open_id(&view, &visual).as_ref(), Some(&ids[0]));
         assert_eq!(draft(&view, &visual), None);
     }

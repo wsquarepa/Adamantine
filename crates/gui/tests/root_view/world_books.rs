@@ -222,7 +222,6 @@ async fn an_exported_conversation_names_a_book_attached_to_every_chat_just_befor
     flip_global_switch(&mut visual, books.alpha);
     right_click(&mut visual, leak(row_selector(&chat)));
     press(&mut visual, "down down right down enter");
-    settle_stored_work(&mut visual);
     answer_save_dialog(&mut visual, Some(file.clone()));
     wait_until(&mut visual, |_| file.exists());
 

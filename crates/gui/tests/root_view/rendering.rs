@@ -118,7 +118,6 @@ fn a_block_nested_too_deep_for_the_stack_is_text_and_the_others_stay_formatted(
 
     let (view, visual, _) =
         open_chat_configured(cx, Config::default(), &mock_backend_url(&server), &messages);
-    visual.run_until_parked();
 
     let shown = rendered_text(&view, &visual, 0).expect("the reply is rendered");
     let shown: Vec<_> = shown.lines().filter(|line| !line.is_empty()).collect();

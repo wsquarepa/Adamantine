@@ -400,7 +400,6 @@ async fn a_passkey_change_waits_for_a_write(cx: &mut TestAppContext) {
     let (view, mut visual) =
         open_visual_app_with_config(cx, Config::default(), encrypted_startup());
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
-    settle_stored_work(&mut visual);
     ask_for_a_passkey_change(&mut visual);
     let (release, holder) =
         hold_write_lock_of(Some(derived_keys(PASSKEY).db_key().clone()), String::new());
@@ -440,7 +439,6 @@ async fn a_passkey_change_waits_for_a_write_asked_for_as_it_begins(cx: &mut Test
     adamantine_config::save(&Config::default()).expect("the config is saved");
     let (view, mut visual) = open_visual_app_with_config(cx, Config::default(), startup);
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
-    settle_stored_work(&mut visual);
     ask_for_a_passkey_change(&mut visual);
     let mut config = HeldFile::new(adamantine_config::config_path());
     click_unsettled(&mut visual, CHANGE_PASSKEY_SELECTOR);

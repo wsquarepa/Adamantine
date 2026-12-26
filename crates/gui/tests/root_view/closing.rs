@@ -443,7 +443,6 @@ async fn a_save_that_returns_to_settings_leaves_the_question_over_the_library(
     open_settings_at(&mut app.visual, Section::Generation);
     let edit = leak(preset_edit_selector(PresetKind::Instruct));
     click_in_settings(&mut app.visual, edit);
-    settle_stored_work(&mut app.visual);
     app.name_draft(SENT);
     app.close();
     let running = Running::Write(hold_write_lock());

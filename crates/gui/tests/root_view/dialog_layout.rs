@@ -356,7 +356,6 @@ fn show_details(
 ) {
     resize(visual, NORMAL);
     press_library_button(visual);
-    settle_stored_work(visual);
     click(visual, leak(rail_selector(kind)));
     press(visual, filter_shortcut());
     type_text(visual, stored_name(kind));
@@ -403,7 +402,6 @@ fn library_problems(
         problems.extend(details.problems(visual));
 
         click(visual, action(kind, Act::Edit));
-        settle_stored_work(visual);
         if has_preview(kind) {
             wait_until(visual, |visual| {
                 rendered(visual, TURN_PROMPT_PREVIEW_TOKENS_SELECTOR).is_some()
@@ -443,7 +441,6 @@ fn import_problems(visual: &mut VisualTestContext) -> Vec<String> {
         .collect();
     let (_files, paths) = files_on_disk(&files);
     press_library_button(visual);
-    settle_stored_work(visual);
     let place = bounds_of(visual, LIBRARY_SELECTOR).center();
     drop_files(visual, place, &paths);
     let page = Layout {
@@ -627,7 +624,6 @@ async fn tab_brings_the_control_it_reaches_into_view(cx: &mut TestAppContext) {
     for window in [wide, SMALLEST] {
         show_details(&view, visual, Kind::WorldBook, window);
         click(visual, action(Kind::WorldBook, Act::Edit));
-        settle_stored_work(visual);
         let page = editor_page(visual);
         press_until_focused(visual, "tab", "Entry 0");
         press(visual, &["down"; LORE_ENTRIES - 1].join(" "));

@@ -2910,7 +2910,6 @@ pub(crate) fn open_library(
     let mut visual = VisualTestContext::from_window(window.into(), cx);
     visual.run_until_parked();
     press_library_button(&mut visual);
-    settle_stored_work(&mut visual);
     (window, view, visual)
 }
 

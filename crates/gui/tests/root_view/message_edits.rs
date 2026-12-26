@@ -428,7 +428,6 @@ async fn nothing_in_the_chat_takes_the_place_of_an_edit(cx: &mut TestAppContext)
         let text = place.edit(&mut visual);
 
         click(&mut visual, leak(way.clone()));
-        settle_stored_work(&mut visual);
 
         let kept = place.text(&view, &visual);
         assert_eq!(kept.as_deref(), Some(text), "{place:?} {way}");

@@ -109,7 +109,6 @@ async fn a_reply_that_ends_moves_no_message(cx: &mut TestAppContext) {
 
         stream.release();
         wait_for_idle_chat(&view, &mut visual);
-        settle_stored_work(&mut visual);
         draw_again(&mut visual);
 
         let case = (window, name, fails);
@@ -676,7 +675,6 @@ async fn settings_that_become_readable_move_nothing_on_the_start_screen(cx: &mut
 
         std::fs::write(adamantine_config::config_path(), "").expect("the config is repaired");
         press(&mut visual, OPEN_SETTINGS_KEYS);
-        settle_stored_work(&mut visual);
         press(&mut visual, "escape");
 
         assert_eq!(rendered(&mut visual, UNAVAILABLE_SELECTOR), None);

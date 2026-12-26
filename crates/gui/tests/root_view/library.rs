@@ -156,7 +156,6 @@ async fn the_first_frame_of_the_library_lists_everything(cx: &mut TestAppContext
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
     let (view, mut visual) = open_visual_app_with(cx, startup);
-    settle_stored_work(&mut visual);
 
     click_without_running_tasks(&mut visual, LIBRARY_BUTTON_SELECTOR);
     step_until_dialog(&mut visual);
@@ -1007,7 +1006,6 @@ async fn a_cards_editor_opens_on_a_double_click_or_enter_and_not_on_a_single_cli
     let editor = Some(format!("Library / Characters / {ADA}"));
 
     click(&mut visual, character_card(ADA));
-    settle_stored_work(&mut visual);
     assert_eq!(editor_breadcrumb(&view, &visual), None);
 
     press_enter(&mut visual);
@@ -2353,7 +2351,6 @@ async fn macro_export_in_the_row_menu_saves_the_macro_and_a_cancelled_dialog_say
     press(&mut visual, "down down down");
     activate_focused(&mut visual);
     answer_macro_save_dialog(&mut visual, None);
-    visual.run_until_parked();
     assert_eq!(toast_count(&mut visual), 0);
 
     right_click(&mut visual, macro_row("Greet"));

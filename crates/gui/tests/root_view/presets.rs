@@ -2208,7 +2208,6 @@ async fn a_restore_refused_after_the_library_closed_says_so_in_a_toast(cx: &mut 
         assert!(library_closed(&view, &visual));
         assert_toast_text(&shown, says);
         press_library_button(&mut visual);
-        settle_stored_work(&mut visual);
         click(&mut visual, leak(rail_selector(Kind::InstructPreset)));
     }
 }

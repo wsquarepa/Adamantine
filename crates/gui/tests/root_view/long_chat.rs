@@ -144,7 +144,6 @@ async fn a_text_changed_out_of_view_is_right_when_it_comes_into_view(cx: &mut Te
     store_rules(&[display_rule(TEXT, "Other words", RuleTarget::User)]);
     send(&mut visual, "Go on");
     wait_for_idle_chat(&view, &mut visual);
-    settle_stored_work(&mut visual);
 
     assert_eq!(first(&mut visual).as_deref(), Some("Other words"));
 }
@@ -172,7 +171,6 @@ async fn an_editor_opened_out_of_view_is_shown_and_takes_the_typing(cx: &mut Tes
         );
         visual.simulate_input("!");
         press(&mut visual, "ctrl-enter");
-        settle_stored_work(&mut visual);
         draw_again(&mut visual);
         assert_eq!(shown_texts(&view, &visual)[index], format!("{TEXT}!"));
     }

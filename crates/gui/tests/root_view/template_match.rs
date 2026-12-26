@@ -512,7 +512,6 @@ async fn a_template_that_arrives_during_a_restore_is_matched_after_it(cx: &mut T
     assert!(input_blocked(&view, &visual), "the restore still runs");
     held.release();
     wait_for_restore(&view, &mut visual);
-    settle_stored_work(&mut visual);
 
     assert!(banner_text(&view, &visual).is_some());
 }
