@@ -23,6 +23,14 @@ pub struct CommitRow {
     pub replaces: bool,
 }
 
+impl CommitRow {
+    /// Whether [`commit`] takes a backup for this row: it replaces an item in the database.
+    /// Backups do not cover themes (ADR-0025).
+    pub fn needs_backup(&self) -> bool {
+        self.replaces && matches!(self.item, ImportItem::Object(_))
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum CommitError {
     #[error("The backup taken before replacing failed, so nothing was imported")]
@@ -46,7 +54,7 @@ impl From<BackupError> for CommitError {
 ///
 /// When any row replaces an item in the database, a backup point of `data_dir` is taken first
 /// with `keys` (`None` for a plaintext directory) and the retention of `backup`, whatever
-/// `backup.enabled` says. Backups do not cover themes (ADR-0025), so a replaced theme takes none.
+/// `backup.enabled` says. A replaced theme takes none.
 /// A replacing row whose stored item is gone fails with [`ImportError::ReplacedItemGone`], or
 /// with [`ImportError::ThemeStorage`] for a theme.
 ///
@@ -64,10 +72,7 @@ pub fn commit(
     rows: Vec<CommitRow>,
     mut stored: impl FnMut(usize, Result<(), ImportError>),
 ) -> Result<Option<Snapshot>, CommitError> {
-    let replaces_in_database = rows
-        .iter()
-        .any(|row| row.replaces && matches!(row.item, ImportItem::Object(_)));
-    let backup = replaces_in_database
+    let backup = (rows.iter().any(CommitRow::needs_backup))
         .then(|| backup_points::back_up_now(data_dir, keys, backup))
         .transpose()?;
     for (position, row) in rows.into_iter().enumerate() {

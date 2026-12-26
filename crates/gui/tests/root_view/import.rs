@@ -2179,6 +2179,28 @@ async fn replace_overwrites_a_custom_themes_file_keeping_its_name_and_shows_it_a
     );
 }
 
+#[gpui::test]
+async fn replacing_only_a_theme_needs_no_backup_settings(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (startup, _) = library_startup();
+    write_theme_file("my-ocean.json", OCEAN_THEME);
+    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (_files, paths) = files_to_import(&[("ocean.json", &theme_set(&[OCEAN_THEME]))]);
+    let position = somewhere_in_the_window(&mut visual);
+    drop_files(&mut visual, position, &paths);
+    import_rows(&view, &mut visual);
+    choose_replace(&mut visual, 0, 0);
+    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
+    std::fs::write(adamantine_config::config_path(), "not = [toml").expect("config is broken");
+
+    commit_import(&view, &mut visual);
+
+    assert_eq!(
+        import_status(&view, &visual).as_deref(),
+        Some("Imported 1 of 1")
+    );
+}
+
 fn active_background(visual: &mut VisualTestContext) -> gpui::Hsla {
     visual.update(|_, cx| gpui_component::Theme::global(cx).colors.background)
 }

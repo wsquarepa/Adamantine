@@ -4,7 +4,9 @@
 use std::path::PathBuf;
 
 use adamantine_app::data_operation::DataOperation;
-use adamantine_app::import::{self, CommitError, ImportError, ImportKind, ReadAs, StoredNames};
+use adamantine_app::import::{
+    self, CommitError, CommitRow, ImportError, ImportKind, ReadAs, StoredNames,
+};
 use adamantine_app::stored;
 use adamantine_app::theme_store::{ThemeStore, same_theme_name};
 use adamantine_backup::snapshot::Snapshot;
@@ -307,9 +309,11 @@ impl AppView {
     }
 
     /// Stores the Import view's ready rows as the import data operation on a worker thread,
-    /// and shows each row's outcome as it comes. When any row replaces a stored item, a backup is
-    /// taken first under the same operation, with the `[backup]` settings `config.toml` holds
-    /// now; if it fails, nothing is stored and the view says why.
+    /// and shows each row's outcome as it comes. When any row [needs a backup], one is taken first
+    /// under the same operation, with the `[backup]` settings `config.toml` holds now; if it fails,
+    /// nothing is stored and the view says why.
+    ///
+    /// [needs a backup]: CommitRow::needs_backup
     fn commit_import(
         &mut self,
         import: Entity<ImportView>,
@@ -345,8 +349,8 @@ impl AppView {
         let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
         let commit = move || -> anyhow::Result<Option<Snapshot>> {
             // `config.toml` is read only when a backup will be taken, so an unreadable one never
-            // blocks an import that replaces nothing.
-            let backup = if replaces > 0 {
+            // blocks any other import.
+            let backup = if rows.iter().any(CommitRow::needs_backup) {
                 adamantine_config::load_at(&config_path)
                     .context("The backup settings could not be read, so nothing was imported")?
                     .backup
