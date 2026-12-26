@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use adamantine_core::preset::PresetKind;
 use adamantine_core::session::NodeId;
+use adamantine_core::text::MADE_BEFORE_4_0_0;
 use uuid::Uuid;
 
 /// A kind of stored object the user names. Shown as a sentence names one of the kind.
@@ -45,6 +46,13 @@ fn blank_name(kind: &ObjectKind, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         ObjectKind::Preset(_) => write!(f, "the {kind} needs a name"),
         _ => write!(f, "a {kind} needs a name"),
     }
+}
+
+/// The database at `path` was made by a version before 4.0.0, which no later version opens.
+#[derive(Debug, thiserror::Error)]
+#[error("the database {} {MADE_BEFORE_4_0_0}", .path.display())]
+pub struct OlderDatabase {
+    pub path: PathBuf,
 }
 
 /// All errors produced by the storage layer.
@@ -159,6 +167,10 @@ pub enum DbError {
         found: i64,
         current: i64,
     },
+
+    /// No handle is ever opened on such a database, and nothing is written to it.
+    #[error(transparent)]
+    OlderDatabase(#[from] OlderDatabase),
 
     /// A newer build wrote the database. No handle is ever opened on one, so nothing reads it by
     /// rules this build does not know, and nothing writes to it.

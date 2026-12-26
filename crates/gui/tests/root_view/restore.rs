@@ -40,13 +40,12 @@ use adamantine_gui::sidebar::row_selector;
 #[cfg(unix)]
 use adamantine_gui::startup::answer_quit_signal;
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
-use adamantine_storage::db::migrations::rewind::{rewind_schema, stamp_newer_schema};
-use adamantine_storage::db::{CURRENT_VERSION, Database};
+use adamantine_storage::db::Database;
+use adamantine_storage::db::migrations::rewind::{stamp_newer_schema, stamp_older_schema};
 #[cfg(unix)]
 use gpui::Modifiers;
 use gpui::{Entity, Pixels, Size, TestAppContext, VisualTestContext, px, size};
 use tokio::runtime::Runtime;
-use uuid::Uuid;
 
 use crate::fake_servers::*;
 use crate::message_edits::edit_row;
@@ -54,7 +53,6 @@ use crate::reply_failures::refuse_replies;
 use crate::support::*;
 
 const RESTORE_QUESTION: &str = "Restore backup point";
-const DISCARD_QUESTION: &str = "Discard newer data";
 const RESTORED: &str = "The backup point is restored. The replaced data is kept as a safety copy.";
 
 /// The last question asked in a modal, as its title and body.
@@ -68,14 +66,6 @@ fn last_question(shown: &RefCell<Vec<FeedbackText>>) -> (&'static str, String) {
             _ => None,
         })
         .expect("a question was asked")
-}
-
-/// Waits until a confirmed restore asks about the newer data it would discard.
-fn wait_for_discard_question(visual: &mut VisualTestContext, shown: &RefCell<Vec<FeedbackText>>) {
-    wait_until(visual, |visual| {
-        last_question(shown).0 == DISCARD_QUESTION
-            && rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
-    });
 }
 
 fn questions_asked(shown: &RefCell<Vec<FeedbackText>>, title: &str) -> usize {
@@ -251,7 +241,6 @@ async fn a_restore_by_keyboard_brings_the_point_back_and_keeps_the_open_session_
     assert_eq!(composer_text(&view, &visual), "an unsent thought");
     assert_eq!(safety_copies(), 1);
     assert!(view.read_with(&visual, |view, _| view.database().is_some()));
-    assert_eq!(questions_asked(&shown, DISCARD_QUESTION), 0);
     assert_eq!(restore_result(&view, &visual).as_deref(), Some(RESTORED));
     assert_eq!(indexed_points_newest_first(), [point]);
 }
@@ -543,137 +532,36 @@ async fn restoring_an_archived_point_asks_for_its_passkey_and_keeps_the_current_
     assert!(!saved_config().unlock.remember_device);
 }
 
-/// Rewinds the plaintext database of the data directory to schema 15, from before the
-/// instruct, context and reasoning presets moved into it.
-pub(crate) fn rewind_to_before_the_preset_import() {
-    let connection = rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("database opens");
-    rewind_schema(&connection, 15).expect("rewound");
-}
-
-fn context_presets_named(name: &str) -> i64 {
-    let connection = rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("database opens");
-    connection
-        .query_row(
-            "SELECT COUNT(*) FROM context_presets WHERE name = ?1",
-            [name],
-            |row| row.get(0),
-        )
-        .expect("counted")
-}
-
-fn schema_version() -> i64 {
-    let connection = rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("database opens");
-    connection
-        .query_row("SELECT MAX(version) FROM schema_version", [], |row| {
-            row.get(0)
-        })
-        .expect("read")
-}
-
 #[gpui::test]
-async fn a_restore_that_would_discard_newer_data_asks_again_and_upgrades_the_old_backup(
+async fn a_backup_this_build_does_not_open_is_refused_inline_and_the_database_stays_open(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let shown = capture_feedback(cx);
     let startup = plaintext_startup();
-    let current = schema_version();
-    rewind_to_before_the_preset_import();
-    take_points(1);
-    let point = indexed_points_newest_first().remove(0);
-    drop(
-        Database::open(&adamantine_config::data_dir().join("data.db"), None)
-            .expect("the database is upgraded again"),
-    );
-    rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("database opens")
-        .execute(
-            "INSERT INTO context_presets (id, name, name_key, story_string)
-             VALUES (?1, 'Mine', 'mine', 'story')",
-            [Uuid::new_v4().to_string()],
-        )
-        .expect("a context preset of the user's is stored");
-    let (view, mut visual) = open_visual_app_with(cx, startup);
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 1);
-
-    click(&mut visual, leak(restore_selector(&point)));
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_for_discard_question(&mut visual, &shown);
-
-    let (title, body) = last_question(&shown);
-    assert_eq!(title, DISCARD_QUESTION);
-    assert!(body.contains("context presets: 1"), "{body}");
-    for uncounted in ["instruct presets", "reasoning presets", "sampling presets"] {
-        assert!(!body.contains(uncounted), "{body}");
+    let database = adamantine_config::data_dir().join("data.db");
+    let current = std::fs::read(&database).expect("the database is read");
+    for stamp in [stamp_older_schema, stamp_newer_schema] {
+        stamp(&rusqlite::Connection::open(&database).expect("database opens"))
+            .expect("the version is stored");
+        take_points(1);
+        std::fs::write(&database, &current).expect("the database is put back");
     }
-    assert_eq!(
-        context_presets_named("Mine"),
-        1,
-        "nothing changes before the answer"
-    );
-    assert_eq!(safety_copies(), 0);
-    assert!(view.read_with(&visual, |view, _| view.database().is_some()));
-    assert!(!input_blocked(&view, &visual));
-    activate_focused(&mut visual);
-    assert_eq!(
-        rendered(&mut visual, CONFIRM_ACCEPT_SELECTOR),
-        None,
-        "Cancel has the focus"
-    );
-    assert_eq!(context_presets_named("Mine"), 1);
-
-    click(&mut visual, leak(restore_selector(&point)));
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_for_discard_question(&mut visual, &shown);
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_for_restore(&view, &mut visual);
-
-    assert_eq!(
-        context_presets_named("Mine"),
-        0,
-        "the newer preset is discarded"
-    );
-    assert_eq!(
-        schema_version(),
-        current,
-        "the old backup is upgraded as it reopens"
-    );
-    assert_eq!(safety_copies(), 1);
-    assert!(view.read_with(&visual, |view, _| view.database().is_some()));
-    assert_eq!(restore_result(&view, &visual).as_deref(), Some(RESTORED));
-}
-
-#[gpui::test]
-async fn a_backup_from_a_newer_build_is_refused_inline_and_the_database_stays_open(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let startup = plaintext_startup();
-    let database = rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("database opens");
-    stamp_newer_schema(&database).expect("the newer version is stored");
-    take_points(1);
-    rewind_schema(&database, CURRENT_VERSION).expect("the newer version is removed");
-    drop(database);
-    let point = indexed_points_newest_first().remove(0);
+    let points = indexed_points_newest_first();
     let (view, mut visual) = open_visual_app_with(cx, startup);
     open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 1);
+    show_listed_points(&view, &mut visual, 2);
 
-    click(&mut visual, leak(restore_selector(&point)));
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_for_restore(&view, &mut visual);
-
-    let message = restore_result(&view, &visual).expect("the row says why");
-    assert!(
-        message.contains("update the app to restore it"),
-        "{message}"
-    );
-    assert!(view.read_with(&visual, |view, _| view.database().is_some()));
+    for (point, reason) in points.iter().zip([
+        "update the app to restore it",
+        "this backup was made by a version before 4.0.0 and cannot be opened",
+    ]) {
+        click(&mut visual, leak(restore_selector(point)));
+        click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
+        wait_until(&mut visual, |visual| {
+            restore_result(&view, visual).is_some_and(|message| message.contains(reason))
+        });
+        assert!(view.read_with(&visual, |view, _| view.database().is_some()));
+    }
     assert_eq!(safety_copies(), 0);
 }
 
@@ -789,96 +677,29 @@ async fn every_close_during_a_restore_waits_for_it_then_the_closing_backup_close
 }
 
 #[gpui::test]
-async fn a_restore_over_data_that_cannot_be_counted_asks_and_then_goes_through(
-    cx: &mut TestAppContext,
-) {
+async fn a_restore_confirmed_after_another_operation_began_is_refused(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
     let startup = plaintext_startup();
-    let current = schema_version();
-    rewind_to_before_the_preset_import();
     take_points(1);
     let point = indexed_points_newest_first().remove(0);
-    drop(
-        Database::open(&adamantine_config::data_dir().join("data.db"), None)
-            .expect("the database is upgraded again"),
-    );
     let (view, mut visual) = open_visual_app_with(cx, startup);
-    // A table the schema version promises is gone, so its rows cannot be counted.
-    rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("database opens")
-        .execute_batch("DROP TABLE reasoning_presets")
-        .expect("the table is dropped");
     open_settings_at(&mut visual, Section::DataSecurity);
     show_listed_points(&view, &mut visual, 1);
 
     click(&mut visual, leak(restore_selector(&point)));
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_for_discard_question(&mut visual, &shown);
-
-    let (title, body) = last_question(&shown);
-    assert_eq!(title, DISCARD_QUESTION);
-    assert!(body.contains("could not be read to count them"), "{body}");
-    assert_eq!(safety_copies(), 0);
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_for_restore(&view, &mut visual);
-
-    assert_eq!(safety_copies(), 1);
-    assert_eq!(schema_version(), current);
-    assert!(view.read_with(&visual, |view, _| view.database().is_some()));
-    assert_eq!(restore_result(&view, &visual).as_deref(), Some(RESTORED));
-}
-
-#[gpui::test]
-async fn a_restore_confirmed_after_another_operation_began_is_refused_both_times(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let shown = capture_feedback(cx);
-    let startup = plaintext_startup();
-    rewind_to_before_the_preset_import();
-    take_points(1);
-    let point = indexed_points_newest_first().remove(0);
-    drop(
-        Database::open(&adamantine_config::data_dir().join("data.db"), None)
-            .expect("the database is upgraded again"),
-    );
-    rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("database opens")
-        .execute(
-            "INSERT INTO context_presets (id, name, name_key, story_string)
-             VALUES (?1, 'Mine', 'mine', 'story')",
-            [Uuid::new_v4().to_string()],
-        )
-        .expect("a context preset of the user's is stored");
-    let (view, mut visual) = open_visual_app_with(cx, startup);
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 1);
-    let begin_rebuild = |visual: &VisualTestContext| {
-        view.read_with(visual, |view, _| {
+    let rebuilding = view
+        .read_with(&visual, |view, _| {
             view.data_operations().begin(DataOperation::RebuildIndex)
         })
-        .expect("nothing else runs")
-    };
-    let refused = "Wait for the index rebuild to finish, then try again.";
+        .expect("nothing else runs");
+    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
 
-    click(&mut visual, leak(restore_selector(&point)));
-    let rebuilding = begin_rebuild(&visual);
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    assert_eq!(question_error(&shown).as_deref(), Some(refused));
-    drop(rebuilding);
-
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_for_discard_question(&mut visual, &shown);
-    let rebuilding = begin_rebuild(&visual);
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     assert_eq!(
-        restore_result(&view, &visual).as_deref(),
-        Some(format!("The restore did not run: {refused}").as_str())
+        question_error(&shown).as_deref(),
+        Some("Wait for the index rebuild to finish, then try again.")
     );
-
     assert_eq!(safety_copies(), 0);
-    assert_eq!(context_presets_named("Mine"), 1);
     drop(rebuilding);
 }
 

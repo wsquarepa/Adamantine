@@ -251,29 +251,6 @@ fn a_stale_temporary_file_is_cleared() {
 }
 
 #[test]
-fn a_source_with_an_older_schema_is_refused_before_anything_is_copied() {
-    let source_dir = TempDir::new().unwrap();
-    let source = source_dir.path().join("data.db");
-    Connection::open(&source)
-        .unwrap()
-        .execute_batch(
-            "CREATE TABLE schema_version (version INTEGER NOT NULL);
-             INSERT INTO schema_version (version) VALUES (1);",
-        )
-        .unwrap();
-    let destination_dir = TempDir::new().unwrap();
-    let destination = destination_dir.path().join("copy.sqlite");
-
-    let exported = export_database(&source, None, &destination, &ExportCancel::default());
-
-    assert!(
-        matches!(exported, Err(DbError::SchemaOutdated { found: 1, .. })),
-        "{exported:?}"
-    );
-    assert_eq!(entries(destination_dir.path()), Vec::<PathBuf>::new());
-}
-
-#[test]
 fn a_source_with_a_newer_schema_is_refused_before_anything_is_copied() {
     let source_dir = TempDir::new().unwrap();
     let source = seeded_source(source_dir.path(), None);

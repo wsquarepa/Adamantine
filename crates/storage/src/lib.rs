@@ -6,4 +6,4 @@ pub mod db;
 pub mod error;
 pub mod search;
 
-pub use error::{DbError, ObjectKind};
+pub use error::{DbError, ObjectKind, OlderDatabase};

@@ -2,6 +2,8 @@
 //! directories and what start-up reports once the database is open.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::path::PathBuf;
 use std::rc::Rc;
 #[cfg(unix)]
@@ -10,7 +12,9 @@ use std::time::Duration;
 
 use adamantine_app::backup_points::back_up_now;
 use adamantine_app::chat::system_clock;
-use adamantine_app::data_dir::{DataDirState, classify, cli_command, set_up_passkey};
+use adamantine_app::data_dir::{
+    DataDirState, classify, cli_command, set_up_passkey, set_up_plaintext,
+};
 use adamantine_app::os_reauth::AppWindowSlot;
 #[cfg(unix)]
 use adamantine_app::remembered_device::CredentialStore;
@@ -40,9 +44,10 @@ use adamantine_gui::settings_modal::SETTINGS_SELECTOR;
 use adamantine_gui::startup::{
     MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, ProcessInputs, init, open_main_window,
 };
-use adamantine_storage::db::migrations::rewind::stamp_newer_schema;
+use adamantine_storage::db::migrations::rewind::{stamp_newer_schema, stamp_older_schema};
 use gpui::{Entity, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px, size};
 use gpui_component::WindowExt as _;
+use rusqlite::Connection;
 #[cfg(unix)]
 use tempfile::TempDir;
 
@@ -127,18 +132,22 @@ fn stored_database() -> Vec<u8> {
     std::fs::read(adamantine_config::data_dir().join("data.db")).expect("the database is read")
 }
 
-/// Gives the database of the data directory the schema version of a newer build, and returns
-/// its bytes.
-fn stamped_by_a_newer_build(key: Option<&DerivedKey>) -> Vec<u8> {
-    let connection = rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
+/// Marks the database of the data directory with `stamp`.
+fn mark_database(key: Option<&DerivedKey>, stamp: fn(&Connection) -> rusqlite::Result<()>) {
+    let connection = Connection::open(adamantine_config::data_dir().join("data.db"))
         .expect("the database opens");
     if let Some(key) = key {
         connection
             .execute_batch(&key.key_pragma())
             .expect("the key is set");
     }
-    stamp_newer_schema(&connection).expect("the newer version is stored");
-    drop(connection);
+    stamp(&connection).expect("the version is stored");
+}
+
+/// Gives the database of the data directory the schema version of a newer build, and returns
+/// its bytes.
+fn stamped_by_a_newer_build(key: Option<&DerivedKey>) -> Vec<u8> {
+    mark_database(key, stamp_newer_schema);
     stored_database()
 }
 
@@ -176,6 +185,60 @@ async fn an_encrypted_database_of_a_newer_build_is_refused_on_the_unlock_screen(
     assert!(message.contains("update the app to open it"), "{message}");
     assert!(rendered(&mut visual, UNLOCK_ERROR_SELECTOR).is_some());
     assert!(stored_database() == before);
+}
+
+/// Every file of the data directory with its bytes.
+fn stored_files() -> BTreeMap<OsString, Vec<u8>> {
+    std::fs::read_dir(adamantine_config::data_dir())
+        .expect("the directory is listed")
+        .map(|entry| {
+            let entry = entry.expect("the entry is read");
+            let bytes = std::fs::read(entry.path()).expect("the file is read");
+            (entry.file_name(), bytes)
+        })
+        .collect()
+}
+
+fn made_before_4_0_0() -> String {
+    format!(
+        "the database {} was made by a version before 4.0.0 and cannot be opened",
+        adamantine_config::data_dir().join("data.db").display()
+    )
+}
+
+#[gpui::test]
+async fn a_plaintext_database_from_before_4_0_0_is_refused_and_left_as_it_was(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
+    let dir = adamantine_config::data_dir();
+    drop(set_up_plaintext(&dir).expect("plaintext database is created"));
+    mark_database(None, stamp_older_schema);
+    let before = stored_files();
+
+    let (view, visual) = open_visual_app_with(cx, launch::acquire(&Target::explicit(&dir)));
+
+    assert_eq!(error_message(&view, &visual), made_before_4_0_0());
+    assert_eq!(stored_files(), before);
+}
+
+#[gpui::test]
+async fn an_encrypted_database_from_before_4_0_0_is_refused_once_its_passkey_is_known(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
+    let dir = adamantine_config::data_dir();
+    let (_, keys) = set_up_passkey(&dir, passkey(PASSKEY)).expect("encrypted database is created");
+    mark_database(Some(keys.db_key()), stamp_older_schema);
+    let before = stored_files();
+    let (view, mut visual) = open_visual_app_with(cx, launch::acquire(&Target::explicit(&dir)));
+
+    visual.simulate_input(PASSKEY);
+    visual.simulate_keystrokes("enter");
+    wait_until(&mut visual, |visual| is_idle(&view, visual));
+
+    assert_eq!(error_message(&view, &visual), made_before_4_0_0());
+    assert_eq!(stored_files(), before);
 }
 
 /// Opens an encrypted directory with an askpass program that runs the shell `body`.

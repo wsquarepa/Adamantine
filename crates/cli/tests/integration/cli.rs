@@ -16,7 +16,8 @@ use adamantine_core::system_prompt::ASSISTANT_SYSTEM_PROMPT_ID;
 #[cfg(unix)]
 use adamantine_core::system_prompt::ROLEPLAY_SYSTEM_PROMPT_ID;
 use adamantine_storage::db::Database;
-use adamantine_storage::db::migrations::rewind::rewind_schema;
+#[cfg(unix)]
+use adamantine_storage::db::migrations::rewind::stamp_older_schema;
 use clap::Parser;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -1345,43 +1346,6 @@ async fn config_sampling_keeps_applying_after_its_import_into_a_plaintext_direct
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn a_run_without_a_session_on_an_unmigrated_directory_honours_3x_preset_names() {
-    let home = tempfile::tempdir().unwrap();
-    let data = home.path().join("adamantine");
-    std::fs::create_dir(&data).unwrap();
-    drop(adamantine_app::data_dir::set_up_plaintext(&data).unwrap());
-    rewind_schema(
-        &rusqlite::Connection::open(data.join("data.db")).unwrap(),
-        12,
-    )
-    .unwrap();
-    std::fs::write(
-        data.join("config.toml"),
-        "instruct_preset = \"chatml\"\nreasoning_preset = \"\"\n",
-    )
-    .unwrap();
-    let database = std::fs::read(data.join("data.db")).unwrap();
-
-    let (stderr, body) = send_one_message(default_directory_run(home.path())).await;
-
-    let prompt = body["prompt"].as_str().unwrap();
-    assert!(
-        prompt.contains("<|im_start|>user\nhello<|im_end|>"),
-        "{prompt}"
-    );
-    assert!(
-        !stderr.contains("is not available to this run"),
-        "stderr: {stderr}"
-    );
-    assert_eq!(std::fs::read(data.join("data.db")).unwrap(), database);
-    assert_eq!(
-        std::fs::read_to_string(data.join("config.toml")).unwrap(),
-        "instruct_preset = \"chatml\"\nreasoning_preset = \"\"\n"
-    );
-}
-
-#[cfg(target_os = "linux")]
-#[tokio::test]
 async fn a_run_without_a_session_on_a_migrated_directory_resolves_presets_only_by_uuid() {
     let home = tempfile::tempdir().unwrap();
     let data = home.path().join("adamantine");
@@ -1427,53 +1391,35 @@ async fn a_run_without_a_session_reads_the_encrypted_default_with_an_askpass_key
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn a_run_without_a_session_survives_a_wrong_askpass_key_and_says_so() {
-    let home = tempfile::tempdir().unwrap();
-    let data = home.path().join("adamantine");
-    std::fs::create_dir(&data).unwrap();
-    encrypted_directory_with_default(
-        &data,
-        &SamplingParams {
-            temperature: 0.11,
-            ..SamplingParams::default()
-        },
-    );
-    let askpass = common::askpass_script(home.path(), "echo not-the-passkey");
+async fn a_run_without_a_session_survives_an_askpass_that_gives_no_key_and_says_so() {
+    for (script, reason) in [
+        ("echo not-the-passkey", "ADAMANTINE_ASKPASS does not open"),
+        ("echo vault-is-locked >&2; exit 1", "vault-is-locked"),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let data = home.path().join("adamantine");
+        std::fs::create_dir(&data).unwrap();
+        encrypted_directory_with_default(
+            &data,
+            &SamplingParams {
+                temperature: 0.11,
+                ..SamplingParams::default()
+            },
+        );
+        let askpass = common::askpass_script(home.path(), script);
 
-    let mut command = default_directory_run(home.path());
-    command.env("ADAMANTINE_ASKPASS", askpass);
-    let (stderr, body) = send_one_message(command).await;
+        let mut command = default_directory_run(home.path());
+        command.env("ADAMANTINE_ASKPASS", askpass);
+        let (stderr, body) = send_one_message(command).await;
 
-    assert_eq!(temperature_and_top_k(&body), (0.8, 40));
-    assert!(
-        stderr.contains("ADAMANTINE_ASKPASS does not open"),
-        "stderr: {stderr}"
-    );
-    assert_eq!(
-        stderr.matches(LOCKED_PRESET_NOTICE).count(),
-        1,
-        "stderr: {stderr}"
-    );
-}
-
-#[cfg(target_os = "linux")]
-#[tokio::test]
-async fn a_run_without_a_session_survives_a_failing_askpass_and_keeps_config_sampling() {
-    let home = tempfile::tempdir().unwrap();
-    let data = home.path().join("adamantine");
-    std::fs::create_dir(&data).unwrap();
-    encrypted_directory_with_default(&data, &SamplingParams::default());
-    std::fs::write(data.join("config.toml"), "[sampling]\ntemperature = 0.5\n").unwrap();
-    let askpass = common::askpass_script(home.path(), "echo vault-is-locked >&2; exit 1");
-
-    let mut command = default_directory_run(home.path());
-    command.env("ADAMANTINE_ASKPASS", askpass);
-    let (stderr, body) = send_one_message(command).await;
-
-    assert_eq!(temperature_and_top_k(&body), (0.5, 40));
-    assert_eq!(stderr.matches("Warning:").count(), 1, "stderr: {stderr}");
-    assert!(stderr.contains("vault-is-locked"), "stderr: {stderr}");
-    assert!(!stderr.contains(LOCKED_PRESET_NOTICE), "stderr: {stderr}");
+        assert_eq!(temperature_and_top_k(&body), (0.8, 40), "{script}");
+        assert!(stderr.contains(reason), "{script}, stderr: {stderr}");
+        assert_eq!(
+            stderr.matches(LOCKED_PRESET_NOTICE).count(),
+            1,
+            "{script}, stderr: {stderr}"
+        );
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -1530,29 +1476,24 @@ async fn a_run_without_a_session_survives_a_directory_it_cannot_read() {
 
 #[cfg(target_os = "linux")]
 #[tokio::test]
-async fn a_run_without_a_session_never_migrates_an_older_database() {
+async fn a_run_without_a_session_says_why_it_did_not_read_an_older_database() {
     let home = tempfile::tempdir().unwrap();
     let data = home.path().join("adamantine");
     std::fs::create_dir(&data).unwrap();
-    rusqlite::Connection::open(data.join("data.db"))
-        .unwrap()
-        .execute_batch(
-            "CREATE TABLE schema_version (version INTEGER NOT NULL);
-             INSERT INTO schema_version VALUES (13);",
-        )
-        .unwrap();
-    let config = "[sampling]\ntemperature = 0.5\n";
-    std::fs::write(data.join("config.toml"), config).unwrap();
-    let database = std::fs::read(data.join("data.db")).unwrap();
+    let database = data.join("data.db");
+    drop(adamantine_storage::db::Database::open(&database, None).unwrap());
+    stamp_older_schema(&rusqlite::Connection::open(&database).unwrap()).unwrap();
+    let before = std::fs::read(&database).unwrap();
 
-    let (_stderr, body) = send_one_message(default_directory_run(home.path())).await;
+    let (stderr, body) = send_one_message(default_directory_run(home.path())).await;
 
-    assert_eq!(temperature_and_top_k(&body), (0.5, 40));
-    assert_eq!(std::fs::read(data.join("data.db")).unwrap(), database);
-    assert_eq!(
-        std::fs::read_to_string(data.join("config.toml")).unwrap(),
-        config
+    assert_eq!(temperature_and_top_k(&body), (0.8, 40));
+    assert!(
+        stderr.contains("was made by a version before 4.0.0 and cannot be opened"),
+        "stderr: {stderr}"
     );
+    assert_eq!(std::fs::read(&database).unwrap(), before);
+    assert_eq!(std::fs::read_dir(&data).unwrap().count(), 1);
 }
 
 #[expect(
@@ -1767,10 +1708,8 @@ async fn a_regex_table_added_after_the_import_is_saved_beside_the_config_and_nam
 #[test]
 fn a_writing_run_imports_the_config_macros_once_and_names_each_rename_on_stderr() {
     let data = tempfile::tempdir().unwrap();
-    drop(adamantine_app::data_dir::set_up_plaintext(data.path()).unwrap());
-    let connection = rusqlite::Connection::open(data.path().join("data.db")).unwrap();
-    rewind_schema(&connection, 24).unwrap();
-    drop(connection);
+    // An empty file is a database that a writing run has yet to create.
+    std::fs::write(data.path().join("data.db"), "").unwrap();
     let config = data.path().join("config.toml");
     std::fs::write(
         &config,

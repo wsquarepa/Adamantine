@@ -31,16 +31,17 @@ use adamantine_core::regex_rules::RegexRule;
 use adamantine_core::sampling::SamplingParams;
 use adamantine_core::text::error_chain;
 use adamantine_core::worldinfo::{names_legacy_worldbooks, resolve_configured_worldbooks};
-use adamantine_storage::DbError;
 use adamantine_storage::db::{
     Database, LegacyMacro, MACRO_IMPORT_VERSION, MigrationInputs, PRESET_IMPORT_VERSION,
 };
+use adamantine_storage::{DbError, OlderDatabase};
 use rusqlite::ErrorCode;
 use thiserror::Error;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::data_dir_validation::has_legacy_data;
+use crate::database_replace::DatabaseReplaceError;
 use crate::macro_migration::{self, MacroMigrationReport};
 use crate::presets::PresetLibrary;
 use crate::regex_rules;
@@ -116,6 +117,8 @@ pub enum DataDirError {
         #[source]
         source: Box<DbError>,
     },
+    #[error(transparent)]
+    OlderDatabase(#[from] OlderDatabase),
     #[error("failed to open the database in {}", .path.display())]
     Storage {
         path: PathBuf,
@@ -359,6 +362,27 @@ fn error_causes<'a>(
     error: &'a (dyn std::error::Error + 'static),
 ) -> impl Iterator<Item = &'a (dyn std::error::Error + 'static)> {
     std::iter::successors(Some(error), |error| error.source())
+}
+
+/// The database that `error` or one of its causes refuses because a version before 4.0.0 made it.
+/// Both front ends say nothing but this error then: no key opens that database, and what the open
+/// was for does not matter.
+pub fn older_database<'a>(
+    error: &'a (dyn std::error::Error + 'static),
+) -> Option<&'a OlderDatabase> {
+    error_causes(error).find_map(|cause| {
+        if let Some(DbError::OlderDatabase(older)) = cause.downcast_ref() {
+            return Some(older);
+        }
+        if let Some(DatabaseReplaceError::OlderCopy(older)) = cause.downcast_ref() {
+            return Some(older);
+        }
+        match (cause.downcast_ref(), cause.downcast_ref()) {
+            (Some(DataDirError::OlderDatabase(older)), _)
+            | (_, Some(UnlockError::Directory(DataDirError::OlderDatabase(older)))) => Some(older),
+            _ => None,
+        }
+    })
 }
 
 /// The `admc` commands that show the backups of a directory and bring one back.
@@ -780,16 +804,18 @@ fn migrate_database(
 }
 
 fn database_open_error(path: &Path, key: Option<&DerivedKey>, source: DbError) -> DataDirError {
-    if key.is_none() && is_not_a_database(&source) {
-        DataDirError::PlaintextUnreadable {
+    match source {
+        DbError::OlderDatabase(older) => older.into(),
+        source if key.is_none() && is_not_a_database(&source) => {
+            DataDirError::PlaintextUnreadable {
+                path: path.to_path_buf(),
+                source: Box::new(source),
+            }
+        }
+        source => DataDirError::Storage {
             path: path.to_path_buf(),
             source: Box::new(source),
-        }
-    } else {
-        DataDirError::Storage {
-            path: path.to_path_buf(),
-            source: Box::new(source),
-        }
+        },
     }
 }
 
@@ -1109,7 +1135,7 @@ mod tests {
     use adamantine_core::config::BackupConfig;
     use adamantine_core::regex_rules::{RegexRule, Scope, Target};
     use adamantine_core::text::error_chain;
-    use adamantine_storage::db::migrations::rewind::{rewind_schema, stamp_newer_schema};
+    use adamantine_storage::db::migrations::rewind::stamp_newer_schema;
     use zeroize::Zeroizing;
 
     use super::{
@@ -1598,12 +1624,6 @@ mod tests {
         assert!(dir.path().join("config.toml").exists());
     }
 
-    /// Turns the database of `dir` back into one the regex rule import has yet to run on.
-    fn rewind_before_regex_import(dir: &Path) {
-        let connection = rusqlite::Connection::open(dir.join("data.db")).unwrap();
-        rewind_schema(&connection, 19).unwrap();
-    }
-
     const LEGACY_REGEX: &str = r#"
 [[regex]]
 name = "hide-thoughts"
@@ -1661,10 +1681,9 @@ target = ["assistant", "system"]
     }
 
     #[test]
-    fn upgrading_imports_the_config_regex_rules_in_order_and_removes_them_from_the_config() {
+    fn a_new_database_imports_the_config_regex_rules_in_order_and_removes_them_from_the_config() {
         let dir = tempfile::tempdir().unwrap();
-        drop(set_up_plaintext(dir.path()).unwrap());
-        rewind_before_regex_import(dir.path());
+        fs::write(dir.path().join("data.db"), "").unwrap();
         let config = dir.path().join("config.toml");
         fs::write(&config, format!("{KEPT_CONFIG}{LEGACY_REGEX}")).unwrap();
 
@@ -1681,8 +1700,7 @@ target = ["assistant", "system"]
     #[test]
     fn a_regex_table_a_failed_rewrite_left_is_removed_on_the_next_open_and_not_imported_again() {
         let dir = tempfile::tempdir().unwrap();
-        drop(set_up_plaintext(dir.path()).unwrap());
-        rewind_before_regex_import(dir.path());
+        fs::write(dir.path().join("data.db"), "").unwrap();
         let config = dir.path().join("config.toml");
         fs::write(&config, format!("{KEPT_CONFIG}{LEGACY_REGEX}")).unwrap();
         drop(open_plaintext(dir.path()).unwrap());
@@ -1704,8 +1722,7 @@ target = ["assistant", "system"]
         use std::os::unix::fs::PermissionsExt;
 
         let dir = tempfile::tempdir().unwrap();
-        drop(set_up_plaintext(dir.path()).unwrap());
-        rewind_before_regex_import(dir.path());
+        fs::write(dir.path().join("data.db"), "").unwrap();
         let config = dir.path().join("config.toml");
         let legacy = format!("{KEPT_CONFIG}{LEGACY_REGEX}");
         fs::write(&config, &legacy).unwrap();
@@ -1716,7 +1733,7 @@ target = ["assistant", "system"]
         // read-only directory refuses the config's replacement file.
         let sidecar_holder = rusqlite::Connection::open(dir.path().join("data.db")).unwrap();
         sidecar_holder
-            .execute_batch("PRAGMA journal_mode = WAL; SELECT * FROM sessions;")
+            .execute_batch("PRAGMA journal_mode = WAL; SELECT * FROM sqlite_schema;")
             .unwrap();
         set_mode(0o500);
         // Root, and anyone else who may override file permissions, can still write here.

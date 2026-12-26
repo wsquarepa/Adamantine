@@ -6,6 +6,9 @@ use std::error::Error;
 const KIB: u64 = 1024;
 const MIB: u64 = 1024 * KIB;
 
+/// What every refusal of a database or backup from before 4.0.0 says of it, after its name.
+pub const MADE_BEFORE_4_0_0: &str = "was made by a version before 4.0.0 and cannot be opened";
+
 /// Formats an error and its sources in display order, separated by colons.
 pub fn error_chain(error: &dyn Error) -> String {
     let mut message = error.to_string();

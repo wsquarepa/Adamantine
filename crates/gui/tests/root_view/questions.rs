@@ -39,7 +39,7 @@ use gpui_component::ActiveTheme as _;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::restore::{rewind_to_before_the_preset_import, safety_copies};
+use crate::restore::safety_copies;
 use crate::support::*;
 use crate::verify::open_with_an_archived_chain;
 
@@ -211,7 +211,6 @@ async fn every_question_opens_on_cancel_and_takes_the_same_keys(cx: &mut TestApp
     let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
     let startup = plaintext_startup();
-    rewind_to_before_the_preset_import();
     take_points(1);
     let older = indexed_points_newest_first().remove(0);
 
@@ -376,13 +375,6 @@ async fn every_question_opens_on_cancel_and_takes_the_same_keys(cx: &mut TestApp
         asked("Restore backup point", show_points(&view), {
             let restore = leak(restore_selector(&older));
             move |visual| click(visual, restore)
-        }),
-        asked("Discard newer data", show_points(&view), {
-            let restore = leak(restore_selector(&older));
-            move |visual| {
-                click(visual, restore);
-                click(visual, CONFIRM_ACCEPT_SELECTOR);
-            }
         }),
     ];
 

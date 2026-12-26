@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::Duration;
 
+use adamantine_app::data_dir::OpenedDataDir;
 use adamantine_core::text::error_chain;
 use interprocess::local_socket::tokio::{Listener, Stream, prelude::*};
 use interprocess::local_socket::{ListenerOptions, Name};
@@ -227,6 +228,20 @@ pub fn listen(data_dir: &Path) -> Result<FocusRequests, FocusError> {
         availability,
     })
 }
+
+/// Removes the socket that [`listen`] created in `directory`. A named pipe leaves no file.
+#[cfg(unix)]
+pub(crate) fn remove_socket(directory: &OpenedDataDir) {
+    let path = directory.path().join(SOCKET_FILE);
+    if let Err(error) = std::fs::remove_file(&path)
+        && error.kind() != io::ErrorKind::NotFound
+    {
+        tracing::warn!(path = %path.display(), error = %error_chain(&error), "single_instance.remove_socket");
+    }
+}
+
+#[cfg(windows)]
+pub(crate) fn remove_socket(_directory: &OpenedDataDir) {}
 
 async fn accept_requests(
     listener: Listener,

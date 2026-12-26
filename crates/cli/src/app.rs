@@ -3,7 +3,7 @@
 use adamantine_app::askpass;
 use adamantine_app::chat::one_shot::{OneShotError, OneShotRequest, SaveMode, send_one_shot};
 use adamantine_app::data_dir::{
-    DEV_DEFAULT_DATA_DIR_ENV, SaltLost, dev_build_refuses_default_data_dir,
+    DEV_DEFAULT_DATA_DIR_ENV, SaltLost, dev_build_refuses_default_data_dir, older_database,
 };
 use adamantine_app::data_dir_migration::migrate_default_data_dir;
 use adamantine_app::data_dir_validation::{
@@ -50,7 +50,24 @@ use zeroize::Zeroizing;
 
 use cli::Args;
 
+/// Runs the command that the process was started with. A command that finds a database it does not
+/// open because a version before 4.0.0 made it (see [`older_database`]) leaves the directory
+/// without the lock files it created.
 pub async fn run() -> anyhow::Result<()> {
+    let mut writer_lock = None;
+    let result = run_command(&mut writer_lock).await;
+    if let Err(error) = &result
+        && older_database(error.as_ref()).is_some()
+        && let Some(lock) = writer_lock
+    {
+        lock.discard();
+    }
+    result
+}
+
+/// Puts the writer lock of a command that writes into `writer_lock`, which holds it until the
+/// command is over.
+async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()> {
     adamantine_protocol::crypto_provider::install_default_crypto_provider();
     let mut matches = Args::command().get_matches();
     let passkey_source = matches.value_source("passkey");
@@ -163,11 +180,9 @@ pub async fn run() -> anyhow::Result<()> {
     if writes_data && !debug_action {
         require_salt_of_backups(&data_dir, args.command.as_ref())?;
     }
-    let _writer_lock = if writes_data {
-        Some(lock_data_dir(&data_dir, origin, args.no_encrypt)?)
-    } else {
-        None
-    };
+    if writes_data {
+        *writer_lock = Some(lock_data_dir(&data_dir, origin, args.no_encrypt)?);
+    }
     let holds_data = match origin {
         DataDirOrigin::Default => false,
         DataDirOrigin::Explicit => {

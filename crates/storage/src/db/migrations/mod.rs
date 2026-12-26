@@ -44,6 +44,10 @@ pub use v25::{LegacyMacro, legacy_macros};
 
 pub const CURRENT_VERSION: i64 = 30;
 
+/// The schema version of 4.0.0. A database below it was made by an earlier version, and is refused
+/// instead of migrated.
+pub const BASE_VERSION: i64 = 30;
+
 /// The migrations SQLite only allows with foreign keys off (see [`without_foreign_keys`]): adding
 /// a column referencing another table with a non-NULL default, and rebuilding a table that
 /// another references.
@@ -246,20 +250,7 @@ pub(super) fn run_migrations_with_inputs(
     inputs: &MigrationInputs,
 ) -> Result<()> {
     adamantine_core::timed_result!(tracing::Level::INFO, "db.migrate", ; {
-        conn.execute_batch(
-            "CREATE TABLE IF NOT EXISTS schema_version (
-                version INTEGER NOT NULL
-            );",
-        )
-        .map_err(query_error("failed to create schema_version table"))?;
-
-        let version: i64 = conn
-            .query_row(
-                "SELECT COALESCE(MAX(version), 0) FROM schema_version",
-                [],
-                |row| row.get(0),
-            )
-            .map_err(query_error("failed to read schema version"))?;
+        let version = schema_version(conn)?.unwrap_or(0);
 
         let mut applied = 0usize;
         for (target, step) in MIGRATIONS {
@@ -286,33 +277,45 @@ pub(super) fn run_migrations_with_inputs(
     })
 }
 
-/// The schema version stamped in `conn`, 0 for a database no migration has run on. Reads only.
-pub fn schema_version(conn: &Connection) -> Result<i64> {
+/// The schema version stamped in `conn`: `None` for an empty database, and 0 for one with tables
+/// and no version. Reads only.
+pub fn schema_version(conn: &Connection) -> Result<Option<i64>> {
     schema_version_in(conn, "main")
 }
 
-/// Reads the application schema version of the named SQLite schema, or zero when unstamped.
-pub fn schema_version_in(conn: &Connection, schema: &str) -> Result<i64> {
+/// [`schema_version`] of the SQLite schema named `schema`.
+pub fn schema_version_in(conn: &Connection, schema: &str) -> Result<Option<i64>> {
     let quoted_schema = schema.replace('"', "\"\"");
-    let has_table: bool = conn
+    let (is_empty, has_version_table) = conn
         .query_row(
-            &format!("SELECT EXISTS (SELECT 1 FROM \"{quoted_schema}\".sqlite_master WHERE type = 'table' AND name = 'schema_version')"),
+            &format!(
+                "SELECT COUNT(*) = 0, COALESCE(SUM(type = 'table' AND name = 'schema_version'), 0)
+                 FROM \"{quoted_schema}\".sqlite_master"
+            ),
             [],
-            |row| row.get(0),
+            |row| Ok((row.get::<_, bool>(0)?, row.get::<_, bool>(1)?)),
         )
         .map_err(query_error("failed to look for the schema_version table"))?;
-    if !has_table {
-        return Ok(0);
+    if is_empty {
+        return Ok(None);
+    }
+    if !has_version_table {
+        return Ok(Some(0));
     }
     conn.query_row(
         &format!("SELECT COALESCE(MAX(version), 0) FROM \"{quoted_schema}\".schema_version"),
         [],
         |row| row.get(0),
     )
+    .map(Some)
     .map_err(query_error("failed to read schema version"))
 }
 
+/// Records `version` as applied, creating the version table with the first one: a set-up that ends
+/// before its first migration is over leaves an empty database, not one with tables and no version.
 fn stamp_version(conn: &Connection, version: i64) -> Result<()> {
+    conn.execute_batch("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL);")
+        .map_err(query_error("failed to create schema_version table"))?;
     conn.execute(
         "INSERT INTO schema_version (version) VALUES (?1)",
         rusqlite::params![version],
@@ -450,6 +453,16 @@ mod tests {
         assert_eq!(reported(failed("migration"), Ok(())), migration);
         assert_eq!(reported(Ok(()), failed("restore")), restore);
         assert_eq!(reported(Ok(()), Ok(())), None);
+    }
+
+    #[test]
+    fn a_failed_first_migration_leaves_an_empty_database() {
+        let conn = Connection::open_in_memory().unwrap();
+
+        super::apply_migration(&conn, 1, |_| Err(rusqlite::Error::InvalidQuery.into()))
+            .unwrap_err();
+
+        assert_eq!(super::schema_version(&conn).unwrap(), None);
     }
 
     #[test]
@@ -1055,40 +1068,6 @@ mod tests {
             )
             .unwrap()
         );
-    }
-
-    #[test]
-    fn opening_an_older_schema_for_reading_refuses_and_leaves_it_unmigrated() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("data.db");
-        run_migrations_through(&Connection::open(&path).unwrap(), 11);
-
-        let error = crate::db::Database::open_for_reading(&path, None)
-            .err()
-            .expect("an older schema is refused");
-
-        assert!(
-            matches!(
-                error,
-                crate::error::DbError::SchemaOutdated {
-                    found: 11,
-                    current: CURRENT_VERSION,
-                    ..
-                }
-            ),
-            "{error:?}"
-        );
-        assert!(
-            error.to_string().contains("run any writing admc command"),
-            "{error}"
-        );
-        let version: i64 = Connection::open(&path)
-            .unwrap()
-            .query_row("SELECT MAX(version) FROM schema_version", [], |row| {
-                row.get(0)
-            })
-            .unwrap();
-        assert_eq!(version, 11, "reading must not migrate");
     }
 
     #[test]

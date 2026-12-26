@@ -10,9 +10,10 @@ use std::path::Path;
 use adamantine_backup::BackupError;
 use adamantine_backup::restore::{ReplayedPoint, replay_point};
 use adamantine_core::crypto::{DerivedKey, KeySet};
+use adamantine_core::text::MADE_BEFORE_4_0_0;
 use adamantine_storage::DbError;
 use adamantine_storage::db::{
-    CONTENT_TABLES, CURRENT_VERSION, ContentTable, Database, QueryRows, migrations,
+    BASE_VERSION, CONTENT_TABLES, CURRENT_VERSION, ContentTable, Database, QueryRows, migrations,
 };
 use thiserror::Error;
 
@@ -56,6 +57,8 @@ pub enum RestoreError {
          of the app knows; update the app to restore it"
     )]
     NewerBackup { found: i64 },
+    #[error("this backup {MADE_BEFORE_4_0_0}")]
+    OlderBackup,
     /// `predated` holds every content table the live database has and the backup predates, in
     /// [`CONTENT_TABLES`] order, and at least one of them counts a row.
     #[error(
@@ -98,8 +101,8 @@ impl RestoreError {
 /// the replaced database. The caller must hold the writer lock. `keys` and `archived_keys` are
 /// those of [`adamantine_backup::restore::replay_point`].
 ///
-/// Errors with [`RestoreError::NewerBackup`], before anything on disk is replaced, when a newer
-/// build made the backup.
+/// Errors with [`RestoreError::NewerBackup`] or [`RestoreError::OlderBackup`], before anything on
+/// disk is replaced, when a newer build or a version before 4.0.0 made the backup.
 ///
 /// With [`NewerDataLoss::Refuse`], errors with [`RestoreError::WouldDiscardNewerData`] when a
 /// content table the backup predates holds a live row a new database would not have, and with
@@ -115,11 +118,14 @@ pub fn restore_backup(
     newer_data_loss: NewerDataLoss,
 ) -> Result<(), RestoreError> {
     let point = replay_point(data_dir, target_id, keys, archived_keys)?;
-    let backup_version = backup_schema_version(&point)?;
+    let backup_version = backup_schema_version(&point)?.unwrap_or(0);
     if backup_version > CURRENT_VERSION {
         return Err(RestoreError::NewerBackup {
             found: backup_version,
         });
+    }
+    if backup_version < BASE_VERSION {
+        return Err(RestoreError::OlderBackup);
     }
     if newer_data_loss == NewerDataLoss::Refuse {
         refuse_newer_data_loss(
@@ -152,7 +158,7 @@ fn refuse_newer_data_loss(
     let predated: Vec<&ContentTable> = newer
         .iter()
         .copied()
-        .filter(|table| table.added_in <= live_version)
+        .filter(|table| table.added_in <= live_version.unwrap_or(0))
         .collect();
     if predated.is_empty() {
         return Ok(());
@@ -175,7 +181,7 @@ fn refuse_newer_data_loss(
     Ok(())
 }
 
-fn backup_schema_version(point: &ReplayedPoint) -> Result<i64, RestoreError> {
+fn backup_schema_version(point: &ReplayedPoint) -> Result<Option<i64>, RestoreError> {
     let backup = point
         .open()
         .map_err(|source| RestoreError::BackupVersion(source.into()))?;
@@ -218,91 +224,22 @@ mod tests {
     use adamantine_backup::index::load_index;
     use adamantine_backup::snapshot::create_snapshot;
     use adamantine_core::config::BackupConfig;
-    use adamantine_core::regex_rules::{RegexRule, Scope, Target};
-    use adamantine_core::sampling::{
-        DEFAULT_SAMPLING_PRESET_ID, DEFAULT_SAMPLING_PRESET_NAME, SamplingParams, SamplingPreset,
-    };
-    use adamantine_storage::db::migrations::rewind::{rewind_schema, stamp_newer_schema};
+    use adamantine_core::sampling::SamplingParams;
+    use adamantine_storage::db::migrations::rewind::{stamp_newer_schema, stamp_older_schema};
     use rusqlite::Connection;
     use tempfile::TempDir;
     use uuid::Uuid;
-    use zeroize::Zeroizing;
 
     use super::*;
-    use crate::data_dir::set_up_passkey;
-    use crate::regex_rules;
 
-    /// The last schema with no sampling presets in the database.
-    const BEFORE_SAMPLING_PRESETS: i64 = 13;
-    /// The last schema with sampling presets as the only presets in the database.
-    const BEFORE_THE_PRESET_IMPORT: i64 = 15;
-    /// The last schema with no regex rules in the database.
-    const BEFORE_REGEX_RULES: i64 = 19;
-
-    /// Rewinds a current database to schema `version`.
-    fn rewind(database: &Path, key: Option<&DerivedKey>, version: i64) {
-        let connection = Connection::open(database).unwrap();
-        if let Some(key) = key {
-            connection.execute_batch(&key.key_pragma()).unwrap();
-        }
-        rewind_schema(&connection, version).unwrap();
-    }
-
-    /// A plaintext directory with one backup at `version`, and its live database upgraded.
-    fn upgraded_directory_with_a_backup_at(version: i64) -> (TempDir, String, Database) {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("data.db");
-        drop(Database::open(&path, None).unwrap());
-        rewind(&path, None, version);
-        let id = only_backup(dir.path(), None);
-        let live = Database::open(&path, None).unwrap();
-        (dir, id, live)
-    }
-
-    fn predated(error: RestoreError) -> Vec<(&'static str, usize)> {
-        match error {
-            RestoreError::WouldDiscardNewerData { predated } => predated
-                .into_iter()
-                .map(|rows| (rows.label, rows.count))
-                .collect(),
-            other => panic!("expected newer data to be at risk, got {other:?}"),
-        }
-    }
-
-    /// Every predated table, with the count of sampling presets `sampling` and no other.
-    fn only_sampling(sampling: usize) -> Vec<(&'static str, usize)> {
-        vec![
-            ("sampling presets", sampling),
-            ("instruct presets", 0),
-            ("context presets", 0),
-            ("reasoning presets", 0),
-            ("regex rules", 0),
-            ("macros", 0),
-        ]
-    }
-
-    fn only_backup(data_dir: &Path, keys: Option<&KeySet>) -> String {
-        create_snapshot(data_dir, keys, &BackupConfig::default()).unwrap();
-        let index = data_dir.join("backups").join("index.json");
-        match keys {
-            None => load_index(&index).unwrap().entries[0].id.clone(),
-            Some(keys) => adamantine_backup::index::open_index(&index, Some(keys))
-                .unwrap()
-                .entries[0]
-                .id
-                .clone(),
-        }
-    }
-
-    /// A plaintext directory whose one backup predates the preset import, with the live database
-    /// left at the backup's schema.
-    fn directory_with_an_old_backup() -> (TempDir, String) {
-        let dir = tempfile::tempdir().unwrap();
-        let database = dir.path().join("data.db");
-        drop(Database::open(&database, None).unwrap());
-        rewind(&database, None, BEFORE_THE_PRESET_IMPORT);
-        let id = only_backup(dir.path(), None);
-        (dir, id)
+    /// The id of the backup it makes, the only one of the plaintext directory `data_dir`.
+    fn only_backup(data_dir: &Path) -> String {
+        create_snapshot(data_dir, None, &BackupConfig::default()).unwrap();
+        load_index(&data_dir.join("backups").join("index.json"))
+            .unwrap()
+            .entries[0]
+            .id
+            .clone()
     }
 
     fn restore_refusing(data_dir: &Path, id: &str) -> Result<(), RestoreError> {
@@ -310,237 +247,38 @@ mod tests {
     }
 
     #[test]
-    fn an_old_backup_restores_over_a_database_as_old_as_it() {
-        let (dir, id) = directory_with_an_old_backup();
-
-        restore_refusing(dir.path(), &id).unwrap();
-    }
-
-    #[test]
-    fn an_old_backup_restores_where_there_is_no_live_database() {
-        let (dir, id) = directory_with_an_old_backup();
-        std::fs::remove_file(dir.path().join("data.db")).unwrap();
-
-        restore_refusing(dir.path(), &id).unwrap();
-
-        assert!(dir.path().join("data.db").is_file());
-    }
-
-    #[test]
-    fn an_old_backup_needs_the_loss_accepted_over_a_live_database_that_cannot_be_read() {
-        let (dir, id) = directory_with_an_old_backup();
-        let database = dir.path().join("data.db");
-        std::fs::write(&database, b"not a database at all, whatever its name says").unwrap();
-
-        let error = restore_refusing(dir.path(), &id).unwrap_err();
-
-        assert!(
-            matches!(
-                error,
-                RestoreError::LiveDataUnreadable { ref labels, .. }
-                    if labels == &["instruct presets", "context presets", "reasoning presets", "regex rules", "macros"]
+    fn a_backup_this_build_does_not_open_is_refused_before_anything_is_replaced() {
+        let newer = format!(
+            "this backup has schema version {}, newer than the {CURRENT_VERSION} this version of \
+             the app knows; update the app to restore it",
+            CURRENT_VERSION + 1
+        );
+        let older = "this backup was made by a version before 4.0.0 and cannot be opened";
+        for (stamp, refusal) in [
+            (
+                stamp_newer_schema as fn(&Connection) -> rusqlite::Result<()>,
+                newer.as_str(),
             ),
-            "{error:?}"
-        );
-        assert!(!dir.path().join("pre_restore").exists());
-        restore_backup(dir.path(), &id, None, None, NewerDataLoss::Accept).unwrap();
-        assert!(Database::open(&database, None).is_ok());
-    }
+            (stamp_older_schema, older),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("data.db");
+            drop(Database::open(&path, None).unwrap());
+            stamp(&Connection::open(&path).unwrap()).unwrap();
+            let id = only_backup(dir.path());
+            std::fs::remove_file(&path).unwrap();
+            drop(Database::open(&path, None).unwrap());
+            let live = std::fs::read(&path).unwrap();
 
-    #[test]
-    fn a_backup_from_a_newer_build_is_refused_before_anything_is_replaced() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("data.db");
-        drop(Database::open(&path, None).unwrap());
-        stamp_newer_schema(&Connection::open(&path).unwrap()).unwrap();
-        let id = only_backup(dir.path(), None);
-        rewind(&path, None, CURRENT_VERSION);
-        let live = std::fs::read(&path).unwrap();
+            for newer_data_loss in [NewerDataLoss::Refuse, NewerDataLoss::Accept] {
+                let error = restore_backup(dir.path(), &id, None, None, newer_data_loss)
+                    .expect_err("the backup is refused");
 
-        for newer_data_loss in [NewerDataLoss::Refuse, NewerDataLoss::Accept] {
-            let error = restore_backup(dir.path(), &id, None, None, newer_data_loss)
-                .expect_err("a newer backup is refused");
-
-            assert_eq!(
-                error.to_string(),
-                format!(
-                    "this backup has schema version {}, newer than the {CURRENT_VERSION} this \
-                     version of the app knows; update the app to restore it",
-                    CURRENT_VERSION + 1
-                ),
-                "{newer_data_loss:?}"
-            );
-            assert!(std::fs::read(&path).unwrap() == live, "{newer_data_loss:?}");
-            assert!(!dir.path().join("pre_restore").exists());
+                assert_eq!(error.to_string(), refusal, "{newer_data_loss:?}");
+                assert!(std::fs::read(&path).unwrap() == live, "{newer_data_loss:?}");
+                assert!(!dir.path().join("pre_restore").exists());
+            }
         }
-    }
-
-    #[test]
-    fn a_backup_older_than_every_preset_table_restores_over_only_seeded_built_ins() {
-        let (dir, id, live) = upgraded_directory_with_a_backup_at(BEFORE_SAMPLING_PRESETS);
-        drop(live);
-
-        restore_refusing(dir.path(), &id).unwrap();
-
-        let (_, version) =
-            Database::open_read_only_allowing_older(&dir.path().join("data.db"), None).unwrap();
-        assert_eq!(version, BEFORE_SAMPLING_PRESETS);
-    }
-
-    #[test]
-    fn an_old_encrypted_backup_restores_over_a_library_with_only_built_ins() {
-        let dir = tempfile::tempdir().unwrap();
-        let (database, keys) =
-            set_up_passkey(dir.path(), Zeroizing::new("test-passkey".to_owned())).unwrap();
-        drop(database);
-        let path = dir.path().join("data.db");
-        rewind(&path, Some(keys.db_key()), BEFORE_THE_PRESET_IMPORT);
-        let id = only_backup(dir.path(), Some(&keys));
-        drop(Database::open(&path, Some(keys.db_key())).unwrap());
-
-        restore_backup(dir.path(), &id, Some(&keys), None, NewerDataLoss::Refuse).unwrap();
-
-        let (_, version) =
-            Database::open_read_only_allowing_older(&path, Some(keys.db_key())).unwrap();
-        assert_eq!(version, BEFORE_THE_PRESET_IMPORT);
-    }
-
-    #[test]
-    fn a_backup_from_before_regex_rules_requires_accepting_the_loss_of_every_rule() {
-        let (dir, id, live) = upgraded_directory_with_a_backup_at(BEFORE_REGEX_RULES);
-        let rule = RegexRule {
-            name: "Redact".to_owned(),
-            pattern: "private".to_owned(),
-            replacement: "[redacted]".to_owned(),
-            scopes: [Scope::Display].into(),
-            targets: [Target::Assistant].into(),
-            enabled: true,
-        };
-        regex_rules::create(&live, &rule).unwrap();
-        regex_rules::create(
-            &live,
-            &RegexRule {
-                enabled: false,
-                ..rule
-            },
-        )
-        .unwrap();
-        drop(live);
-
-        let error = restore_refusing(dir.path(), &id).unwrap_err();
-
-        assert_eq!(
-            error.to_string(),
-            "this backup predates data in the database that restoring it would discard \
-             (regex rules: 2, macros: 0)"
-        );
-        let untouched = Database::open_current(&dir.path().join("data.db"), None).unwrap();
-        assert_eq!(untouched.list_regex_rules().unwrap().len(), 2);
-        drop(untouched);
-        restore_backup(dir.path(), &id, None, None, NewerDataLoss::Accept).unwrap();
-
-        let (_, version) =
-            Database::open_read_only_allowing_older(&dir.path().join("data.db"), None).unwrap();
-        assert_eq!(version, BEFORE_REGEX_RULES);
-    }
-
-    #[test]
-    fn the_count_takes_sampling_presets_the_user_made_or_changed_when_the_backup_has_none() {
-        let (dir, id, live) = upgraded_directory_with_a_backup_at(BEFORE_SAMPLING_PRESETS);
-        let changed = SamplingParams {
-            temperature: 0.3,
-            ..SamplingParams::default()
-        };
-        live.save_sampling_preset(
-            DEFAULT_SAMPLING_PRESET_ID,
-            DEFAULT_SAMPLING_PRESET_NAME,
-            &changed,
-        )
-        .unwrap();
-        live.insert_sampling_preset(Uuid::new_v4(), "Mine", &SamplingParams::default())
-            .unwrap();
-        drop(live);
-
-        let error = restore_refusing(dir.path(), &id).unwrap_err();
-
-        assert_eq!(predated(error), only_sampling(2));
-    }
-
-    #[test]
-    fn a_renamed_default_sampling_preset_counts_as_changed() {
-        let (dir, id, live) = upgraded_directory_with_a_backup_at(BEFORE_SAMPLING_PRESETS);
-        live.rename_preset::<SamplingPreset>(DEFAULT_SAMPLING_PRESET_ID, "My default")
-            .unwrap();
-        drop(live);
-
-        let error = restore_refusing(dir.path(), &id).unwrap_err();
-
-        assert_eq!(predated(error), only_sampling(1));
-    }
-
-    #[test]
-    fn sampling_presets_a_backup_holds_are_not_counted_as_lost() {
-        let (dir, id, live) = upgraded_directory_with_a_backup_at(BEFORE_THE_PRESET_IMPORT);
-        live.insert_sampling_preset(Uuid::new_v4(), "Mine", &SamplingParams::default())
-            .unwrap();
-        drop(live);
-
-        restore_refusing(dir.path(), &id).unwrap();
-    }
-
-    #[test]
-    fn a_live_database_from_before_the_preset_import_still_has_sampling_presets_to_lose() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("data.db");
-        drop(Database::open(&path, None).unwrap());
-        rewind(&path, None, BEFORE_SAMPLING_PRESETS);
-        let id = only_backup(dir.path(), None);
-        let live = Database::open(&path, None).unwrap();
-        live.insert_sampling_preset(Uuid::new_v4(), "Mine", &SamplingParams::default())
-            .unwrap();
-        drop(live);
-        rewind(&path, None, BEFORE_THE_PRESET_IMPORT);
-
-        let error = restore_refusing(dir.path(), &id).unwrap_err();
-
-        assert_eq!(predated(error), vec![("sampling presets", 1)]);
-    }
-
-    #[test]
-    fn a_refusal_counts_each_predated_table_and_leaves_the_directory_as_it_was() {
-        let (dir, id, live) = upgraded_directory_with_a_backup_at(BEFORE_SAMPLING_PRESETS);
-        live.insert_sampling_preset(Uuid::new_v4(), "Mine", &SamplingParams::default())
-            .unwrap();
-        live.execute_batch(&format!(
-            "INSERT INTO context_presets (id, name, name_key, story_string)
-             VALUES ('{}', 'Mine', 'mine', 'story')",
-            Uuid::new_v4()
-        ))
-        .unwrap();
-        live.execute_batch(
-            "UPDATE reasoning_presets SET prefix = '<mine>'
-             WHERE id = (SELECT id FROM reasoning_presets WHERE name = 'DeepSeek')",
-        )
-        .unwrap();
-        drop(live);
-        let database = dir.path().join("data.db");
-        let before = std::fs::read(&database).unwrap();
-
-        let error = restore_refusing(dir.path(), &id).unwrap_err();
-
-        assert_eq!(
-            predated(error),
-            vec![
-                ("sampling presets", 1),
-                ("instruct presets", 0),
-                ("context presets", 1),
-                ("reasoning presets", 1),
-                ("regex rules", 0),
-                ("macros", 0),
-            ]
-        );
-        assert_eq!(std::fs::read(&database).unwrap(), before);
-        assert!(!dir.path().join("pre_restore").exists());
     }
 
     /// The name and bytes of every file in the safety copy directory, by name.
@@ -575,7 +313,7 @@ mod tests {
     fn current_directory_with_a_backup() -> (TempDir, String) {
         let dir = tempfile::tempdir().unwrap();
         drop(Database::open(&dir.path().join("data.db"), None).unwrap());
-        let id = only_backup(dir.path(), None);
+        let id = only_backup(dir.path());
         (dir, id)
     }
 

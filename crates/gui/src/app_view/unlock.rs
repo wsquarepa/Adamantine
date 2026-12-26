@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use adamantine_app::data_dir::{
     self, DataDirError, DataDirState, MainDatabase, OpenedDataDir, OpeningReport, UnlockError,
+    older_database,
 };
 use adamantine_app::file_summarizer::SummariesInFlight;
 use adamantine_app::passkey_sources::{self, AutomaticUnlockError, KeySource};
@@ -11,6 +12,7 @@ use adamantine_config::ConfigError;
 use adamantine_core::config::Config;
 use adamantine_core::crypto::KeySet;
 use adamantine_core::text::error_chain;
+use adamantine_storage::OlderDatabase;
 use gpui::{App, AppContext as _, Context, Entity, Window};
 use tokio::sync::OwnedMutexGuard;
 use zeroize::Zeroizing;
@@ -23,7 +25,7 @@ use crate::library::request::StoredList;
 use crate::screens::{
     ErrorScreen, FirstRunScreen, ScreenEvent, UnlockScreen, WRONG_PASSKEY_MESSAGE,
 };
-use crate::single_instance::FocusRequests;
+use crate::single_instance::{self, FocusRequests};
 use crate::tokio_bridge;
 
 /// How to open the data directory.
@@ -85,9 +87,29 @@ struct Unlocked {
     remembered_problem: Option<RememberedProblem>,
 }
 
-/// Why an attempt did not open the directory, as its screen says it, and why a remembered device
-/// was not used.
-type UnlockFailure = (String, Option<RememberedProblem>);
+/// Why an attempt did not open the directory.
+enum UnlockFailure {
+    /// What its screen says, and why a remembered device was not used.
+    Said(String, Option<RememberedProblem>),
+    /// What the error screen says: a version before 4.0.0 made the database.
+    OlderDatabase(String),
+}
+
+impl UnlockFailure {
+    /// The refusal of the `older` database when there is one, else what `said` gives.
+    fn of(
+        older: Option<&OlderDatabase>,
+        said: impl FnOnce() -> (String, Option<RememberedProblem>),
+    ) -> Self {
+        match older {
+            Some(older) => Self::OlderDatabase(older.to_string()),
+            None => {
+                let (message, remembered_problem) = said();
+                Self::Said(message, remembered_problem)
+            }
+        }
+    }
+}
 
 impl Unlock {
     /// Opens the directory `path` on a worker thread. `hold` gives the directory for as long as
@@ -98,16 +120,30 @@ impl Unlock {
         config_path: &Path,
         hold: impl Fn() -> Option<Held>,
     ) -> Result<Unlocked, UnlockFailure> {
-        let held = || hold().ok_or_else(|| ("The attempt was given up on.".to_owned(), None));
-        let refused = |error: UnlockError| (unlock_failure(path, &error), None);
-        let failed = |error: DataDirError| (fatal_failure(path, &error), None);
+        let held = || {
+            hold()
+                .ok_or_else(|| UnlockFailure::Said("The attempt was given up on.".to_owned(), None))
+        };
+        let refused = |error: UnlockError| {
+            UnlockFailure::of(older_database(&error), || {
+                (unlock_failure(path, &error), None)
+            })
+        };
+        let failed = |error: DataDirError| {
+            UnlockFailure::of(older_database(&error), || {
+                (fatal_failure(path, &error), None)
+            })
+        };
         let mut remembered_problem = None;
         let ((directory, _turn), opened, keys) = match self {
             Self::Sources(sources) => {
                 let unlocked = passkey_sources::unlock_automatically(path, &sources, hold)
                     .map_err(|failure| {
-                        let problem = remembered_device_problem(failure.errors());
-                        (failure.to_string(), problem)
+                        let last = failure.errors().last();
+                        UnlockFailure::of(last.and_then(|error| older_database(error)), || {
+                            let problem = remembered_device_problem(failure.errors());
+                            (failure.to_string(), problem)
+                        })
                     })?;
                 remembered_problem = remembered_device_problem(&unlocked.skipped);
                 (unlocked.held, unlocked.database, Some(unlocked.keys))
@@ -320,7 +356,7 @@ impl AppView {
         cx.spawn_in(window, async move |this, cx| {
             let outcome = match work.await {
                 Ok(outcome) => outcome,
-                Err(error) => Err((error_chain(&error), None)),
+                Err(error) => Err(UnlockFailure::Said(error_chain(&error), None)),
             };
             this.update_in(cx, |view, window, cx| {
                 if under_way.strong_count() == 0 {
@@ -350,10 +386,18 @@ impl AppView {
 
     fn unlock_failed(
         &mut self,
-        (message, remembered_problem): UnlockFailure,
+        failure: UnlockFailure,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let (message, remembered_problem) = match failure {
+            UnlockFailure::Said(message, remembered_problem) => (message, remembered_problem),
+            UnlockFailure::OlderDatabase(message) => {
+                self.leave_directory();
+                self.show_failure(Failure::fatal(message), window, cx);
+                return;
+            }
+        };
         if remembered_problem.is_some() {
             self.remembered_device_problem = remembered_problem;
         }
@@ -367,6 +411,16 @@ impl AppView {
             Screen::Opening | Screen::Error(_) | Screen::Main => {
                 self.show_failure(Failure::fatal(message), window, cx);
             }
+        }
+    }
+
+    /// Lets go of the directory being opened, without the files that taking it created there.
+    fn leave_directory(&mut self) {
+        self.focus_availability = None;
+        self.focus_requests = None;
+        if let Some(directory) = self.session.opening.take().and_then(Arc::into_inner) {
+            single_instance::remove_socket(&directory);
+            directory.discard();
         }
     }
 

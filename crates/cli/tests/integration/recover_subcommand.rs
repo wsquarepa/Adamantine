@@ -6,7 +6,6 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use adamantine_app::backup_rebuild::{Rebuild, rebuild_backup_index};
-use adamantine_app::characters::deleted_cast;
 use adamantine_app::data_dir::cli_command;
 use adamantine_app::operation_progress::OperationProgress;
 use adamantine_app::writer_lock::WriterLock;
@@ -14,14 +13,10 @@ use adamantine_backup::index::{BackupEntry, load_index, save_index};
 use adamantine_backup::rekey::{journal_path, prepare_rekey, sidecar_path};
 use adamantine_backup::snapshot::create_snapshot;
 use adamantine_core::config::BackupConfig;
-use adamantine_core::group_chat::ChatMode;
-use adamantine_core::macros::Macro;
 use adamantine_core::persona::PersonaFile;
-use adamantine_core::preset::{InstructPreset, PresetFiles, ReasoningPreset};
-use adamantine_core::sampling::SamplingParams;
 use adamantine_core::text::format_size;
-use adamantine_storage::db::migrations::rewind::{OLDEST_REWINDABLE_VERSION, rewind_schema};
-use adamantine_storage::db::{Database, MigrationInputs};
+use adamantine_storage::db::Database;
+use adamantine_storage::db::migrations::rewind::stamp_older_schema;
 use common::client_bin;
 
 #[test]
@@ -1400,41 +1395,6 @@ fn recover_verify_asks_askpass_for_the_current_and_the_archived_passkey() {
     );
 }
 
-/// Makes the one backup of `data_dir` a backup from before presets were in the database, then
-/// upgrades the live database, importing two presets of the user's own.
-#[expect(
-    clippy::expect_used,
-    reason = "a test helper fails the test when its fixture cannot be built"
-)]
-fn back_up_before_the_preset_import(data_dir: &Path) -> String {
-    let db_path = data_dir.join("data.db");
-    common::seed_persona_db(&db_path);
-    let connection = rusqlite::Connection::open(&db_path).expect("database opens");
-    rewind_schema(&connection, 15).expect("schema is rewound to before the preset import");
-    create_snapshot(data_dir, None, &BackupConfig::default()).expect("snapshot");
-    let inputs = MigrationInputs {
-        preset_files: PresetFiles {
-            instruct: vec![InstructPreset {
-                name: "Mine".to_owned(),
-                ..InstructPreset::default()
-            }],
-            reasoning: vec![ReasoningPreset {
-                name: "DeepSeek".to_owned(),
-                prefix: "<mine>".to_owned(),
-                ..ReasoningPreset::default()
-            }],
-            ..PresetFiles::default()
-        },
-        ..MigrationInputs::default()
-    };
-    drop(Database::open_with_inputs(&db_path, None, &inputs).expect("the live database upgrades"));
-    load_index(&data_dir.join("backups").join("index.json"))
-        .expect("load index")
-        .entries[0]
-        .id
-        .clone()
-}
-
 #[expect(
     clippy::expect_used,
     reason = "a test helper fails the test when the binary cannot be run"
@@ -1448,271 +1408,36 @@ fn restore(data_dir: &Path, arguments: &[&str]) -> Output {
         .expect("spawn client")
 }
 
-#[expect(
-    clippy::expect_used,
-    reason = "a test helper fails the test when the database cannot be read"
-)]
-fn schema_version(db_path: &Path) -> i64 {
-    rusqlite::Connection::open(db_path)
-        .expect("database opens")
-        .query_row("SELECT MAX(version) FROM schema_version", [], |row| {
-            row.get(0)
-        })
-        .expect("the schema version is read")
-}
-
-/// The number of safety copies a restore left in `pre_restore`: its `.db` files, since a copy
-/// keeps the live database's `-wal` and `-shm` sidecars beside it.
-#[expect(
-    clippy::expect_used,
-    reason = "a test helper fails the test when the safety copies cannot be listed"
-)]
-fn safety_copy_count(data_dir: &Path) -> usize {
-    std::fs::read_dir(data_dir.join("pre_restore"))
-        .expect("the pre_restore directory is listed")
-        .filter(|entry| {
-            entry
-                .as_ref()
-                .expect("a pre_restore entry is read")
-                .path()
-                .extension()
-                .is_some_and(|extension| extension == "db")
-        })
-        .count()
-}
-
 #[test]
-fn restoring_a_backup_from_before_the_preset_import_is_refused() {
-    let dir = common::temp_dir();
-    let data_dir = dir.path();
-    let snapshot_id = back_up_before_the_preset_import(data_dir);
-    let live = std::fs::read(data_dir.join("data.db")).unwrap();
-
-    let output = restore(data_dir, &[&snapshot_id, "--yes"]);
-
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success(), "stderr: {stderr}");
-    assert!(
-        stderr.contains(
-            "this backup predates data in the database that restoring it would discard \
-             (instruct presets: 1, context presets: 0, reasoning presets: 1, regex rules: 0, \
-             macros: 0)"
-        ),
-        "stderr: {stderr}"
-    );
-    assert!(
-        stderr.contains(&format!(
-            "{} recover restore {snapshot_id} --discard-newer-data",
-            cli_command(data_dir)
-        )),
-        "stderr: {stderr}"
-    );
-    assert_eq!(std::fs::read(data_dir.join("data.db")).unwrap(), live);
-    assert!(!data_dir.join("pre_restore").exists());
-}
-
-#[test]
-fn a_backup_from_before_sampling_presets_is_refused_for_the_sampling_presets_alone() {
+fn a_backup_made_before_4_0_0_is_refused_and_replaces_nothing() {
     let dir = common::temp_dir();
     let data_dir = dir.path();
     let db_path = data_dir.join("data.db");
     common::seed_persona_db(&db_path);
-    let connection = rusqlite::Connection::open(&db_path).unwrap();
-    rewind_schema(&connection, 13).unwrap();
+    stamp_older_schema(&rusqlite::Connection::open(&db_path).unwrap()).unwrap();
     create_snapshot(data_dir, None, &BackupConfig::default()).unwrap();
-    let snapshot_id = load_index(&data_dir.join("backups").join("index.json"))
-        .unwrap()
-        .entries[0]
-        .id
-        .clone();
-    let live = Database::open(&db_path, None).unwrap();
-    for name in ["One", "Two", "Three", "Four", "Five"] {
-        live.insert_sampling_preset(uuid::Uuid::new_v4(), name, &SamplingParams::default())
-            .unwrap();
-    }
-    drop(live);
-
-    let output = restore(data_dir, &[&snapshot_id, "--yes"]);
-
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(!output.status.success(), "stderr: {stderr}");
-    assert!(
-        stderr.contains(
-            "this backup predates data in the database that restoring it would discard \
-             (sampling presets: 5, instruct presets: 0, context presets: 0, reasoning presets: 0, \
-             regex rules: 0, macros: 0)"
-        ),
-        "stderr: {stderr}"
-    );
-    assert_eq!(
-        Database::open(&db_path, None)
-            .unwrap()
-            .list_sampling_presets()
-            .unwrap()
-            .len(),
-        6
-    );
-}
-
-#[test]
-fn discard_newer_data_and_its_old_name_restore_a_backup_from_before_the_preset_import() {
-    for flag in ["--discard-newer-data", "--discard-presets"] {
-        let dir = common::temp_dir();
-        let data_dir = dir.path();
-        let snapshot_id = back_up_before_the_preset_import(data_dir);
-
-        let output = restore(data_dir, &[&snapshot_id, "--yes", flag]);
-
-        assert!(
-            output.status.success(),
-            "{flag} stderr: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert_eq!(schema_version(&data_dir.join("data.db")), 15, "{flag}");
-        assert_eq!(safety_copy_count(data_dir), 1, "{flag}");
-    }
-}
-
-#[test]
-fn a_restored_older_backup_opens_with_each_chats_characters() {
-    let seed_3x =
-        "INSERT INTO characters (slug, name, description, personality, scenario, first_mes,
-             mes_example, system_prompt, post_history_instructions, alternate_greetings,
-             created_at, updated_at)
-         VALUES ('ada', 'Ada', '', '', '', '', '', '', '', '[]', 'then', 'then');
-         INSERT INTO sessions (id, character, created_at, updated_at) VALUES
-             ('solo', 'ada', 'then', 'then'), ('orphan', 'Gone', 'then', 'then'),
-             ('last member', NULL, 'then', 'then'), ('blank', NULL, 'then', 'then');
-         INSERT INTO session_characters (session_id, slug, attach_index) VALUES
-             ('solo', 'ada', 0), ('last member', 'Gone', 0), ('last member', 'ada', 1);";
-    let seed_v27 = "INSERT INTO characters (id, name, name_key, alternate_greetings, created_at,
-             updated_at, deleted_at)
-         VALUES
-             ('6f1d0c56-3f0a-4c55-9d52-0d6c3f6e0a01', 'Ada', 'ada', '[]', 'then', 'then', NULL),
-             ('6f1d0c56-3f0a-4c55-9d52-0d6c3f6e0a02', 'Gone', 'gone', '[]', 'then', 'then', 'then');
-         INSERT INTO sessions (id, character_id, created_at, updated_at) VALUES
-             ('solo', '6f1d0c56-3f0a-4c55-9d52-0d6c3f6e0a01', 'then', 'then'),
-             ('orphan', '6f1d0c56-3f0a-4c55-9d52-0d6c3f6e0a02', 'then', 'then'),
-             ('last member', NULL, 'then', 'then'), ('blank', NULL, 'then', 'then');
-         INSERT INTO session_characters (session_id, character_id, attach_index)
-         VALUES ('last member', '6f1d0c56-3f0a-4c55-9d52-0d6c3f6e0a01', 1);";
-    for (version, seed) in [(OLDEST_REWINDABLE_VERSION, seed_3x), (27, seed_v27)] {
-        let dir = common::temp_dir();
-        let data_dir = dir.path();
-        let db_path = data_dir.join("data.db");
-        drop(Database::open(&db_path, None).unwrap());
-        let connection = rusqlite::Connection::open(&db_path).unwrap();
-        rewind_schema(&connection, version).unwrap();
-        connection.execute_batch(seed).unwrap();
-        drop(connection);
-        create_snapshot(data_dir, None, &BackupConfig::default()).unwrap();
-        let index = load_index(&data_dir.join("backups/index.json")).unwrap();
-        let live = Database::open(&db_path, None).unwrap();
-        live.execute_batch("DELETE FROM sessions").unwrap();
-        drop(live);
-
-        let output = restore(data_dir, &[&index.entries[0].id, "--yes"]);
-
-        assert!(
-            output.status.success(),
-            "schema {version}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert_eq!(schema_version(&db_path), version);
-        let db = Database::open(&db_path, None).unwrap();
-        for (id, character, refusal) in [
-            ("solo", Some("Ada"), None),
-            (
-                "orphan",
-                Some("Gone"),
-                Some(
-                    "this session's character \"Gone\" was deleted; choose another \
-                     character to continue it",
-                ),
-            ),
-            ("last member", Some("Ada"), None),
-            ("blank", None, None),
-        ] {
-            let session = db.load_session(id).unwrap();
-            let name = session
-                .character()
-                .map(|id| db.load_character_name(id).unwrap());
-            assert_eq!(name.as_deref(), character, "schema {version}: {id}");
-            assert_eq!(
-                session.chat_mode,
-                ChatMode::RoundRobin,
-                "schema {version}: {id} stored no speaker mode"
-            );
-            let deleted = deleted_cast(&session, &db).unwrap();
-            assert_eq!(
-                deleted.map(|cast| cast.to_string()).as_deref(),
-                refusal,
-                "schema {version}: {id}"
-            );
-        }
-    }
-}
-
-#[test]
-fn restoring_a_backup_from_before_macros_requires_discard_newer_data() {
-    let dir = common::temp_dir();
-    let data_dir = dir.path();
-    let db_path = data_dir.join("data.db");
-    common::seed_persona_db(&db_path);
-    let connection = rusqlite::Connection::open(&db_path).unwrap();
-    rewind_schema(&connection, 24).unwrap();
-    drop(connection);
-    create_snapshot(data_dir, None, &BackupConfig::default()).unwrap();
+    std::fs::remove_file(&db_path).unwrap();
+    drop(Database::open(&db_path, None).unwrap());
+    let live = std::fs::read(&db_path).unwrap();
     let index = load_index(&data_dir.join("backups/index.json")).unwrap();
-    let snapshot_id = &index.entries[0].id;
-    let live = Database::open(&db_path, None).unwrap();
-    for name in ["greet", "summarize"] {
-        live.insert_macro(&Macro {
-            name: name.to_owned(),
-            template: "{{}}".to_owned(),
-        })
-        .unwrap();
+
+    let id = index.entries[0].id.as_str();
+
+    for arguments in [
+        [id, "--yes"].as_slice(),
+        &[id, "--yes", "--discard-newer-data"],
+    ] {
+        let output = restore(data_dir, arguments);
+
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            "this backup was made by a version before 4.0.0 and cannot be opened\n",
+            "{arguments:?}"
+        );
+        assert_eq!(output.status.code(), Some(3), "{arguments:?}");
+        assert!(std::fs::read(&db_path).unwrap() == live, "{arguments:?}");
+        assert!(!data_dir.join("pre_restore").exists(), "{arguments:?}");
     }
-    drop(live);
-    let live_bytes = std::fs::read(&db_path).unwrap();
-
-    let output = restore(data_dir, &[snapshot_id, "--yes"]);
-
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        !output.status.success(),
-        "expected restore to refuse discarding two macros, stdout: {stdout}, stderr: {stderr}"
-    );
-    assert!(
-        !stdout.contains("completed successfully"),
-        "stdout: {stdout}"
-    );
-    assert!(
-        stderr.contains(
-            "this backup predates data in the database that restoring it would discard (macros: 2)"
-        ),
-        "stderr: {stderr}"
-    );
-    assert!(
-        stderr.contains(&format!(
-            "{} recover restore {snapshot_id} --discard-newer-data",
-            cli_command(data_dir)
-        )),
-        "stderr: {stderr}"
-    );
-    assert_eq!(std::fs::read(&db_path).unwrap(), live_bytes);
-    assert!(!data_dir.join("pre_restore").exists());
-
-    let output = restore(data_dir, &[snapshot_id, "--yes", "--discard-newer-data"]);
-
-    assert!(
-        output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert_eq!(schema_version(&db_path), 24);
-    assert_eq!(safety_copy_count(data_dir), 1);
 }
 
 #[test]

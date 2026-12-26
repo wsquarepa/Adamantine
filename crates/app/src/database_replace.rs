@@ -10,7 +10,8 @@ use adamantine_backup::snapshot::{Snapshot, create_snapshot, holds_database};
 use adamantine_core::config::BackupConfig;
 use adamantine_core::crypto::{DerivedKey, KeySet, chmod_0600, with_suffix};
 use adamantine_core::text::error_chain;
-use adamantine_storage::db::CURRENT_VERSION;
+use adamantine_storage::OlderDatabase;
+use adamantine_storage::db::{BASE_VERSION, CURRENT_VERSION, connect_without_a_trace};
 use rusqlite::{Connection, OpenFlags};
 use thiserror::Error;
 
@@ -32,6 +33,8 @@ pub enum DatabaseReplaceError {
          cannot replace the database"
     )]
     SchemaMismatch { found: i64, expected: i64 },
+    #[error(transparent)]
+    OlderCopy(#[from] OlderDatabase),
     #[error("failed to look for the database {}", .path.display())]
     FindDatabase {
         path: PathBuf,
@@ -106,34 +109,46 @@ fn copy_schema_version(copy: &Path) -> Result<i64, DatabaseReplaceError> {
         path: copy.to_path_buf(),
         source,
     };
-    let connection = Connection::open_with_flags(
-        copy,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )
-    .map_err(unreadable)?;
-    connection
-        .query_row(
+    let highest_version = |connection: &Connection| {
+        connection.query_row(
             "SELECT COALESCE(MAX(version), 0) FROM schema_version",
             [],
             |row| row.get(0),
         )
-        .map_err(unreadable)
+    };
+    // The ordinary open below would leave the files of a write-ahead log beside a database that
+    // has one, and says better why a copy cannot be read.
+    if let Ok(connection) = connect_without_a_trace(copy, None)
+        && let Ok(version) = highest_version(&connection)
+    {
+        return Ok(version);
+    }
+    Connection::open_with_flags(
+        copy,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .and_then(|connection| highest_version(&connection))
+    .map_err(unreadable)
 }
 
-/// Errors with [`DatabaseReplaceError::SchemaMismatch`] when the plaintext copy at `copy` was
-/// not written at this build's schema version. The version is the highest row of the copy's
+/// Errors with [`DatabaseReplaceError::OlderCopy`] when a version before 4.0.0 made the plaintext
+/// copy at `copy`, and with [`DatabaseReplaceError::SchemaMismatch`] when it was not written at this
+/// build's schema version for another reason. The version is the highest row of the copy's
 /// `schema_version` table, read without writing to the copy; a file that is missing, is not a
 /// plaintext `SQLite` database or has no such table errors with
 /// [`DatabaseReplaceError::ReadCopyVersion`].
 pub fn check_copy_version(copy: &Path) -> Result<(), DatabaseReplaceError> {
     let found = copy_schema_version(copy)?;
-    if found == CURRENT_VERSION {
-        Ok(())
-    } else {
-        Err(DatabaseReplaceError::SchemaMismatch {
+    match found {
+        CURRENT_VERSION => Ok(()),
+        ..BASE_VERSION => Err(OlderDatabase {
+            path: copy.to_path_buf(),
+        }
+        .into()),
+        found => Err(DatabaseReplaceError::SchemaMismatch {
             found,
             expected: CURRENT_VERSION,
-        })
+        }),
     }
 }
 

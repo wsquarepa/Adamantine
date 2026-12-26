@@ -5,7 +5,9 @@ use std::io::{self, IsTerminal};
 use std::path::Path;
 
 use adamantine_app::askpass::{self, ARCHIVED_PASSKEY_PROMPT, PASSKEY_PROMPT};
-use adamantine_app::data_dir::{DataDirState, UnlockError, classify, data_flag, read_salt};
+use adamantine_app::data_dir::{
+    DataDirState, UnlockError, classify, data_flag, older_database, read_salt,
+};
 use adamantine_app::data_dir_validation::require_salt;
 use adamantine_app::os_reauth::OsAuthenticator;
 use adamantine_app::passkey_sources::{key_sources, obtain_passkey};
@@ -222,8 +224,8 @@ fn remembered_keys(
     }
 }
 
-/// [`remembered_keys`] without its warning on stderr. Errors only for a database of a newer build,
-/// or one too old to open read-only, which no other key source would open either.
+/// [`remembered_keys`] without its warning on stderr. Errors only for a database that this build does
+/// not open, or not yet for reading, which no other key source would change.
 fn consult_remembered(
     sources: UnlockSources<'_>,
     data_dir: &Path,
@@ -251,7 +253,9 @@ fn consult_remembered(
                     database: Some(opened.database),
                 }))
             }
-            Err(RememberedDeviceError::Unlock(error)) if is_newer_schema(&error) => {
+            Err(RememberedDeviceError::Unlock(error))
+                if is_newer_schema(&error) || older_database(&error).is_some() =>
+            {
                 Err(error.into())
             }
             Err(error) => Ok(Remembered::NotUsed(format!(
@@ -289,15 +293,17 @@ fn consult_remembered(
         KeyUse::ReadDatabase => Database::open_for_reading(&path, Some(keys.db_key())).map(Some),
         _ => match Database::open_read_only_allowing_older(&path, Some(keys.db_key())) {
             // The keys read the version, so they are the right ones.
-            Ok(_) | Err(DbError::SchemaNewer { .. }) => Ok(None),
+            Ok(_) | Err(DbError::OlderDatabase(_) | DbError::SchemaNewer { .. }) => Ok(None),
             Err(error) => Err(error),
         },
     };
     match database {
         Ok(database) => Ok(Remembered::Keys(ResolvedKeys { keys, database })),
-        Err(error @ (DbError::SchemaOutdated { .. } | DbError::SchemaNewer { .. })) => {
-            Err(error.into())
-        }
+        Err(
+            error @ (DbError::SchemaOutdated { .. }
+            | DbError::OlderDatabase(_)
+            | DbError::SchemaNewer { .. }),
+        ) => Err(error.into()),
         Err(error) => Ok(Remembered::NotUsed(format!(
             "Warning: Remembered device not used: {}",
             error_chain(&error)

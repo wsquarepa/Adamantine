@@ -10,7 +10,8 @@ use adamantine_core::crypto::{DerivedKey, chmod_0600, with_suffix};
 use adamantine_core::text::error_chain;
 
 use super::migrations::schema_version_in;
-use super::require_current_schema;
+use super::refusal::refuse_before_opening;
+use super::{file_uri, require_current_schema};
 use crate::error::{DbError, Result, query_error};
 
 /// Where a cancellable run stands. A cancel before the run starts or between its statements is
@@ -75,8 +76,9 @@ impl ExportCancel {
 /// - [`DbError::ExportOntoSource`] when `destination` is `source` or one of its WAL files
 ///   ([`refuse_source_as_destination`]), before anything is written;
 /// - [`DbError::ExportCancelled`] when `cancel` was cancelled;
-/// - [`DbError::SchemaOutdated`] when the source's schema is older than this build's, and
-///   [`DbError::SchemaNewer`] when it is newer, before anything is copied;
+/// - [`DbError::OlderDatabase`] or [`DbError::SchemaNewer`] when this build does not open the
+///   source, and [`DbError::SchemaOutdated`] when it has migrations to apply, before anything is
+///   copied;
 /// - [`DbError::Query`] when the source cannot be attached (missing file, wrong key) or read, or
 ///   the copy cannot be written;
 /// - [`DbError::Io`] when a file cannot be inspected, removed, restricted or renamed.
@@ -97,6 +99,7 @@ pub fn export_database(
         encrypted = key.is_some()
         ; {
             refuse_source_as_destination(source, destination)?;
+            refuse_before_opening(source, key)?;
             let temp = temp_path(destination);
             remove_stale(&temp)?;
             let copied = copy_to(source, key, &temp, cancel).and_then(|()| {
@@ -249,7 +252,7 @@ fn copy_to(
 }
 
 fn attach_source(conn: &Connection, source: &Path, key: Option<&DerivedKey>) -> Result<()> {
-    let uri = read_only_uri(source)?;
+    let uri = file_uri(source, "mode=ro")?;
     let key = key.map_or_else(
         || Zeroizing::new(String::new()),
         |key| Zeroizing::new(format!("x'{}'", *key.hex())),
@@ -263,24 +266,6 @@ fn attach_source(conn: &Connection, source: &Path, key: Option<&DerivedKey>) -> 
         source.display()
     )))?;
     Ok(())
-}
-
-/// A `mode=ro` file URI for `path`. Its bytes are percent-encoded, so a path that is not UTF-8
-/// still names the file.
-fn read_only_uri(path: &Path) -> Result<url::Url> {
-    let absolute = std::path::absolute(path).map_err(|source| DbError::Io {
-        context: format!(
-            "failed to resolve the database to export: {}",
-            path.display()
-        ),
-        source,
-    })?;
-    let mut uri = url::Url::from_file_path(&absolute).map_err(|()| DbError::Io {
-        context: format!("cannot express {} as a file URI", absolute.display()),
-        source: std::io::Error::from(std::io::ErrorKind::InvalidInput),
-    })?;
-    uri.set_query(Some("mode=ro"));
-    Ok(uri)
 }
 
 /// Checks the source's schema and copies it, both in one read transaction.

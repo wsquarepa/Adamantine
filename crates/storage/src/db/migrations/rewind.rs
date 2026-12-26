@@ -203,6 +203,17 @@ pub fn stamp_newer_schema(conn: &Connection) -> rusqlite::Result<()> {
     Ok(())
 }
 
+/// Gives `conn`, an open (and, when encrypted, keyed) database at [`CURRENT_VERSION`], the version
+/// before it. Its tables stay as they are, since a refusal reads nothing but the version.
+///
+/// # Errors
+///
+/// When the rows cannot be updated.
+pub fn stamp_older_schema(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute("UPDATE schema_version SET version = version - 1", [])?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;

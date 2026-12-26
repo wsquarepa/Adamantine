@@ -1,12 +1,16 @@
 use crate::common;
 
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::fs::Permissions;
 use std::io::Write as _;
-use std::process::{Command, Stdio};
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
 
 use adamantine_app::writer_lock::WriterLock;
 use adamantine_core::persona::PersonaFile;
 use adamantine_storage::db::Database;
-use adamantine_storage::db::migrations::rewind::{rewind_schema, stamp_newer_schema};
+use adamantine_storage::db::migrations::rewind::{stamp_newer_schema, stamp_older_schema};
 use common::client_bin;
 
 #[test]
@@ -49,30 +53,6 @@ fn import_rejects_schema_version_mismatch() {
         1,
         "import must not have touched the live db"
     );
-}
-
-/// Rewinds the unencrypted database at `db_path` to schema v11, as a 3.x build left it.
-#[expect(
-    clippy::expect_used,
-    reason = "a test helper fails the test when its fixture cannot be built"
-)]
-fn rewind_to_schema_v11(db_path: &std::path::Path) {
-    drop(Database::open(db_path, None).expect("database is created"));
-    let connection = rusqlite::Connection::open(db_path).expect("database opens");
-    rewind_schema(&connection, 11).expect("schema is rewound to v11");
-}
-
-#[expect(
-    clippy::expect_used,
-    reason = "a test helper fails the test when the database cannot be read"
-)]
-fn schema_version(db_path: &std::path::Path) -> i64 {
-    rusqlite::Connection::open(db_path)
-        .expect("database opens")
-        .query_row("SELECT MAX(version) FROM schema_version", [], |row| {
-            row.get(0)
-        })
-        .expect("schema version is readable")
 }
 
 #[test]
@@ -118,51 +98,15 @@ fn read_only_commands_do_not_create_a_database() {
     }
 }
 
-#[test]
-fn read_only_commands_refuse_an_older_schema_and_leave_it_unmigrated() {
-    let dir = common::temp_dir();
-    let data_dir = dir.path();
-    let db_path = data_dir.join("data.db");
-    rewind_to_schema_v11(&db_path);
-    let dump_path = dir.path().join("copy.db");
-    let commands: [&[&str]; 4] = [
-        &["search", "alice"],
-        &["db", "sql", "SELECT 1;"],
-        &["db", "dump", "--yes", dump_path.to_str().unwrap()],
-        &["db", "shell"],
-    ];
-
-    for command in commands {
-        let output = Command::new(client_bin())
-            .args(["-d", data_dir.to_str().unwrap(), "--no-encrypt"])
-            .args(command)
-            .stdin(Stdio::null())
-            .output()
-            .expect("spawn client");
-
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(5), "{command:?}: {stderr}");
-        assert!(
-            stderr.contains("run any writing admc command or open the desktop app"),
-            "{command:?}: {stderr}"
-        );
-        assert_eq!(
-            schema_version(&db_path),
-            11,
-            "{command:?} migrated the schema"
-        );
-    }
-    assert!(!dump_path.exists());
-}
-
-#[test]
-fn every_command_refuses_a_newer_schema_and_writes_nothing() {
-    let dir = common::temp_dir();
+/// Runs commands that read and commands that write on `data_dir`, each with `flags`, and gives
+/// `check` what each did. Asserts that none dumped the database.
+#[expect(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    reason = "a test helper fails the test when a command cannot be run"
+)]
+fn run_every_command(data_dir: &Path, flags: &[&str], check: impl Fn(&[&str], &Output)) {
     let outside = common::temp_dir();
-    let db_path = dir.path().join("data.db");
-    common::seed_persona_db(&db_path);
-    stamp_newer_schema(&rusqlite::Connection::open(&db_path).unwrap()).unwrap();
-    let before = std::fs::read(&db_path).unwrap();
     let dump_path = outside.path().join("copy.db");
     let persona_path = outside.path().join("bob.txt");
     std::fs::write(&persona_path, "wise").unwrap();
@@ -181,15 +125,28 @@ fn every_command_refuses_a_newer_schema_and_writes_nothing() {
         ],
         &["-m", "hi"],
     ];
-
     for command in commands {
         let output = Command::new(client_bin())
-            .args(["-d", dir.path().to_str().unwrap(), "--no-encrypt"])
+            .args(["-d", data_dir.to_str().unwrap()])
+            .args(flags)
             .args(command)
             .stdin(Stdio::null())
             .output()
             .expect("spawn client");
+        check(command, &output);
+    }
+    assert!(!dump_path.exists());
+}
 
+#[test]
+fn every_command_refuses_a_newer_schema_and_writes_nothing() {
+    let dir = common::temp_dir();
+    let db_path = dir.path().join("data.db");
+    common::seed_persona_db(&db_path);
+    stamp_newer_schema(&rusqlite::Connection::open(&db_path).unwrap()).unwrap();
+    let before = std::fs::read(&db_path).unwrap();
+
+    run_every_command(dir.path(), &["--no-encrypt"], |command, output| {
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(1), "{command:?}: {stderr}");
         assert!(
@@ -200,9 +157,82 @@ fn every_command_refuses_a_newer_schema_and_writes_nothing() {
             std::fs::read(&db_path).unwrap() == before,
             "{command:?} wrote to the database"
         );
-    }
-    assert!(!dump_path.exists());
+    });
     assert!(!dir.path().join("backups").exists());
+}
+
+/// Every file of `dir` with its permissions and bytes.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper fails the test when the directory cannot be read"
+)]
+fn files(dir: &Path) -> BTreeMap<OsString, (Permissions, Vec<u8>)> {
+    std::fs::read_dir(dir)
+        .unwrap()
+        .map(|entry| {
+            let entry = entry.unwrap();
+            let permissions = entry.metadata().unwrap().permissions();
+            let bytes = std::fs::read(entry.path()).unwrap();
+            (entry.file_name(), (permissions, bytes))
+        })
+        .collect()
+}
+
+fn made_before_4_0_0(database: &Path) -> String {
+    format!(
+        "the database {} was made by a version before 4.0.0 and cannot be opened\n",
+        database.display()
+    )
+}
+
+#[test]
+fn every_command_refuses_an_older_database_and_leaves_the_directory_as_it_was() {
+    let plaintext = common::temp_dir();
+    let encrypted = common::temp_dir();
+    let key = common::test_key(encrypted.path());
+    for (dir, key, flags) in [
+        (&plaintext, None, ["--no-encrypt"].as_slice()),
+        (&encrypted, Some(&key), &["--passkey", "test-passkey"]),
+    ] {
+        let db_path = dir.path().join("data.db");
+        drop(Database::open(&db_path, key).unwrap());
+        let connection = rusqlite::Connection::open(&db_path).unwrap();
+        if let Some(key) = key {
+            connection.execute_batch(&key.key_pragma()).unwrap();
+        }
+        stamp_older_schema(&connection).unwrap();
+        drop(connection);
+        let before = files(dir.path());
+
+        run_every_command(dir.path(), flags, |command, output| {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(stderr, made_before_4_0_0(&db_path), "{command:?}");
+            assert_eq!(output.status.code(), Some(3), "{command:?}");
+            assert!(files(dir.path()) == before, "{command:?} changed a file");
+        });
+    }
+}
+
+#[test]
+fn import_refuses_an_older_copy_as_an_older_database() {
+    let dir = common::temp_dir();
+    common::seed_persona_db(&dir.path().join("data.db"));
+    let older = common::temp_dir();
+    let copy = older.path().join("data.db");
+    drop(Database::open(&copy, None).unwrap());
+    stamp_older_schema(&rusqlite::Connection::open(&copy).unwrap()).unwrap();
+    let before = (files(dir.path()), files(older.path()));
+
+    let output = Command::new(client_bin())
+        .args(["-d", dir.path().to_str().unwrap(), "--no-encrypt"])
+        .args(["db", "import", "--yes", copy.to_str().unwrap()])
+        .output()
+        .expect("spawn client");
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(stderr, made_before_4_0_0(&copy));
+    assert_eq!(output.status.code(), Some(3));
+    assert!((files(dir.path()), files(older.path())) == before);
 }
 
 #[test]
