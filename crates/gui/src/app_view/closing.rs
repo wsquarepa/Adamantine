@@ -16,7 +16,7 @@ use super::AppView;
 use super::feedback::{self, ReportAnswer};
 use super::sessions::SessionWrite;
 use super::work::{EveryTime, Then};
-use crate::chat_view::{Refused, Unkept};
+use crate::chat_view::Unkept;
 use crate::confirm;
 use crate::library::editing::Leave;
 use crate::open_dialogs::{close_dialog, is_open};
@@ -48,6 +48,59 @@ enum CloseRequest {
     Signal,
 }
 
+/// What closing the window would lose.
+#[derive(Clone, Default)]
+struct Lost {
+    chat: Unkept,
+    /// What the close itself tried to store in vain, which the chat knows nothing of.
+    refused: Refused,
+}
+
+impl Lost {
+    fn is_within(&self, other: &Self) -> bool {
+        self.chat.is_within(&other.chat) && self.refused.is_within(&other.refused)
+    }
+}
+
+/// The author's notes and settings whose last write failed. It has no `Debug`, since a setting can
+/// be a password or token.
+#[derive(Clone, Default)]
+struct Refused {
+    /// Each with the id of its session.
+    notes: Vec<(String, AuthorNote)>,
+    settings: Vec<SettingChange>,
+}
+
+impl Refused {
+    /// The note of `session` was stored, or is about to be written again.
+    fn forget_note(&mut self, session: &str) {
+        self.notes.retain(|(refused, _)| refused != session);
+    }
+
+    fn add_note(&mut self, session: String, note: AuthorNote) {
+        self.forget_note(&session);
+        self.notes.push((session, note));
+    }
+
+    /// The setting called `field` was saved, or is about to be written again.
+    fn forget_setting(&mut self, field: &str) {
+        self.settings.retain(|refused| refused.field() != field);
+    }
+
+    fn add_setting(&mut self, change: SettingChange) {
+        self.forget_setting(change.field());
+        self.settings.push(change);
+    }
+
+    fn is_within(&self, other: &Self) -> bool {
+        self.notes.iter().all(|note| other.notes.contains(note))
+            && self
+                .settings
+                .iter()
+                .all(|change| other.settings.contains(change))
+    }
+}
+
 /// One attempt to close the window. [`AppView::stay_open`] puts a new one in its place, so what
 /// belongs to an attempt ends with it.
 #[derive(Default)]
@@ -60,7 +113,7 @@ pub(super) struct Closing {
     /// Whether the request waits for the database to come back from its loan.
     held: bool,
     /// What the user agreed to lose with the window.
-    given_up: Unkept,
+    given_up: Lost,
     /// What was to be stored since this attempt began and could not be.
     refused: Refused,
     /// The last question or report that asked whether to close all the same. While it is open,
@@ -176,9 +229,9 @@ impl AppView {
             return false;
         }
         if !(self.input_blocked() || begins && (sends_first || self.work.is_writing()))
-            && let Some(unkept) = self.unkept(cx)
+            && let Some(lost) = self.unkept(cx)
         {
-            self.ask_to_discard(unkept, window, cx);
+            self.ask_to_discard(lost, window, cx);
             return false;
         }
         match self.closing.progress {
@@ -278,13 +331,15 @@ impl AppView {
 
     /// What the window has to stay open for: everything that closing it would lose, unless the user
     /// agreed to lose all of it. A signal asks about nothing.
-    fn unkept(&self, cx: &App) -> Option<Unkept> {
+    fn unkept(&self, cx: &App) -> Option<Lost> {
         if self.closing.request == CloseRequest::Signal {
             return None;
         }
-        let mut unkept = self.chat.read(cx).unkept(cx);
-        unkept.refused = self.closing.refused.clone();
-        (!unkept.is_within(&self.closing.given_up)).then_some(unkept)
+        let lost = Lost {
+            chat: self.chat.read(cx).unkept(cx),
+            refused: self.closing.refused.clone(),
+        };
+        (!lost.is_within(&self.closing.given_up)).then_some(lost)
     }
 
     /// Has no close ask about the author's note of `session`, which was stored or went with it.
@@ -325,18 +380,18 @@ impl AppView {
 
     /// Keeps the window open and asks whether to close all the same. A Library save the close
     /// waited for no longer closes the window, unless the user discards.
-    fn ask_to_discard(&mut self, unkept: Unkept, window: &mut Window, cx: &mut Context<Self>) {
+    fn ask_to_discard(&mut self, lost: Lost, window: &mut Window, cx: &mut Context<Self>) {
         tracing::warn!(result = "refused", reason = "unsaved", "app_view.close");
         self.stay_open(cx);
         let ended_with_save = self.library().cloned().and_then(|library| {
             let rest = library.update(cx, |library, _| library.stay_open_after_save())?;
             Some((library, rest))
         });
-        let question = self.what_closing_discards(&unkept, cx);
+        let question = self.what_closing_discards(&lost, cx);
         let this = cx.weak_entity();
         let discard = move |window: &mut Window, cx: &mut App| {
             this.update(cx, |view, cx| {
-                view.closing.given_up = unkept.clone();
+                view.closing.given_up = lost.clone();
                 if let Some((library, rest)) = &ended_with_save {
                     library.update(cx, |library, _| library.close_window_after_save(*rest));
                 }
@@ -356,9 +411,10 @@ impl AppView {
         self.closing.question = Some(dialog);
     }
 
-    /// Names everything in `unkept` and where it was left.
-    fn what_closing_discards(&self, unkept: &Unkept, cx: &App) -> String {
-        let mut said: Vec<String> = unkept
+    /// Names everything in `lost` and where it was left.
+    fn what_closing_discards(&self, lost: &Lost, cx: &App) -> String {
+        let mut said: Vec<String> = lost
+            .chat
             .unsaved
             .iter()
             .map(|(session, unsaved)| {
@@ -366,7 +422,7 @@ impl AppView {
                 format!("The {} {place} is not saved.", unsaved.noun())
             })
             .collect();
-        let Refused { notes, settings } = &unkept.refused;
+        let Refused { notes, settings } = &lost.refused;
         said.extend(notes.iter().map(|(session, _)| {
             let place = self.place_of_message(Some(session), cx);
             format!("The author's note {place} is not saved.")
@@ -380,7 +436,8 @@ impl AppView {
             [setting] => said.push(format!("The setting {setting} is not saved.")),
             settings => said.push(format!("The settings {} are not saved.", listed(settings))),
         }
-        let places: Vec<String> = unkept
+        let places: Vec<String> = lost
+            .chat
             .unsent_in()
             .map(|session| self.place_of_message(session, cx))
             .collect();
@@ -389,8 +446,8 @@ impl AppView {
             [place] => said.push(format!("The message {place} is not sent.")),
             places => said.push(format!("The messages {} are not sent.", listed(places))),
         }
-        let lost = unkept.unsaved.len() + notes.len() + settings.len() + places.len();
-        let them = if lost == 1 { "it" } else { "them" };
+        let count = lost.chat.unsaved.len() + notes.len() + settings.len() + places.len();
+        let them = if count == 1 { "it" } else { "them" };
         said.push(format!("Closing discards {them}."));
         said.join(" ")
     }
@@ -634,7 +691,7 @@ impl AppView {
             return;
         }
         match self.unkept(cx) {
-            Some(unkept) => self.ask_to_discard(unkept, window, cx),
+            Some(lost) => self.ask_to_discard(lost, window, cx),
             None => window.remove_window(),
         }
     }
@@ -699,9 +756,9 @@ impl AppView {
         }
         cx.notify();
         self.closing.held = false;
-        if let Some(unkept) = self.unkept(cx) {
+        if let Some(lost) = self.unkept(cx) {
             drop(operation);
-            self.ask_to_discard(unkept, window, cx);
+            self.ask_to_discard(lost, window, cx);
             return;
         }
         if self.backup_index_unavailable() {
