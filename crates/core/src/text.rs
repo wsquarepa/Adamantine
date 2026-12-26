@@ -165,6 +165,14 @@ pub fn truncate_bytes_with_ellipsis(text: &str, max_bytes: usize) -> String {
     }
 }
 
+/// The bytes of `label` as a UUID, an id a test can name. Panics on a label longer than the 16
+/// bytes of a UUID, which would share the id of another.
+#[cfg(any(test, feature = "test-support"))]
+pub fn labelled_uuid(label: &str) -> uuid::Uuid {
+    assert!(label.len() <= 16, "{label:?} is longer than a UUID");
+    uuid::Uuid::from_u128(label.bytes().fold(0, |id, byte| id << 8 | u128::from(byte)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

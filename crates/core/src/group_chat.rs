@@ -402,12 +402,13 @@ mod tests {
     use rand::SeedableRng;
     use rand::rngs::StdRng;
 
+    use crate::text::labelled_uuid;
+
     use super::*;
 
-    /// The id of the test character labelled `label`, a label of at most 16 bytes: its bytes.
+    /// The id of the test character labelled `label`.
     fn id(label: &str) -> CharacterId {
-        let bytes = label.bytes().fold(0, |id, byte| id << 8 | u128::from(byte));
-        CharacterId::from_uuid(uuid::Uuid::from_u128(bytes))
+        CharacterId::from_uuid(labelled_uuid(label))
     }
 
     fn att(label: &str, talk: f32, ap: f32) -> CharacterAttachment {

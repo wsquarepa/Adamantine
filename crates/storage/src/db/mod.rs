@@ -622,22 +622,17 @@ impl Database {
 pub(crate) mod test_rows {
     use adamantine_core::character::CharacterId;
     use adamantine_core::persona::PersonaId;
+    use adamantine_core::text::labelled_uuid;
     use rusqlite::{Connection, params};
-    use uuid::Uuid;
 
     /// The id [`store_characters`] gives the character named `name`.
     pub fn character(name: &str) -> CharacterId {
-        CharacterId::from_uuid(uuid_of(name))
+        CharacterId::from_uuid(labelled_uuid(name))
     }
 
     /// The id [`store_personas`] gives the persona named `name`.
     pub fn persona(name: &str) -> PersonaId {
-        PersonaId::from_uuid(uuid_of(name))
-    }
-
-    /// The bytes of `name`, which is at most 16 bytes long, as a UUID.
-    fn uuid_of(name: &str) -> Uuid {
-        Uuid::from_u128(name.bytes().fold(0, |id, byte| id << 8 | u128::from(byte)))
+        PersonaId::from_uuid(labelled_uuid(name))
     }
 
     /// Stores an empty live character for each of `names`.
