@@ -534,7 +534,7 @@ impl ChatView {
         row >= self.messages().len()
             || body.is_none_or(|body| {
                 let shown = body.state.read(cx).rendered_text();
-                shown.source().len() == body.markdown.len()
+                shown.source().len() == body.markdown.as_str().len()
             })
     }
 

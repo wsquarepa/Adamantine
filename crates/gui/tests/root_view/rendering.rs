@@ -127,6 +127,45 @@ fn a_block_nested_too_deep_for_the_stack_is_text_and_the_others_stay_formatted(
     assert_eq!(shown, expected);
 }
 
+/// The toolkit reads a text that grew from its last block on, where the marks nest that do not in
+/// the whole text.
+#[gpui::test]
+fn a_reply_that_nests_too_deep_only_from_its_last_block_on_is_drawn_as_a_whole(
+    cx: &mut TestAppContext,
+) {
+    const LEVELS: usize = 600;
+    let runtime = Runtime::new().expect("test runtime starts");
+    let nested = format!("{}deep{}", "*a ".repeat(LEVELS), " b*".repeat(LEVELS));
+    let links = format!(
+        "{}deep{}",
+        "[*a ][r]".repeat(LEVELS),
+        "[ b*][r]".repeat(LEVELS)
+    );
+    for (first, rest) in [
+        ("[r]: u\n\nSee:", format!("\n\n{links}")),
+        ("` a  \n***", format!("b {nested} `")),
+    ] {
+        let _data_dir = isolated_data_dir();
+        let stream = ScriptedStream::start(&runtime, vec![phase(&[first]), phase(&[&rest])]);
+        let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
+        type_message(&mut visual, "Go");
+        press_enter(&mut visual);
+        wait_for_draft(&view, &mut visual, first);
+
+        stream.release();
+        wait_for_draft(&view, &mut visual, &format!("{first}{rest}"));
+        visual.run_until_parked();
+
+        let shown = chat_value(&view, &visual, |chat, cx| chat.rendered_draft_text(cx));
+        assert!(
+            shown.is_some_and(|shown| shown.contains(&nested)),
+            "after {first:?}"
+        );
+        stream.release();
+        wait_for_idle_chat(&view, &mut visual);
+    }
+}
+
 #[gpui::test]
 async fn inline_tags_the_toolkit_draws_are_formatting_and_all_others_are_text(
     cx: &mut TestAppContext,

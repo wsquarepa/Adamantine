@@ -104,6 +104,7 @@ use crate::sidebar::message_hits::UnopenedHit;
 use crate::theme;
 use crate::theme::app_colours::speaker_colour;
 use crate::tokio_bridge::{self, TokioBridgeError};
+use crate::toolkit_reading::HandedMarkdown;
 
 mod attach;
 mod attachment_viewer;
@@ -799,7 +800,7 @@ struct RowBody {
     /// The text the row was last prepared from.
     text: String,
     /// That text as the renderer was handed it.
-    markdown: String,
+    markdown: HandedMarkdown,
     /// Whether that text has a table, which needs the whole width of the message's column.
     has_table: bool,
     state: Entity<TextViewState>,
@@ -809,7 +810,7 @@ impl RowBody {
     fn new(cx: &mut App) -> Self {
         Self {
             text: String::new(),
-            markdown: String::new(),
+            markdown: HandedMarkdown::default(),
             has_table: false,
             state: cx.new(|cx| markdown_state("", cx)),
         }
@@ -821,10 +822,16 @@ impl RowBody {
             return;
         }
         let prepared = prepare(text);
-        self.state
-            .update(cx, |state, cx| state.set_text(&prepared.markdown, cx));
+        self.state.update(cx, |state, cx| {
+            // Until a text that replaced another is parsed, the state shows that other one.
+            let read = if state.is_parsing() {
+                0
+            } else {
+                state.rendered_text().source().len()
+            };
+            state.set_text(self.markdown.hand(prepared.markdown, read), cx);
+        });
         text.clone_into(&mut self.text);
-        self.markdown = prepared.markdown;
         self.has_table = prepared.has_table;
     }
 }
