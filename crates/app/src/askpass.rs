@@ -1,7 +1,7 @@
 //! Obtaining a passkey from an external program, so a password manager can supply it.
 //!
 //! The program named by [`ASKPASS_ENV`] is run with no arguments and no stdin; the prompt to show
-//! the user is in [`PROMPT_ENV`]. What it prints to stdout is the passkey.
+//! the user is in `ADAMANTINE_ASKPASS_PROMPT`. What it prints to stdout is the passkey.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -63,8 +63,9 @@ pub fn program_from_env() -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Runs `program` with `prompt` in [`PROMPT_ENV`] and returns what it printed to stdout minus
-/// one trailing `\n` (and a `\r` before it). Everything else, spaces included, is the passkey.
+/// Runs `program` with `prompt` in `ADAMANTINE_ASKPASS_PROMPT` and returns what it printed to
+/// stdout minus one trailing `\n` (and a `\r` before it). Everything else, spaces included, is the
+/// passkey.
 ///
 /// Blocks until the program exits, so call it off the UI thread. Errors with
 /// [`AskpassError::Spawn`] when it cannot be started, [`AskpassError::Failed`] for a non-zero
