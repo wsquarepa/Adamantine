@@ -1012,8 +1012,9 @@ pub fn export(name: String, contents: Vec<u8>) -> ExportFile {
 }
 
 /// The slug the file of a theme called `name` is named with: its ASCII letters and digits in
-/// lowercase, runs of anything else as one hyphen, or [`FALLBACK_STEM`] when that leaves nothing, and a `_`
-/// after a name Windows reserves for a device. The file name is never used to find a theme.
+/// lowercase, runs of anything else as one hyphen, or [`FALLBACK_STEM`] when that leaves nothing,
+/// and a `_` after a name Windows reserves for a device. The file name is never used to find a
+/// theme.
 fn theme_file_slug(name: &str) -> String {
     match slugify(name) {
         slug if slug.is_empty() => FALLBACK_STEM.to_owned(),
