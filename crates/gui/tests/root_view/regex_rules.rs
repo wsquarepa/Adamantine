@@ -925,18 +925,7 @@ fn editor_value<T>(
     visual: &VisualTestContext,
     read: impl FnOnce(&RegexEditor, &gpui::App) -> T,
 ) -> T {
-    library(view, visual).read_with(visual, |library, cx| {
-        let editor = library
-            .editor::<RegexEditor>()
-            .expect("the rule editor is open");
-        read(editor.read(cx), cx)
-    })
-}
-
-fn editor_open(view: &Entity<AppView>, visual: &VisualTestContext) -> bool {
-    library(view, visual).read_with(visual, |library, _| {
-        library.editor::<RegexEditor>().is_some()
-    })
+    open_editor::<RegexEditor>(view, visual).read_with(visual, read)
 }
 
 fn pattern_error(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {

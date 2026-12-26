@@ -78,12 +78,8 @@ fn editor_value(
     visual: &VisualTestContext,
     parameter: Parameter,
 ) -> String {
-    library(view, visual).read_with(visual, |library, cx| {
-        let editor = library
-            .editor::<SamplingEditor>()
-            .expect("the editor is open");
-        editor.read(cx).value(parameter, cx)
-    })
+    open_editor::<SamplingEditor>(view, visual)
+        .read_with(visual, |editor, cx| editor.value(parameter, cx))
 }
 
 /// The Library on its Sampling presets, with Default and "Creative" stored and one session.
@@ -1360,12 +1356,7 @@ fn instruct_row(id: Uuid) -> &'static str {
 }
 
 fn instruct_editor_stops(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<String> {
-    library(view, visual).read_with(visual, |library, cx| {
-        let editor = library
-            .editor::<InstructEditor>()
-            .expect("the instruct editor is open");
-        editor.read(cx).stop_rows(cx)
-    })
+    open_editor::<InstructEditor>(view, visual).read_with(visual, |editor, cx| editor.stop_rows(cx))
 }
 
 fn stored_instruct(id: Uuid) -> InstructPreset {
@@ -1551,11 +1542,7 @@ async fn system_same_as_user_disables_both_system_fields_in_place(cx: &mut TestA
     let (view, mut visual) = open_instruct_library(cx);
     click(&mut visual, instruct_row(chatml_id()));
     click(&mut visual, action(Kind::InstructPreset, Act::Edit));
-    let editor = library(&view, &visual).read_with(&visual, |library, _| {
-        library
-            .editor::<InstructEditor>()
-            .expect("the editor is open")
-    });
+    let editor = open_editor::<InstructEditor>(&view, &visual);
     let fields = [InstructField::SystemSequence, InstructField::SystemSuffix];
     let selectors = fields.map(instruct_field_selector);
 
@@ -1604,15 +1591,8 @@ fn instruct_preview(
     view: &Entity<AppView>,
     visual: &VisualTestContext,
 ) -> Entity<TurnPromptPreviewPane> {
-    library(view, visual).read_with(visual, |library, cx| {
-        library
-            .editor::<InstructEditor>()
-            .expect("the instruct editor is open")
-            .read(cx)
-            .form()
-            .preview()
-            .clone()
-    })
+    open_editor::<InstructEditor>(view, visual)
+        .read_with(visual, |editor, _| editor.form().preview().clone())
 }
 
 #[gpui::test]
@@ -1727,12 +1707,8 @@ fn context_diagnostics(
     view: &Entity<AppView>,
     visual: &VisualTestContext,
 ) -> Vec<(Severity, String)> {
-    library(view, visual).read_with(visual, |library, cx| {
-        let editor = library
-            .editor::<ContextEditor>()
-            .expect("the context editor is open");
+    open_editor::<ContextEditor>(view, visual).read_with(visual, |editor, cx| {
         editor
-            .read(cx)
             .diagnostics(cx)
             .into_iter()
             .map(|diagnostic| (diagnostic.severity, diagnostic.message))
@@ -1744,12 +1720,8 @@ fn reasoning_diagnostics(
     view: &Entity<AppView>,
     visual: &VisualTestContext,
 ) -> Vec<(Severity, String)> {
-    library(view, visual).read_with(visual, |library, cx| {
-        let editor = library
-            .editor::<ReasoningEditor>()
-            .expect("the reasoning editor is open");
+    open_editor::<ReasoningEditor>(view, visual).read_with(visual, |editor, cx| {
         editor
-            .read(cx)
             .diagnostics(cx)
             .into_iter()
             .map(|diagnostic| (diagnostic.severity, diagnostic.message))

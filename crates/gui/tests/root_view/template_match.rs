@@ -363,13 +363,8 @@ async fn a_best_guess_states_its_similarity_and_compare_opens_the_presets_editor
         Some("Library / Instruct presets / ChatML")
     );
     assert_eq!(instruct_default(), None, "Compare switches nothing");
-    let preview = view.read_with(&visual, |view, cx| {
-        let library = view.library().expect("the Library is open").read(cx);
-        let editor = library
-            .editor::<InstructEditor>()
-            .expect("the editor is open");
-        editor.read(cx).form().preview().clone()
-    });
+    let preview = open_editor::<InstructEditor>(&view, &visual)
+        .read_with(&visual, |editor, _| editor.form().preview().clone());
     wait_for_turn_prompt_preview(&mut visual, &preview, |source, text| {
         source == Some(PreviewSourceKind::CurrentChat)
             && text.contains("<|im_start|>user\nHello<|im_end|>")

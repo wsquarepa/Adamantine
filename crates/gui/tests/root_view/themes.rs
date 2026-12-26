@@ -2589,12 +2589,7 @@ async fn an_invalid_colour_remains_reachable_across_filters_and_after_a_refused_
 /// The accessible label of the open theme editor's notice that its file changed on disk, while
 /// it shows.
 fn file_notice(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
-    library(view, visual).read_with(visual, |library, cx| {
-        let editor = library
-            .editor::<ThemeEditor>()
-            .expect("the theme editor is open");
-        editor.read(cx).file_notice()
-    })
+    open_editor::<ThemeEditor>(view, visual).read_with(visual, |editor, _| editor.file_notice())
 }
 
 #[gpui::test]

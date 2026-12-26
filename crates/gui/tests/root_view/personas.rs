@@ -24,18 +24,7 @@ fn in_editor<T>(
     visual: &VisualTestContext,
     read: impl FnOnce(&PersonaEditor, &App) -> T,
 ) -> T {
-    library(view, visual).read_with(visual, |library, cx| {
-        let editor = library
-            .editor::<PersonaEditor>()
-            .expect("the persona editor is open");
-        read(editor.read(cx), cx)
-    })
-}
-
-fn editor_open(view: &Entity<AppView>, visual: &VisualTestContext) -> bool {
-    library(view, visual).read_with(visual, |library, _| {
-        library.editor::<PersonaEditor>().is_some()
-    })
+    open_editor::<PersonaEditor>(view, visual).read_with(visual, read)
 }
 
 fn stored_persona(id: &PersonaId) -> PersonaFile {

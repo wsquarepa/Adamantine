@@ -3116,6 +3116,24 @@ pub(crate) fn editor_breadcrumb(
     library(view, visual).read_with(visual, |library, cx| library.breadcrumb(cx))
 }
 
+/// The Library's open editor, which is an `E`.
+#[track_caller]
+pub(crate) fn open_editor<E: 'static>(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+) -> Entity<E> {
+    let editor = library(view, visual).read_with(visual, |library, _| library.editor::<E>());
+    let Some(editor) = editor else {
+        panic!("no {} is open", std::any::type_name::<E>());
+    };
+    editor
+}
+
+/// Whether the Library shows an editor.
+pub(crate) fn editor_open(view: &Entity<AppView>, visual: &VisualTestContext) -> bool {
+    editor_breadcrumb(view, visual).is_some()
+}
+
 fn of_draft<T>(
     view: &Entity<AppView>,
     visual: &VisualTestContext,

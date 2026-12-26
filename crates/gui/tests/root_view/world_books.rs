@@ -578,28 +578,12 @@ fn store_atlas(db: &Database) -> Uuid {
     )
 }
 
-fn editor_of(view: &Entity<AppView>, visual: &VisualTestContext) -> Entity<WorldBookEditor> {
-    library(view, visual).read_with(visual, |library, _| {
-        library
-            .editor::<WorldBookEditor>()
-            .expect("the World book editor is open")
-            .clone()
-    })
-}
-
 fn editor_value<T>(
     view: &Entity<AppView>,
     visual: &VisualTestContext,
     read: impl FnOnce(&WorldBookEditor, &gpui::App) -> T,
 ) -> T {
-    let editor = editor_of(view, visual);
-    editor.read_with(visual, read)
-}
-
-fn editor_open(view: &Entity<AppView>, visual: &VisualTestContext) -> bool {
-    library(view, visual).read_with(visual, |library, _| {
-        library.editor::<WorldBookEditor>().is_some()
-    })
+    open_editor::<WorldBookEditor>(view, visual).read_with(visual, read)
 }
 
 fn entry_labels(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<String> {
@@ -611,7 +595,7 @@ fn editor_entries(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<Ent
 }
 
 fn editor_part(view: &Entity<AppView>, visual: &mut VisualTestContext) -> Option<EditorPart> {
-    let editor = editor_of(view, visual);
+    let editor = open_editor::<WorldBookEditor>(view, visual);
     visual.update(|window, cx| editor.read(cx).focused_part(window, cx))
 }
 

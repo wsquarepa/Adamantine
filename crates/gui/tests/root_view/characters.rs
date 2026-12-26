@@ -50,18 +50,7 @@ fn in_editor<T>(
     visual: &VisualTestContext,
     read: impl FnOnce(&CharacterEditor, &App) -> T,
 ) -> T {
-    library(view, visual).read_with(visual, |library, cx| {
-        let editor = library
-            .editor::<CharacterEditor>()
-            .expect("the character editor is open");
-        read(editor.read(cx), cx)
-    })
-}
-
-fn editor_open(view: &Entity<AppView>, visual: &VisualTestContext) -> bool {
-    library(view, visual).read_with(visual, |library, _| {
-        library.editor::<CharacterEditor>().is_some()
-    })
+    open_editor::<CharacterEditor>(view, visual).read_with(visual, read)
 }
 
 fn stored_card(id: &CharacterId) -> CharacterCard {
