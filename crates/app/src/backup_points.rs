@@ -10,7 +10,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use adamantine_backup::BackupError;
-use adamantine_backup::crypto::{compute_kek_fingerprint, resolve_backup_key};
+use adamantine_backup::crypto::compute_kek_fingerprint;
 use adamantine_backup::index::{
     BackupEntry, BackupIndex, BackupType, KeyStatus, chain_root, key_status, known_plaintext_size,
     open_index,
@@ -222,7 +222,7 @@ pub fn list_backup_points(
     keys: Option<&KeySet>,
 ) -> Result<Vec<BackupPoint>, ListBackupPointsError> {
     let index = open_listed_index(data_dir, keys)?;
-    let current = resolve_backup_key(keys).map(compute_kek_fingerprint);
+    let current = keys.map(KeySet::backup_key).map(compute_kek_fingerprint);
     Ok(newest_first(&index, current.as_deref()))
 }
 

@@ -9,7 +9,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use adamantine_backup::BackupError;
-use adamantine_backup::crypto::{compute_kek_fingerprint, resolve_backup_key};
+use adamantine_backup::crypto::compute_kek_fingerprint;
 use adamantine_backup::index::{BackupEntry, BackupIndex, BackupType, chain_root};
 use adamantine_backup::restore::ChainReplayer;
 use adamantine_backup::verify::{
@@ -198,7 +198,7 @@ pub fn verify_backups(
     progress: &OperationProgress,
 ) -> Result<VerifyReport, BackupError> {
     let index = open_listed_index(data_dir, keys)?;
-    let kek = resolve_backup_key(keys);
+    let kek = keys.map(KeySet::backup_key);
     let current = kek.map(compute_kek_fingerprint);
     let archived = |entry: &BackupEntry| {
         backup_point(&index, entry, current.as_deref())

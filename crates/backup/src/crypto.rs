@@ -1,15 +1,12 @@
 //! Backup-specific encryption using XChaCha20-Poly1305 with Argon2id key derivation.
 
-use std::fmt::Write;
 use std::path::Path;
 
-use adamantine_core::crypto::KeySet;
 use chacha20poly1305::{
     XChaCha20Poly1305,
     aead::{Aead, KeyInit},
 };
 use hkdf::Hkdf;
-use rand::Rng;
 use sha2::Sha256;
 
 use crate::error::{BackupError, Result};
@@ -18,11 +15,6 @@ use crate::index::WrappedDek;
 const NONCE_LEN: usize = 24;
 const TAG_LEN: usize = 16;
 const MIN_CIPHERTEXT_LEN: usize = NONCE_LEN + TAG_LEN;
-
-/// Borrows the backup key, or returns `None` for a plaintext data directory.
-pub fn resolve_backup_key(keys: Option<&KeySet>) -> Option<&[u8; 32]> {
-    keys.map(KeySet::backup_key)
-}
 
 /// Errors with [`BackupError::SaltMissing`] when the data directory of `backups_dir` has no
 /// `.salt`. For where an encrypted backup is at hand.
@@ -40,8 +32,7 @@ pub(crate) fn require_salt(backups_dir: &Path) -> Result<()> {
 /// Output format: [24-byte nonce][ciphertext + 16-byte Poly1305 tag].
 pub fn encrypt_payload(plaintext: &[u8], key: &[u8; 32]) -> Result<Vec<u8>> {
     let cipher = XChaCha20Poly1305::new(key.into());
-    let mut nonce_bytes = [0u8; NONCE_LEN];
-    rand::rng().fill_bytes(&mut nonce_bytes);
+    let nonce_bytes: [u8; NONCE_LEN] = rand::random();
     let nonce = chacha20poly1305::XNonce::from_slice(&nonce_bytes);
 
     let ciphertext = cipher
@@ -80,29 +71,19 @@ const FINGERPRINT_LEN: usize = 16;
 
 /// Derives a 16-byte non-reversible fingerprint of a KEK, rendered as
 /// 32 lowercase hex chars. Stable across rewraps of the same underlying key.
-#[expect(
-    clippy::expect_used,
-    reason = "HKDF-SHA256 can expand to 16 bytes, and fmt::Write for String is infallible"
-)]
+#[expect(clippy::expect_used, reason = "HKDF-SHA256 can expand to 16 bytes")]
 pub fn compute_kek_fingerprint(kek: &[u8; 32]) -> String {
     let hk = Hkdf::<Sha256>::new(None, kek);
     let mut out = [0u8; FINGERPRINT_LEN];
     hk.expand(FINGERPRINT_CONTEXT, &mut out)
         .expect("16 bytes is within HKDF-SHA256's output limit");
-    let mut hex = String::with_capacity(32);
-    for byte in out {
-        write!(hex, "{byte:02x}").expect("write to String cannot fail");
-    }
-    hex
+    out.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-/// Generates a random 32-byte data encryption key via the OS CSPRNG.
-///
-/// Panics if the OS CSPRNG is unavailable (this is the contract of `fill_bytes`).
+/// Generates a random 32-byte data encryption key. Panics if the operating system has no randomness
+/// to seed the generator with.
 pub(crate) fn generate_dek() -> [u8; 32] {
-    let mut dek = [0u8; 32];
-    rand::rng().fill_bytes(&mut dek);
-    dek
+    rand::random()
 }
 
 /// Encrypts a DEK under a KEK using the existing AEAD.
@@ -113,28 +94,23 @@ pub fn wrap_dek(dek: &[u8; 32], kek: &[u8; 32]) -> Result<WrappedDek> {
 
 /// Decrypts a wrapped DEK with a KEK. Returns error on authentication failure.
 pub fn unwrap_dek(wrapped: &WrappedDek, kek: &[u8; 32]) -> Result<[u8; 32]> {
-    let bytes = decrypt_payload(&wrapped.blob, kek)?;
-    if bytes.len() != 32 {
-        return Err(BackupError::UnwrappedDekWrongLength {
+    decrypt_payload(&wrapped.blob, kek)?
+        .try_into()
+        .map_err(|bytes: Vec<u8>| BackupError::UnwrappedDekWrongLength {
             actual: bytes.len(),
-        });
-    }
-    let mut out = [0u8; 32];
-    out.copy_from_slice(&bytes);
-    Ok(out)
+        })
 }
 
 #[cfg(test)]
 mod kek_helpers_tests {
     use super::{compute_kek_fingerprint, unwrap_dek, wrap_dek};
 
+    /// The backup index stores this text, so it stays the same for the same key.
     #[test]
-    fn fingerprint_is_32_lowercase_hex() {
-        let fp = compute_kek_fingerprint(&[0u8; 32]);
-        assert_eq!(fp.len(), 32);
-        assert!(
-            fp.chars()
-                .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c))
+    fn the_fingerprint_of_a_key_never_changes() {
+        assert_eq!(
+            compute_kek_fingerprint(&[0; 32]),
+            "99699b0358c0fccaf1b6f8297bb35a59"
         );
     }
 
