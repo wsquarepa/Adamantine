@@ -247,11 +247,8 @@ fn legible_primary_foreground(config: &mut ThemeConfig) {
 
 /// The colours the toolkit derives from `config`.
 fn derived_colours(config: &ThemeConfig) -> ThemeColor {
-    let mut only_colours = ThemeConfig::default();
-    only_colours.mode = config.mode;
-    only_colours.colors = config.colors.clone();
     let mut scratch = Theme::default();
-    scratch.apply_config(&Rc::new(only_colours));
+    scratch.apply_config(&Rc::new(config.clone()));
     scratch.colors
 }
 
@@ -391,10 +388,8 @@ impl BuiltTheme {
 /// Makes `theme` the active theme, with its app colours, and refreshes every window.
 pub(super) fn install(theme: &BuiltTheme, cx: &mut App) {
     Theme::update(cx, |active| {
-        // `apply_config` writes these only when the theme sets them, so each starts from the
-        // toolkit default rather than from the theme shown before. They are the settings of
-        // gpui-component 1.1's `Theme::apply_config` that are not colours, pinned to that
-        // release (ADR-0006); re-check this list against its `theme/schema.rs` on any bump.
+        // The settings of gpui-component 1.1's `Theme::apply_config` that are not colours. Check
+        // them again against its `theme/schema.rs` on any version bump (ADR-0006).
         let toolkit = Theme::default();
         active.font_family = toolkit.font_family;
         active.font_size = toolkit.font_size;
@@ -470,15 +465,8 @@ mod tests {
     use super::super::contrast::{WCAG_AA_TEXT_CONTRAST, contrast_ratio};
     use super::{BuiltTheme, build};
 
-    fn theme_object(theme: &Value) -> serde_json::Map<String, Value> {
-        let Value::Object(theme) = theme else {
-            panic!("a theme is an object");
-        };
-        theme.clone()
-    }
-
     fn built(theme: &Value) -> BuiltTheme {
-        build(&theme_object(theme)).expect("the theme builds")
+        build(theme.as_object().expect("a theme is an object")).expect("the theme builds")
     }
 
     fn colours_of(config: &ThemeConfig) -> ThemeColor {

@@ -130,16 +130,12 @@ fn contrasting(colour: Hsla, other: Hsla, minimum: f64) -> Hsla {
     let lightness = |l: f32| Hsla { l, ..colour };
     let black_contrast = contrast_ratio(lightness(0.0).into(), other.into());
     let white_contrast = contrast_ratio(lightness(1.0).into(), other.into());
-    let toward = if white_contrast > black_contrast {
-        Toward::White
+    let (end, round): (f32, fn(f32) -> f32) = if white_contrast > black_contrast {
+        (1.0, f32::ceil)
     } else {
-        Toward::Black
+        (0.0, f32::floor)
     };
-    let at = |l: f32| on_drawn_levels(lightness(l), toward);
-    let end = match toward {
-        Toward::White => 1.0,
-        Toward::Black => 0.0,
-    };
+    let at = |l: f32| on_drawn_levels(lightness(l), round);
     let (mut legible, mut illegible) = (end, colour.l);
     for _ in 0..LIGHTNESS_STEPS {
         let middle = (legible + illegible) / 2.0;
@@ -155,27 +151,13 @@ fn contrasting(colour: Hsla, other: Hsla, minimum: f64) -> Hsla {
 /// The levels of each channel the window's 8-bit surface draws, the top one full intensity.
 const DRAWN_LEVELS: f32 = 255.0;
 
-/// Which end of the lightness range a colour moves toward.
-#[derive(Clone, Copy)]
-enum Toward {
-    Black,
-    White,
-}
-
-/// `colour` with each channel on one of the window's 8-bit levels, the next one `toward` that
-/// end. A colour between levels is drawn at the nearest, which can fall on the illegible side
-/// of a threshold it was measured to reach; moving toward the legible side only ever adds
-/// contrast.
-fn on_drawn_levels(colour: Hsla, toward: Toward) -> Hsla {
+/// `colour` with each channel on one of the window's 8-bit levels, which `round` picks toward the
+/// legible end of the lightness range. A colour between levels is drawn at the nearest, which can
+/// fall on the illegible side of a threshold it was measured to reach; moving toward the legible
+/// side only ever adds contrast.
+fn on_drawn_levels(colour: Hsla, round: fn(f32) -> f32) -> Hsla {
     let rgba = Rgba::from(colour);
-    let snap = |channel: f32| {
-        let level = channel * DRAWN_LEVELS;
-        let level = match toward {
-            Toward::White => level.ceil(),
-            Toward::Black => level.floor(),
-        };
-        level.clamp(0.0, DRAWN_LEVELS) / DRAWN_LEVELS
-    };
+    let snap = |channel: f32| round(channel * DRAWN_LEVELS).clamp(0.0, DRAWN_LEVELS) / DRAWN_LEVELS;
     Rgba {
         r: snap(rgba.r),
         g: snap(rgba.g),
@@ -198,7 +180,7 @@ mod tests {
     fn every_default_speaker_colour_is_legible_on_the_built_in_themes(cx: &mut TestAppContext) {
         cx.update(|cx| {
             gpui_component::theme::init(cx);
-            load_built_ins(cx).expect("the bundled themes build");
+            load_built_ins(cx);
 
             let mut failures = Vec::new();
             for mode in [Mode::Light, Mode::Dark] {
@@ -314,7 +296,7 @@ mod tests {
     ) {
         cx.update(|cx| {
             gpui_component::theme::init(cx);
-            load_built_ins(cx).expect("the bundled themes build");
+            load_built_ins(cx);
 
             for mode in [Mode::Light, Mode::Dark] {
                 let built = cx.global::<BuiltInThemes>().get(mode).built.clone();

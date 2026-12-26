@@ -21,23 +21,12 @@ use serde_json::{Map, Value};
 pub(crate) use install::toolkit_colour_keys;
 use install::{BuiltTheme, ThemeError, build, build_custom, install};
 
-const LIGHT_THEME: BundledTheme = BundledTheme {
-    file: "themes/light.json",
-    json: include_str!("../../assets/themes/light.json"),
-};
-const DARK_THEME: BundledTheme = BundledTheme {
-    file: "themes/dark.json",
-    json: include_str!("../../assets/themes/dark.json"),
-};
+// Each file is a toolkit theme set holding that one theme.
+const LIGHT_THEME: &str = include_str!("../../assets/themes/light.json");
+const DARK_THEME: &str = include_str!("../../assets/themes/dark.json");
 
 const COLORS_KEY: &str = "colors";
 const NAME_KEY: &str = "name";
-
-/// A built-in theme's file: a toolkit theme set holding that one theme.
-struct BundledTheme {
-    file: &'static str,
-    json: &'static str,
-}
 
 /// A theme that builds, ready to install: a built-in, a custom theme of the themes folder, or one
 /// of them as the Library lists it.
@@ -137,8 +126,8 @@ pub(crate) enum ThemeSource {
 
 pub(crate) fn bundled_bytes(mode: Mode) -> &'static [u8] {
     match mode {
-        Mode::Light => LIGHT_THEME.json.as_bytes(),
-        Mode::Dark => DARK_THEME.json.as_bytes(),
+        Mode::Light => LIGHT_THEME.as_bytes(),
+        Mode::Dark => DARK_THEME.as_bytes(),
     }
 }
 
@@ -166,9 +155,7 @@ impl CustomThemes {
     /// The names the theme select lists after Default, Light and Dark: every custom theme, of
     /// either mode, in name order.
     pub(crate) fn names(&self) -> Vec<String> {
-        let mut names: Vec<_> = self.themes.iter().map(|theme| theme.name.clone()).collect();
-        names.sort_by_cached_key(|name| name.to_lowercase());
-        names
+        self.themes.iter().map(|theme| theme.name.clone()).collect()
     }
 
     /// Keeps the last valid version of the custom theme that `appearance` chooses, from
@@ -250,15 +237,6 @@ pub(crate) fn mode_label(mode: Mode) -> &'static str {
     }
 }
 
-/// A theme file shipped in the binary that cannot be used, which is a defect of the build.
-#[derive(Debug, thiserror::Error)]
-#[error("the bundled theme {file} is not usable")]
-pub(crate) struct BuiltInThemeError {
-    file: &'static str,
-    #[source]
-    source: ThemeError,
-}
-
 pub(crate) mod type_scale {
     use gpui::{Pixels, px};
 
@@ -286,12 +264,15 @@ pub(crate) mod type_scale {
 }
 
 /// Builds the built-in Light and Dark for [`apply`]. Call once, after the toolkit is
-/// initialised. Returns an error naming the bundled file that does not build.
-pub(crate) fn load_built_ins(cx: &mut App) -> Result<(), BuiltInThemeError> {
-    let light = built_in(&LIGHT_THEME, cx)?;
-    let dark = built_in(&DARK_THEME, cx)?;
+/// initialised.
+#[expect(
+    clippy::expect_used,
+    reason = "the built-in themes are embedded at compile time; one that does not build is a build defect"
+)]
+pub(crate) fn load_built_ins(cx: &mut App) {
+    let light = built_in(LIGHT_THEME, cx).expect("the bundled Light theme builds");
+    let dark = built_in(DARK_THEME, cx).expect("the bundled Dark theme builds");
     cx.set_global(BuiltInThemes { light, dark });
-    Ok(())
 }
 
 /// The names of the built-in Light and Dark, which no custom theme may take.
@@ -300,22 +281,18 @@ pub(crate) fn built_in_names(cx: &App) -> [&str; 2] {
     [built_ins.light.name.as_str(), built_ins.dark.name.as_str()]
 }
 
-/// The built-in in `bundled`, over the toolkit's default colours for its mode. A built-in pins
-/// those colours, because a colour left unset is derived from the theme's base colours and would
-/// not match the toolkit's default look.
-fn built_in(bundled: &BundledTheme, cx: &App) -> Result<LoadedTheme, BuiltInThemeError> {
-    let fault = |source| BuiltInThemeError {
-        file: bundled.file,
-        source,
-    };
-    let mut theme = bundled_theme_object(bundled).map_err(fault)?;
+/// The built-in of the theme set `bundled`, over the toolkit's default colours for its mode. A
+/// built-in pins those colours, because a colour left unset is derived from the theme's base
+/// colours and would not match the toolkit's default look.
+fn built_in(bundled: &str, cx: &App) -> Result<LoadedTheme, ThemeError> {
+    let mut theme = bundled_theme_object(bundled)?;
     let Some(Value::String(name)) = theme.get(NAME_KEY).cloned() else {
-        return Err(fault(ThemeError::NoName));
+        return Err(ThemeError::NoName);
     };
-    let mode = install::mode_of(&theme).map_err(fault)?;
+    let mode = install::mode_of(&theme)?;
     let mut colors =
         serde_json::to_value(&ThemeRegistry::global(cx).default_themes()[&mode].colors)
-            .map_err(|source| fault(ThemeError::ToolkitDefaults(source)))?;
+            .map_err(ThemeError::ToolkitDefaults)?;
     if let Some(bundled_colors) = theme.remove(COLORS_KEY) {
         install::merge(&mut colors, bundled_colors);
     }
@@ -325,7 +302,7 @@ fn built_in(bundled: &BundledTheme, cx: &App) -> Result<LoadedTheme, BuiltInThem
         colors.retain(|_, colour| !colour.is_null());
     }
     theme.insert(COLORS_KEY.to_owned(), colors);
-    let built = build(&theme).map_err(fault)?;
+    let built = build(&theme)?;
     let mode = app_mode(mode);
     Ok(LoadedTheme {
         name,
@@ -424,8 +401,8 @@ pub(crate) fn check_import(
         })
 }
 
-fn bundled_theme_object(bundled: &BundledTheme) -> Result<Map<String, Value>, ThemeError> {
-    let mut set: Value = serde_json::from_str(bundled.json).map_err(ThemeError::NotOneTheme)?;
+fn bundled_theme_object(bundled: &str) -> Result<Map<String, Value>, ThemeError> {
+    let mut set: Value = serde_json::from_str(bundled).map_err(ThemeError::NotOneTheme)?;
     let [theme] =
         serde_json::from_value(set.get_mut("themes").map(Value::take).unwrap_or_default())
             .map_err(ThemeError::NotOneTheme)?;
@@ -549,7 +526,7 @@ mod tests {
     ) {
         cx.update(|cx| {
             gpui_component::theme::init(cx);
-            load_built_ins(cx).expect("the bundled themes build");
+            load_built_ins(cx);
 
             let mut failures = Vec::new();
             for mode in [Mode::Light, Mode::Dark] {
@@ -608,7 +585,7 @@ mod tests {
     fn bundled_syntax_colours_meet_aa_contrast(cx: &mut TestAppContext) {
         cx.update(|cx| {
             gpui_component::theme::init(cx);
-            load_built_ins(cx).expect("the bundled themes build");
+            load_built_ins(cx);
 
             let mut failures = Vec::new();
             for mode in [Mode::Light, Mode::Dark] {

@@ -4,7 +4,6 @@
     {
       "name": "Light",
       "mode": "light",
-      "is_default": true,
       "font.family": "Noto Sans",
       "font.size": 14,
       "radius": 6,
