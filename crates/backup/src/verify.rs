@@ -258,7 +258,10 @@ mod tests {
     use adamantine_core::config::BackupConfig;
 
     use super::*;
-    use crate::test_support::setup_test_db;
+    use crate::crypto::{compute_kek_fingerprint, encrypt_payload, wrap_dek};
+    use crate::index::{backup_filename, load_index, save_index};
+    use crate::test_support::{key_set, setup_test_db};
+    use chrono::Utc;
 
     #[test]
     fn a_lost_full_backup_says_how_many_points_need_it_as_one_error() {
@@ -332,24 +335,12 @@ mod tests {
             )]
         );
     }
-}
-
-#[cfg(test)]
-mod hash_tests {
-    use adamantine_core::config::BackupConfig;
-
-    use super::{ChainReplayer, check_point_replay};
-    use crate::index::{Point, load_index, save_index};
-    use crate::snapshot::create_snapshot;
 
     #[test]
     fn a_point_of_a_known_chain_without_its_content_hash_fails_the_replay_check_and_restore() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let conn = rusqlite::Connection::open(tmp.path().join("data.db")).unwrap();
-        conn.execute_batch("CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('x');")
-            .unwrap();
-        drop(conn);
-        create_snapshot(tmp.path(), None, &BackupConfig::default()).unwrap();
+        setup_test_db(tmp.path(), None);
+        crate::snapshot::create_snapshot(tmp.path(), None, &BackupConfig::default()).unwrap();
         let backups_dir = tmp.path().join("backups");
         let index_path = backups_dir.join("index.json");
         let mut index = load_index(&index_path).unwrap();
@@ -364,10 +355,7 @@ mod hash_tests {
         let restored = crate::restore::replay_point(tmp.path(), &index.entries[0].id, None, None);
 
         assert!(
-            matches!(
-                checked,
-                Err(super::VerifyError::PlaintextHashMismatch { .. })
-            ),
+            matches!(checked, Err(VerifyError::PlaintextHashMismatch { .. })),
             "{checked:?}"
         );
         assert!(
@@ -378,16 +366,6 @@ mod hash_tests {
             "the end-to-end check still guards a chain whose key is known"
         );
     }
-}
-
-#[cfg(test)]
-mod key_tests {
-    use super::key_opens_chain;
-    use crate::crypto::{compute_kek_fingerprint, encrypt_payload, wrap_dek};
-    use crate::index::{BackupEntry, BackupType, FingerprintField, backup_filename};
-    use crate::test_support::key_set;
-    use chrono::Utc;
-    use tempfile::TempDir;
 
     /// An encrypted base under `kek` in `backups_dir`, recording `fingerprint`.
     fn encrypted_base(
@@ -419,7 +397,7 @@ mod key_tests {
 
     #[test]
     fn a_recorded_fingerprint_judges_the_key() {
-        let tmp = TempDir::new().unwrap();
+        let tmp = tempfile::TempDir::new().unwrap();
         let archived = *key_set(tmp.path(), "archived").backup_key();
         let other = *key_set(tmp.path(), "other").backup_key();
         let root = encrypted_base(
@@ -434,7 +412,7 @@ mod key_tests {
 
     #[test]
     fn without_a_fingerprint_an_intact_base_that_does_not_decrypt_refuses_the_key() {
-        let tmp = TempDir::new().unwrap();
+        let tmp = tempfile::TempDir::new().unwrap();
         let archived = *key_set(tmp.path(), "archived").backup_key();
         let other = *key_set(tmp.path(), "other").backup_key();
         let root = encrypted_base(tmp.path(), &archived, FingerprintField::Unknown);
@@ -445,7 +423,7 @@ mod key_tests {
 
     #[test]
     fn without_a_fingerprint_a_damaged_base_cannot_refuse_the_key() {
-        let tmp = TempDir::new().unwrap();
+        let tmp = tempfile::TempDir::new().unwrap();
         let archived = *key_set(tmp.path(), "archived").backup_key();
         let other = *key_set(tmp.path(), "other").backup_key();
         let root = encrypted_base(tmp.path(), &archived, FingerprintField::Unknown);
@@ -456,7 +434,7 @@ mod key_tests {
 
     #[test]
     fn a_base_damaged_before_the_index_was_rebuilt_does_not_refuse_the_key_that_opens_its_chain() {
-        let tmp = TempDir::new().unwrap();
+        let tmp = tempfile::TempDir::new().unwrap();
         let archived = *key_set(tmp.path(), "archived").backup_key();
         let mut root = encrypted_base(tmp.path(), &archived, FingerprintField::Unknown);
         let path = tmp.path().join(&root.filename);
