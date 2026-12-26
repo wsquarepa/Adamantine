@@ -160,7 +160,7 @@ async fn a_group_row_overlaps_two_portraits_in_the_room_of_one(cx: &mut TestAppC
     let (pictured, _) = adamantine_app::characters::import_character(&db, &path).unwrap();
     let plain: Vec<_> = ["Bo", "Cy", "Di"]
         .into_iter()
-        .map(|name| import_card(&db, &BOB_CARD.replace(BOB_NAME, name)))
+        .map(|name| import_card(&db, &BOB_CARD.replace(BOB, name)))
         .collect();
     let four = [
         plain[0].clone(),

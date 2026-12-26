@@ -101,7 +101,7 @@ fn store_chat(
     messages: &[(Role, &str)],
 ) -> String {
     let mut session = Session {
-        characters: vec![CharacterAttachment::new(character_id(ADA_NAME))],
+        characters: vec![CharacterAttachment::new(character_id(ADA))],
         worldbooks,
         ..Session::default()
     };

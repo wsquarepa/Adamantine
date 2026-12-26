@@ -1526,7 +1526,7 @@ async fn a_streaming_reply_has_the_names_filled_in_like_a_stored_one(cx: &mut Te
     let runtime = Runtime::new().expect("test runtime starts");
     let stream = ScriptedStream::start(&runtime, vec![phase(&["Hi {{user}}", ", I am {{char}}"])]);
     let _data_dir = isolated_data_dir();
-    let (startup, _) = startup_with_chosen_roles(&[], Some(ADA_NAME), Some("Charles"));
+    let (startup, _) = startup_with_chosen_roles(&[], Some(ADA), Some("Charles"));
     adamantine_config::save(&Config {
         api_url: Some(stream.api_url.clone()),
         ..Config::default()

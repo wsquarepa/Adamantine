@@ -2712,9 +2712,9 @@ pub(crate) fn activate_window(visual: &mut VisualTestContext) {
 
 pub(crate) const WIDE_WINDOW: f32 = 1200.;
 pub(crate) const NARROW_WINDOW: f32 = 780.;
-pub(crate) const ADA_NAME: &str = "Ada Lovelace";
-pub(crate) const BOB_NAME: &str = "Bob Builder";
-pub(crate) const CHARLES_NAME: &str = "Charles";
+pub(crate) const ADA: &str = "Ada Lovelace";
+pub(crate) const BOB: &str = "Bob Builder";
+pub(crate) const CHARLES: &str = "Charles";
 pub(crate) const ADA_PICTURE: &[u8] = include_bytes!("../../../cli/tests/fixtures/ada-card.png");
 
 /// How many polls of [`WAIT_STEP`] a picture chosen for a closed draft is given to show up.
@@ -3646,9 +3646,6 @@ pub(crate) fn capture_log_field(
 }
 
 // Group chats.
-
-pub(crate) const ADA: &str = "Ada Lovelace";
-pub(crate) const BOB: &str = "Bob Builder";
 
 /// How a stored group of Ada Lovelace, Bob Builder, then `others` is set up.
 pub(crate) struct GroupSetup {

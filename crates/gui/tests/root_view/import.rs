@@ -1449,7 +1449,7 @@ fn library_startup_with_ada_in_three_chats() -> Startup {
     sessions_store::create_chat(
         &mut db,
         &NewChat {
-            character: &character_id(ADA_NAME),
+            character: &character_id(ADA),
             persona: None,
             sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
         },
@@ -1651,10 +1651,10 @@ async fn a_confirmed_replace_backs_up_then_overwrites_the_stored_item_in_place(
     assert_eq!(backup_point_count(), points_before + 1);
     assert_eq!(stored_character_names(), ["Ada Lovelace", "Bob Builder"]);
     let ada = stored_database()
-        .load_character(&character_id(ADA_NAME))
+        .load_character(&character_id(ADA))
         .expect("Ada keeps her key");
     assert_eq!(ada.description, "Another Ada.");
-    assert_eq!(stored_roles(&ada_session).0.as_deref(), Some(ADA_NAME));
+    assert_eq!(stored_roles(&ada_session).0.as_deref(), Some(ADA));
 }
 
 /// A plaintext start-up whose one session is Ada's with the persona Charles.
@@ -1665,8 +1665,8 @@ fn startup_with_ada_and_charles() -> Startup {
         sessions_store::create_chat(
             db,
             &NewChat {
-                character: &character_id(ADA_NAME),
-                persona: Some(&persona_id(CHARLES_NAME)),
+                character: &character_id(ADA),
+                persona: Some(&persona_id(CHARLES)),
                 sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
             },
         )
@@ -1738,7 +1738,7 @@ async fn a_failed_backup_before_a_replace_stores_nothing_says_why_and_can_be_ret
     assert_eq!(stored_character_names(), ["Ada Lovelace", "Bob Builder"]);
     assert_eq!(
         stored_database()
-            .load_character(&character_id(ADA_NAME))
+            .load_character(&character_id(ADA))
             .expect("Ada is stored")
             .description,
         "The model-facing definition."
@@ -1759,7 +1759,7 @@ async fn a_failed_backup_before_a_replace_stores_nothing_says_why_and_can_be_ret
     );
     assert_eq!(
         stored_database()
-            .load_character(&character_id(ADA_NAME))
+            .load_character(&character_id(ADA))
             .expect("Ada is stored")
             .description,
         "Another Ada."

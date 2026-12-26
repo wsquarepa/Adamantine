@@ -115,7 +115,7 @@ async fn a_created_session_closes_the_wizard_and_not_a_dialog_opened_over_it(
     });
     let (view, mut visual) = open_visual_app_with(cx, startup);
     open_wizard(&view, &mut visual);
-    click(&mut visual, leak(new_chat_card(BOB_NAME)));
+    click(&mut visual, leak(new_chat_card(BOB)));
     press(&mut visual, primary_enter());
     press(&mut visual, primary_enter());
     let held = hold_write_lock();
@@ -349,7 +349,7 @@ async fn closing_the_library_drops_the_editor_or_question_that_waits_to_open(
 #[cfg(unix)]
 fn picture_of_ada() -> Option<Vec<u8>> {
     stored_database()
-        .load_character_picture(&character_id(ADA_NAME))
+        .load_character_picture(&character_id(ADA))
         .expect("the picture is read")
 }
 
@@ -365,7 +365,7 @@ fn convert_a_held_picture(
     std::fs::write(&picture, ADA_PICTURE).expect("the picture file is written");
     let held = HeldFile::new(picture.clone());
     let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    click(&mut visual, leak(library_card(Kind::Character, ADA_NAME)));
+    click(&mut visual, leak(library_card(Kind::Character, ADA)));
     click(&mut visual, LIBRARY_CHANGE_PICTURE_SELECTOR);
     visual.simulate_path_prompt_response(|_| Some(vec![picture]));
     wait_until(&mut visual, |_| held.has_reader());
@@ -378,18 +378,13 @@ async fn a_picture_being_converted_holds_up_a_close_and_no_write(cx: &mut TestAp
     let data_dir = isolated_data_dir();
     let (_view, mut visual, mut held) = convert_a_held_picture(cx, data_dir.path());
 
-    click_unsettled(&mut visual, leak(library_card(Kind::Character, BOB_NAME)));
+    click_unsettled(&mut visual, leak(library_card(Kind::Character, BOB)));
     press_unsettled(&mut visual, "delete");
     wait_until(&mut visual, |visual| {
         rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
     });
     click_unsettled(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    let bob_is_stored = || {
-        stored_database()
-            .find_character(BOB_NAME)
-            .unwrap()
-            .is_some()
-    };
+    let bob_is_stored = || stored_database().find_character(BOB).unwrap().is_some();
     wait_until(&mut visual, |_| !bob_is_stored());
 
     assert!(!visual.simulate_close(), "the picture is not stored yet");
@@ -403,7 +398,7 @@ async fn a_picture_being_converted_holds_up_a_close_and_no_write(cx: &mut TestAp
 async fn a_cancelled_choice_leaves_the_picture_being_converted(cx: &mut TestAppContext) {
     let data_dir = isolated_data_dir();
     let (_view, mut visual, mut held) = convert_a_held_picture(cx, data_dir.path());
-    let ada = leak(library_card(Kind::Character, ADA_NAME));
+    let ada = leak(library_card(Kind::Character, ADA));
     click_unsettled(&mut visual, LIBRARY_CLOSE_SELECTOR);
     click_unsettled(&mut visual, LIBRARY_BUTTON_SELECTOR);
     wait_until(&mut visual, |visual| rendered(visual, ada).is_some());
@@ -454,7 +449,7 @@ async fn a_picture_saved_in_the_editor_replaces_the_one_still_being_converted(
     let bytes = include_bytes!("../../../../packaging/icons/dev.wsquarepa.Adamantine-256.png");
     std::fs::write(&later, bytes).expect("the picture file is written");
 
-    save_a_later_picture(&view, &mut visual, ADA_NAME, later);
+    save_a_later_picture(&view, &mut visual, ADA, later);
     wait_until(&mut visual, |_| picture_of_ada().is_some());
     held.release();
     settle_stored_work(&mut visual);
@@ -474,7 +469,7 @@ async fn a_refused_save_of_a_later_picture_lets_another_be_chosen(cx: &mut TestA
     let later = data_dir.path().join("later.png");
     std::fs::write(&later, ADA_PICTURE).expect("the picture file is written");
 
-    save_a_later_picture(&view, &mut visual, BOB_NAME, later);
+    save_a_later_picture(&view, &mut visual, BOB, later);
     wait_until(&mut visual, |visual| {
         rendered(visual, EDITOR_NAME_ERROR_SELECTOR).is_some()
     });

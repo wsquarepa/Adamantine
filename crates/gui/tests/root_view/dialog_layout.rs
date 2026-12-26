@@ -238,12 +238,7 @@ fn stored_name(kind: Kind) -> &'static str {
 /// and an object of every kind called what [`stored_name`] says.
 fn store_one_of_everything(db: &mut Database) -> anyhow::Result<()> {
     let characters: Vec<_> = (0..GROUP_SIZE + OTHER_CHARACTERS)
-        .map(|number| {
-            import_card(
-                db,
-                &BOB_CARD.replace(BOB_NAME, &format!("Member {number:02}")),
-            )
-        })
+        .map(|number| import_card(db, &BOB_CARD.replace(BOB, &format!("Member {number:02}"))))
         .collect();
     let persona = import_persona(db, stored_name(Kind::Persona), "An inventor of engines.");
     let mut tree = MessageTree::default();

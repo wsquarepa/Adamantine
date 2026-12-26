@@ -637,7 +637,7 @@ async fn a_send_refused_while_its_prompt_is_built_stores_nothing(cx: &mut TestAp
     let (startup, _) = startup_with_roles(&[]);
     save_chat_config(&server, None);
     let (view, mut visual) = open_visual_app_with(cx, startup);
-    new_chat_with(&view, &mut visual, ADA_NAME);
+    new_chat_with(&view, &mut visual, ADA);
     let id = open_id(&view, &visual).expect("the new chat is open");
     let greeting = stored_messages(&id);
     wait_for_backend_probe(&view, &mut visual);
@@ -648,7 +648,7 @@ async fn a_send_refused_while_its_prompt_is_built_stores_nothing(cx: &mut TestAp
             .iter()
             .any(|label| label.ends_with("tokens"))
     });
-    corrupt_stored_card(ADA_NAME);
+    corrupt_stored_card(ADA);
 
     type_message(&mut visual, "Summarise it");
     press_enter(&mut visual);

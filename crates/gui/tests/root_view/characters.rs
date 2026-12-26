@@ -43,7 +43,7 @@ use crate::fake_servers::*;
 use crate::support::*;
 
 fn ada_card() -> &'static str {
-    leak(library_card(Kind::Character, ADA_NAME))
+    leak(library_card(Kind::Character, ADA))
 }
 
 fn in_editor<T>(
@@ -120,7 +120,7 @@ async fn a_character_is_edited_and_saved_entirely_by_keyboard(cx: &mut TestAppCo
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
     let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    let ada = character_id(ADA_NAME);
+    let ada = character_id(ADA);
 
     // From the filter, past Import… and New, to the grid, whose cursor starts on Ada.
     press(&mut visual, "tab tab tab f2");
@@ -206,8 +206,8 @@ async fn a_renamed_character_keeps_its_sessions_whose_rows_show_the_new_name(
     let _data_dir = isolated_data_dir();
     let (startup, session) = library_startup();
     let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    let ada = character_id(ADA_NAME);
-    assert_eq!(listed_names(&view, &visual), [ADA_NAME, ADA_NAME]);
+    let ada = character_id(ADA);
+    assert_eq!(listed_names(&view, &visual), [ADA, ADA]);
 
     edit_ada(&mut visual);
     press(&mut visual, SELECT_ALL_KEYS);
@@ -267,7 +267,7 @@ async fn a_cards_menu_opened_by_key_opens_at_the_cards_corner(cx: &mut TestAppCo
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
     let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    let bob_card = leak(library_card(Kind::Character, BOB_NAME));
+    let bob_card = leak(library_card(Kind::Character, BOB));
     click(&mut visual, bob_card);
     let card = rendered(&mut visual, bob_card).expect("Bob's card is drawn");
 
@@ -305,7 +305,7 @@ async fn an_empty_or_taken_name_is_refused_at_the_name_field(cx: &mut TestAppCon
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
     let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    let ada = character_id(ADA_NAME);
+    let ada = character_id(ADA);
     edit_ada(&mut visual);
 
     press(&mut visual, SELECT_ALL_KEYS);
@@ -325,7 +325,7 @@ async fn an_empty_or_taken_name_is_refused_at_the_name_field(cx: &mut TestAppCon
         Some("A character named Bob Builder already exists")
     );
     assert!(editor_open(&view, &visual));
-    assert_eq!(stored_card(&ada).name, ADA_NAME);
+    assert_eq!(stored_card(&ada).name, ADA);
 
     press(&mut visual, SELECT_ALL_KEYS);
     type_text(&mut visual, "ADA LOVELACE");
@@ -339,7 +339,7 @@ async fn a_picture_changed_in_the_editor_is_stored_only_by_a_save(cx: &mut TestA
     let data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
     let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    let ada = character_id(ADA_NAME);
+    let ada = character_id(ADA);
     let picture = data_dir.path().join("ada.png");
     std::fs::write(
         &picture,
@@ -361,7 +361,7 @@ async fn a_picture_changed_in_the_editor_is_stored_only_by_a_save(cx: &mut TestA
     let grid_picture = |view: &Entity<AppView>, visual: &VisualTestContext| {
         library(view, visual).read_with(visual, |library, _| {
             library
-                .picture(&PortraitId::Character(character_id(ADA_NAME)))
+                .picture(&PortraitId::Character(character_id(ADA)))
                 .map(|image| image.bytes.clone())
         })
     };
@@ -429,7 +429,7 @@ async fn a_picture_chosen_for_a_closed_draft_reaches_no_other_draft(cx: &mut Tes
     click(&mut visual, EDITOR_CANCEL_SELECTOR);
     click(&mut visual, UNSAVED_DISCARD_SELECTOR);
     assert!(!editor_open(&view, &visual));
-    click(&mut visual, leak(library_card(Kind::Character, BOB_NAME)));
+    click(&mut visual, leak(library_card(Kind::Character, BOB)));
     click(&mut visual, action(Kind::Character, Act::Edit));
     assert!(editor_open(&view, &visual));
 
@@ -438,7 +438,7 @@ async fn a_picture_chosen_for_a_closed_draft_reaches_no_other_draft(cx: &mut Tes
     // far longer than it takes, as the other picture tests measure it.
     for _ in 0..STALE_PICTURE_POLLS {
         visual.run_until_parked();
-        assert_eq!(editor_name(&view, &visual), BOB_NAME);
+        assert_eq!(editor_name(&view, &visual), BOB);
         assert_eq!(
             in_editor(&view, &visual, |editor, _| (
                 editor.picture().is_some(),
@@ -458,7 +458,7 @@ async fn the_authors_note_keeps_its_depth_and_blank_text_is_no_note(cx: &mut Tes
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
     let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    let ada = character_id(ADA_NAME);
+    let ada = character_id(ADA);
     let depth_error = |view: &Entity<AppView>, visual: &VisualTestContext| {
         in_editor(view, visual, |editor, cx| editor.depth_error(cx))
     };
@@ -525,7 +525,7 @@ async fn alternate_greetings_are_added_reordered_by_keyboard_removed_and_saved_w
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
     let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    let ada = character_id(ADA_NAME);
+    let ada = character_id(ADA);
 
     edit_ada(&mut visual);
     assert!(alternate_greetings(&view, &visual).is_empty());
@@ -673,11 +673,7 @@ async fn a_character_is_created_and_saved_entirely_by_keyboard(cx: &mut TestAppC
         editor_breadcrumb(&view, &visual).as_deref(),
         Some("Library / Characters / New character")
     );
-    assert_eq!(
-        stored_names(),
-        [ADA_NAME, BOB_NAME],
-        "nothing is stored yet"
-    );
+    assert_eq!(stored_names(), [ADA, BOB], "nothing is stored yet");
     type_text(&mut visual, "Grace Hopper");
     assert_eq!(
         editor_name(&view, &visual),
@@ -733,7 +729,7 @@ async fn abandoning_a_new_character_draft_stores_nothing(cx: &mut TestAppContext
         assert!(guard_open(&mut visual), "{route:?}");
         click(&mut visual, UNSAVED_DISCARD_SELECTOR);
         assert!(!editor_open(&view, &visual), "{route:?}");
-        assert_eq!(stored_names(), [ADA_NAME, BOB_NAME], "{route:?}");
+        assert_eq!(stored_names(), [ADA, BOB], "{route:?}");
     }
     assert_eq!(card_labels(&view, &visual).len(), 2);
 }
@@ -764,11 +760,7 @@ async fn a_duplicate_opens_as_an_unsaved_copy_of_every_field_and_the_picture(
     let (startup, _) = library_startup();
     let ada = {
         let db = stored_database();
-        let ada = db
-            .find_character(ADA_NAME)
-            .expect("read")
-            .expect("stored")
-            .0;
+        let ada = db.find_character(ADA).expect("read").expect("stored").0;
         db.set_character_picture(&ada, ADA_PICTURE)
             .expect("the picture is stored");
         ada
@@ -798,17 +790,13 @@ async fn a_duplicate_opens_as_an_unsaved_copy_of_every_field_and_the_picture(
             true,
         )
     );
-    assert_eq!(
-        stored_names(),
-        [ADA_NAME, BOB_NAME],
-        "nothing is stored yet"
-    );
+    assert_eq!(stored_names(), [ADA, BOB], "nothing is stored yet");
     press(&mut visual, "escape");
     assert!(
         !editor_open(&view, &visual),
         "an untouched copy closes at once"
     );
-    assert_eq!(stored_names(), [ADA_NAME, BOB_NAME]);
+    assert_eq!(stored_names(), [ADA, BOB]);
 
     // Ctrl/Cmd+D from the grid, then the cursor's card is copied again under the next free name.
     click(&mut visual, ada_card());
@@ -836,7 +824,7 @@ async fn a_duplicate_opens_as_an_unsaved_copy_of_every_field_and_the_picture(
     press(&mut visual, "escape");
 
     // The card's menu offers it too, below Edit….
-    right_click(&mut visual, leak(library_card(Kind::Character, BOB_NAME)));
+    right_click(&mut visual, leak(library_card(Kind::Character, BOB)));
     press(&mut visual, "down down");
     activate_focused(&mut visual);
     assert_eq!(
@@ -865,7 +853,7 @@ async fn deleting_a_character_asks_with_its_chats_and_enter_answers_cancel(
     let shown = capture_feedback(cx);
     let (startup, _) = library_startup();
     let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    let ada = character_id(ADA_NAME);
+    let ada = character_id(ADA);
     let question = (
         "Delete character",
         "Delete the character \"Ada Lovelace\" and its picture? 2 sessions use it and keep their \
@@ -901,13 +889,11 @@ async fn deleting_a_character_asks_with_its_chats_and_enter_answers_cancel(
         card_labels(&view, &visual),
         ["Bob Builder, Used by no sessions"]
     );
-    assert_eq!(stored_card(&ada).name, ADA_NAME);
+    assert_eq!(stored_card(&ada).name, ADA);
     assert_eq!(stored_card(&ada).description, "");
     assert_eq!(stored_picture(&ada), None);
     assert_eq!(
-        stored_database()
-            .find_character(ADA_NAME)
-            .expect("looked up"),
+        stored_database().find_character(ADA).expect("looked up"),
         None
     );
     assert!(!library_closed(&view, &visual));
@@ -943,12 +929,12 @@ async fn deleting_from_the_narrow_card_details_returns_to_the_grid_or_the_filter
     );
     assert_eq!(
         shown.read_with(&visual, |library, _| library.selected_portrait().cloned()),
-        Some(PortraitId::Character(character_id(BOB_NAME)))
+        Some(PortraitId::Character(character_id(BOB)))
     );
 
     click(&mut visual, BACK_SELECTOR);
     click(&mut visual, leak(rail_selector(Kind::Persona)));
-    click(&mut visual, leak(library_card(Kind::Persona, CHARLES_NAME)));
+    click(&mut visual, leak(library_card(Kind::Persona, CHARLES)));
     press_enter(&mut visual);
     visual.run_until_parked();
     assert!(rendered(&mut visual, BACK_SELECTOR).is_some());
@@ -971,7 +957,7 @@ async fn the_delete_persona_question_names_the_default_persona(cx: &mut TestAppC
     let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
     let (startup, _) = library_startup();
-    let charles = persona_id(CHARLES_NAME);
+    let charles = persona_id(CHARLES);
     adamantine_config::save(&Config {
         default_persona: Some(charles.clone()),
         ..Config::default()
@@ -979,7 +965,7 @@ async fn the_delete_persona_question_names_the_default_persona(cx: &mut TestAppC
     .expect("config is saved");
     let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
     click(&mut visual, leak(rail_selector(Kind::Persona)));
-    click(&mut visual, leak(library_card(Kind::Persona, CHARLES_NAME)));
+    click(&mut visual, leak(library_card(Kind::Persona, CHARLES)));
 
     press(&mut visual, "delete");
 
@@ -998,7 +984,7 @@ async fn the_delete_persona_question_names_the_default_persona(cx: &mut TestAppC
 async fn settings_shows_no_default_persona_once_the_default_is_deleted(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
-    let charles = persona_id(CHARLES_NAME);
+    let charles = persona_id(CHARLES);
     adamantine_config::save(&Config {
         default_persona: Some(charles.clone()),
         ..Config::default()
@@ -1014,7 +1000,7 @@ async fn settings_shows_no_default_persona_once_the_default_is_deleted(cx: &mut 
 
     press_library_button(&mut visual);
     click(&mut visual, leak(rail_selector(Kind::Persona)));
-    click(&mut visual, leak(library_card(Kind::Persona, CHARLES_NAME)));
+    click(&mut visual, leak(library_card(Kind::Persona, CHARLES)));
     click(&mut visual, action(Kind::Persona, Act::Delete));
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     settle_stored_work(&mut visual);
@@ -1040,7 +1026,7 @@ async fn a_chat_whose_character_is_deleted_refuses_to_send_until_another_is_chos
     let (startup, _) = library_startup();
     let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
     assert_eq!(rendered(&mut visual, CHOOSE_CHARACTER_SELECTOR), None);
-    let ada = character_id(ADA_NAME);
+    let ada = character_id(ADA);
     press_library_button(&mut visual);
     click(&mut visual, ada_card());
     click(&mut visual, action(Kind::Character, Act::Delete));
@@ -1054,11 +1040,7 @@ async fn a_chat_whose_character_is_deleted_refuses_to_send_until_another_is_chos
         chat.shown()
             .map(|shown| shown.authors.author(Role::Assistant, None).name.to_owned())
     });
-    assert_eq!(
-        greeter.as_deref(),
-        Some(ADA_NAME),
-        "the messages keep her name"
-    );
+    assert_eq!(greeter.as_deref(), Some(ADA), "the messages keep her name");
     type_message(&mut visual, "Still there?");
     press_enter(&mut visual);
     assert!(completion_prompts(&runtime, &server).is_empty());
@@ -1071,7 +1053,7 @@ async fn a_chat_whose_character_is_deleted_refuses_to_send_until_another_is_chos
         "a deleted card is not offered Edit"
     );
     assert!(rendered(&mut visual, leak(character_option_selector(ada.uuid()))).is_none());
-    click(&mut visual, leak(character_option(BOB_NAME)));
+    click(&mut visual, leak(character_option(BOB)));
 
     assert_eq!(rendered(&mut visual, CHOOSE_CHARACTER_SELECTOR), None);
     focus_composer(&mut visual);
@@ -1087,9 +1069,9 @@ async fn a_character_edited_in_the_library_applies_to_the_open_chat_from_the_nex
     let runtime = Runtime::new().expect("test runtime starts");
     let server = chat_server(&runtime);
     let _data_dir = isolated_data_dir();
-    let (startup, _) = startup_with_chosen_roles(&[], Some(ADA_NAME), None);
+    let (startup, _) = startup_with_chosen_roles(&[], Some(ADA), None);
     let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
-    let ada = character_id(ADA_NAME);
+    let ada = character_id(ADA);
     send_message(&view, &mut visual, "Hello");
 
     press_library_button(&mut visual);
@@ -1132,7 +1114,7 @@ async fn a_character_menu_row_has_edit_and_the_menu_ends_in_new_both_reached_by_
     let _data_dir = isolated_data_dir();
     let (startup, _) = startup_with_deleted_character(&[], None);
     let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
-    let bob = character_id(BOB_NAME);
+    let bob = character_id(BOB);
 
     click(&mut visual, CHOOSE_CHARACTER_SELECTOR);
     assert!(rendered(&mut visual, leak(character_edit_selector(bob.uuid()))).is_some());
@@ -1166,7 +1148,7 @@ async fn editing_a_character_from_the_replacement_menu_opens_on_its_stored_pictu
     let server = chat_server(&runtime);
     let _data_dir = isolated_data_dir();
     let (startup, _) = startup_with_deleted_character(&[], None);
-    let bob = character_id(BOB_NAME);
+    let bob = character_id(BOB);
     stored_database()
         .set_character_picture(&bob, ADA_PICTURE)
         .expect("the picture is stored");

@@ -29,9 +29,9 @@ fn open_numbered_cast_app(
 ) -> (Entity<AppView>, VisualTestContext) {
     let mut db = plaintext_database();
     for number in 1..=characters {
-        import_card(&db, &BOB_CARD.replace(BOB_NAME, &format!("C{number}")));
+        import_card(&db, &BOB_CARD.replace(BOB, &format!("C{number}")));
     }
-    import_persona(&db, CHARLES_NAME, "An inventor of engines.");
+    import_persona(&db, CHARLES, "An inventor of engines.");
     sessions_store::create_session(&mut db).expect("a session is created");
     drop(db);
     open_visual_app_with(cx, acquire_startup())
@@ -162,8 +162,8 @@ fn open_cast_app(cx: &mut TestAppContext) -> (Entity<AppView>, VisualTestContext
     let mut db = plaintext_database();
     import_card(&db, ANNOTATED_ADA_CARD);
     import_card(&db, BOB_CARD);
-    import_card(&db, &BOB_CARD.replace(BOB_NAME, CAROL_NAME));
-    let charles = import_persona(&db, CHARLES_NAME, "An inventor of engines.");
+    import_card(&db, &BOB_CARD.replace(BOB, CAROL_NAME));
+    let charles = import_persona(&db, CHARLES, "An inventor of engines.");
     let warm = sampling_presets::create(&db, "Warm", &SamplingParams::default())
         .expect("the preset is stored");
     sessions_store::create_session(&mut db).expect("a session is created");
@@ -213,10 +213,7 @@ async fn a_group_is_created_by_keyboard_alone(cx: &mut TestAppContext) {
     open_wizard(&view, &mut visual);
 
     press(&mut visual, "tab space right space right space");
-    assert_eq!(
-        chosen_names(&view, &visual),
-        [ADA_NAME, BOB_NAME, CAROL_NAME]
-    );
+    assert_eq!(chosen_names(&view, &visual), [ADA, BOB, CAROL_NAME]);
     press(&mut visual, primary_enter());
     press(&mut visual, primary_enter());
 
@@ -255,18 +252,15 @@ async fn a_group_is_created_by_keyboard_alone(cx: &mut TestAppContext) {
     assert_eq!(
         cast,
         [
-            (ADA_NAME.to_owned(), 1.0, 1.0),
-            (BOB_NAME.to_owned(), 0.0, f32::INFINITY),
+            (ADA.to_owned(), 1.0, 1.0),
+            (BOB.to_owned(), 0.0, f32::INFINITY),
             (CAROL_NAME.to_owned(), 2.0 / 6.0, 3.0),
         ]
     );
     let session = sessions_store::open_session(&stored_database(), &created).expect("opens");
     assert_eq!(session.chat_mode, ChatMode::WeightedRandom);
     assert_eq!(session.scenario.as_deref(), Some("A shared workshop."));
-    assert_eq!(
-        stored_roles(&created),
-        (None, Some(CHARLES_NAME.to_owned()))
-    );
+    assert_eq!(stored_roles(&created), (None, Some(CHARLES.to_owned())));
     assert_eq!(linked_preset(&created), warm);
     assert_eq!(stored_messages(&created), Vec::new(), "no greetings");
     assert_eq!(stored_sessions().len(), 2);
@@ -296,7 +290,7 @@ async fn the_group_settings_explain_their_modes_names_and_idle_sliders(cx: &mut 
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _) = open_cast_app(cx);
     open_wizard(&view, &mut visual);
-    finalize_with(&mut visual, &[ADA_NAME, BOB_NAME]);
+    finalize_with(&mut visual, &[ADA, BOB]);
     let name = bounds_of(&mut visual, leak(talkativeness_name_selector(0)));
     let slider = bounds_of(&mut visual, leak(talkativeness_slider_selector(0)));
     assert!(name.size.width > px(120.), "the row has room: {name:?}");
@@ -306,7 +300,7 @@ async fn the_group_settings_explain_their_modes_names_and_idle_sliders(cx: &mut 
     hover(&mut visual, leak(talkativeness_name_selector(0)));
     visual.executor().advance_clock(Duration::from_secs(1));
     visual.run_until_parked();
-    assert!(rendered(&mut visual, ADA_NAME).is_some());
+    assert!(rendered(&mut visual, ADA).is_some());
 
     hover(&mut visual, speaker_mode_selector(ChatMode::Directed));
     visual.executor().advance_clock(Duration::from_secs(1));
@@ -328,7 +322,7 @@ async fn the_sliders_are_off_in_the_modes_that_ignore_talkativeness(cx: &mut Tes
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _) = open_cast_app(cx);
     open_wizard(&view, &mut visual);
-    finalize_with(&mut visual, &[ADA_NAME, BOB_NAME]);
+    finalize_with(&mut visual, &[ADA, BOB]);
 
     for ignoring in [ChatMode::RoundRobin, ChatMode::Directed] {
         click(&mut visual, speaker_mode_selector(ignoring));
@@ -357,7 +351,7 @@ async fn going_back_to_change_the_cast_keeps_the_choices_made_for_the_rest(
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _) = open_cast_app(cx);
     open_wizard(&view, &mut visual);
-    finalize_with(&mut visual, &[ADA_NAME, BOB_NAME]);
+    finalize_with(&mut visual, &[ADA, BOB]);
     click_slider_end(&mut visual, 0);
     click(&mut visual, speaker_mode_selector(ChatMode::WeightedRandom));
     click(&mut visual, SCENARIO_SELECTOR);
@@ -384,7 +378,7 @@ async fn the_scenario_field_expands_over_the_step_and_escape_collapses_it(cx: &m
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _) = open_cast_app(cx);
     open_wizard(&view, &mut visual);
-    finalize_with(&mut visual, &[ADA_NAME, BOB_NAME]);
+    finalize_with(&mut visual, &[ADA, BOB]);
     let collapsed = bounds_of(&mut visual, SCENARIO_SELECTOR);
     click(&mut visual, SCENARIO_SELECTOR);
 

@@ -431,7 +431,7 @@ async fn copy_takes_the_text_as_shown_while_edit_starts_from_the_stored_text(
     let _data_dir = isolated_data_dir();
     let (startup, _) = startup_with_chosen_roles(
         &[(Role::Assistant, "Good day, {{user}}. Shall we compute?")],
-        Some(ADA_NAME),
+        Some(ADA),
         Some("Charles"),
     );
     save_chat_config(&server, None);

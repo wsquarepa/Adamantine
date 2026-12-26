@@ -378,12 +378,12 @@ const PRECISE_PRESET: &str = "Precise";
 fn open_chat_with_unreadable_persona(
     cx: &mut TestAppContext,
 ) -> (Entity<AppView>, VisualTestContext, String, String) {
-    let (startup, first) = startup_with_chosen_roles(&[], Some(ADA_NAME), Some(CHARLES_NAME));
+    let (startup, first) = startup_with_chosen_roles(&[], Some(ADA), Some(CHARLES));
     store_preset(&stored_database(), PRECISE_PRESET, 0.3);
     let (view, mut visual) = open_visual_app_with(cx, startup);
     new_blank_chat(&view, &mut visual);
     let second = open_id(&view, &visual).expect("the new chat is open");
-    corrupt_stored_persona(CHARLES_NAME);
+    corrupt_stored_persona(CHARLES);
     click_row(&mut visual, &first);
     (view, visual, first, second)
 }
@@ -484,7 +484,7 @@ async fn a_closed_banner_returns_when_the_problem_changes_inside_the_chat(cx: &m
         .expect("the database opens")
         .execute(
             "UPDATE personas SET persona = CAST(x'41ff' AS TEXT) WHERE id = ?1",
-            [persona_id(CHARLES_NAME).to_string()],
+            [persona_id(CHARLES).to_string()],
         )
         .expect("the persona is corrupted differently");
     pick(

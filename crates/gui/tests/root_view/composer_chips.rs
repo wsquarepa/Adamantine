@@ -49,19 +49,19 @@ async fn message_headers_have_the_stored_pictures_of_the_sessions_authors(cx: &m
     let _data_dir = isolated_data_dir();
     // Bob is no longer among the session's characters.
     let (startup, _) = store_cast_session(
-        &[ADA_NAME],
-        Some(CHARLES_NAME),
+        &[ADA],
+        Some(CHARLES),
         &[
             (Role::User, None),
             (Role::Assistant, None),
-            (Role::Assistant, Some(BOB_NAME)),
+            (Role::Assistant, Some(BOB)),
         ],
     );
     let db = stored_database();
     // Ada and Charles share one picture, whose bytes are read once.
-    db.set_persona_picture(&persona_id(CHARLES_NAME), b"shared")
+    db.set_persona_picture(&persona_id(CHARLES), b"shared")
         .expect("the persona picture is stored");
-    for (name, picture) in [(ADA_NAME, b"shared"), (BOB_NAME, b"builds")] {
+    for (name, picture) in [(ADA, b"shared"), (BOB, b"builds")] {
         db.set_character_picture(&character_id(name), picture)
             .expect("the character picture is stored");
     }
@@ -82,11 +82,10 @@ async fn message_headers_have_the_stored_pictures_of_the_sessions_authors(cx: &m
 #[gpui::test]
 async fn an_unchanged_persona_picture_is_not_read_again(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, id) =
-        startup_with_chosen_roles(&[(Role::User, "Hello")], None, Some(CHARLES_NAME));
+    let (startup, id) = startup_with_chosen_roles(&[(Role::User, "Hello")], None, Some(CHARLES));
     let picture = include_bytes!("../../../cli/tests/fixtures/ada-card.png");
     stored_database()
-        .set_persona_picture(&persona_id(CHARLES_NAME), picture)
+        .set_persona_picture(&persona_id(CHARLES), picture)
         .expect("the persona picture is stored");
     let (view, mut visual) = open_visual_app_with(cx, startup);
     let shown = |visual: &VisualTestContext| {
@@ -119,13 +118,13 @@ async fn the_characters_are_listed_only_while_a_deleted_one_can_be_replaced(
             names.collect::<Vec<_>>()
         })
     };
-    assert_eq!(listed(&visual), [BOB_NAME]);
+    assert_eq!(listed(&visual), [BOB]);
 
     new_blank_chat(&view, &mut visual);
     assert_eq!(listed(&visual), [""; 0]);
 
     click_row(&mut visual, &id);
-    assert_eq!(listed(&visual), [BOB_NAME]);
+    assert_eq!(listed(&visual), [BOB]);
 }
 
 #[gpui::test]
@@ -173,7 +172,7 @@ async fn a_new_chat_with_a_character_starts_from_its_greeting_and_is_listed_unde
     let (startup, first) = startup_with_roles(&[]);
     let (view, mut visual) = open_visual_app_with(cx, startup);
 
-    new_chat_with(&view, &mut visual, ADA_NAME);
+    new_chat_with(&view, &mut visual, ADA);
 
     let created = open_id(&view, &visual).expect("the new chat is open");
     assert_ne!(created, first);
@@ -229,7 +228,7 @@ async fn new_chats_start_with_the_default_persona_and_the_prompt_carries_it(
     let server = chat_server(&runtime);
     let _data_dir = isolated_data_dir();
     let (startup, first) = startup_with_roles(&[]);
-    save_chat_config(&server, Some(&persona_id(CHARLES_NAME)));
+    save_chat_config(&server, Some(&persona_id(CHARLES)));
     let (view, mut visual) = open_visual_app_with(cx, startup);
 
     new_blank_chat(&view, &mut visual);
@@ -238,7 +237,7 @@ async fn new_chats_start_with_the_default_persona_and_the_prompt_carries_it(
     assert_ne!(blank, first);
     assert_eq!(stored_roles(&blank), (None, Some("Charles".to_owned())));
 
-    new_chat_with(&view, &mut visual, ADA_NAME);
+    new_chat_with(&view, &mut visual, ADA);
 
     let with_character = open_id(&view, &visual).expect("the new chat is open");
     assert_ne!(with_character, blank);
@@ -363,10 +362,10 @@ async fn when_the_characters_cannot_be_listed_the_open_session_explains_its_role
 #[gpui::test]
 async fn review_roles_opens_the_library_and_no_chip_menu(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, first) = startup_with_chosen_roles(&[], Some(ADA_NAME), Some(CHARLES_NAME));
+    let (startup, first) = startup_with_chosen_roles(&[], Some(ADA), Some(CHARLES));
     let (view, mut visual) = open_visual_app_with(cx, startup);
     new_blank_chat(&view, &mut visual);
-    corrupt_stored_persona(CHARLES_NAME);
+    corrupt_stored_persona(CHARLES);
     click_row(&mut visual, &first);
 
     click(&mut visual, REVIEW_SESSION_ROLES_SELECTOR);
@@ -2007,9 +2006,9 @@ async fn a_note_is_stored_however_the_window_goes_while_another_operation_runs(
 async fn plain_solo_and_group_chats_have_the_same_three_chips_in_tab_order(
     cx: &mut TestAppContext,
 ) {
-    for cast in [&[][..], &[ADA_NAME][..], &[ADA_NAME, BOB_NAME][..]] {
+    for cast in [&[][..], &[ADA][..], &[ADA, BOB][..]] {
         let _data_dir = isolated_data_dir();
-        let (startup, _) = store_cast_session(cast, Some(CHARLES_NAME), &[]);
+        let (startup, _) = store_cast_session(cast, Some(CHARLES), &[]);
         let (view, mut visual) = open_visual_app_with(cx, startup);
         let bounds = CHIPS.map(|selector| bounds_of(&mut visual, selector));
         assert!(
@@ -2029,7 +2028,7 @@ async fn plain_solo_and_group_chats_have_the_same_three_chips_in_tab_order(
 #[gpui::test]
 async fn the_banner_replaces_a_deleted_character_by_keyboard(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, id) = startup_with_deleted_character(&[], Some(CHARLES_NAME));
+    let (startup, id) = startup_with_deleted_character(&[], Some(CHARLES));
     for index in 0..12 {
         import_card(
             &stored_database(),
@@ -2065,7 +2064,7 @@ async fn the_banner_replaces_a_deleted_character_by_keyboard(cx: &mut TestAppCon
 
     press(&mut visual, "down");
     activate_focused(&mut visual);
-    assert_eq!(stored_roles(&id).0.as_deref(), Some(BOB_NAME));
+    assert_eq!(stored_roles(&id).0.as_deref(), Some(BOB));
     draw_again(&mut visual);
     assert!(rendered(&mut visual, CHOOSE_CHARACTER_SELECTOR).is_none());
     assert!(composer_focused(&view, &mut visual));

@@ -16,7 +16,7 @@ use crate::support::*;
 const DANA_NAME: &str = "Dana";
 
 fn charles_card() -> &'static str {
-    leak(library_card(Kind::Persona, CHARLES_NAME))
+    leak(library_card(Kind::Persona, CHARLES))
 }
 
 fn in_editor<T>(
@@ -71,7 +71,7 @@ fn edit_charles(visual: &mut VisualTestContext) {
 async fn a_persona_is_edited_and_saved_entirely_by_keyboard(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_personas(cx);
-    let charles = persona_id(CHARLES_NAME);
+    let charles = persona_id(CHARLES);
 
     // The grid's cursor starts on Charles, the first persona by name.
     click(&mut visual, charles_card());
@@ -176,7 +176,7 @@ async fn the_editor_opens_from_the_details_the_cards_menu_and_f2(cx: &mut TestAp
 async fn a_duplicate_opens_as_an_unsaved_copy_with_the_picture(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
-    let charles = persona_id(CHARLES_NAME);
+    let charles = persona_id(CHARLES);
     stored_database()
         .set_persona_picture(&charles, ADA_PICTURE)
         .expect("the picture is stored");
@@ -199,7 +199,7 @@ async fn a_duplicate_opens_as_an_unsaved_copy_with_the_picture(cx: &mut TestAppC
         )),
         ("An inventor of engines.".to_owned(), true)
     );
-    assert_eq!(stored_names(), [CHARLES_NAME], "nothing is stored yet");
+    assert_eq!(stored_names(), [CHARLES], "nothing is stored yet");
     press(&mut visual, "escape");
     assert!(
         !editor_open(&view, &visual),

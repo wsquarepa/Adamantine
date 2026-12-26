@@ -63,7 +63,7 @@ impl Write {
             Self::Fork => focus_message(visual, 1),
             Self::WizardChat => {
                 open_wizard(view, visual);
-                click(visual, leak(new_chat_card(BOB_NAME)));
+                click(visual, leak(new_chat_card(BOB)));
                 press(visual, primary_enter());
                 press(visual, primary_enter());
             }
@@ -725,7 +725,7 @@ fn delete_bob_then_open_settings(
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     advance_feedback_clock(&visual, Duration::from_secs(1));
     let (bob, _) = encrypted_database()
-        .find_character(BOB_NAME)
+        .find_character(BOB)
         .expect("the characters are read")
         .expect("Bob is stored");
     show_library(&mut visual, Kind::Character);
@@ -752,7 +752,7 @@ async fn a_finished_delete_leaves_settings_opened_since_alone(cx: &mut TestAppCo
 
     let (view, mut visual) = delete_bob_then_open_settings(cx, |_| String::new());
 
-    let bob = encrypted_database().find_character(BOB_NAME);
+    let bob = encrypted_database().find_character(BOB);
     assert_eq!(bob.expect("the characters are read"), None);
     assert!(dialog_open(&mut visual));
     assert!(settings_has_focus(&view, &mut visual));

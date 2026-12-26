@@ -216,7 +216,7 @@ async fn every_question_opens_on_cancel_and_takes_the_same_keys(cx: &mut TestApp
 
     let mut db = stored_database();
     let members = [ADA_CARD, BOB_CARD].map(|card| import_card(&db, card));
-    import_persona(&db, CHARLES_NAME, "An inventor of engines.");
+    import_persona(&db, CHARLES, "An inventor of engines.");
     let group = adamantine_core::session::generate_session_id();
     let session = Session {
         characters: members.map(CharacterAttachment::new).into(),
@@ -271,13 +271,13 @@ async fn every_question_opens_on_cancel_and_takes_the_same_keys(cx: &mut TestApp
         asked_in_library(
             "Delete character",
             Kind::Character,
-            library_card(Kind::Character, ADA_NAME),
+            library_card(Kind::Character, ADA),
             press_delete,
         ),
         asked_in_library(
             "Delete persona",
             Kind::Persona,
-            library_card(Kind::Persona, CHARLES_NAME),
+            library_card(Kind::Persona, CHARLES),
             press_delete,
         ),
         asked_in_library(
@@ -675,7 +675,7 @@ async fn a_question_over_the_library_dims_it_and_moves_nothing(cx: &mut TestAppC
     let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
     visual.update(|_, cx| cx.set_reduce_motion(true));
     let (surface, dim) = visual.update(|_, cx| (cx.theme().background, cx.theme().overlay));
-    click(&mut visual, leak(library_card(Kind::Character, ADA_NAME)));
+    click(&mut visual, leak(library_card(Kind::Character, ADA)));
 
     for window in [size(px(1200.), px(800.)), size(px(520.), px(400.))] {
         visual.simulate_resize(window);
