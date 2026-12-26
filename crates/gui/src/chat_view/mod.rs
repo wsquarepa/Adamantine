@@ -1484,6 +1484,9 @@ impl ChatView {
                 std::mem::replace(&mut running.events, Task::ready(())).detach();
             }
             self.chips.update(cx, |chips, cx| chips.dismiss_menu(cx));
+            if self.row_menu.read(cx).is_open() {
+                self.close_row_menu(window, cx);
+            }
             self.open = Open {
                 session: shown,
                 ..Open::default()
@@ -2199,9 +2202,14 @@ impl ChatView {
             focused && !kept.contains(&Some(place))
         });
         if focus_goes_with_a_row {
-            self.row_menu.update(cx, |menu, cx| menu.close(cx));
-            window.focus(&self.focus_handle, cx);
+            self.close_row_menu(window, cx);
         }
+    }
+
+    /// Closes the menu of a row that goes away and has the list take the focus.
+    fn close_row_menu(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.row_menu.update(cx, |menu, cx| menu.close(cx));
+        window.focus(&self.focus_handle, cx);
     }
 
     /// Stop becomes a Send that cannot be pressed when the reply ends without a draft in the

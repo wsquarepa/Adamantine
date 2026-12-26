@@ -1420,6 +1420,26 @@ async fn the_menu_opened_on_a_streaming_reply_copies_it_once_it_is_stored(cx: &m
 }
 
 #[gpui::test]
+async fn a_fork_that_opens_under_a_message_menu_closes_it_and_the_message_list_has_the_focus(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual, id) = open_chat(cx, "http://127.0.0.1:9/v1", &FOUR_MESSAGES);
+    focus_message(&mut visual, 1);
+    let (release, holder) = hold_write_lock();
+    press_unsettled(&mut visual, "f shift-f10");
+    assert!(menu_is_open(&mut visual));
+
+    release.send(()).expect("the lock holder is waiting");
+    holder.join().expect("the lock holder ends");
+    wait_for_fork(&view, &mut visual, &id);
+
+    assert!(!menu_is_open(&mut visual));
+    keys(&mut visual, "down c");
+    assert_eq!(clipboard_text(&mut visual).as_deref(), Some("Question"));
+}
+
+#[gpui::test]
 async fn the_command_drawer_takes_the_keys_of_a_focused_message_and_escape_closes_it_first(
     cx: &mut TestAppContext,
 ) {
