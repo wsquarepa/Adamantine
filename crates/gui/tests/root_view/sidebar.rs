@@ -104,9 +104,8 @@ async fn a_character_session_row_shows_a_two_by_three_portrait(cx: &mut TestAppC
     let _data_dir = isolated_data_dir();
     let dir = adamantine_config::data_dir();
     let mut db = plaintext_database();
-    let png = include_bytes!("../../../cli/tests/fixtures/ada-card.png");
     let path = dir.join("ada.png");
-    std::fs::write(&path, png).unwrap();
+    std::fs::write(&path, ADA_PICTURE).unwrap();
     let (slug, _) = adamantine_app::characters::import_character(&db, &path).unwrap();
     let id = sessions_store::create_chat(
         &mut db,
@@ -128,18 +127,18 @@ async fn a_character_session_row_shows_a_two_by_three_portrait(cx: &mut TestAppC
     assert_eq!(portrait.size.width * 1.5, portrait.size.height);
     let source = Arc::new(gpui::Image::from_bytes(
         gpui::ImageFormat::Png,
-        png.to_vec(),
+        ADA_PICTURE.to_vec(),
     ));
     assert!(view.read_with(&visual, |_, cx| cx.has_asset::<Thumbnail>(&source)));
 
     // Setting the picture re-encodes the imported PNG without the card metadata.
     let replacement = view.read_with(&visual, |view, _| {
         let db = view.database().unwrap();
-        let chosen = adamantine_app::characters::encode_picture(png).unwrap();
+        let chosen = adamantine_app::characters::encode_picture(ADA_PICTURE).unwrap();
         db.set_character_picture(&slug, &chosen).unwrap();
         db.load_character_picture(&slug).unwrap().unwrap()
     });
-    assert_ne!(replacement, png);
+    assert_ne!(replacement, ADA_PICTURE);
     let new_source = Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Png, replacement));
     assert!(!view.read_with(&visual, |_, cx| cx.has_asset::<Thumbnail>(&new_source)));
     click_row(&mut visual, &id);
@@ -151,9 +150,8 @@ async fn a_group_row_overlaps_two_portraits_in_the_room_of_one(cx: &mut TestAppC
     let _data_dir = isolated_data_dir();
     let dir = adamantine_config::data_dir();
     let mut db = plaintext_database();
-    let png = include_bytes!("../../../cli/tests/fixtures/ada-card.png");
     let path = dir.join("ada.png");
-    std::fs::write(&path, png).unwrap();
+    std::fs::write(&path, ADA_PICTURE).unwrap();
     let (pictured, _) = adamantine_app::characters::import_character(&db, &path).unwrap();
     let plain: Vec<_> = ["Bo", "Cy", "Di"]
         .into_iter()

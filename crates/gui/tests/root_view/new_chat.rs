@@ -520,11 +520,10 @@ async fn focusing_a_wizard_grid_with_the_mouse_leaves_its_cursor_alone(cx: &mut 
 async fn the_wizard_grid_loads_the_pictures_of_its_cards(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, _, _) = wizard_startup();
-    let picture = include_bytes!("../../../cli/tests/fixtures/ada-card.png");
     let db = stored_database();
-    db.set_character_picture(&character_id(ADA), picture)
+    db.set_character_picture(&character_id(ADA), ADA_PICTURE)
         .expect("the picture of the character is stored");
-    db.set_persona_picture(&persona_id(CHARLES), picture)
+    db.set_persona_picture(&persona_id(CHARLES), ADA_PICTURE)
         .expect("the picture of the persona is stored");
     let [ada, bob] = [ADA, BOB].map(|name| PortraitId::Character(character_id(name)));
     let [charles, dana] = [CHARLES, DANA_NAME].map(|name| PortraitId::Persona(persona_id(name)));
@@ -1532,11 +1531,8 @@ async fn a_persona_picture_changed_over_a_later_step_shows_on_the_persona_step(
     let (view, mut visual, _, _) = open_wizard_app_with(cx, || None);
     let charles = persona_id(CHARLES);
     let db = stored_database();
-    db.set_persona_picture(
-        &charles,
-        include_bytes!("../../../cli/tests/fixtures/ada-card.png"),
-    )
-    .expect("the first picture is stored");
+    db.set_persona_picture(&charles, ADA_PICTURE)
+        .expect("the first picture is stored");
     open_wizard(&view, &mut visual);
     finalize_with(&mut visual, &[ADA], Some(CHARLES));
     open_cards_over_the_last_step(&mut visual, Kind::Persona);

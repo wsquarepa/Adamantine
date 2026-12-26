@@ -317,11 +317,7 @@ async fn a_picture_changed_in_the_editor_is_stored_only_by_a_save(cx: &mut TestA
     let (view, mut visual) = open_stock_library(cx);
     let ada = character_id(ADA);
     let picture = data_dir.path().join("ada.png");
-    std::fs::write(
-        &picture,
-        include_bytes!("../../../cli/tests/fixtures/ada-card.png"),
-    )
-    .expect("the picture file is written");
+    std::fs::write(&picture, ADA_PICTURE).expect("the picture file is written");
     let choose = |visual: &mut VisualTestContext, path: &std::path::Path| {
         click(visual, EDITOR_PICTURE_SELECTOR);
         assert!(visual.did_prompt_for_paths(), "the file dialog opens");
@@ -392,11 +388,7 @@ async fn a_picture_chosen_for_a_closed_draft_reaches_no_other_draft(cx: &mut Tes
     let data_dir = isolated_data_dir();
     let (view, mut visual) = open_stock_library(cx);
     let picture = data_dir.path().join("ada.png");
-    std::fs::write(
-        &picture,
-        include_bytes!("../../../cli/tests/fixtures/ada-card.png"),
-    )
-    .expect("the picture file is written");
+    std::fs::write(&picture, ADA_PICTURE).expect("the picture file is written");
 
     edit_ada(&mut visual);
     click(&mut visual, EDITOR_PICTURE_SELECTOR);
@@ -728,13 +720,10 @@ async fn a_duplicate_opens_as_an_unsaved_copy_of_every_field_and_the_picture(
 ) {
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
-    let ada = {
-        let db = stored_database();
-        let ada = db.find_character(ADA).expect("read").expect("stored").0;
-        db.set_character_picture(&ada, ADA_PICTURE)
-            .expect("the picture is stored");
-        ada
-    };
+    let ada = character_id(ADA);
+    stored_database()
+        .set_character_picture(&ada, ADA_PICTURE)
+        .expect("the picture is stored");
     let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
     let copy_breadcrumb = |name: &str| Some(format!("Library / Characters / {name}"));
 

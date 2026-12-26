@@ -1,7 +1,6 @@
 //! The Library: browsing, details, layout and pictures.
 
-use std::cell::{Cell, RefCell};
-use std::path::PathBuf;
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,9 +12,7 @@ use adamantine_core::regex_rules::Target as RuleTarget;
 use adamantine_core::sampling::DEFAULT_SAMPLING_PRESET_ID;
 use adamantine_core::session::Session;
 use adamantine_core::system_prompt::{ASSISTANT_SYSTEM_PROMPT_ID, ROLEPLAY_SYSTEM_PROMPT_ID};
-use adamantine_gui::app_view::{
-    AppView, FEEDBACK_REVEAL_SELECTOR, FeedbackText, observe_path_reveals,
-};
+use adamantine_gui::app_view::{AppView, FEEDBACK_REVEAL_SELECTOR, FeedbackText};
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 use adamantine_gui::keyboard::{
     DUPLICATE_ITEM_KEYS, EXPAND_FIELD_KEYS, NEW_ITEM_KEYS, SAVE_DRAFT_KEYS,
@@ -1314,7 +1311,7 @@ async fn library_change_picture_updates_every_portrait_of_a_character(cx: &mut T
     assert_eq!(stored(&view, &visual), None, "cancelling stores nothing");
 
     let sources: [&[u8]; 2] = [
-        include_bytes!("../../../cli/tests/fixtures/ada-card.png"),
+        ADA_PICTURE,
         include_bytes!("../../../../packaging/icons/dev.wsquarepa.Adamantine-256.png"),
     ];
     let mut previous = None;
@@ -1448,11 +1445,10 @@ async fn library_change_picture_stores_a_persona_picture_that_is_shown_again(
 async fn library_does_not_read_a_picture_that_is_already_shown(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, _) = startup_with_chosen_roles(&[], Some(ADA), Some(CHARLES));
-    let picture = include_bytes!("../../../cli/tests/fixtures/ada-card.png");
     let db = stored_database();
-    db.set_character_picture(&character_id(ADA), picture)
+    db.set_character_picture(&character_id(ADA), ADA_PICTURE)
         .expect("the character picture is stored");
-    db.set_persona_picture(&persona_id(CHARLES), picture)
+    db.set_persona_picture(&persona_id(CHARLES), ADA_PICTURE)
         .expect("the persona picture is stored");
     let (window, view) = open_app_with(cx, Config::default(), startup);
     cx.simulate_window_resize(window.into(), size(px(WIDE_WINDOW), px(720.)));
@@ -1496,11 +1492,8 @@ fn pictured_persona_startup() -> Startup {
     startup_after(|db| {
         let grace = import_persona(db, "Grace", "A compiler.");
         import_persona(db, "Ida", "A countess.");
-        db.set_persona_picture(
-            &grace,
-            include_bytes!("../../../cli/tests/fixtures/ada-card.png"),
-        )
-        .expect("the picture is stored");
+        db.set_persona_picture(&grace, ADA_PICTURE)
+            .expect("the picture is stored");
     })
 }
 
@@ -2238,13 +2231,6 @@ fn store_greet_macro() {
     .unwrap();
 }
 
-/// Answers the save dialog Export… opened with `path`, or cancels it.
-fn answer_macro_save_dialog(visual: &mut VisualTestContext, path: Option<PathBuf>) {
-    assert!(visual.did_prompt_for_new_path(), "the save dialog opens");
-    visual.simulate_new_path_selection(|_| path);
-    settle_stored_work(visual);
-}
-
 fn assert_exported_greet(file: &std::path::Path) {
     let written: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(file).expect("the file is written"))
@@ -2260,11 +2246,7 @@ async fn macro_export_in_the_detail_panel_writes_the_macro_file_and_toasts_the_p
     cx: &mut TestAppContext,
 ) {
     let shown = capture_feedback(cx);
-    let revealed = Rc::new(RefCell::new(Vec::<PathBuf>::new()));
-    let captured = revealed.clone();
-    cx.update(|cx| {
-        observe_path_reveals(cx, move |path| captured.borrow_mut().push(path.to_owned()))
-    });
+    let revealed = reveals(cx);
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
     store_greet_macro();
@@ -2274,7 +2256,7 @@ async fn macro_export_in_the_detail_panel_writes_the_macro_file_and_toasts_the_p
     let file = out.path().join("Greet.json");
 
     click(&mut visual, action(Kind::Macro, Act::Export));
-    answer_macro_save_dialog(&mut visual, Some(file.clone()));
+    answer_save_dialog(&mut visual, Some(file.clone()));
     wait_until(&mut visual, |visual| toast_count(visual) > 0);
 
     assert_exported_greet(&file);
@@ -2299,13 +2281,13 @@ async fn macro_export_in_the_row_menu_saves_the_macro_and_a_cancelled_dialog_say
     right_click(&mut visual, macro_row("Greet"));
     press(&mut visual, "down down down");
     activate_focused(&mut visual);
-    answer_macro_save_dialog(&mut visual, None);
+    answer_save_dialog(&mut visual, None);
     assert_eq!(toast_count(&mut visual), 0);
 
     right_click(&mut visual, macro_row("Greet"));
     press(&mut visual, "down down down");
     activate_focused(&mut visual);
-    answer_macro_save_dialog(&mut visual, Some(file.clone()));
+    answer_save_dialog(&mut visual, Some(file.clone()));
     wait_until(&mut visual, |visual| toast_count(visual) > 0);
 
     assert_exported_greet(&file);

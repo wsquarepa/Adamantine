@@ -5,11 +5,9 @@ use std::cell::Cell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use adamantine_app::backup_points::back_up_now;
 use adamantine_app::data_operation::DataOperation;
 use adamantine_app::settings::NumberSetting;
 use adamantine_backup::index::BackupType;
-use adamantine_core::config::BackupConfig;
 use adamantine_gui::app_view::{
     AppView, BACKUP_INDEX_SETTINGS_SELECTOR, CLOSE_WITHOUT_BACKUP_SELECTOR,
     FEEDBACK_REPORT_SELECTOR, FeedbackText,
@@ -39,10 +37,7 @@ async fn data_and_security_lists_a_plaintext_directorys_points_newest_first_as_n
 ) {
     let _data_dir = isolated_data_dir();
     let startup = plaintext_startup();
-    let dir = adamantine_config::data_dir();
-    for _ in 0..2 {
-        back_up_now(&dir, None, &BackupConfig::default()).expect("a point is taken");
-    }
+    take_points(2);
     let (view, mut visual) = open_visual_app_with(cx, startup);
 
     open_settings_at(&mut visual, Section::DataSecurity);

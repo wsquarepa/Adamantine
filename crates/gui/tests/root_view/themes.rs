@@ -11,9 +11,7 @@ use adamantine_app::settings::SettingChange;
 use adamantine_app::theme_store::Mode;
 use adamantine_core::config::{Config, ThemeChoice};
 use adamantine_core::system_prompt::ASSISTANT_SYSTEM_PROMPT_ID;
-use adamantine_gui::app_view::{
-    AppView, FEEDBACK_REVEAL_SELECTOR, FeedbackText, observe_path_reveals,
-};
+use adamantine_gui::app_view::{AppView, FEEDBACK_REVEAL_SELECTOR, FeedbackText};
 use adamantine_gui::confirm::{
     CONFIRM_ACCEPT_SELECTOR, CONFIRM_ERROR_SELECTOR, UNSAVED_DISCARD_SELECTOR,
 };
@@ -1427,11 +1425,7 @@ async fn an_invalid_theme_offers_folder_and_delete_through_its_detail_and_menu(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let revealed = Rc::new(RefCell::new(Vec::new()));
-    let observed = revealed.clone();
-    cx.update(|cx| {
-        observe_path_reveals(cx, move |path| observed.borrow_mut().push(path.to_owned()))
-    });
+    let revealed = reveals(cx);
     let file = adamantine_config::data_dir().join("themes/broken.json");
     let Opened { mut visual, .. } = open_with_theme_files(
         cx,

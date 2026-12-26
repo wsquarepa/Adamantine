@@ -82,9 +82,8 @@ async fn message_headers_have_the_stored_pictures_of_the_sessions_authors(cx: &m
 async fn an_unchanged_persona_picture_is_not_read_again(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, id) = startup_with_chosen_roles(&[(Role::User, "Hello")], None, Some(CHARLES));
-    let picture = include_bytes!("../../../cli/tests/fixtures/ada-card.png");
     stored_database()
-        .set_persona_picture(&persona_id(CHARLES), picture)
+        .set_persona_picture(&persona_id(CHARLES), ADA_PICTURE)
         .expect("the persona picture is stored");
     let (view, mut visual) = open_visual_app_with(cx, startup);
     let shown = |visual: &VisualTestContext| {

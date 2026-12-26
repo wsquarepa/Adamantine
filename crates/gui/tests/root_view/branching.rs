@@ -181,10 +181,9 @@ async fn a_branch_switch_that_cannot_be_stored_says_why_in_the_chat(cx: &mut Tes
     send_message(&view, &mut visual, "Opening question");
     click(&mut visual, leak(retry_row_selector(1)));
     wait_for_idle_chat(&view, &mut visual);
-    {
-        let db = stored_database();
-        db.delete_session(&id).expect("session is deleted");
-    }
+    stored_database()
+        .delete_session(&id)
+        .expect("session is deleted");
 
     click(&mut visual, leak(previous_selector(1)));
 
