@@ -10,7 +10,7 @@ use adamantine_app::data_dir::{
 };
 use adamantine_app::data_dir_validation::require_salt;
 use adamantine_app::os_reauth::OsAuthenticator;
-use adamantine_app::passkey_check::read_version;
+use adamantine_app::passkey_check::{can_check_passkey, read_version};
 use adamantine_app::passkey_sources::{key_sources, obtain_passkey};
 use adamantine_app::remembered_device::{self, CredentialStore, RememberedDeviceError};
 use adamantine_core::crypto;
@@ -200,8 +200,8 @@ fn prompt_at_terminal(label: &str, name: &str) -> Result<Zeroizing<String>> {
     )?))
 }
 
-/// Asks twice at the terminal for the passkey that a directory is to be set up with: a typo in it
-/// would lock the directory, and nothing there could say so. Errors with
+/// Asks twice at the terminal for the passkey that a new database is to have: a typo in it would lock
+/// the database, and nothing in the directory could say so. Errors with
 /// [`ExitError::InvalidRequest`] when it is empty or the two differ.
 fn read_new_passkey() -> Result<Zeroizing<String>> {
     let passkey = prompt_at_terminal("New passkey: ", "passkey")?;
@@ -413,8 +413,8 @@ pub(crate) fn automatic_keys(
 }
 
 /// Finds a supplied passkey, a remembered device, askpass or a terminal prompt, in that order. The
-/// prompt asks for a new passkey when the directory has no `.salt`, so is about to be set up. Errors
-/// without asking for anything when it has a database and no `.salt`.
+/// prompt asks for a new passkey when nothing in the directory can check it (see
+/// [`can_check_passkey`]). Errors without asking for anything when it has a database and no `.salt`.
 fn find_key_source(
     sources: UnlockSources<'_>,
     data_dir: &Path,
@@ -429,7 +429,7 @@ fn find_key_source(
         return Ok(KeySource::Remembered(resolved));
     }
     let asks_at_terminal = sources.askpass_program.is_none() && sources.interactive();
-    let passkey = if asks_at_terminal && !data_dir.join(".salt").exists() {
+    let passkey = if asks_at_terminal && !can_check_passkey(data_dir)? {
         read_new_passkey()
     } else {
         sources.read_current_passkey(data_dir)

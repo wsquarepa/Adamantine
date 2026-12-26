@@ -13,6 +13,8 @@ use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
 use adamantine_app::writer_lock::WriterLock;
+use adamantine_backup::snapshot::create_snapshot;
+use adamantine_core::config::BackupConfig;
 use adamantine_core::persona::PersonaFile;
 use adamantine_storage::db::migrations::stamp::{stamp_newer_schema, stamp_older_schema};
 use adamantine_storage::db::{CURRENT_VERSION, Database};
@@ -347,12 +349,7 @@ fn import_backs_up_with_the_users_backup_config() {
     let dir = common::temp_dir();
     let data_dir = dir.path();
     common::seed_persona_db(&data_dir.join("data.db"));
-    adamantine_backup::snapshot::create_snapshot(
-        data_dir,
-        None,
-        &adamantine_core::config::BackupConfig::default(),
-    )
-    .expect("the first point is taken");
+    create_snapshot(data_dir, None, &BackupConfig::default()).expect("the first point is taken");
     // The default ceiling would make the next point a diff of the first; this one forces a base.
     std::fs::write(
         data_dir.join("config.toml"),
@@ -1556,6 +1553,68 @@ fn a_new_passkey_is_typed_twice_and_no_directory_is_set_up_under_two_different_o
         assert_eq!(code, Some(0), "{screen}");
         assert!(!screen.contains("New passkey"), "{screen}");
     }
+}
+
+/// The `.salt` alone does not say that the typed passkey is checked, only a database or an encrypted
+/// backup does.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_passkey_that_nothing_can_check_is_typed_twice_beside_a_salt_too() {
+    let base = common::temp_dir();
+    let copy = base.path().join("copy.db");
+    common::seed_persona_db(&copy);
+    let data_dir = base.path().join(adamantine_config::DATA_DIR_NAME);
+    std::fs::create_dir(&data_dir).unwrap();
+    let database = data_dir.join("data.db");
+    let mut admc = Command::new(client_bin());
+    admc.args(["db", "import", "--yes", copy.to_str().unwrap()]);
+    let at_terminal = |answers: &[(&str, &str)]| {
+        let mut import = owning_its_terminal(&admc);
+        import
+            .env("HOME", base.path())
+            .env("XDG_DATA_HOME", base.path())
+            .env("ADAMANTINE_DEV_DEFAULT_DATA_DIR", "1");
+        common::answer_at_terminal(import, answers)
+    };
+    let mistyped = [
+        ("New passkey: ", "right\n"),
+        ("Repeat passkey: ", "rihgt\n"),
+    ];
+
+    // A backup from before the directory was encrypted opens with any passkey.
+    for backed_up in [false, true] {
+        if backed_up {
+            std::fs::remove_file(data_dir.join(".salt")).unwrap();
+            common::seed_persona_db(&database);
+            create_snapshot(&data_dir, None, &BackupConfig::default()).unwrap();
+            std::fs::remove_file(&database).unwrap();
+        }
+        std::fs::write(data_dir.join(".salt"), [0; 16]).unwrap();
+
+        let (code, screen) = at_terminal(&mistyped);
+
+        assert_eq!(code, Some(2), "{screen}");
+        assert!(screen.contains("the passkeys do not match"), "{screen}");
+        assert!(!database.exists(), "{screen}");
+    }
+
+    let twice = [
+        ("New passkey: ", "right\n"),
+        ("Repeat passkey: ", "right\n"),
+    ];
+    let (code, screen) = at_terminal(&twice);
+    assert_eq!(code, Some(0), "{screen}");
+    let keys = common::key_set(&data_dir, "right");
+    create_snapshot(&data_dir, Some(&keys), &BackupConfig::default()).unwrap();
+    std::fs::remove_file(&database).unwrap();
+
+    let (code, screen) = at_terminal(&[("Passkey: ", "rihgt\n")]);
+    assert_eq!(code, Some(1), "{screen}");
+    assert!(!screen.contains("New passkey"), "{screen}");
+    assert!(
+        screen.contains("wrong passkey: it opens no backup"),
+        "{screen}"
+    );
 }
 
 /// `admc db import` of `copy` into the directory `data_dir` with a passkey.

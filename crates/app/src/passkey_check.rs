@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use adamantine_backup::crypto::{compute_kek_fingerprint, unwrap_dek};
-use adamantine_backup::index::{BackupIndex, KeyStatus};
+use adamantine_backup::index::{BackupIndex, KeyStatus, load_index};
 use adamantine_core::crypto::{DerivedKey, KeySet};
 use adamantine_core::text::MOVE_DATABASE_OUT;
 use adamantine_storage::DbError;
@@ -17,7 +17,7 @@ use rusqlite::ErrorCode;
 use thiserror::Error;
 
 use crate::backup_points::backup_points;
-use crate::data_dir::{DATABASE_FILE, InspectError, has_database};
+use crate::data_dir::{BACKUP_INDEX_FILE, DATABASE_FILE, DatabaseLost, InspectError, has_database};
 
 #[derive(Debug, Error)]
 pub enum PasskeyCheckError {
@@ -88,6 +88,28 @@ pub fn require_right_passkey(
             }),
         },
     }
+}
+
+/// Whether something in `data_dir` tells a wrong passkey from the right one: its database, or without
+/// one an encrypted full backup that its index lists, as [`require_right_passkey`] judges. If not, a
+/// passkey typed there becomes that of a new database. An index that is lost or cannot be read counts
+/// as telling, because nothing is set up beside it.
+///
+/// Writes nothing. Errors as [`DatabaseLost::find`] does.
+pub fn can_check_passkey(data_dir: &Path) -> Result<bool, InspectError> {
+    if has_database(data_dir)? {
+        return Ok(true);
+    }
+    if DatabaseLost::find(data_dir)?.is_none() {
+        return Ok(false);
+    }
+    let Ok(index) = load_index(&data_dir.join(BACKUP_INDEX_FILE)) else {
+        return Ok(true);
+    };
+    Ok(index.lost_its_entries(&data_dir.join("backups"))?
+        || backup_points(&index, None)
+            .iter()
+            .any(|point| point.key_status.is_archived()))
 }
 
 /// Reads the schema version of the database at `path`, which only the right `key` does. The ordinary
