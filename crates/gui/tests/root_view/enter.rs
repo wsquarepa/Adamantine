@@ -358,36 +358,53 @@ async fn the_shortcut_lists_the_commands_over_a_message_and_keeps_it(cx: &mut Te
 async fn a_new_group_names_who_likely_replies_next_unless_it_is_a_draw(cx: &mut TestAppContext) {
     let ada_first = GroupSetup::default().members;
     let tied = [(0.5, 1.0), (0.5, 1.0)];
-    for (mode, members, typed, hint) in [
+    let no_history: &[(Role, Option<&str>, &str)] = &[];
+    let ada_replied = [
+        (Role::User, None, "Hi"),
+        (Role::Assistant, Some(ADA), "Welcome."),
+    ];
+    for (mode, members, messages, typed, hint) in [
         (
             ChatMode::ActionValue,
             ada_first,
+            no_history,
             "Hello",
             "Enter to send, next is likely Ada Lovelace",
         ),
         (
             ChatMode::ActionValue,
             tied,
+            no_history,
             "Hello",
             "Enter to send, next speaker picked at random",
         ),
         (
             ChatMode::WeightedRandom,
             tied,
+            no_history,
             "Hello",
             "Enter to send, next speaker picked at random",
         ),
         (
             ChatMode::Directed,
             tied,
+            no_history,
             "Hello",
             "Enter to send, then choose who speaks",
         ),
         (
             ChatMode::Directed,
             tied,
+            no_history,
             "@bob",
             "Enter to insert Bob Builder",
+        ),
+        (
+            ChatMode::RoundRobin,
+            tied,
+            &ada_replied,
+            "Hello",
+            "Enter to send, next is likely Bob Builder",
         ),
     ] {
         let _data_dir = isolated_data_dir();
@@ -397,7 +414,7 @@ async fn a_new_group_names_who_likely_replies_next_unless_it_is_a_draw(cx: &mut 
             ..GroupSetup::default()
         };
         let (view, mut visual, _) =
-            open_group_with(cx, Config::default(), NOWHERE, setup, &[], None);
+            open_group_with(cx, Config::default(), NOWHERE, setup, messages, None);
         type_message(&mut visual, typed);
         assert_eq!(send_hint(&view, &visual), hint);
         if typed == "@bob" {

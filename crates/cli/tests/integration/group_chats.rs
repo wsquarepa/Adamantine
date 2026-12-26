@@ -7,7 +7,6 @@ use crate::common;
 
 use std::process::{Command, Output};
 
-use adamantine_app::sessions::{self, NextSpeaker};
 use adamantine_core::group_chat::{CharacterAttachment, ChatMode};
 use adamantine_core::session::{Message, Role, Session};
 use common::{client_bin, import_card, import_persona, temp_dir};
@@ -21,57 +20,6 @@ fn workspace_with(chars: &[(&str, &str)], persona: Option<&str>) -> tempfile::Te
         import_persona(ws.path(), name);
     }
     ws
-}
-
-#[test]
-fn the_likely_next_speaker_follows_the_speaker_mode_and_is_never_a_muted_member() {
-    let dir = temp_dir();
-    let db = adamantine_storage::db::Database::open(&dir.path().join("data.db"), None).unwrap();
-    let ids: Vec<_> = ["Alice", "Bob", "Carol"]
-        .into_iter()
-        .map(|name| {
-            db.insert_character(&common::simple_character(name, ""))
-                .unwrap()
-        })
-        .collect();
-    let member = |index: usize, talkativeness, action_points| CharacterAttachment {
-        id: ids[index].clone(),
-        talkativeness,
-        action_points,
-    };
-    let mut session = Session {
-        characters: vec![
-            member(0, 0.0, 0.0),
-            member(1, 0.5, 10.0),
-            member(2, 0.8, 5.0),
-        ],
-        ..Session::default()
-    };
-    let next = sessions::next_speaker;
-    let carol = NextSpeaker::Likely(ids[2].clone());
-
-    assert_eq!(next(&session), carol, "action value");
-    session.chat_mode = ChatMode::WeightedRandom;
-    assert_eq!(next(&session), carol, "weighted random");
-    session.chat_mode = ChatMode::RoundRobin;
-    let asked = session
-        .tree
-        .push(None, Message::new(Role::User, "Hi".to_owned()));
-    session.tree.push(
-        Some(asked),
-        Message {
-            speaker: Some(ids[1].clone()),
-            ..Message::new(Role::Assistant, "Hello".to_owned())
-        },
-    );
-    assert_eq!(next(&session), carol, "round robin");
-    session.chat_mode = ChatMode::Directed;
-    assert_eq!(next(&session), NextSpeaker::Nobody, "directed");
-    session.chat_mode = ChatMode::ActionValue;
-    session.characters[1].action_points = session.characters[2].action_points;
-    assert_eq!(next(&session), NextSpeaker::Drawn, "a tie");
-    session.characters.truncate(1);
-    assert_eq!(next(&session), NextSpeaker::Nobody, "one character");
 }
 
 /// A mock completions server whose every reply is `reply`.
