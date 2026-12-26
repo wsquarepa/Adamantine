@@ -348,47 +348,40 @@ mod executor_tests {
     use super::*;
     use crate::db::Database;
 
-    fn seed() -> (Database, tempfile::NamedTempFile) {
-        let file = tempfile::NamedTempFile::new().unwrap();
-        let db = Database::open(file.path(), None).unwrap();
+    fn seed() -> Database {
+        let db = Database::in_memory();
         db.execute_batch(
-            "INSERT INTO sessions (id, display_name, created_at, updated_at) \
-             VALUES ('s1', 'feature-x', 'now', 'now')",
+            "INSERT INTO sessions (id, display_name, created_at, updated_at) VALUES
+                 ('s1', 'feature-x', 'now', 'now'),
+                 ('s2', 'log-pipeline', 'now', 'now');
+             INSERT INTO messages
+                 (id, session_id, parent_id, preferred_child_id, role, content, timestamp)
+             VALUES
+                 (0, 's1', NULL, NULL, 'user', 'remember to redact PII before sending',
+                  '2026-01-12T14:32:11Z'),
+                 (1, 's1', 0, NULL, 'assistant', 'redaction working now', '2026-01-12T14:33:02Z'),
+                 (0, 's2', NULL, NULL, 'user', 'PII redaction at sink', '2026-02-03T09:11:00Z');",
         )
         .unwrap();
-        db.execute_batch(
-            "INSERT INTO sessions (id, display_name, created_at, updated_at) \
-             VALUES ('s2', 'log-pipeline', 'now', 'now')",
-        )
-        .unwrap();
-        db.execute_batch(
-            "INSERT INTO messages (id, session_id, parent_id, preferred_child_id, role, content, timestamp) \
-             VALUES (0, 's1', NULL, NULL, 'user', 'remember to redact PII before sending', '2026-01-12T14:32:11Z')",
-        )
-        .unwrap();
-        db.execute_batch(
-            "INSERT INTO messages (id, session_id, parent_id, preferred_child_id, role, content, timestamp) \
-             VALUES (1, 's1', 0, NULL, 'assistant', 'redaction working now', '2026-01-12T14:33:02Z')",
-        )
-        .unwrap();
-        db.execute_batch(
-            "INSERT INTO messages (id, session_id, parent_id, preferred_child_id, role, content, timestamp) \
-             VALUES (0, 's2', NULL, NULL, 'user', 'PII redaction at sink', '2026-02-03T09:11:00Z')",
-        )
-        .unwrap();
-        (db, file)
+        db
+    }
+
+    #[track_caller]
+    fn hits(db: &Database, text: &str) -> Vec<SearchHit> {
+        let q = query::compile(text, db).unwrap();
+        search(db, &q, DEFAULT_MAX_HITS).unwrap()
     }
 
     #[test]
     fn a_limit_above_what_sqlite_takes_returns_every_hit() {
-        let (db, _file) = seed();
+        let db = seed();
         let q = query::compile("redact", &db).unwrap();
         assert_eq!(search(&db, &q, usize::MAX).unwrap().len(), 3);
     }
 
     #[test]
     fn returns_hits_ordered_by_bm25() {
-        let (db, _file) = seed();
+        let db = seed();
         let q = query::compile("redact", &db).unwrap();
         let hits = search(&db, &q, DEFAULT_MAX_HITS).unwrap();
         assert_eq!(hits.len(), 3);
@@ -398,7 +391,7 @@ mod executor_tests {
 
     #[test]
     fn a_hit_with_a_damaged_name_text_or_speaker_is_found_with_the_others() {
-        let (db, _file) = seed();
+        let db = seed();
         db.execute_batch(
             "PRAGMA foreign_keys = OFF;
              UPDATE sessions SET custom_name = CAST(X'FF' AS TEXT) WHERE id = 's2';
@@ -406,9 +399,8 @@ mod executor_tests {
                  WHERE session_id = 's2';",
         )
         .unwrap();
-        let q = query::compile("redact", &db).unwrap();
 
-        let hits = search(&db, &q, DEFAULT_MAX_HITS).unwrap();
+        let hits = hits(&db, "redact");
 
         assert_eq!(hits.len(), 3);
         let damaged = hits.iter().find(|hit| hit.session_id == "s2").unwrap();
@@ -426,11 +418,9 @@ mod executor_tests {
 
     #[test]
     fn a_date_bound_without_an_offset_is_midnight_utc() {
-        let (db, _file) = seed();
-        let hits = |text| {
-            let q = query::compile(text, &db).unwrap();
-            let mut ids: Vec<_> = search(&db, &q, DEFAULT_MAX_HITS)
-                .unwrap()
+        let db = seed();
+        let ids = |text| {
+            let mut ids: Vec<_> = hits(&db, text)
                 .into_iter()
                 .map(|hit| (hit.session_id, hit.message_id))
                 .collect();
@@ -438,21 +428,18 @@ mod executor_tests {
             ids
         };
 
-        assert_eq!(hits("before:2026-01-12 redact"), []);
+        assert_eq!(ids("before:2026-01-12 redact"), []);
         assert_eq!(
-            hits("after:2026-01-12 before:2026-01-13 redact"),
+            ids("after:2026-01-12 before:2026-01-13 redact"),
             [("s1".to_owned(), 0), ("s1".to_owned(), 1)]
         );
-        assert_eq!(hits("after:2026-02-03 redact"), [("s2".to_owned(), 0)]);
+        assert_eq!(ids("after:2026-02-03 redact"), [("s2".to_owned(), 0)]);
     }
 
     #[test]
     fn a_bound_with_an_offset_compares_as_the_instant_it_names() {
-        let (db, _file) = seed();
-        let count = |text| {
-            let q = query::compile(text, &db).unwrap();
-            search(&db, &q, DEFAULT_MAX_HITS).unwrap().len()
-        };
+        let db = seed();
+        let count = |text| hits(&db, text).len();
 
         // 14:32:11Z and 14:33:02Z on 2026-01-12, and 09:11:00Z on 2026-02-03.
         assert_eq!(count("before:2026-01-12T16:33:00+02:00 redact"), 1);
@@ -464,7 +451,7 @@ mod executor_tests {
 
     #[test]
     fn a_bound_past_the_year_9999_in_utc_is_refused_as_no_date() {
-        let (db, _file) = seed();
+        let db = seed();
 
         let hits = query::compile("before:9999-12-31T23:59:59-01:00 redact", &db)
             .map(|q| search(&db, &q, DEFAULT_MAX_HITS).unwrap().len());
@@ -480,11 +467,8 @@ mod executor_tests {
 
     #[test]
     fn a_fractional_bound_rounds_to_the_stored_whole_seconds() {
-        let (db, _file) = seed();
-        let count = |text| {
-            let q = query::compile(text, &db).unwrap();
-            search(&db, &q, DEFAULT_MAX_HITS).unwrap().len()
-        };
+        let db = seed();
+        let count = |text| hits(&db, text).len();
 
         assert_eq!(count("before:2026-01-12T14:32:11.5Z redact"), 1);
         assert_eq!(
@@ -499,22 +483,24 @@ mod executor_tests {
 
     #[test]
     fn a_renamed_session_is_found_and_shown_by_its_custom_name() {
-        let (db, _file) = seed();
+        let db = seed();
         db.rename_session("s1", "Quarterly review").unwrap();
 
-        let by_custom = query::compile("session:quarterly redact", &db).unwrap();
-        let hits = search(&db, &by_custom, DEFAULT_MAX_HITS).unwrap();
-        assert!(!hits.is_empty());
-        assert!(hits.iter().all(|h| h.session_id == "s1"));
-        assert!(hits.iter().all(|h| h.session_name == "Quarterly review"));
+        let by_custom = hits(&db, "session:quarterly redact");
+        assert!(!by_custom.is_empty());
+        assert!(by_custom.iter().all(|h| h.session_id == "s1"));
+        assert!(
+            by_custom
+                .iter()
+                .all(|h| h.session_name == "Quarterly review")
+        );
 
-        let by_derived = query::compile("session:feature redact", &db).unwrap();
-        assert_eq!(search(&db, &by_derived, DEFAULT_MAX_HITS).unwrap().len(), 2);
+        assert_eq!(hits(&db, "session:feature redact").len(), 2);
     }
 
     #[test]
     fn hits_a_filter_drops_take_no_place_in_the_limit() {
-        let (db, _file) = seed();
+        let db = seed();
         let best = query::compile("redact", &db).unwrap();
         assert_eq!(search(&db, &best, 1).unwrap()[0].role, Role::Assistant);
 
@@ -524,7 +510,7 @@ mod executor_tests {
 
     #[test]
     fn a_deleted_session_takes_no_place_in_the_limit() {
-        let (db, _file) = seed();
+        let db = seed();
         let q = query::compile("redact", &db).unwrap();
         let best = search(&db, &q, 1).unwrap().remove(0).session_id;
         let kept = search(&db, &q, DEFAULT_MAX_HITS)
@@ -539,9 +525,8 @@ mod executor_tests {
 
     #[test]
     fn combined_filters_apply_together() {
-        let (db, _file) = seed();
-        let q = query::compile("role:user before:2026-02-01 redact", &db).unwrap();
-        let hits = search(&db, &q, DEFAULT_MAX_HITS).unwrap();
+        let db = seed();
+        let hits = hits(&db, "role:user before:2026-02-01 redact");
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].session_id, "s1");
         assert_eq!(hits[0].role, Role::User);
@@ -549,7 +534,7 @@ mod executor_tests {
 
     #[test]
     fn malformed_match_expression_returns_invalid_match() {
-        let (db, _file) = seed();
+        let db = seed();
         let q = query::compile("m:(((", &db).unwrap();
         let err = search(&db, &q, DEFAULT_MAX_HITS).unwrap_err();
         assert!(
