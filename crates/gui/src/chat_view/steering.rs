@@ -79,11 +79,6 @@ impl ChatView {
         })
     }
 
-    /// What assistive technology is told as the banner appears, while it is shown.
-    pub fn who_speaks_next_announcement(&self) -> Option<&'static str> {
-        self.who_speaks_next().map(|_| TITLE)
-    }
-
     /// Shows the banner when the turn chain that ended with `end` leaves the choice of the next
     /// speaker to the user.
     pub(super) fn ask_who_speaks_after(&mut self, end: &TurnEnd) {
@@ -130,7 +125,6 @@ impl ChatView {
         &mut self,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
-        let announcement = self.who_speaks_next_announcement()?;
         let choices = self.who_speaks_next()?;
         let buttons =
             self.open.session.as_ref()?.authors.cast_members().len() + usize::from(choices.next);
@@ -208,7 +202,7 @@ impl ChatView {
                 .id(WHO_SPEAKS_NEXT_STATUS_SELECTOR)
                 .debug_selector(|| WHO_SPEAKS_NEXT_STATUS_SELECTOR.to_owned())
                 .role(gpui::Role::Status)
-                .aria_label(announcement)
+                .aria_label(TITLE)
                 .child(banner),
         )
     }

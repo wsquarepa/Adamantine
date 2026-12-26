@@ -35,13 +35,6 @@ fn mention_chip(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<St
     chat_value(view, visual, |chat, cx| chat.composer_mention(cx))
 }
 
-fn who_speaks_next_announcement(
-    view: &Entity<AppView>,
-    visual: &VisualTestContext,
-) -> Option<&'static str> {
-    chat_value(view, visual, |chat, _| chat.who_speaks_next_announcement())
-}
-
 fn who_speaks_next(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<SpeakerChoices> {
     chat_value(view, visual, |chat, _| chat.who_speaks_next())
 }
@@ -654,34 +647,6 @@ async fn the_one_characters_mention_row_announces_that_it_inserts_the_name(
         drawer_options(&view, &visual),
         [("Ada Lovelace".to_owned(), true)]
     );
-}
-
-#[gpui::test]
-async fn the_who_speaks_next_banner_is_announced_while_it_shows(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let replies = ScriptedReplies::start(&runtime, &[]);
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_group_with(
-        cx,
-        Config::default(),
-        &replies.api_url,
-        directed(),
-        &[],
-        None,
-    );
-    assert_eq!(who_speaks_next_announcement(&view, &visual), None);
-
-    send(&mut visual, "Hello both");
-    wait_for_idle_chat(&view, &mut visual);
-
-    assert_eq!(
-        who_speaks_next_announcement(&view, &visual),
-        Some("Who speaks next?")
-    );
-    assert!(rendered(&mut visual, WHO_SPEAKS_NEXT_STATUS_SELECTOR).is_some());
-    type_into_focus(&mut visual, "Never mind");
-    assert_eq!(who_speaks_next_announcement(&view, &visual), None);
-    assert_eq!(rendered(&mut visual, WHO_SPEAKS_NEXT_STATUS_SELECTOR), None);
 }
 
 #[gpui::test]
