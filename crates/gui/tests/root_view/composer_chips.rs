@@ -37,7 +37,6 @@ use gpui::{
     WindowHandle, px, size,
 };
 use gpui_component::{Root, window_paddings};
-use tokio::runtime::Runtime;
 use uuid::Uuid;
 
 use crate::fake_servers::*;
@@ -130,9 +129,7 @@ async fn the_characters_are_listed_only_while_a_deleted_one_can_be_replaced(
 async fn replacing_a_deleted_character_changes_the_session_and_the_next_prompt_carries_the_card(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (startup, id) = startup_with_deleted_character(&[], Some("Charles"));
     let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
 
@@ -198,9 +195,7 @@ async fn a_new_chat_with_a_character_starts_from_its_greeting_and_is_listed_unde
 
 #[gpui::test]
 async fn sending_from_the_start_screen_links_the_assistant_prompt(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (startup, first) = startup_with_roles(&[]);
     let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
 
@@ -223,9 +218,7 @@ fn roles_error(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<Str
 async fn new_chats_start_with_the_default_persona_and_the_prompt_carries_it(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (startup, first) = startup_with_roles(&[]);
     save_chat_config(&server, Some(&persona_id(CHARLES)));
     let (view, mut visual) = open_visual_app_with(cx, startup);
@@ -374,9 +367,7 @@ async fn review_roles_opens_the_library_and_no_chip_menu(cx: &mut TestAppContext
 
 #[gpui::test]
 async fn escape_closes_a_chip_menu_without_stopping_the_reply(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Once"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Once"])]);
     let (startup, _) = startup_with_roles(&[]);
     adamantine_config::save(&Config {
         api_url: Some(stream.api_url.clone()),
@@ -404,9 +395,7 @@ async fn escape_closes_a_chip_menu_without_stopping_the_reply(cx: &mut TestAppCo
 /// choice to be stored, is asked with that preset.
 #[gpui::test]
 async fn a_retry_asked_for_right_after_choosing_a_preset_is_asked_with_it(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (startup, id, creative) = startup_with_preset();
     let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
     send_message(&view, &mut visual, "first");
@@ -821,9 +810,7 @@ async fn the_prompt_chip_names_the_linked_prompt_and_checks_it_in_its_menu(
 async fn choosing_a_prompt_relinks_the_session_and_a_character_session_keeps_its_definition(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (startup, id, muse) = startup_with_prompts_for(Some("Ada Lovelace"));
     let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
 
@@ -1101,9 +1088,7 @@ pub(crate) fn write_note(visual: &mut VisualTestContext, text: &str) {
 async fn the_note_is_stored_when_the_menu_closes_and_the_next_turn_carries_it(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (startup, id, _) = startup_with_prompts_for(Some("Ada Lovelace"));
     let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
 
@@ -1496,9 +1481,7 @@ async fn a_note_that_was_not_stored_is_stored_again_when_the_menu_closes(cx: &mu
 async fn why_a_change_was_refused_during_a_round_is_said_until_one_is_stored(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let replies = ScriptedReplies::start(&runtime, &["A1", "B1"]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, replies, _data_dir) = turns_fixture(&["A1", "B1"]);
     let (view, mut visual, _) = open_group_with(
         cx,
         Config::default(),

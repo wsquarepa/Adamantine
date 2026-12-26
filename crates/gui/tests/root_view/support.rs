@@ -144,6 +144,12 @@ pub(crate) fn stream_fixture(phases: Vec<Vec<String>>) -> (Runtime, ScriptedStre
     server_fixture(|runtime| ScriptedStream::start(runtime, phases))
 }
 
+/// [`server_fixture`] with [`ScriptedReplies`] of `replies`.
+#[track_caller]
+pub(crate) fn turns_fixture(replies: &[&str]) -> (Runtime, ScriptedReplies, TempDir) {
+    server_fixture(|runtime| ScriptedReplies::start(runtime, replies))
+}
+
 /// The smallest window the app allows, and one of a usual size: the two that a test of what stays
 /// put is run at.
 pub(crate) const NARROWEST: (f32, f32) = (MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT);

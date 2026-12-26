@@ -8,32 +8,26 @@ use adamantine_gui::app_view::AppView;
 use adamantine_gui::chat_view::{edit_selector, previous_selector, retry_row_selector};
 use adamantine_gui::composer_chips::{PROMPT_CHIP_SELECTOR, PROMPT_NOTE_SELECTOR};
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
-use tokio::runtime::Runtime;
 use wiremock::MockServer;
 
 use crate::fake_servers::*;
 use crate::support::*;
 
-/// A mocked server answering with `replies` in turn, and the app opened on a stored group of Ada
-/// Lovelace then Bob Builder in Action value mode, where Ada speaks before Bob, whose branch is
-/// `messages`.
+/// The app opened on `server` and a stored group of Ada Lovelace then Bob Builder in Action value
+/// mode, where Ada speaks before Bob, whose branch is `messages`.
 fn open_group(
     cx: &mut TestAppContext,
-    runtime: &Runtime,
-    replies: &[&str],
+    server: &MockServer,
     messages: &[(Role, Option<&str>, &str)],
-) -> (MockServer, Entity<AppView>, VisualTestContext, String) {
-    let server = start_mock_backend(runtime);
-    mount_replies(runtime, &server, replies);
-    let (view, visual, id) = open_group_with(
+) -> (Entity<AppView>, VisualTestContext, String) {
+    open_group_with(
         cx,
         Config::default(),
-        &mock_backend_url(&server),
+        &mock_backend_url(server),
         GroupSetup::default(),
         messages,
         None,
-    );
-    (server, view, visual, id)
+    )
 }
 
 /// The name in the header of row `index`.
@@ -49,10 +43,8 @@ fn author(view: &Entity<AppView>, visual: &VisualTestContext, index: usize) -> S
 async fn retrying_a_group_reply_asks_its_speaker_again_and_restores_the_action_values(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (_server, view, mut visual, id) =
-        open_group(cx, &runtime, &["Ada here", "Bob here", "Bob again"], &[]);
+    let (_runtime, server, _data_dir) = replies_fixture(&["Ada here", "Bob here", "Bob again"]);
+    let (view, mut visual, id) = open_group(cx, &server, &[]);
     send(&mut visual, "Hello both");
     wait_for_idle_chat(&view, &mut visual);
     assert_eq!(
@@ -93,12 +85,10 @@ async fn retrying_a_group_reply_asks_its_speaker_again_and_restores_the_action_v
 async fn slash_continue_extends_a_group_reply_as_its_speaker_in_a_new_branch(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (server, view, mut visual, id) = open_group(
+    let (runtime, server, _data_dir) = replies_fixture(&[" and whole."]);
+    let (view, mut visual, id) = open_group(
         cx,
-        &runtime,
-        &[" and whole."],
+        &server,
         &[
             (Role::User, None, "Hello both"),
             (Role::Assistant, Some(BOB), "Half"),
@@ -129,12 +119,10 @@ async fn slash_continue_extends_a_group_reply_as_its_speaker_in_a_new_branch(
 
 #[gpui::test]
 async fn an_edited_user_message_in_a_group_is_answered_by_the_turn_chain(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (_server, view, mut visual, id) = open_group(
+    let (_runtime, server, _data_dir) = replies_fixture(&["Ada again", "Bob too"]);
+    let (view, mut visual, id) = open_group(
         cx,
-        &runtime,
-        &["Ada again", "Bob too"],
+        &server,
         &[
             (Role::User, None, "Hello"),
             (Role::Assistant, Some(ADA), "Hi"),
@@ -166,9 +154,7 @@ async fn an_edited_user_message_in_a_group_is_answered_by_the_turn_chain(cx: &mu
 async fn a_group_retry_heads_its_reply_row_with_the_speaker_as_soon_as_it_starts(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let replies = ScriptedReplies::start(&runtime, &["Bob again"]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, replies, _data_dir) = turns_fixture(&["Bob again"]);
     let (view, mut visual, _) = open_group_with(
         cx,
         Config::default(),
@@ -211,9 +197,7 @@ async fn a_group_retry_heads_its_reply_row_with_the_speaker_as_soon_as_it_starts
 async fn retrying_a_group_reply_with_no_recorded_speaker_names_the_writer_as_its_header_does(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let replies = ScriptedReplies::start(&runtime, &["Again"]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, replies, _data_dir) = turns_fixture(&["Again"]);
     let (view, mut visual, _) = open_group_with(
         cx,
         Config::default(),

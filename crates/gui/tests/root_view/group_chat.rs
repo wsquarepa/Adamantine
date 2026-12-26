@@ -11,7 +11,6 @@ use adamantine_gui::chat_view::{
 use gpui::{App, Entity, Hsla, TestAppContext, VisualTestContext, rgb};
 use gpui_component::ActiveTheme as _;
 use serde_json::json;
-use tokio::runtime::Runtime;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, ResponseTemplate};
 
@@ -62,9 +61,7 @@ fn default_speaker_colours(visual: &mut VisualTestContext) -> [Hsla; 2] {
 
 #[gpui::test]
 async fn a_chain_streams_each_speaker_under_their_own_header(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let replies = ScriptedReplies::start(&runtime, &["I am {{char}}", "And I am {{char}}"]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, replies, _data_dir) = turns_fixture(&["I am {{char}}", "And I am {{char}}"]);
     let (view, mut visual, id) = open_group(cx, Config::default(), &replies.api_url, &[], None);
     let [first, second] = default_speaker_colours(&mut visual);
 
@@ -123,9 +120,7 @@ async fn a_chain_streams_each_speaker_under_their_own_header(cx: &mut TestAppCon
 async fn stop_during_the_second_speaker_keeps_both_replies_with_their_speakers(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let replies = ScriptedReplies::start(&runtime, &["Whole", "Half b", "Never sent"]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, replies, _data_dir) = turns_fixture(&["Whole", "Half b", "Never sent"]);
     let (view, mut visual, id) = open_group(cx, Config::default(), &replies.api_url, &[], None);
     send(&mut visual, "Hello both");
     wait_for_draft(&view, &mut visual, "Whole");
@@ -156,8 +151,7 @@ async fn stop_during_the_second_speaker_keeps_both_replies_with_their_speakers(
 async fn a_stream_error_ends_the_chain_and_is_shown_as_for_a_solo_reply_with_a_retry_that_reruns_it(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
+    let (runtime, server, _data_dir) = server_fixture(start_mock_backend);
     runtime.block_on(
         Mock::given(method("POST"))
             .and(path("/v1/completions"))
@@ -170,7 +164,6 @@ async fn a_stream_error_ends_the_chain_and_is_shown_as_for_a_solo_reply_with_a_r
         &server,
         ResponseTemplate::new(200).set_body_string(sse_body(&["Again."])),
     );
-    let _data_dir = isolated_data_dir();
     let api_url = mock_backend_url(&server);
     let (view, mut visual, id) = open_group(cx, Config::default(), &api_url, &[], None);
 
@@ -228,9 +221,7 @@ async fn a_custom_themes_speaker_colour_names_the_member_at_its_cast_position(
 
 #[gpui::test]
 async fn the_status_line_stays_from_the_chains_start_to_its_end(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let replies = ScriptedReplies::start(&runtime, &["A1", "B1"]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, replies, _data_dir) = turns_fixture(&["A1", "B1"]);
     let (view, mut visual, _) = open_group(cx, Config::default(), &replies.api_url, &[], None);
     let chat = view.read_with(&visual, |view, _| view.chat().clone());
     let seen: Rc<RefCell<Vec<Option<String>>>> = Rc::default();

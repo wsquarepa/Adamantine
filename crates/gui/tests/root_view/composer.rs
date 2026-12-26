@@ -25,7 +25,6 @@ use adamantine_gui::sidebar::row_selector;
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 use gpui::{ClipboardItem, Entity, Modifiers, TestAppContext, VisualTestContext, point, px, size};
 use gpui_component::{ActiveTheme as _, Theme};
-use tokio::runtime::Runtime;
 
 use crate::fake_servers::*;
 use crate::support::*;
@@ -47,9 +46,7 @@ fn drawn_writing_status(view: &Entity<AppView>, visual: &VisualTestContext) -> O
 /// A disabled button is not a Tab stop, so whether Tab can reach Send is whether it is enabled.
 #[gpui::test]
 async fn send_is_disabled_while_the_draft_is_empty_or_only_whitespace(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, id) = open_chat(cx, &mock_backend_url(&server), &[]);
 
     tab_past_the_chips(&view, &mut visual);
@@ -242,9 +239,7 @@ fn start_a_reply_from_ada(
 async fn the_status_line_counts_the_seconds_a_reply_has_been_writing_and_escape_stops_it(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Once"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Once"])]);
     let (view, mut visual) = start_a_reply_from_ada(cx, &stream);
 
     assert_eq!(
@@ -492,16 +487,11 @@ fn a_reply_that_has_only_thought_is_thinking_over_the_line_its_text_will_take_at
     cx: &mut TestAppContext,
     window: (f32, f32),
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(
-        &runtime,
-        vec![
-            phase(&[]),
-            phase(&["plan"]),
-            phase(&["\n</think>\n\n", "Done."]),
-        ],
-    );
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![
+        phase(&[]),
+        phase(&["plan"]),
+        phase(&["\n</think>\n\n", "Done."]),
+    ]);
     let config = Config {
         api_url: Some(stream.api_url.clone()),
         ..reasoning_config()
@@ -563,9 +553,7 @@ fn a_message_left_without_a_reply_offers_retry_over_the_composer_at(
     cx: &mut TestAppContext,
     window: (f32, f32),
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Answered."])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Answered."])]);
     // As a session opened after a restart is.
     let long = "Words that fill the list. ".repeat(60);
     let (view, mut visual, id) = open_chat(cx, &stream.api_url, &[(Role::User, &long)]);
@@ -590,9 +578,7 @@ fn a_message_left_without_a_reply_offers_retry_over_the_composer_at(
 
 #[gpui::test]
 async fn a_retry_that_is_refused_is_offered_again_beside_the_reason(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Answered."])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Answered."])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[(Role::User, "Hello")]);
     let path = adamantine_config::config_path();
     let config = std::fs::read_to_string(&path).expect("config.toml is readable");
@@ -630,9 +616,7 @@ async fn typing_goes_on_after_a_text_that_came_back(cx: &mut TestAppContext) {
 async fn the_no_reply_line_gives_way_to_an_edit_the_speaker_question_and_a_branch_move(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![]);
     let directed = GroupSetup {
         mode: ChatMode::Directed,
         ..GroupSetup::default()
@@ -713,9 +697,7 @@ async fn the_no_reply_line_needs_a_connection(cx: &mut TestAppContext) {
 
 #[gpui::test]
 async fn a_reply_stopped_before_it_said_anything_leaves_retry_behind(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&[])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&[])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
     type_message(&mut visual, "Go");
     press_enter(&mut visual);
@@ -788,10 +770,9 @@ async fn the_edit_line_floats_over_the_end_of_the_list_and_moves_no_message(
 
 #[gpui::test]
 async fn the_edit_line_stands_under_the_status_line_and_the_failure_line(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
     for window in [NARROWEST, WIDE] {
-        let stream = ScriptedStream::failing(&runtime, vec![phase(&["Once"])]);
-        let _data_dir = isolated_data_dir();
+        let (_runtime, stream, _data_dir) =
+            server_fixture(|runtime| ScriptedStream::failing(runtime, vec![phase(&["Once"])]));
         let messages = [(Role::User, "Hi"), (Role::Assistant, "Hello")];
         let (view, mut visual, _) = open_chat(cx, &stream.api_url, &messages);
         resize(&mut visual, window);
@@ -822,9 +803,7 @@ async fn the_edit_line_stands_under_the_status_line_and_the_failure_line(cx: &mu
 
 #[gpui::test]
 async fn the_clock_starts_again_for_each_speaker_of_a_group(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let replies = ScriptedReplies::start(&runtime, &["A1", "B1"]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, replies, _data_dir) = turns_fixture(&["A1", "B1"]);
     let (view, mut visual, _) = open_group_with(
         cx,
         Config::default(),

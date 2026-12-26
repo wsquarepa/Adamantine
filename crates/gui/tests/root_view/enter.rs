@@ -188,9 +188,7 @@ fn type_message_unsettled(visual: &mut VisualTestContext, text: &str) {
 async fn while_a_reply_streams_and_is_stored_enter_keeps_the_text_and_says_what_to_wait_for(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Once"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Once"])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
     type_message(&mut visual, "Say hello");
     press_enter(&mut visual);
@@ -221,9 +219,7 @@ async fn while_a_reply_streams_and_is_stored_enter_keeps_the_text_and_says_what_
 
 #[gpui::test]
 async fn retry_during_a_reply_asks_for_that_reply_again(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["O"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["O"])]);
     let (view, mut visual, id) = open_chat(cx, &stream.api_url, &[]);
     type_message(&mut visual, "Say hello");
     press_enter(&mut visual);
@@ -292,13 +288,10 @@ async fn retry_asks_the_member_again_whose_stopped_reply_is_not_stored(cx: &mut 
 
 #[gpui::test]
 async fn the_modifier_and_send_take_the_highlighted_command_as_enter_does(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
     let messages = [(Role::User, "Hello"), (Role::Assistant, "Hi")];
     for send_with_enter in [true, false] {
         for by_button in [false, true] {
-            let server = start_mock_backend(&runtime);
-            mount_replies(&runtime, &server, &["Hi again"]);
-            let _data_dir = isolated_data_dir();
+            let (_runtime, server, _data_dir) = replies_fixture(&["Hi again"]);
             let config = Config {
                 composer: adamantine_core::config::ComposerConfig { send_with_enter },
                 ..Config::default()
@@ -332,10 +325,7 @@ async fn the_modifier_and_send_take_the_highlighted_command_as_enter_does(cx: &m
 #[gpui::test]
 async fn the_shortcut_lists_the_commands_over_a_message_and_keeps_it(cx: &mut TestAppContext) {
     const DRAFT: &str = "a half-written reply";
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    mount_replies(&runtime, &server, &["Hi again"]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = replies_fixture(&["Hi again"]);
     let messages = [(Role::User, "Hello"), (Role::Assistant, "Hi")];
     let (view, mut visual, _) = open_chat(cx, &mock_backend_url(&server), &messages);
     type_message(&mut visual, DRAFT);
@@ -439,10 +429,8 @@ async fn a_new_group_names_who_likely_replies_next_unless_it_is_a_draw(cx: &mut 
 /// move the other or what is over them.
 #[gpui::test]
 async fn no_hint_and_no_reason_moves_anything(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
     for (width, height) in [(MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT), (1200., 800.)] {
-        let stream = ScriptedStream::start(&runtime, vec![phase(&["Once"])]);
-        let _data_dir = isolated_data_dir();
+        let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Once"])]);
         let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
         visual.simulate_resize(size(px(width), px(height)));
         let places = |visual: &mut VisualTestContext| {
@@ -483,10 +471,7 @@ async fn no_hint_and_no_reason_moves_anything(cx: &mut TestAppContext) {
 /// between acted on the branch the user could not see.
 #[gpui::test]
 async fn nothing_is_asked_for_until_the_branch_switched_to_is_on_screen(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    mount_replies(&runtime, &server, &["alpha", "beta", " and omega"]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = replies_fixture(&["alpha", "beta", " and omega"]);
     let (view, mut visual, _) = open_chat(cx, &mock_backend_url(&server), &[]);
     send_message(&view, &mut visual, "Opening question");
     click(&mut visual, leak(retry_row_selector(1)));
@@ -526,9 +511,7 @@ async fn nothing_is_asked_for_until_the_branch_switched_to_is_on_screen(cx: &mut
 
 #[gpui::test]
 async fn enter_says_to_wait_while_a_chat_is_opened(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let startup = plaintext_startup();
     save_chat_config(&server, None);
     let (view, mut visual) = open_visual_app_with(cx, startup);

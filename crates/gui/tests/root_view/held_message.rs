@@ -17,7 +17,6 @@ use adamantine_gui::sidebar::row_selector;
 use gpui::{
     Bounds, Entity, Modifiers, Pixels, Point, TestAppContext, VisualTestContext, point, px,
 };
-use tokio::runtime::Runtime;
 
 use crate::fake_servers::*;
 use crate::steady_layout::open_tree;
@@ -428,9 +427,7 @@ async fn an_edit_cancelled_out_of_view_leaves_the_list_at_its_end(cx: &mut TestA
 async fn a_user_message_opened_in_the_composer_stays_as_the_composer_grows(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(start_mock_backend);
     let asked = REPLY - 1;
     let api_url = format!("{}/v1", server.uri());
     let (_view, mut visual) = open_tree(cx, &api_url, &["Ada"], &[], |tree| {
@@ -550,7 +547,6 @@ async fn another_chat_and_the_way_back_show_no_room(cx: &mut TestAppContext) {
 
 #[gpui::test]
 async fn a_reply_asked_for_over_the_room_is_followed(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
     let asks: [(&str, Ask); 3] = [
         ("send", |visual| send(visual, "Go on")),
         ("continue", |visual| submit(visual, "/continue")),
@@ -561,8 +557,7 @@ async fn a_reply_asked_for_over_the_room_is_followed(cx: &mut TestAppContext) {
     ];
     for (what, ask) in asks {
         let more: Vec<String> = (0..60).map(|line| format!("more {line}\n\n")).collect();
-        let stream = ScriptedStream::start(&runtime, vec![phase(&["Once"]), more]);
-        let _data_dir = isolated_data_dir();
+        let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Once"]), more]);
         let (view, mut visual) = open_versions(cx, &stream.api_url);
         resize(&mut visual, WIDE);
         let at_end = leave_room(&mut visual);
