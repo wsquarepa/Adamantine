@@ -15,11 +15,12 @@ use gpui_component::button::Button;
 use gpui_component::{ActiveTheme as _, Disableable as _, Sizable as _, h_flex, v_flex};
 use serde_json::{Map, Value};
 
+use super::colour_field::ColourChanged;
 use super::editor::{
     BadName, DraftHead, EditorEvent, EditorId, LibraryEditor, Refusal, editor_page,
 };
 use super::grid::Layout;
-use super::theme_colours::{ColourChanged, ThemeColours};
+use super::theme_colours::ThemeColours;
 use super::{Kind, LibraryEvent, ThemeDraftRequest};
 use crate::confirm;
 use crate::dialog_controls::{field_label, labelled_button};
@@ -358,7 +359,7 @@ impl ThemeEditor {
 
     /// Asks for the draft to be shown on the window, while every colour can be read.
     fn preview(&mut self, cx: &mut Context<Self>) {
-        if self.colours.read(cx).is_valid(cx) {
+        if self.colours.read(cx).invalid_count(cx) == 0 {
             cx.emit(EditorEvent::Preview(self.theme(cx)));
         }
         cx.notify();

@@ -13,7 +13,7 @@ use gpui_component::input::{InputEvent, InputState};
 use gpui_component::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 use serde_json::{Map, Value};
 
-use super::colour_field::{ColourField, ColourFieldEvent, ColourKey};
+use super::colour_field::{ColourChanged, ColourField, ColourKey};
 use super::toolkit_colour::resolved_colour;
 use crate::dialog_controls::search_field;
 use crate::text_filter::matches_query;
@@ -80,9 +80,6 @@ pub(super) struct ThemeColours {
     _subscriptions: Vec<Subscription>,
 }
 
-/// A draft colour changed through its text input or picker.
-pub(super) struct ColourChanged;
-
 impl EventEmitter<ColourChanged> for ThemeColours {}
 
 impl ThemeColours {
@@ -145,10 +142,8 @@ impl ThemeColours {
         let field_changes: Vec<_> = colours
             .fields()
             .map(|field| {
-                cx.subscribe(field, |_, _, event: &ColourFieldEvent, cx| {
-                    if matches!(event, ColourFieldEvent::Changed) {
-                        cx.emit(ColourChanged);
-                    }
+                cx.subscribe(field, |_, _, _: &ColourChanged, cx| {
+                    cx.emit(ColourChanged);
                     cx.notify();
                 })
             })
@@ -199,10 +194,6 @@ impl ThemeColours {
             field.update(cx, |field, cx| field.clear(window, cx));
         }
         cx.notify();
-    }
-
-    pub(super) fn is_valid(&self, cx: &App) -> bool {
-        self.fields().all(|field| field.read(cx).is_valid(cx))
     }
 
     pub(super) fn invalid_count(&self, cx: &App) -> usize {
@@ -263,36 +254,27 @@ impl Render for ThemeColours {
                     IconName::ChevronDown
                 });
                 let heading = group_heading(&selector, arrow, label.clone().into());
-                let mut panel = v_flex().gap_2();
-                if forced_open {
-                    let name = format!("{selector}-heading");
-                    panel = panel.child(
-                        h_flex()
-                            .debug_selector(move || name)
-                            .h_6()
-                            .px_2()
-                            .child(heading),
-                    );
+                let name = format!("{selector}-heading");
+                let heading = if forced_open {
+                    h_flex().h_6().px_2().child(heading)
                 } else {
-                    let name = format!("{selector}-heading");
-                    panel = panel.child(
-                        div().debug_selector(move || name).child(
-                            Button::new(SharedString::from(selector.clone()))
-                                .debug_selector(move || selector)
-                                .ghost()
-                                .small()
-                                .w_full()
-                                .accessibility_label(label)
-                                .child(heading)
-                                .aria_expanded(expanded)
-                                .on_click(cx.listener(move |colours, _, _, cx| {
-                                    let group = &mut colours.groups[index];
-                                    group.expanded = !group.expanded;
-                                    cx.notify();
-                                })),
-                        ),
-                    );
-                }
+                    div().child(
+                        Button::new(SharedString::from(selector.clone()))
+                            .debug_selector(move || selector)
+                            .ghost()
+                            .small()
+                            .w_full()
+                            .accessibility_label(label)
+                            .child(heading)
+                            .aria_expanded(expanded)
+                            .on_click(cx.listener(move |colours, _, _, cx| {
+                                let group = &mut colours.groups[index];
+                                group.expanded = !group.expanded;
+                                cx.notify();
+                            })),
+                    )
+                };
+                let panel = v_flex().gap_2().child(heading.debug_selector(move || name));
                 Some(panel.when(expanded, |panel| panel.children(fields)))
             })
             .collect();

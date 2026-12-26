@@ -10,7 +10,7 @@ use gpui::{
 };
 use gpui_component::color_picker::{ColorPicker, ColorPickerEvent, ColorPickerState};
 use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::{ActiveTheme as _, Colorize as _, Theme, ThemeColor, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Colorize as _, Theme, ThemeColor, h_flex};
 
 use super::theme_list::swatch_edge;
 use crate::dialog_controls::field_label;
@@ -18,7 +18,6 @@ use crate::feedback_line::{Tone, feedback_line};
 use crate::theme::check_colour;
 
 const LABEL_WIDTH: Pixels = px(200.);
-const DERIVED: &str = "derived";
 
 /// Names a colour's input so headless tests can type into it.
 pub fn colour_field_selector(key: &str) -> String {
@@ -42,10 +41,8 @@ pub(super) struct ColourKey {
     pub(super) resolved: fn(&ThemeColor) -> Hsla,
 }
 
-pub(super) enum ColourFieldEvent {
-    Changed,
-    Blurred,
-}
+/// A draft colour changed through its text input or picker.
+pub(super) struct ColourChanged;
 
 pub(super) struct ColourField {
     colour: ColourKey,
@@ -56,7 +53,7 @@ pub(super) struct ColourField {
     _subscriptions: [Subscription; 3],
 }
 
-impl EventEmitter<ColourFieldEvent> for ColourField {}
+impl EventEmitter<ColourChanged> for ColourField {}
 
 impl ColourField {
     /// A field for `colour` holding `value`, empty for a derived colour.
@@ -81,7 +78,6 @@ impl ColourField {
                 InputEvent::Change => field.typed(window, cx),
                 InputEvent::Blur => {
                     field.check(cx);
-                    cx.emit(ColourFieldEvent::Blurred);
                     cx.notify();
                 }
                 InputEvent::Focus => cx.notify(),
@@ -151,14 +147,8 @@ impl ColourField {
 
     /// Shows why the input cannot be read, or withdraws the reason once it can.
     pub(super) fn check(&mut self, cx: &mut Context<Self>) {
-        let value = self.value(cx);
-        let error = if value.is_empty() {
-            None
-        } else {
-            check_colour(self.colour.key, &value)
-                .err()
-                .map(|_| SharedString::from(format!("{value:?} is not a colour")))
-        };
+        let error = (!self.is_valid(cx))
+            .then(|| SharedString::from(format!("{:?} is not a colour", self.value(cx))));
         if self.error != error {
             self.error = error;
             cx.notify();
@@ -172,7 +162,7 @@ impl ColourField {
             self.check(cx);
         }
         self.show_in_picker(window, cx);
-        cx.emit(ColourFieldEvent::Changed);
+        cx.emit(ColourChanged);
         cx.notify();
     }
 
@@ -221,7 +211,7 @@ impl Render for ColourField {
         let label = self.colour.label;
         let value = self.value(cx);
         let shown = if value.is_empty() {
-            format!("{DERIVED}, {}", self.resolved(cx).to_hex())
+            format!("derived, {}", self.resolved(cx).to_hex())
         } else {
             value
         };
@@ -229,50 +219,48 @@ impl Render for ColourField {
         let input = colour_field_selector(key);
         let error = colour_error_selector(key);
         let error_shown = self.error.clone().filter(|_| !self.is_focused(window, cx));
-        v_flex().gap_1().child(
-            h_flex()
-                .gap_3()
-                .child(field_label(label).w(LABEL_WIDTH).flex_shrink_0())
-                .child(
-                    div()
-                        .debug_selector(move || swatch)
-                        .relative()
-                        .child(
-                            ColorPicker::new(&self.picker)
-                                .accessibility_label(format!("{label} colour: {shown}")),
-                        )
-                        // Over the picker's own edge, which is its fill, darkened; with no listener it lets the press through.
-                        .child(
-                            div()
-                                .absolute()
-                                .inset_0()
-                                .rounded(cx.theme().radius)
-                                .border_1()
-                                .border_color(swatch_edge(cx)),
-                        ),
-                )
-                .child(
-                    div()
-                        .relative()
-                        .flex_1()
-                        .min_w_0()
-                        .child(
-                            div()
-                                .debug_selector(move || input)
-                                .child(Input::new(&self.input).aria_label(label)),
-                        )
-                        // Over the end of the input, so not while the user types there.
-                        .children(error_shown.map(|message| {
-                            h_flex()
-                                .absolute()
-                                .top(ERROR_INSET)
-                                .bottom(ERROR_INSET)
-                                .left(relative(ERROR_START))
-                                .right(ERROR_INSET)
-                                .bg(cx.theme().background)
-                                .child(feedback_line(error, label, message, Tone::Failed))
-                        })),
-                ),
-        )
+        h_flex()
+            .gap_3()
+            .child(field_label(label).w(LABEL_WIDTH).flex_shrink_0())
+            .child(
+                div()
+                    .debug_selector(move || swatch)
+                    .relative()
+                    .child(
+                        ColorPicker::new(&self.picker)
+                            .accessibility_label(format!("{label} colour: {shown}")),
+                    )
+                    // Over the picker's own edge, which is its fill, darkened; with no listener it lets the press through.
+                    .child(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .rounded(cx.theme().radius)
+                            .border_1()
+                            .border_color(swatch_edge(cx)),
+                    ),
+            )
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .debug_selector(move || input)
+                            .child(Input::new(&self.input).aria_label(label)),
+                    )
+                    // Over the end of the input, so not while the user types there.
+                    .children(error_shown.map(|message| {
+                        h_flex()
+                            .absolute()
+                            .top(ERROR_INSET)
+                            .bottom(ERROR_INSET)
+                            .left(relative(ERROR_START))
+                            .right(ERROR_INSET)
+                            .bg(cx.theme().background)
+                            .child(feedback_line(error, label, message, Tone::Failed))
+                    })),
+            )
     }
 }
