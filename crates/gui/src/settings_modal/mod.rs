@@ -851,8 +851,9 @@ impl SettingsModal {
         }
     }
 
+    /// What is searched for: the text of the search field without the spaces around it.
     pub fn query(&self, cx: &App) -> String {
-        self.search.read(cx).value().to_string()
+        self.search.read(cx).value().trim().to_owned()
     }
 
     /// The settings as saved: the switches show them, and typed text is compared with them.

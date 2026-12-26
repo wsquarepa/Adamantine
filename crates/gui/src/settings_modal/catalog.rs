@@ -9,6 +9,7 @@ use gpui::SharedString;
 
 use super::field::Field;
 use crate::keyboard::MODIFIER_ENTER_LABEL;
+use crate::text_filter::matches_query;
 
 /// The key that sends a message from the composer, as the "Send with Enter" switch sets it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -371,14 +372,14 @@ impl Row {
         }
     }
 
-    fn matches(self, lowercase_query: &str) -> bool {
+    fn matches(self, query: &str) -> bool {
         [
             self.title(),
             self.heading().unwrap_or_default(),
             self.keywords(),
         ]
         .iter()
-        .any(|text| text.to_lowercase().contains(lowercase_query))
+        .any(|text| matches_query(text, query))
     }
 }
 
@@ -468,12 +469,11 @@ pub(super) fn section_rows(section: Section, conditions: Conditions) -> Vec<Row>
 
 /// The rows `query` keeps, by section in the rail's order. A section that keeps none is left out.
 pub(super) fn matching_rows(query: &str, conditions: Conditions) -> Vec<(Section, Vec<Row>)> {
-    let query = query.to_lowercase();
     Section::ALL
         .into_iter()
         .map(|section| {
             let mut rows = section_rows(section, conditions);
-            rows.retain(|row| row.matches(&query));
+            rows.retain(|row| row.matches(query));
             (section, rows)
         })
         .filter(|(_, rows)| !rows.is_empty())

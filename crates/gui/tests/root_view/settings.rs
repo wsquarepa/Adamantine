@@ -788,6 +788,26 @@ async fn searching_filters_rows_across_sections_and_the_header_names_none(cx: &m
 }
 
 #[gpui::test]
+async fn the_settings_search_leaves_out_the_spaces_around_the_text(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
+    open_settings_at(&mut visual, Section::About);
+    keys(&mut visual, filter_shortcut());
+
+    type_text(&mut visual, " ");
+
+    assert_eq!(
+        breadcrumb(&view, &visual),
+        "Settings / About",
+        "nothing is searched for"
+    );
+
+    type_text(&mut visual, "theme ");
+
+    assert!(row_shown(&mut visual, Row::Theme));
+}
+
+#[gpui::test]
 async fn a_search_that_matches_the_open_section_keeps_it_selected(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
