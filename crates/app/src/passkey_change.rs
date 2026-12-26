@@ -243,7 +243,7 @@ mod tests {
     use adamantine_core::crypto::KeySet;
     use adamantine_core::text::error_chain;
 
-    use super::{PasskeyChangeError, change_passkey, verify_current_passkey};
+    use super::{CleanupFailure, PasskeyChangeError, change_passkey, verify_current_passkey};
     use crate::backup_points::list_backup_points;
     use crate::backup_rebuild::{Rebuild, rebuild_backup_index};
     use crate::backup_restore::restore_backup;
@@ -780,6 +780,25 @@ mod tests {
     }
 
     #[test]
+    fn a_damaged_full_backup_that_a_rebuild_left_out_does_not_stop_the_change() {
+        let (dir, mut db, keys) = encrypted_dir();
+        create_snapshot(dir.path(), Some(&keys), &BACKUP).unwrap();
+        let backups = dir.path().join("backups");
+        let index = load_index(&backups.join("index.json")).unwrap();
+        let full = backups.join(&index.entries[0].filename);
+        let mut damaged = std::fs::read(&full).unwrap();
+        *damaged.last_mut().unwrap() ^= 1;
+        std::fs::write(&full, damaged).unwrap();
+        rebuild_and_save(dir.path(), &keys);
+        let rebuilt = load_index(&backups.join("index.json")).unwrap();
+        assert_eq!(rebuilt.unusable, [index.entries[0].id.as_str()]);
+
+        let changed = change_passkey(dir.path(), &mut db, &keys, passkey(NEW), &BACKUP).unwrap();
+
+        assert!(changed.cleanup_failures.is_empty());
+    }
+
+    #[test]
     fn a_full_backup_that_is_there_and_cannot_be_read_is_not_called_missing() {
         let (dir, mut db, keys) = encrypted_dir();
         create_snapshot(dir.path(), Some(&keys), &BACKUP).unwrap();
@@ -876,6 +895,25 @@ mod tests {
         set_mode(&copy, 0o600);
         back_up().unwrap();
         assert!(!journal_path(&dir.path().join("backups")).exists());
+    }
+
+    #[test]
+    fn safety_copies_that_cannot_be_listed_are_reported_after_the_change() {
+        let (dir, mut db, keys) = encrypted_dir();
+        std::fs::write(dir.path().join("pre_restore"), "not a folder").unwrap();
+
+        let changed = change_passkey(dir.path(), &mut db, &keys, passkey(NEW), &BACKUP).unwrap();
+
+        assert!(
+            matches!(
+                changed.cleanup_failures.as_slice(),
+                [CleanupFailure::SafetyCopiesUnknown(_)]
+            ),
+            "{:?}",
+            changed.cleanup_failures
+        );
+        drop(db);
+        data_dir::unlock(dir.path(), passkey(NEW)).unwrap();
     }
 
     #[test]
