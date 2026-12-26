@@ -57,6 +57,7 @@ fn stored_card(id: &CharacterId) -> CharacterCard {
         .expect("the card is read")
 }
 
+#[track_caller]
 pub(crate) fn stored_picture(id: &CharacterId) -> Option<Vec<u8>> {
     stored_database()
         .load_character_picture(id)

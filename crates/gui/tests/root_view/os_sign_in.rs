@@ -44,6 +44,7 @@ fn shared(authenticator: &Arc<ScriptedAuthenticator>) -> Arc<dyn OsAuthenticator
 
 /// Remembers this device on unlock, rewrites its entry with `gate` and closes the app, so the
 /// next launch starts from a remembered device.
+#[track_caller]
 fn remembered_with_gate(
     cx: &mut TestAppContext,
     store: &Arc<impl CredentialStore + 'static>,

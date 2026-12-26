@@ -835,6 +835,7 @@ async fn the_kind_select_reads_a_file_as_the_kind_chosen(cx: &mut TestAppContext
 const DROPPED_ADA: &str = r#"{"name": "Ada Lovelace", "description": "Another Ada."}"#;
 const DROPPED_LOWERCASE_ADA: &str = r#"{"name": "ada lovelace", "description": "Yet another."}"#;
 
+#[track_caller]
 pub(crate) fn stored_character_names() -> Vec<String> {
     let mut names: Vec<String> = stored_database()
         .list_characters()

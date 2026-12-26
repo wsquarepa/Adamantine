@@ -87,7 +87,11 @@ async fn an_unencrypted_directory_exports_without_asking_and_says_the_path_in_it
     let result = wait_for_export_result(&view, &mut visual);
 
     assert_eq!(opened_in, dirs::home_dir().unwrap_or_default());
-    assert_eq!(last_question(&shown), "");
+    assert!(
+        !asked_anything(&shown),
+        "nothing is asked: {:?}",
+        shown.borrow()
+    );
     assert_eq!(
         result,
         format!("Exported the database to {}", destination.display())
@@ -347,7 +351,11 @@ async fn an_encrypted_directory_refuses_the_live_database_before_asking_to_confi
             && result.contains("is the database being exported"),
         "{result}"
     );
-    assert_eq!(last_question(&shown), "");
+    assert!(
+        !asked_anything(&shown),
+        "nothing is asked: {:?}",
+        shown.borrow()
+    );
     assert_eq!(rendered(&mut visual, CONFIRM_ACCEPT_SELECTOR), None);
     assert_eq!(std::fs::read(&live).expect("the database reads"), before);
 }

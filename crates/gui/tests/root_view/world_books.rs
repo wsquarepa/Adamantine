@@ -1270,7 +1270,6 @@ async fn the_expanded_content_field_fills_the_editor_body(cx: &mut TestAppContex
     );
 }
 
-/// Opens a book of `count` entries in the editor.
 /// The Library on World books with "Atlas" in the editor, over [`world_books_startup`].
 #[track_caller]
 fn open_atlas_editor(
@@ -1284,6 +1283,7 @@ fn open_atlas_editor(
     (data_dir, view, visual, atlas)
 }
 
+/// Opens a book of `count` entries in the editor.
 fn edit_numbered_book(
     cx: &mut TestAppContext,
     count: usize,

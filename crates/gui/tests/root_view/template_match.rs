@@ -510,6 +510,7 @@ async fn under_always_forget_leaves_an_instruct_preset_chosen_after_the_switch(
     assert_eq!(banner_text(&view, &visual), None);
 }
 
+#[track_caller]
 fn choose_match_mode(visual: &mut VisualTestContext, mode: ServerTemplateMatch) {
     open_settings_at(visual, Section::Generation);
     click_in_settings(visual, SERVER_TEMPLATE_MATCH_SELECTOR);
