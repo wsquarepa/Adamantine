@@ -72,7 +72,6 @@ fn is_of_another_version(error: &anyhow::Error) -> bool {
 /// Puts the writer lock of a command that writes into `writer_lock`, which holds it until the
 /// command is over.
 async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()> {
-    adamantine_protocol::crypto_provider::install_default_crypto_provider();
     let mut matches = Args::command().get_matches();
     let passkey_source = matches.value_source("passkey");
     let given_arguments = given_arguments(&Args::command(), &matches).join(" ");
