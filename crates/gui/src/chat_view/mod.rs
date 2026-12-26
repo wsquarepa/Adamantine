@@ -883,8 +883,9 @@ impl Row {
 struct Open {
     session: Option<ShownSession>,
     turn: TurnState,
-    /// How many turns have begun since it was opened.
-    turns: usize,
+    /// The number of the reply streaming in, or of the next one while none is. No two replies
+    /// begun since it was opened have the same.
+    draft_number: usize,
     /// What the session's turns and condensing it take turns in.
     lane: SessionLane,
     /// Condensing the session on its own, while it runs.
@@ -1855,7 +1856,7 @@ impl ChatView {
                     .ok();
             }
         });
-        self.open.turns += 1;
+        self.open.draft_number += 1;
         self.open.turn = TurnState::Running(Box::new(Running {
             stop,
             request,
@@ -2643,6 +2644,7 @@ mod tests {
     use gpui::{TestAppContext, VisualTestContext};
 
     use super::*;
+    use crate::copy_feedback::CopyState;
 
     #[test]
     fn a_duration_from_a_minute_on_is_in_minutes_and_seconds() {
@@ -2784,6 +2786,73 @@ mod tests {
             chat.read_with(visual, |chat, cx| chat.send_unavailable_reason(cx))
                 .as_deref(),
             Some("The app is not connected to a server.")
+        );
+    }
+
+    #[gpui::test]
+    fn a_reply_stored_as_the_next_speaker_starts_keeps_its_menu_copied_and_focus(
+        cx: &mut TestAppContext,
+    ) {
+        let display = DisplaySettings::new(&[], None);
+        let question = ChatMessage {
+            node_id: Some(0),
+            ..ChatMessage::pending(Role::User, "Hello both", &display, None)
+        };
+        let (chat, visual) = chat_showing(vec![question], cx);
+        let speaker_starts = |name: &str| TurnEvent::SpeakerStarted {
+            speaker: CharacterId::generate(),
+            name: name.to_owned(),
+        };
+        let (ada, bob) = (speaker_starts("Ada"), speaker_starts("Bob"));
+        chat.update_in(visual, |chat, window, cx| {
+            chat.open.turn = TurnState::Running(Box::new(Running {
+                stop: StopHandle::default(),
+                request: Request {
+                    ask: Ask::Answer { speaker: None },
+                    mention: None,
+                },
+                before: Vec::new(),
+                started_at: cx.background_executor().now(),
+                posted: true,
+                replies: 0,
+                draft: None,
+                next: None,
+                _in_flight: chat.in_flight.guard(),
+                events: Task::ready(()),
+                left: Rc::default(),
+                _tick: Task::ready(()),
+            }));
+            chat.apply(ada, window, cx);
+            chat.apply(TurnEvent::Token("From Ada".to_owned()), window, cx);
+        });
+        chat.update_in(visual, |chat, window, cx| {
+            chat.copy_message(1, cx);
+            window.focus(&chat.open.rows[1].focus, cx);
+            chat.open_message_menu(1, gpui::Point::default(), window, cx);
+        });
+
+        // In one update, as both events can arrive before the next frame.
+        chat.update_in(visual, |chat, window, cx| {
+            chat.apply(TurnEvent::ReplyStored { node_id: 1 }, window, cx);
+            chat.apply(bob, window, cx);
+            chat.apply(TurnEvent::Token("From Bob".to_owned()), window, cx);
+        });
+
+        let confirming = chat.read_with(visual, |chat, _| {
+            (0..chat.row_count())
+                .filter(|&row| chat.message_copy_state(row) == CopyState::Confirming)
+                .collect::<Vec<_>>()
+        });
+        visual.write_to_clipboard(ClipboardItem::new_string("Nothing copied".to_owned()));
+        visual.simulate_keystrokes("down enter");
+        let copied = visual.read_from_clipboard().and_then(|item| item.text());
+        let focused = chat.update_in(visual, |chat, window, _| {
+            let mut rows = chat.open.rows.iter();
+            rows.position(|row| row.focus.is_focused(window))
+        });
+        assert_eq!(
+            (confirming, copied.as_deref(), focused),
+            (vec![1], Some("From Ada"), Some(1))
         );
     }
 

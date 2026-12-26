@@ -46,9 +46,9 @@ pub(super) struct RowKey {
     /// `None` while the message, or the reply streaming in, is not stored.
     node: Option<NodeId>,
     role: Role,
-    /// The turn whose reply is streaming in, which tells that from the reply of the next one.
-    /// `None` for a message.
-    turn: Option<usize>,
+    /// [`Open::draft_number`] of the reply streaming in, which tells it from the next one. `None`
+    /// for a message.
+    draft: Option<usize>,
 }
 
 /// Which message a row shows, to know it by once the rows have moved: the same before it is stored
@@ -92,13 +92,13 @@ fn kept_rows(old: &[RowKey], new: &[RowKey]) -> Vec<Option<usize>> {
     let places: HashMap<_, usize> = old
         .iter()
         .enumerate()
-        .map(|(place, key)| ((key.node, key.turn), place))
+        .map(|(place, key)| ((key.node, key.draft), place))
         .collect();
     let mut from = 0;
     let same: Vec<Option<usize>> = new
         .iter()
         .map(|key| {
-            let place = *places.get(&(key.node, key.turn))?;
+            let place = *places.get(&(key.node, key.draft))?;
             (place >= from).then(|| {
                 from = place + 1;
                 place
@@ -385,12 +385,12 @@ impl ChatView {
         let draft = self.open.turn.draft().map(|_| RowKey {
             node: None,
             role: Role::Assistant,
-            turn: Some(self.open.turns),
+            draft: Some(self.open.draft_number),
         });
         let stored = self.messages().iter().map(|message| RowKey {
             node: message.node_id,
             role: message.role,
-            turn: None,
+            draft: None,
         });
         stored.chain(draft)
     }
@@ -872,7 +872,7 @@ mod tests {
         RowKey {
             node: node.into(),
             role,
-            turn: None,
+            draft: None,
         }
     }
 
@@ -912,7 +912,7 @@ mod tests {
     #[test]
     fn a_reply_streaming_in_keeps_its_row_as_the_one_it_was_to_replace_comes_back() {
         let streaming = RowKey {
-            turn: Some(1),
+            draft: Some(1),
             ..row(None, Role::Assistant)
         };
         let old = [replies(&[1]), vec![streaming]].concat();

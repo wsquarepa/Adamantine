@@ -204,6 +204,7 @@ impl ChatView {
         let Some(draft) = running.draft.take() else {
             return;
         };
+        self.open.draft_number += 1;
         self.restart_speaker_clock(cx);
         self.look_mut(node_id).reasoning_open = draft.reasoning_open;
         let reply = draft.show(self.open.session.as_ref(), &self.display);
