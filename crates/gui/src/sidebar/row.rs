@@ -213,9 +213,8 @@ impl Sidebar {
         let rename = item("Rename", Sidebar::begin_rename);
         let delete = item("Delete", Sidebar::request_delete);
         let has_branch_path = self
-            .sessions
-            .iter()
-            .any(|session| session.id == id && session.has_branch_path);
+            .session(id)
+            .is_some_and(|session| session.has_branch_path);
         let export_target = id.to_owned();
         self.menu_row = Some(id.to_owned());
         self.row_menu.update(cx, |menu, cx| {

@@ -209,7 +209,7 @@ impl Sidebar {
             error: None,
             search,
             query: String::new(),
-            messages: MessageSearch::new(),
+            messages: MessageSearch::default(),
             focus_handle: cx.focus_handle(),
             row_focus: HashMap::new(),
             scroll: ScrollHandle::new(),
@@ -251,7 +251,8 @@ impl Sidebar {
 
     /// Whether the keyboard is on the row of the open session.
     pub(crate) fn open_row_focused(&self, window: &Window) -> bool {
-        self.open_id()
+        self.open
+            .as_deref()
             .and_then(|id| self.row_focus.get(id))
             .is_some_and(|row| row.is_focused(window))
     }
@@ -264,6 +265,10 @@ impl Sidebar {
 
     pub fn sessions(&self) -> &[SessionSummary] {
         &self.sessions
+    }
+
+    pub(crate) fn session(&self, id: &str) -> Option<&SessionSummary> {
+        self.sessions.iter().find(|session| session.id == id)
     }
 
     /// What the search field holds, without the spaces around it.
@@ -323,22 +328,9 @@ impl Sidebar {
         }
     }
 
-    /// The portrait picture the row of this one-character session shows, if it has one.
-    pub fn picture(&self, session_id: &str) -> Option<&Arc<Image>> {
-        let summary = self
-            .sessions
-            .iter()
-            .find(|summary| summary.id == session_id)?;
-        self.character_picture(summary.character_id.as_ref()?)
-    }
-
     /// The portrait picture the rows show for this character, if it has one.
     pub fn character_picture(&self, character: &CharacterId) -> Option<&Arc<Image>> {
         self.pictures.get(character)
-    }
-
-    pub fn open_id(&self) -> Option<&str> {
-        self.open.as_deref()
     }
 
     pub fn is_renaming(&self) -> bool {
@@ -381,7 +373,7 @@ impl Sidebar {
         let renamed_session_is_gone = self
             .renaming
             .as_ref()
-            .is_some_and(|renaming| !self.sessions.iter().any(|s| s.id == renaming.id));
+            .is_some_and(|renaming| self.session(&renaming.id).is_none());
         if renamed_session_is_gone {
             self.renaming = None;
         }
@@ -519,12 +511,7 @@ impl Sidebar {
         {
             return;
         }
-        let Some(name) = self
-            .sessions
-            .iter()
-            .find(|s| s.id == id)
-            .map(|s| s.name.clone())
-        else {
+        let Some(name) = self.session(id).map(|session| session.name.clone()) else {
             return;
         };
         let input = cx.new(|cx| InputState::new(window, cx));
@@ -581,7 +568,7 @@ impl Sidebar {
 
     /// Asks before deleting the session. Nothing is deleted until it is confirmed.
     pub fn request_delete(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(summary) = self.sessions.iter().find(|s| s.id == id) else {
+        let Some(summary) = self.session(id) else {
             return;
         };
         let consequence = format!(

@@ -54,21 +54,16 @@ impl Sidebar {
             .w_full()
             .flex_shrink_0()
             .justify_between()
-            .child(
-                h_flex()
-                    .items_center()
-                    .child(gear)
-                    .when(self.working, |gear| {
-                        gear.child(
-                            div()
-                                .id(SETTINGS_SPINNER_SELECTOR)
-                                .debug_selector(|| SETTINGS_SPINNER_SELECTOR.to_owned())
-                                .role(Role::Status)
-                                .aria_label("Working on your data")
-                                .child(Spinner::new().small()),
-                        )
-                    }),
-            )
+            .child(h_flex().child(gear).when(self.working, |gear| {
+                gear.child(
+                    div()
+                        .id(SETTINGS_SPINNER_SELECTOR)
+                        .debug_selector(|| SETTINGS_SPINNER_SELECTOR.to_owned())
+                        .role(Role::Status)
+                        .aria_label("Working on your data")
+                        .child(Spinner::new().small()),
+                )
+            }))
             .children(
                 self.update
                     .as_ref()

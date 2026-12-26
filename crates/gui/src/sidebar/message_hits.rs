@@ -96,6 +96,7 @@ impl UnopenedHit {
 }
 
 /// The Messages group's state within [`Sidebar`].
+#[derive(Default)]
 pub(super) struct MessageSearch {
     /// The last answer with the trimmed query it was searched for, which differs from the
     /// field's while a search for its new query has not answered. `None` while the trimmed query
@@ -111,15 +112,6 @@ pub(super) struct MessageSearch {
 }
 
 impl MessageSearch {
-    pub(super) fn new() -> Self {
-        Self {
-            results: None,
-            unopened: None,
-            hit_focus: Vec::new(),
-            _waiting: None,
-        }
-    }
-
     pub(super) fn hits(&self) -> &[AuthoredHit] {
         match &self.results {
             Some((_, MessageResults::Hits(hits))) => hits,
@@ -358,11 +350,7 @@ impl Sidebar {
     /// [`MIN_QUERY_CHARS`], otherwise a search asked for once the query has rested.
     pub(super) fn messages_follow_query(&mut self, cx: &mut Context<Self>) {
         let Some(query) = self.message_query().map(str::to_owned) else {
-            let search = &mut self.messages;
-            search.results = None;
-            search.unopened = None;
-            search.hit_focus.clear();
-            search._waiting = None;
+            self.messages = MessageSearch::default();
             return;
         };
         self.messages._waiting = Some(cx.spawn(async move |sidebar, cx| {

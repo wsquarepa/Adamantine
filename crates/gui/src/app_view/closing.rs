@@ -458,7 +458,7 @@ impl AppView {
             return "on the start screen".to_owned();
         };
         let sidebar = self.sidebar.read(cx);
-        let listed = sidebar.sessions().iter().find(|session| session.id == id);
+        let listed = sidebar.session(id);
         listed.map_or_else(
             || "in a session that is not listed".to_owned(),
             |session| format!("in \"{}\"", session.name),

@@ -1329,15 +1329,11 @@ fn chat_picture(
     })
 }
 
-fn sidebar_picture(
-    view: &Entity<AppView>,
-    visual: &VisualTestContext,
-    session_id: &str,
-) -> Option<Vec<u8>> {
+fn sidebar_picture(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<Vec<u8>> {
     view.read_with(visual, |view, cx| {
         view.sidebar()
             .read(cx)
-            .picture(session_id)
+            .character_picture(&character_id(ADA_NAME))
             .map(|image| image.bytes.clone())
     })
 }
@@ -1351,7 +1347,7 @@ fn picture_error(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<S
 #[gpui::test]
 async fn library_change_picture_updates_every_portrait_of_a_character(cx: &mut TestAppContext) {
     let data_dir = isolated_data_dir();
-    let (startup, session_id) = library_startup();
+    let (startup, _) = library_startup();
     let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
     click(&mut visual, character_card(ADA));
     let stored = |view: &Entity<AppView>, visual: &VisualTestContext| {
@@ -1385,10 +1381,7 @@ async fn library_change_picture_updates_every_portrait_of_a_character(cx: &mut T
             library_picture(&view, &visual, Kind::Character, ADA).as_ref(),
             Some(&png)
         );
-        assert_eq!(
-            sidebar_picture(&view, &visual, &session_id).as_ref(),
-            Some(&png)
-        );
+        assert_eq!(sidebar_picture(&view, &visual).as_ref(), Some(&png));
         assert_eq!(
             chat_picture(&view, &visual, Kind::Character, ADA).map(|it| it.bytes.clone()),
             Some(png.clone())
