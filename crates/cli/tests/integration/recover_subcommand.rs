@@ -1075,6 +1075,80 @@ fn recover_verify_asks_askpass_for_the_current_and_the_archived_passkey() {
     );
 }
 
+/// `verify` takes no lock, so the app can remove or re-key backups while it reads them. Here that
+/// happens when the archived passkey is asked for, which is once the index has been read.
+#[cfg(unix)]
+#[test]
+fn verify_reports_no_damage_for_backups_that_change_meanwhile() {
+    let remove_a_point = |data_dir: &Path| {
+        let index_path = data_dir.join("backups/index.json");
+        let mut index = load_index(&index_path).unwrap();
+        let removed = index.entries.pop().unwrap();
+        adamantine_backup::index::save_index(&index_path, &index).unwrap();
+        std::fs::remove_file(data_dir.join("backups").join(removed.filename)).unwrap();
+    };
+    let start_a_passkey_change = |data_dir: &Path| {
+        let [old, new] = ["pw-b", "pw-c"].map(|passkey| common::key_set(data_dir, passkey));
+        prepare_rekey(data_dir, &old, &new).unwrap();
+    };
+    for (change, code, said) in [
+        (
+            &remove_a_point as &dyn Fn(&Path),
+            0,
+            "Checked 1 backup(s).\nAll checks passed.\n",
+        ),
+        (
+            &start_a_passkey_change,
+            1,
+            "Error: The backup index needs maintenance; ",
+        ),
+    ] {
+        let dir = recover_directory_with_archived_backup();
+        let keys = common::key_set(dir.path(), "pw-b");
+        create_snapshot(dir.path(), Some(&keys), &BackupConfig::default()).unwrap();
+        let backups = dir.path().join("backups");
+        let tools = common::temp_dir();
+        let [unchanged, changed] = ["unchanged", "changed"].map(|name| tools.path().join(name));
+        std::fs::create_dir(&unchanged).unwrap();
+        for (name, bytes) in backup_files(&backups) {
+            std::fs::write(unchanged.join(name), bytes).unwrap();
+        }
+        change(dir.path());
+        std::fs::rename(&backups, &changed).unwrap();
+        std::fs::rename(&unchanged, &backups).unwrap();
+        let askpass = common::askpass_script(
+            tools.path(),
+            &format!(
+                "case \"$ADAMANTINE_ASKPASS_PROMPT\" in\n\
+                 *archived*) rm -r '{backups}' && mv '{changed}' '{backups}' && echo pw-a;;\n\
+                 *) echo pw-b;; esac",
+                backups = backups.display(),
+                changed = changed.display(),
+            ),
+        );
+
+        let output = Command::new(client_bin())
+            .env("ADAMANTINE_ASKPASS", &askpass)
+            .env_remove("ADAMANTINE_PASSKEY")
+            .env_remove("ADAMANTINE_ARCHIVED_PASSKEY")
+            .stdin(std::process::Stdio::null())
+            .arg("-d")
+            .arg(dir.path())
+            .args(["recover", "verify", "--full"])
+            .output()
+            .unwrap();
+
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(code), "{stdout}{stderr}");
+        assert!(
+            format!("{stdout}{stderr}").starts_with(said),
+            "{stdout}{stderr}"
+        );
+        assert!(!stderr.contains("error: "), "{stderr}");
+    }
+}
+
 /// A plaintext directory with one backup, whose database has changed since, and the backup's id.
 #[cfg(target_os = "linux")]
 #[expect(

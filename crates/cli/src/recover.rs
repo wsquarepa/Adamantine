@@ -13,7 +13,7 @@ use adamantine_backup::crypto::compute_kek_fingerprint;
 use adamantine_backup::error::BackupError;
 use adamantine_backup::index::{BackupIndex, KeyStatus, backup_file_ids, load_index, open_index};
 use adamantine_backup::rekey::change_is_pending;
-use adamantine_backup::verify::verify_chain_with_index;
+use adamantine_backup::verify::{VerifyResult, verify_chain_with_index};
 use adamantine_core::crypto::KeySet;
 use adamantine_core::text::{error_chain, format_size};
 use adamantine_storage::DbError;
@@ -56,11 +56,7 @@ pub fn run(
     match command {
         Some(RecoverCommand::List) => recovery.list(),
         Some(RecoverCommand::Verify { full, .. }) => {
-            let (index, change_pending) = recovery.open_read_only()?;
-            if change_pending? {
-                return Err(needs_maintenance(data_dir));
-            }
-            recovery.verify(&index, archived_passkey, *full)
+            recovery.verify(recovery.open_to_verify()?, archived_passkey, *full)
         }
         Some(RecoverCommand::Restore { id, yes, .. }) => {
             let point = recovery
@@ -136,7 +132,7 @@ impl Recovery<'_> {
                 0 => self.restore_from_menu(),
                 1 | 2 => self
                     .open_for_writing()
-                    .and_then(|index_file| self.verify(&index_file, None, index == 2)),
+                    .and_then(|index_file| self.verify(index_file, None, index == 2)),
                 3 => self.rebuild_index(),
                 4 => {
                     tracing::debug!(phase = "exit", reason = "quit", "recover.interactive");
@@ -260,15 +256,17 @@ impl Recovery<'_> {
         Ok(())
     }
 
+    /// Checks the backups that `index` lists. Without the writer lock the app can change them
+    /// meanwhile, see [`check_until_unchanged`].
     fn verify(
         &self,
-        index: &BackupIndex,
+        index: BackupIndex,
         archived_passkey: Option<Zeroizing<String>>,
         full: bool,
     ) -> Result<()> {
         let needs_archived_keys = full
             && self
-                .newest_first(index)
+                .newest_first(&index)
                 .iter()
                 .any(|point| point.key_status.is_archived());
         let archived_keys = if needs_archived_keys {
@@ -276,17 +274,23 @@ impl Recovery<'_> {
         } else {
             None
         };
-        let result = adamantine_core::timed_result!(
+        let result = adamantine_core::timed_result!(describe = crate::anyhow_chain;
             tracing::Level::INFO,
             "recover.verify",
             full = full ;
             {
-                verify_chain_with_index(
-                    &self.data_dir.join("backups"),
+                check_until_unchanged(
                     index,
-                    self.keys,
-                    archived_keys.as_ref(),
-                    full,
+                    |index| {
+                        verify_chain_with_index(
+                            &self.data_dir.join("backups"),
+                            index,
+                            self.keys,
+                            archived_keys.as_ref(),
+                            full,
+                        )
+                    },
+                    || self.open_to_verify(),
                 )
             }
         )?;
@@ -414,6 +418,16 @@ impl Recovery<'_> {
         Ok((index, change_pending))
     }
 
+    /// The backup index for `verify`. Errors as [`Self::open_read_only`] does, and while a passkey
+    /// change is pending, because the files then do not match the index.
+    fn open_to_verify(&self) -> Result<BackupIndex> {
+        let (index, change_pending) = self.open_read_only()?;
+        if change_pending? {
+            return Err(needs_maintenance(self.data_dir));
+        }
+        Ok(index)
+    }
+
     /// The keys of an archived chain, from `passkey` or the one the user is asked for, or `None`
     /// when there is nobody to ask, or no salt to derive them with. Errors for an empty passkey.
     fn archived_keys(&self, passkey: Option<Zeroizing<String>>) -> Result<Option<KeySet>> {
@@ -433,6 +447,33 @@ impl Recovery<'_> {
         let keys = validation::derive_keys(self.data_dir, passkey, validation::KeyUse::KeysOnly)?;
         Ok(Some(keys))
     }
+}
+
+/// How often `verify` checks backups that keep changing.
+const MOST_CHECKS: usize = 3;
+
+/// The result of `check` on the backups of `index`. A result with errors counts only when `reopen`
+/// then still reads the same backups, because the app may have removed or re-keyed some while they
+/// were checked. Backups that changed are checked again, up to [`MOST_CHECKS`] times in all.
+///
+/// Errors when they changed every time, and as `check` and `reopen` do.
+fn check_until_unchanged(
+    mut index: BackupIndex,
+    check: impl Fn(&BackupIndex) -> Result<VerifyResult, BackupError>,
+    reopen: impl Fn() -> Result<BackupIndex>,
+) -> Result<VerifyResult> {
+    for _ in 0..MOST_CHECKS {
+        let result = check(&index)?;
+        if result.errors.is_empty() {
+            return Ok(result);
+        }
+        let current = reopen()?;
+        if current.entries == index.entries {
+            return Ok(result);
+        }
+        index = current;
+    }
+    bail!("the backups changed while they were checked; run this again")
 }
 
 /// `opened`, the index of `data_dir`, or a refusal that names `rebuild-index` when the index is
@@ -596,7 +637,41 @@ fn plain_size(point: &BackupPoint) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
+    use adamantine_backup::snapshot::create_snapshot;
+    use adamantine_core::config::BackupConfig;
+    use adamantine_storage::db::Database;
+
     use super::*;
+
+    #[test]
+    fn a_check_of_backups_that_change_every_time_ends_without_blaming_them() {
+        let dir = tempfile::tempdir().unwrap();
+        drop(Database::open(&dir.path().join("data.db"), None).unwrap());
+        let back_up_again = || {
+            create_snapshot(dir.path(), None, &BackupConfig::default())?;
+            Ok(load_index(&dir.path().join("backups/index.json"))?)
+        };
+        let checks = Cell::new(0);
+        let find_damage = |index: &BackupIndex| {
+            checks.set(checks.get() + 1);
+            Ok(VerifyResult {
+                checked_count: index.entries.len(),
+                errors: vec!["a backup is damaged".to_owned()],
+            })
+        };
+
+        let error = check_until_unchanged(back_up_again().unwrap(), find_damage, back_up_again)
+            .err()
+            .unwrap();
+
+        assert_eq!(
+            error.to_string(),
+            "the backups changed while they were checked; run this again"
+        );
+        assert_eq!(checks.get(), MOST_CHECKS);
+    }
 
     #[test]
     fn a_menu_row_names_the_passkey_of_a_point_only_in_an_encrypted_directory() {

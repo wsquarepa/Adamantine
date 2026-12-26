@@ -126,7 +126,7 @@ fn change_times(file: &Metadata) -> String {
 }
 
 /// Metadata for a single backup file: type, hashes, sizes, and timestamps.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BackupEntry {
     pub id: String,
     #[serde(rename = "type")]

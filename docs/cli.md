@@ -140,7 +140,7 @@ No encrypted backup opens without the directory's `.salt` file, whatever the pas
 
 A directory with a `.salt`, a missing or empty `data.db` and no backups is refused too, because any passkey would then open a new database. Put `data.db` back if you still have it. To start fresh, use another, empty data directory, or move `.salt` and `data.db` out of this one first.
 
-`list` and `verify` do not take the writer lock, so they run while the desktop app is open. They write nothing, and create neither a missing directory nor a `.salt`.
+`list` and `verify` do not take the writer lock, so they run while the desktop app is open. They write nothing, and create neither a missing directory nor a `.salt`. When the app removes or changes backups while `verify` reads them, it checks the backups again instead of calling them missing or damaged. If they change every time, it says so and exits non-zero.
 
 When a passkey change is unfinished or still running, `verify` says that the backup index needs maintenance and exits non-zero. `list` shows the points and warns on stderr, because `restore` needs an id from it. The desktop app finishes the change when it unlocks the directory. So do `restore`, `rebuild-index` and the interactive menu.
 
