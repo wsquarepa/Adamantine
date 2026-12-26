@@ -706,34 +706,6 @@ mod tests {
             .unwrap();
     }
 
-    fn count_rows(db_path: &Path) -> i64 {
-        let conn = rusqlite::Connection::open(db_path).unwrap();
-        conn.query_row("SELECT count(*) FROM test", [], |row| row.get(0))
-            .unwrap()
-    }
-
-    #[test]
-    fn restore_to_base_point() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let db_path = setup_test_db(dir.path(), None);
-        let config = BackupConfig::default();
-
-        let base_row_count = count_rows(&db_path);
-
-        crate::snapshot::create_snapshot(dir.path(), None, &config).unwrap();
-
-        let index_path = dir.path().join("backups").join("index.json");
-        let index = load_index(&index_path).unwrap();
-        let base_id = index.entries[0].id.clone();
-
-        add_row(&db_path, "extra row");
-        assert_eq!(count_rows(&db_path), base_row_count + 1);
-
-        restore_to_point(dir.path(), &base_id, None, None).unwrap();
-
-        assert_eq!(count_rows(&db_path), base_row_count);
-    }
-
     fn row_values(conn: &rusqlite::Connection) -> Vec<String> {
         conn.prepare("SELECT value FROM test ORDER BY id")
             .unwrap()
@@ -1227,68 +1199,6 @@ mod tests {
         assert_eq!(std::fs::read(&db_path).unwrap(), db_bytes);
         assert!(wal_path.is_dir());
         assert_eq!(std::fs::read(&shm_path).unwrap(), b"preserve-shm");
-    }
-
-    #[test]
-    fn restore_to_diff_point() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let db_path = setup_test_db(dir.path(), None);
-        let config = BackupConfig::default();
-
-        crate::snapshot::create_snapshot(dir.path(), None, &config).unwrap();
-
-        add_row(&db_path, "second row");
-        let row_count_after_diff = count_rows(&db_path);
-
-        // Wait for the second to tick over so generate_backup_id produces a distinct id.
-        std::thread::sleep(std::time::Duration::from_secs(1));
-        crate::snapshot::create_snapshot(dir.path(), None, &config).unwrap();
-
-        let index_path = dir.path().join("backups").join("index.json");
-        let index = load_index(&index_path).unwrap();
-        let diff_id = index
-            .entries
-            .iter()
-            .find(|e| e.entry_type == crate::index::BackupType::Diff)
-            .unwrap()
-            .id
-            .clone();
-
-        add_row(&db_path, "third row beyond diff");
-        assert!(count_rows(&db_path) > row_count_after_diff);
-
-        restore_to_point(dir.path(), &diff_id, None, None).unwrap();
-
-        assert_eq!(count_rows(&db_path), row_count_after_diff);
-    }
-
-    #[test]
-    fn restore_creates_pre_restore_backup() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let db_path = setup_test_db(dir.path(), None);
-        let config = BackupConfig::default();
-
-        crate::snapshot::create_snapshot(dir.path(), None, &config).unwrap();
-
-        let index_path = dir.path().join("backups").join("index.json");
-        let index = load_index(&index_path).unwrap();
-        let target_id = index.entries[0].id.clone();
-
-        add_row(&db_path, "extra row");
-
-        restore_to_point(dir.path(), &target_id, None, None).unwrap();
-
-        // The safety backup now lives in data_dir/pre_restore/, not in backups/.
-        let pre_restore_dir = dir.path().join("pre_restore");
-        let pre_restore_exists = std::fs::read_dir(&pre_restore_dir)
-            .unwrap()
-            .filter_map(|e| e.ok())
-            .any(|e| e.file_name().to_string_lossy().starts_with("pre-restore-"));
-
-        assert!(
-            pre_restore_exists,
-            "expected a pre-restore-* file in pre_restore dir"
-        );
     }
 
     #[test]

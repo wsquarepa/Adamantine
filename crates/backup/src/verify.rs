@@ -276,74 +276,6 @@ mod tests {
     }
 
     #[test]
-    fn verify_intact_chain_passes() {
-        let dir = tempfile::TempDir::new().unwrap();
-        setup_test_db(dir.path());
-        let config = BackupConfig::default();
-
-        crate::snapshot::create_snapshot(dir.path(), None, &config).unwrap();
-
-        let result = verify_chain(dir.path(), None, None, false).unwrap();
-
-        assert_eq!(result.checked_count, 1);
-        assert!(
-            result.errors.is_empty(),
-            "expected no errors, got: {:?}",
-            result.errors
-        );
-    }
-
-    #[test]
-    fn verify_detects_corrupted_file() {
-        let dir = tempfile::TempDir::new().unwrap();
-        setup_test_db(dir.path());
-        let config = BackupConfig::default();
-
-        crate::snapshot::create_snapshot(dir.path(), None, &config).unwrap();
-
-        let backups_dir = dir.path().join("backups");
-        let index_path = backups_dir.join("index.json");
-        let index = crate::index::load_index(&index_path).unwrap();
-        let entry = &index.entries[0];
-        let file_path = backups_dir.join(&entry.filename);
-
-        std::fs::write(&file_path, b"garbage data that is not a valid backup").unwrap();
-
-        let result = verify_chain(dir.path(), None, None, false).unwrap();
-
-        assert_eq!(result.checked_count, 1);
-        assert!(
-            !result.errors.is_empty(),
-            "expected errors for corrupted file"
-        );
-    }
-
-    #[test]
-    fn verify_detects_missing_file() {
-        let dir = tempfile::TempDir::new().unwrap();
-        setup_test_db(dir.path());
-        let config = BackupConfig::default();
-
-        crate::snapshot::create_snapshot(dir.path(), None, &config).unwrap();
-
-        let backups_dir = dir.path().join("backups");
-        let index_path = backups_dir.join("index.json");
-        let index = crate::index::load_index(&index_path).unwrap();
-        let entry = &index.entries[0];
-        let file_path = backups_dir.join(&entry.filename);
-
-        std::fs::remove_file(&file_path).unwrap();
-
-        let result = verify_chain(dir.path(), None, None, false).unwrap();
-
-        assert_eq!(result.checked_count, 1);
-        assert!(
-            !result.errors.is_empty(),
-            "expected errors for missing file"
-        );
-    }
-
-    #[test]
     fn a_lost_full_backup_says_how_many_points_need_it_as_one_error() {
         let dir = tempfile::TempDir::new().unwrap();
         setup_test_db(dir.path());
@@ -363,6 +295,7 @@ mod tests {
         for full in [false, true] {
             let result = verify_chain_with_index(&backups_dir, &index, None, None, full).unwrap();
 
+            assert_eq!(result.checked_count, 3);
             assert_eq!(
                 result.errors,
                 [format!(

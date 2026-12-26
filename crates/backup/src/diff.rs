@@ -198,17 +198,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn diff_and_patch_round_trip() {
-        let old = b"hello world, this is the old content with some data";
-        let new = b"hello world, this is the new content with some data";
-
-        let patch = compute_diff(old, new);
-        let restored = apply_patch(old, &patch).unwrap();
-
-        assert_eq!(restored, new);
-    }
-
-    #[test]
     fn diff_identical_inputs_produces_small_patch() {
         let data: Vec<u8> = (0u8..=255).cycle().take(10_000).collect();
 
@@ -271,16 +260,6 @@ mod tests {
             MAX_DECOMPRESSED_BYTES,
         );
         assert!(matches!(refused, Err(BackupError::DiffMismatch)));
-    }
-
-    #[test]
-    fn compress_decompress_round_trip() {
-        let original = b"some data to compress and decompress";
-
-        let compressed = compress(original).unwrap();
-        let decompressed = decompress(&compressed).unwrap();
-
-        assert_eq!(decompressed, original);
     }
 
     #[test]

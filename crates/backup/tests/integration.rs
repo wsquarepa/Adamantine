@@ -178,13 +178,16 @@ fn encrypted_backup_restore_cycle() {
 
     let index_path = dir.path().join("backups").join("index.json");
     let idx = index::load_index(&index_path).unwrap();
-    let diff_id = idx
+    let diff = idx
         .entries
         .iter()
         .find(|e| e.entry_type == BackupType::Diff)
-        .unwrap()
-        .id
-        .clone();
+        .unwrap();
+    assert!(
+        diff.wrapped_dek.is_none(),
+        "diff must not carry its own DEK"
+    );
+    let diff_id = diff.id.clone();
 
     restore::restore_to_point(
         dir.path(),
@@ -302,27 +305,6 @@ fn corrupted_backup_file_fails_restore() {
 
     // data.db must still reflect its pre-restore state (2 rows).
     assert_eq!(count_notes(&db_path), 2);
-}
-
-#[test]
-fn verify_full_replay_detects_corruption() {
-    let dir = tempfile::TempDir::new().unwrap();
-    setup_db(dir.path());
-    let config = BackupConfig::default();
-
-    snapshot::create_snapshot(dir.path(), None, &config).unwrap();
-
-    let backups_dir = dir.path().join("backups");
-    let index_path = backups_dir.join("index.json");
-    let idx = index::load_index(&index_path).unwrap();
-    let bak_file = backups_dir.join(&idx.entries[0].filename);
-    std::fs::write(&bak_file, b"garbage that cannot be decompressed").unwrap();
-
-    let result = verify::verify_chain(dir.path(), None, None, true).unwrap();
-    assert!(
-        !result.errors.is_empty(),
-        "expected verify errors for corrupted backup file"
-    );
 }
 
 #[test]

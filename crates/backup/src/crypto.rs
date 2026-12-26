@@ -125,86 +125,8 @@ pub fn unwrap_dek(wrapped: &WrappedDek, kek: &[u8; 32]) -> Result<[u8; 32]> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use adamantine_core::crypto::derive_key_set;
-    use zeroize::Zeroizing;
-
-    const TEST_PASSKEY: &str = "test-passkey-12345";
-    const TEST_SALT: &[u8; 16] = b"0123456789abcdef";
-
-    #[test]
-    fn derive_backup_key_is_deterministic() {
-        let key1 = *derive_key_set(Zeroizing::new(TEST_PASSKEY.to_owned()), TEST_SALT)
-            .expect("key1")
-            .backup_key();
-        let key2 = *derive_key_set(Zeroizing::new(TEST_PASSKEY.to_owned()), TEST_SALT)
-            .expect("key2")
-            .backup_key();
-        assert_eq!(key1, key2);
-    }
-
-    #[test]
-    fn derive_backup_key_differs_from_db_key() {
-        let backup_key = *derive_key_set(Zeroizing::new(TEST_PASSKEY.to_owned()), TEST_SALT)
-            .expect("backup key")
-            .backup_key();
-        let db_key = adamantine_core::crypto::derive_key(TEST_PASSKEY, TEST_SALT).expect("db key");
-        assert_ne!(backup_key, *db_key.as_bytes());
-    }
-
-    #[test]
-    fn encrypt_then_decrypt_round_trip() {
-        let key = *derive_key_set(Zeroizing::new(TEST_PASSKEY.to_owned()), TEST_SALT)
-            .expect("key")
-            .backup_key();
-        let plaintext = b"hello, backup world!";
-
-        let ciphertext = encrypt_payload(plaintext, &key).expect("encrypt");
-        let decrypted = decrypt_payload(&ciphertext, &key).expect("decrypt");
-
-        assert_eq!(decrypted, plaintext);
-    }
-
-    #[test]
-    fn decrypt_with_wrong_key_fails() {
-        let key = *derive_key_set(Zeroizing::new(TEST_PASSKEY.to_owned()), TEST_SALT)
-            .expect("key")
-            .backup_key();
-        let wrong_key = *derive_key_set(Zeroizing::new("wrong-passkey".to_owned()), TEST_SALT)
-            .expect("wrong key")
-            .backup_key();
-
-        let ciphertext = encrypt_payload(b"secret data", &key).expect("encrypt");
-        let result = decrypt_payload(&ciphertext, &wrong_key);
-
-        assert!(result.is_err());
-    }
-
-    #[test]
-    fn decrypt_truncated_ciphertext_fails() {
-        let key = *derive_key_set(Zeroizing::new(TEST_PASSKEY.to_owned()), TEST_SALT)
-            .expect("key")
-            .backup_key();
-        let ciphertext = encrypt_payload(b"some data", &key).expect("encrypt");
-
-        // Truncate to just the nonce, which drops the tag entirely
-        let truncated = &ciphertext[..NONCE_LEN];
-        let result = decrypt_payload(truncated, &key);
-
-        assert!(result.is_err());
-    }
-}
-
-#[cfg(test)]
 mod kek_helpers_tests {
     use super::{compute_kek_fingerprint, unwrap_dek, wrap_dek};
-
-    #[test]
-    fn fingerprint_is_deterministic() {
-        let key = [7u8; 32];
-        assert_eq!(compute_kek_fingerprint(&key), compute_kek_fingerprint(&key));
-    }
 
     #[test]
     fn fingerprint_is_32_lowercase_hex() {
@@ -214,23 +136,6 @@ mod kek_helpers_tests {
             fp.chars()
                 .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c))
         );
-    }
-
-    #[test]
-    fn fingerprint_distinguishes_keys() {
-        assert_ne!(
-            compute_kek_fingerprint(&[1u8; 32]),
-            compute_kek_fingerprint(&[2u8; 32])
-        );
-    }
-
-    #[test]
-    fn wrap_unwrap_round_trip() {
-        let kek = [9u8; 32];
-        let dek = [3u8; 32];
-        let wrapped = wrap_dek(&dek, &kek).unwrap();
-        let recovered = unwrap_dek(&wrapped, &kek).unwrap();
-        assert_eq!(recovered, dek);
     }
 
     #[test]

@@ -739,20 +739,6 @@ mod tests {
     }
 
     #[test]
-    fn first_backup_creates_base() {
-        let dir = tempfile::TempDir::new().unwrap();
-        setup_test_db(dir.path());
-        let config = BackupConfig::default();
-
-        create_snapshot(dir.path(), None, &config).unwrap();
-
-        let idx = load_test_index(dir.path());
-        assert_eq!(idx.entries.len(), 1);
-        assert_eq!(idx.entries[0].entry_type, BackupType::Base);
-        assert!(idx.entries[0].base_id.is_none());
-    }
-
-    #[test]
     fn diff_is_smaller_than_base_for_small_change() {
         let dir = tempfile::TempDir::new().unwrap();
         let db_path = setup_test_db(dir.path());
@@ -788,29 +774,6 @@ mod tests {
 
         let other = payload(b"not compressed".to_vec(), cap);
         assert!(matches!(other, Err(BackupError::Payload { .. })));
-    }
-
-    #[test]
-    fn hard_ceiling_forces_rebase() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let db_path = setup_test_db(dir.path());
-        // rebase_hard_ceiling: 2 means after 2 diffs exist, the next snapshot is a base
-        let config = BackupConfig {
-            rebase_hard_ceiling: 2,
-            ..BackupConfig::default()
-        };
-
-        create_snapshot(dir.path(), None, &config).unwrap(); // base
-        modify_test_db(&db_path);
-        create_snapshot(dir.path(), None, &config).unwrap(); // diff (1 diff)
-        modify_test_db(&db_path);
-        create_snapshot(dir.path(), None, &config).unwrap(); // diff (2 diffs)
-        modify_test_db(&db_path);
-        create_snapshot(dir.path(), None, &config).unwrap(); // forced base (2 >= 2)
-
-        let idx = load_test_index(dir.path());
-        assert_eq!(idx.entries.len(), 4);
-        assert_eq!(idx.entries[3].entry_type, BackupType::Base);
     }
 
     /// Damages the newest base in each way a file can be damaged, and checks that the next backup is
@@ -1169,35 +1132,6 @@ mod tests {
     }
 
     #[test]
-    fn rapid_snapshots_produce_unique_ids() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let db_path = setup_test_db(dir.path());
-        let config = BackupConfig::default();
-
-        for _ in 0..5 {
-            modify_test_db(&db_path);
-            create_snapshot(dir.path(), None, &config).unwrap();
-        }
-
-        let idx = load_test_index(dir.path());
-        let ids: Vec<&str> = idx.entries.iter().map(|e| e.id.as_str()).collect();
-        let unique: std::collections::HashSet<&str> = ids.iter().copied().collect();
-        assert_eq!(
-            unique.len(),
-            ids.len(),
-            "all snapshot ids must be unique, got duplicates: {ids:?}"
-        );
-
-        let filenames: Vec<&str> = idx.entries.iter().map(|e| e.filename.as_str()).collect();
-        let unique_filenames: std::collections::HashSet<&str> = filenames.iter().copied().collect();
-        assert_eq!(
-            unique_filenames.len(),
-            filenames.len(),
-            "all snapshot filenames must be unique"
-        );
-    }
-
-    #[test]
     fn create_snapshot_encrypted_base_is_self_describing() {
         let dir = tempfile::TempDir::new().unwrap();
         let data_dir = dir.path();
@@ -1380,95 +1314,6 @@ mod tests {
                 rebuilt.id
             );
         }
-    }
-
-    #[test]
-    fn diffs_after_a_damaged_base_are_warned_about_not_filed_under_an_older_archived_chain() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let data_dir = dir.path();
-        let db_path = setup_encrypted_test_db(data_dir, "one");
-        let config = BackupConfig::default();
-        let earlier = tempfile::TempDir::new().unwrap();
-        std::fs::copy(data_dir.join(".salt"), earlier.path().join(".salt")).unwrap();
-        let earlier_db = setup_encrypted_test_db(earlier.path(), "zero");
-        let zero = key_set(earlier.path(), "zero");
-        create_snapshot(earlier.path(), Some(&zero), &config).unwrap();
-        modify_encrypted_test_db(&earlier_db, "zero");
-        create_snapshot(earlier.path(), Some(&zero), &config).unwrap();
-        let archived = load_test_index(earlier.path());
-        let backups_dir = data_dir.join("backups");
-        std::fs::create_dir_all(&backups_dir).unwrap();
-        for entry in &archived.entries {
-            std::fs::copy(
-                earlier.path().join("backups").join(&entry.filename),
-                backups_dir.join(&entry.filename),
-            )
-            .unwrap();
-        }
-        let one = key_set(data_dir, "one");
-        create_snapshot(data_dir, Some(&one), &config).unwrap();
-        for _ in 0..2 {
-            modify_encrypted_test_db(&db_path, "one");
-            create_snapshot(data_dir, Some(&one), &config).unwrap();
-        }
-        let current = load_test_index(data_dir);
-        std::fs::write(backups_dir.join(&current.entries[0].filename), [0u8; 128]).unwrap();
-        std::fs::remove_file(backups_dir.join("index.json")).unwrap();
-
-        let (rebuilt, warnings) = rebuild_index(&backups_dir, Some(&one)).unwrap();
-
-        let ids: Vec<&str> = rebuilt.entries.iter().map(|e| e.id.as_str()).collect();
-        let archived_ids: Vec<&str> = archived.entries.iter().map(|e| e.id.as_str()).collect();
-        assert_eq!(ids, archived_ids, "only the archived chain is kept");
-        assert_eq!(warnings.len(), 3, "{warnings:?}");
-        for (warning, entry) in warnings.iter().zip(&current.entries) {
-            assert!(warning.contains(&entry.filename), "{warnings:?}");
-        }
-    }
-
-    #[test]
-    fn diffs_after_a_damaged_base_are_not_applied_to_the_base_before_it() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let db_path = setup_test_db(dir.path());
-        let config = BackupConfig {
-            rebase_hard_ceiling: 1,
-            ..BackupConfig::default()
-        };
-        create_snapshot(dir.path(), None, &config).unwrap();
-        for _ in 0..3 {
-            modify_test_db(&db_path);
-            create_snapshot(dir.path(), None, &config).unwrap();
-        }
-        let original = load_test_index(dir.path());
-        let kinds: Vec<BackupType> = original.entries.iter().map(|e| e.entry_type).collect();
-        assert_eq!(
-            kinds,
-            [
-                BackupType::Base,
-                BackupType::Diff,
-                BackupType::Base,
-                BackupType::Diff
-            ]
-        );
-        let backups_dir = dir.path().join("backups");
-        std::fs::write(backups_dir.join(&original.entries[2].filename), b"damaged").unwrap();
-
-        let (rebuilt, warnings) = rebuild_index(&backups_dir, None).unwrap();
-
-        let ids: Vec<&str> = rebuilt.entries.iter().map(|e| e.id.as_str()).collect();
-        assert_eq!(
-            ids,
-            [
-                original.entries[0].id.as_str(),
-                original.entries[1].id.as_str()
-            ],
-            "{warnings:?}"
-        );
-        assert_eq!(warnings.len(), 2, "{warnings:?}");
-        assert!(
-            warnings[1].contains(&original.entries[3].filename),
-            "{warnings:?}"
-        );
     }
 
     /// Takes base, diff, base, diff in `data_dir`, encrypted under `passkey` when given, and

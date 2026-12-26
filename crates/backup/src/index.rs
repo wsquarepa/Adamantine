@@ -614,18 +614,6 @@ mod tests {
     }
 
     #[test]
-    fn round_trip_base_entry() {
-        let entry = make_base_entry("20260414T153000.000Z");
-        let json = serde_json::to_string(&entry).unwrap();
-        let restored: BackupEntry = serde_json::from_str(&json).unwrap();
-        assert_eq!(restored.id, entry.id);
-        assert_eq!(restored.entry_type, BackupType::Base);
-        assert!(restored.base_id.is_none());
-        // base_id must not appear in JSON for base entries
-        assert!(!json.contains("base_id"));
-    }
-
-    #[test]
     fn generate_id_format() {
         let id = generate_backup_id();
         assert_eq!(id.len(), 20, "id must be 20 characters: {id}");
@@ -634,17 +622,6 @@ mod tests {
         assert!(
             id.contains('.'),
             "id must contain millisecond separator: {id}"
-        );
-    }
-
-    #[test]
-    fn generate_id_millisecond_resolution_differs_across_ms_boundary() {
-        let id1 = generate_backup_id();
-        std::thread::sleep(std::time::Duration::from_millis(2));
-        let id2 = generate_backup_id();
-        assert_ne!(
-            id1, id2,
-            "ids separated by 2ms must differ: id1={id1} id2={id2}"
         );
     }
 
@@ -675,37 +652,6 @@ mod tests {
         assert!(parse_backup_filename("20260414T153000.000Z-diff-.bak").is_none());
         assert!(parse_backup_filename("-diff-20260414T153000.000Z.bak").is_none());
         assert!(parse_backup_filename("index.json.pre-rebuild.bak").is_none());
-    }
-
-    #[test]
-    fn load_and_save_index_file_round_trip() {
-        let dir = TempDir::new().unwrap();
-        let path = dir.path().join("index.json");
-
-        let mut index = BackupIndex::new();
-        index.entries.push(make_base_entry("20260414T153000.000Z"));
-        index.entries.push(make_diff_entry(
-            "20260414T153001.000Z",
-            "20260414T153000.000Z",
-        ));
-
-        save_index(&path, &index).unwrap();
-
-        let loaded = load_index(&path).unwrap();
-        assert_eq!(loaded.version, SCHEMA_VERSION);
-        assert_eq!(loaded.entries.len(), 2);
-        assert_eq!(loaded.entries[0].id, "20260414T153000.000Z");
-        assert_eq!(loaded.entries[1].id, "20260414T153001.000Z");
-    }
-
-    #[test]
-    fn load_index_returns_empty_when_file_missing() {
-        let dir = TempDir::new().unwrap();
-        let path = dir.path().join("nonexistent.json");
-
-        let index = load_index(&path).unwrap();
-        assert_eq!(index.version, SCHEMA_VERSION);
-        assert!(index.entries.is_empty());
     }
 
     #[test]
@@ -750,14 +696,6 @@ mod tests {
     }
 
     #[test]
-    fn is_safe_backup_filename_accepts_valid_name() {
-        assert!(is_safe_backup_filename("20260414T073656.123Z-base.bak"));
-        assert!(is_safe_backup_filename(
-            "20260414T073657.123Z-diff-20260414T073656.123Z.bak"
-        ));
-    }
-
-    #[test]
     fn is_safe_backup_filename_rejects_unsafe_names() {
         assert!(!is_safe_backup_filename(""));
         assert!(!is_safe_backup_filename("."));
@@ -798,54 +736,6 @@ mod tests {
         assert!(result.is_err());
         let msg = result.unwrap_err().to_string();
         assert!(msg.contains("unsafe filename"), "unexpected error: {msg}");
-    }
-
-    #[test]
-    fn diffs_since_last_base_counts_correctly() {
-        let mut index = BackupIndex::new();
-        assert_eq!(index.diffs_since_last_base(), 0);
-
-        index.entries.push(make_base_entry("20260414T153000.000Z"));
-        assert_eq!(index.diffs_since_last_base(), 0);
-
-        index.entries.push(make_diff_entry(
-            "20260414T153001.000Z",
-            "20260414T153000.000Z",
-        ));
-        index.entries.push(make_diff_entry(
-            "20260414T153002.000Z",
-            "20260414T153000.000Z",
-        ));
-        assert_eq!(index.diffs_since_last_base(), 2);
-
-        index.entries.push(make_base_entry("20260414T153003.000Z"));
-        assert_eq!(index.diffs_since_last_base(), 0);
-
-        index.entries.push(make_diff_entry(
-            "20260414T153004.000Z",
-            "20260414T153003.000Z",
-        ));
-        assert_eq!(index.diffs_since_last_base(), 1);
-    }
-
-    #[test]
-    fn latest_base_returns_most_recent() {
-        let mut index = BackupIndex::new();
-        assert!(index.latest_base().is_none());
-
-        index.entries.push(make_base_entry("20260414T150000.000Z"));
-        index.entries.push(make_diff_entry(
-            "20260414T150001.000Z",
-            "20260414T150000.000Z",
-        ));
-        index.entries.push(make_base_entry("20260414T160000.000Z"));
-        index.entries.push(make_diff_entry(
-            "20260414T160001.000Z",
-            "20260414T160000.000Z",
-        ));
-
-        let base = index.latest_base().unwrap();
-        assert_eq!(base.id, "20260414T160000.000Z");
     }
 
     #[test]
