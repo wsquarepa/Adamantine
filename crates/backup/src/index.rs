@@ -466,12 +466,17 @@ pub(crate) fn is_index_copy(name: &str) -> bool {
     name.starts_with(INDEX_COPY_PREFIX) && name.ends_with(INDEX_COPY_SUFFIX)
 }
 
-/// The regular files in `backups_dir` named as [`index_copy_filename`] does. Errors with
-/// [`BackupError::Io`] when the directory cannot be read.
+/// The regular files in `backups_dir` named as [`index_copy_filename`] does. A missing directory has
+/// none. Errors with [`BackupError::Io`] when the directory cannot be read.
 pub(crate) fn index_copies(backups_dir: &Path) -> Result<Vec<PathBuf>> {
     let unreadable = BackupError::io("the backups folder could not be read", backups_dir);
+    let entries = match std::fs::read_dir(backups_dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(unreadable(error)),
+    };
     let mut copies = Vec::new();
-    for entry in std::fs::read_dir(backups_dir).map_err(&unreadable)? {
+    for entry in entries {
         let entry = entry.map_err(&unreadable)?;
         if is_index_copy(&entry.file_name().to_string_lossy())
             && entry.file_type().map_err(&unreadable)?.is_file()

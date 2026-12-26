@@ -7,8 +7,9 @@
 //! Steps, and what a kill or a power cut after each one leaves:
 //!
 //! 1. Derive the new key set, and stop when a full backup would be left under the old passkey: its
-//!    file is missing, or the index does not know it or that it is under that passkey
-//!    ([`require_full_backups`]). Nothing is written; the old passkey opens everything.
+//!    file is missing, or the index does not know it or that it is under that passkey. Stop too when
+//!    a copy that an index rebuild left cannot be read ([`require_full_backups`]). Nothing is
+//!    written; the old passkey opens everything.
 //! 2. Take a backup point with the old key set, as `backup` asks (ADR-0024). If it fails the
 //!    change stops there and the error is returned; nothing else was written.
 //! 3. Write a journal naming both backup keys, then re-wrap each chain's key under the new one in
@@ -798,6 +799,39 @@ mod tests {
             )),
             "{said}"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_copy_of_the_index_that_cannot_be_read_stops_the_change_before_it_writes() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let (dir, mut db, keys) = encrypted_dir();
+        create_snapshot(dir.path(), Some(&keys), &BACKUP).unwrap();
+        rebuild_and_save(dir.path(), &keys);
+        let (copy, _) = index_copies(dir.path()).remove(0);
+        std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o000)).unwrap();
+        let backups = dir.path().join("backups");
+        let before = files(&backups);
+
+        let error = change_passkey(dir.path(), &mut db, &keys, passkey(NEW), &BACKUP)
+            .err()
+            .expect("the copy cannot be read");
+
+        assert!(files(&backups) == before, "the backups are as they were");
+        let said = error_chain(&error);
+        assert!(
+            said.starts_with(&format!(
+                "The backups could not be re-wrapped, so nothing was changed: {}, a copy of an \
+                 earlier backup index, could not be read",
+                copy.display()
+            )),
+            "{said}"
+        );
+        std::fs::rename(&copy, dir.path().join("aside")).unwrap();
+        let changed = change_passkey(dir.path(), &mut db, &keys, passkey(NEW), &BACKUP).unwrap();
+        assert!(changed.cleanup_failures.is_empty());
+        create_snapshot(dir.path(), Some(&changed.keys), &BACKUP).unwrap();
     }
 
     #[test]

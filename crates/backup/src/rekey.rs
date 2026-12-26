@@ -83,8 +83,9 @@ fn read_journal(backups_dir: &Path) -> Result<Option<RekeyJournal>> {
 /// [`BackupError::UnrecognizedFullBackup`] for one that the index has under an unknown passkey, and
 /// with [`BackupError::UnlistedFullBackup`] for an encrypted base file that the index does not know,
 /// whatever its passkey. A base that the last rebuild could not use is known. Errors with
-/// [`BackupError::Io`] when that cannot be found out. A caller asks this before it writes anything.
-/// Writes nothing.
+/// [`BackupError::IndexCopyRead`] for a copy of an earlier index that cannot be read, which would hold
+/// up [`settle_rekey`], and with [`BackupError::Io`] when the other files cannot be looked at. A
+/// caller asks this before it writes anything. Writes nothing.
 ///
 /// An index that cannot be loaded is left for the next step that opens it to report.
 pub fn require_full_backups(data_dir: &Path, keys: &KeySet) -> Result<()> {
@@ -99,6 +100,11 @@ pub fn require_full_backups(data_dir: &Path, keys: &KeySet) -> Result<()> {
             && let Some(path) = encrypted_base(&backups_dir, &id)?
         {
             return Err(BackupError::UnlistedFullBackup { path });
+        }
+    }
+    for path in index_copies(&backups_dir)? {
+        if let Err(source) = std::fs::read(&path) {
+            return Err(BackupError::IndexCopyRead { path, source });
         }
     }
     Ok(())
@@ -197,7 +203,8 @@ pub fn prepare_rekey(data_dir: &Path, old_keys: &KeySet, new_keys: &KeySet) -> R
 /// with [`BackupError::RekeyJournalNoKek`] when there are no `keys`, with
 /// [`BackupError::RekeyWrongPasskey`] when they do not open the database, and with
 /// [`BackupError::RekeyJournalUnresolvable`] when they do but the journal names another two
-/// passkeys. Each of them, and a failure to read or write a file, leaves the journal in place.
+/// passkeys, and with [`BackupError::IndexCopyRead`] when a copy of an earlier index cannot be read.
+/// Each of them, and a failure to read or write another file, leaves the journal in place.
 pub fn settle_rekey(data_dir: &Path, keys: Option<&KeySet>) -> Result<()> {
     let backups_dir = data_dir.join("backups");
     refuse_other_version(&backups_dir.join("index.json"))?;
@@ -313,7 +320,9 @@ fn adopt_into_copies(backups_dir: &Path, current: &str) -> Result<()> {
     for path in index_copies(backups_dir)? {
         let mut copy = match load_index(&path) {
             Ok(copy) => copy,
-            Err(error @ BackupError::IndexRead { .. }) => return Err(error),
+            Err(BackupError::IndexRead { path, source }) => {
+                return Err(BackupError::IndexCopyRead { path, source });
+            }
             Err(error) => {
                 tracing::warn!(error = %error_chain(&error), "backup.rekey.index_copy_left");
                 continue;
@@ -644,6 +653,30 @@ mod tests {
         let base = &load_index(&index_path).unwrap().entries[0];
         assert_eq!(base.file_hash, hash);
         assert_eq!(base.found_damaged, None);
+    }
+
+    /// The copy was readable when the change began.
+    #[cfg(unix)]
+    #[test]
+    fn an_unreadable_copy_of_an_index_is_not_taken_for_the_index_when_a_change_is_settled() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = TempDir::new().unwrap();
+        make_populated_with_diff(tmp.path(), "old-pw");
+        let new_keys = key_set(tmp.path(), "new-pw");
+        prepare_rekey(tmp.path(), &key_set(tmp.path(), "old-pw"), &new_keys).unwrap();
+        let backups_dir = tmp.path().join("backups");
+        let copy = backups_dir.join("index.json.20260421T050000.000Z.bak");
+        std::fs::copy(backups_dir.join("index.json"), &copy).unwrap();
+        std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+        let error = settle_rekey(tmp.path(), Some(&new_keys)).unwrap_err();
+
+        assert!(!error.is_unreadable_index(), "a rebuild does not help");
+        assert!(error.to_string().contains(&copy.display().to_string()));
+        std::fs::rename(&copy, tmp.path().join("aside")).unwrap();
+        settle_rekey(tmp.path(), Some(&new_keys)).unwrap();
+        assert!(!change_is_pending(&backups_dir).unwrap());
     }
 
     #[test]

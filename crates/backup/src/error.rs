@@ -313,6 +313,19 @@ pub enum BackupError {
     )]
     UnrecognizedFullBackup { id: String },
 
+    /// A copy that a rebuild made of an earlier index cannot be read. A passkey change moves the keys
+    /// in it too, or the old passkey and the copy would still open the backups. It is not the index,
+    /// so a rebuild does not help.
+    #[error(
+        "{path}, a copy of an earlier backup index, could not be read, so it may still open backups \
+         with the old passkey; make it readable, or move it out of the folder, then try again"
+    )]
+    IndexCopyRead {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+
     /// The header of an active base holds another key than the index.
     #[error(
         "the key in the file of the full backup {id} is not the one in the backup index; \
