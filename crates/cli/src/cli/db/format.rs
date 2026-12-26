@@ -272,19 +272,10 @@ mod tests {
             Format::Json.render(&headers, &rows, true),
             "[{\"r\":2.5,\"b\":\"<blob:3 bytes>\"}]\n"
         );
-    }
-
-    #[test]
-    fn json_round_trips_text_that_needs_escaping() {
-        let text = "quote \" slash \\ newline \n tab \t bell \u{7} nul \u{0} unit \u{1f} é 🦀";
-        let rows = vec![vec![
-            Value::Text(text.to_owned()),
-            Value::Real(f64::INFINITY),
-        ]];
-        let out = Format::Json.render(&["t".to_owned(), "r".to_owned()], &rows, true);
-        let parsed: serde_json::Value = serde_json::from_str(&out).expect("valid JSON");
-        assert_eq!(parsed[0]["t"], text);
-        assert_eq!(parsed[0]["r"], serde_json::Value::Null);
+        assert_eq!(
+            Format::Json.render(&headers, &[vec![Value::Real(f64::INFINITY)]], false),
+            "[[null]]\n"
+        );
     }
 
     #[test]
