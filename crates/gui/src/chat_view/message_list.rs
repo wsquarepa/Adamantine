@@ -89,16 +89,16 @@ impl Row {
 /// place, as another version of a message does, or a message that has been stored since. A new
 /// Summary, which is put in above messages that stay, takes the place of none but a Summary.
 fn kept_rows(old: &[RowKey], new: &[RowKey]) -> Vec<Option<usize>> {
-    let places: HashMap<NodeId, usize> = old
+    let places: HashMap<_, usize> = old
         .iter()
         .enumerate()
-        .filter_map(|(place, key)| Some((key.node?, place)))
+        .map(|(place, key)| ((key.node, key.turn), place))
         .collect();
     let mut from = 0;
     let same: Vec<Option<usize>> = new
         .iter()
         .map(|key| {
-            let place = *places.get(&key.node?)?;
+            let place = *places.get(&(key.node, key.turn))?;
             (place >= from).then(|| {
                 from = place + 1;
                 place
@@ -907,6 +907,18 @@ mod tests {
 
         assert_eq!(kept, [Some(0), Some(1), Some(2)]);
         assert_eq!(splices(old.len(), &kept), [(3..5, 3..3)]);
+    }
+
+    #[test]
+    fn a_reply_streaming_in_keeps_its_row_as_the_one_it_was_to_replace_comes_back() {
+        let streaming = RowKey {
+            turn: Some(1),
+            ..row(None, Role::Assistant)
+        };
+        let old = [replies(&[1]), vec![streaming]].concat();
+        let new = [replies(&[1, 2]), vec![streaming]].concat();
+
+        assert_eq!(kept_rows(&old, &new), [Some(0), None, Some(1)]);
     }
 
     #[test]
