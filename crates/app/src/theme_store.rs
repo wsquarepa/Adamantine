@@ -453,10 +453,10 @@ impl ThemeStore {
     /// file written beside it.
     ///
     /// Errors with [`ThemeWriteError::Changed`] when the file no longer holds `baseline`, with
-    /// [`ThemeWriteError::NameTaken`] when the new name is another theme file's or a built-in's,
-    /// ignoring case, with [`ThemeWriteError::Invalid`] when the file cannot be read or the
-    /// edited theme fails the store's checks, and otherwise when the folder cannot be listed or a
-    /// file cannot be written.
+    /// [`ThemeWriteError::NameTaken`] when the name is not the one the file holds and is another
+    /// theme file's or a built-in's, ignoring case, with [`ThemeWriteError::Invalid`] when the
+    /// file cannot be read or the edited theme fails the store's checks, and otherwise when the
+    /// folder cannot be listed or a file cannot be written.
     pub fn save(
         &self,
         path: &Path,
@@ -493,6 +493,7 @@ impl ThemeStore {
                 leftover: None,
             });
         };
+        let broken = parsed.is_err();
         let (mut set, theme, renamed) = match parsed {
             Ok(ThemeSetFile { set, theme }) => {
                 let mut edited = theme.clone();
@@ -513,7 +514,7 @@ impl ThemeStore {
                 (set, theme, false)
             }
         };
-        if renamed {
+        if renamed || broken {
             let taken = self
                 .named_files()?
                 .iter()
@@ -1246,6 +1247,34 @@ mod tests {
         assert!(touched(event(write, data_dir.join("config.toml")), &folder).is_none());
         assert!(touched(event(write, child), &folder) == Some(Touched::File));
         assert!(touched(event(write, folder.clone()), &folder) == Some(Touched::Folder));
+    }
+
+    #[test]
+    fn saving_over_a_broken_file_refuses_the_name_of_another_theme() {
+        let dir = tempfile::tempdir().expect("a temporary folder");
+        let store = ThemeStore::new(dir.path(), &[]);
+        let edit = ThemeEdit {
+            name: "Ink".to_owned(),
+            mode: Mode::Light,
+            colours: Vec::new(),
+        };
+        let mut draft = Map::new();
+        edit.apply(&mut draft);
+        store
+            .insert("Ink", draft.clone())
+            .expect("a theme is added");
+        let paper = store.dir.join("paper.json");
+        let broken: &[u8] = b"{";
+        fs::write(&paper, broken).expect("the broken file is written");
+
+        let baseline = ThemeBaseline::Contents(Some(broken.into()));
+        let refused = store.save(&paper, &baseline, &edit, draft);
+
+        assert!(
+            matches!(&refused, Err(ThemeWriteError::NameTaken { name }) if name == "Ink"),
+            "{refused:?}"
+        );
+        assert_eq!(fs::read(&paper).expect("the file is there"), broken);
     }
 
     #[test]
