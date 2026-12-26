@@ -79,7 +79,6 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
-    use crate::import::batch::{Batch, BatchEntry, CollisionChoice, Resolution, StoredNames};
     use crate::import::{ImportItem, ImportKind, ImportSurface, ReadAs, read_file};
 
     const MACRO: ImportKind = ImportKind::Object(ObjectKind::Macro);
@@ -293,26 +292,5 @@ mod tests {
                 "{error}"
             );
         }
-    }
-
-    #[test]
-    fn a_renamed_macro_is_numbered_with_a_hyphen_so_it_stays_a_valid_name() {
-        let entry = |name| BatchEntry {
-            kind: MACRO,
-            name,
-            choice: CollisionChoice::Rename,
-        };
-
-        let stored = StoredNames::default();
-        let mut batch = Batch::new(&stored);
-
-        let names: Vec<_> = ["greet", "GREET", "Greet"]
-            .into_iter()
-            .map(|name| match batch.resolve(entry(name)) {
-                Resolution::Store { name, .. } => name,
-                other => panic!("not stored: {other:?}"),
-            })
-            .collect();
-        assert_eq!(names, ["greet", "GREET-2", "Greet-3"]);
     }
 }

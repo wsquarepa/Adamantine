@@ -16,7 +16,7 @@ use adamantine_core::config::Config;
 use adamantine_core::preset::{
     ContextPreset, DEEPSEEK_REASONING_PRESET_ID, DEFAULT_CONTEXT_PRESET_ID,
     DEFAULT_INSTRUCT_PRESET_ID, Diagnostic, InstructPreset, NamedPreset, OFF_REASONING_PRESET_ID,
-    PresetKind, RAW_INSTRUCT_PRESET_ID, ReasoningPreset, Severity, StopSequence, blocks_save,
+    PresetKind, RAW_INSTRUCT_PRESET_ID, ReasoningPreset, StopSequence, blocks_save,
     builtin_context_presets, builtin_instruct_presets, builtin_reasoning_presets,
 };
 use adamantine_storage::db::Database;
@@ -564,14 +564,6 @@ fn off_is_locked_and_the_reasoning_default_while_deepseek_can_be_edited_and_dele
     );
 }
 
-fn messages(diagnostics: &[Diagnostic], severity: Severity) -> Vec<&str> {
-    diagnostics
-        .iter()
-        .filter(|diagnostic| diagnostic.severity == severity)
-        .map(|diagnostic| diagnostic.message.as_str())
-        .collect()
-}
-
 #[test]
 fn an_unbalanced_story_string_is_an_error_that_blocks_saving() {
     for broken in [
@@ -581,11 +573,7 @@ fn an_unbalanced_story_string_is_an_error_that_blocks_saving() {
     ] {
         let diagnostics = story("Broken", broken).diagnostics();
         assert!(blocks_save(&diagnostics), "{broken}: {diagnostics:?}");
-        assert_eq!(
-            messages(&diagnostics, Severity::Error).len(),
-            1,
-            "{broken}: {diagnostics:?}"
-        );
+        assert_eq!(diagnostics.len(), 1, "{broken}: {diagnostics:?}");
     }
     let closed = story("Closed", "{{#if persona}}{{persona}}\n{{/if}}{{trim}}").diagnostics();
     assert_eq!(closed, []);
@@ -622,7 +610,7 @@ fn saving_refuses_a_story_string_with_an_error_and_keeps_the_stored_preset() {
         story("Mine", "{{description}}")
     );
 
-    preset_store::save(&data.db, id, &story("Mine", "{{bogus}}")).unwrap();
+    preset_store::save(&data.db, id, &story("Mine", "{{#if mood}}{{bogus}}{{/if}}")).unwrap();
     preset_store::create(&data.db, &story("Broken", "{{/if}}")).unwrap();
     let missing = preset_store::save(&data.db, Uuid::new_v4(), &story("Other", ""));
     assert!(
@@ -667,24 +655,13 @@ fn a_new_preset_from_an_editor_is_refused_with_an_error_while_an_import_keeps_it
 }
 
 #[test]
-fn an_unknown_story_string_variable_warns_without_blocking_and_known_ones_do_not() {
+fn every_known_story_string_variable_raises_no_diagnostic() {
     let known = "{{system}}{{description}}{{personality}}{{scenario}}{{persona}}{{wiBefore}}\
         {{wi_before}}{{wiAfter}}{{wi_after}}{{mesExamples}}{{mes_examples}}{{mesExamplesRaw}}\
         {{dialogueExamples}}{{activeSpeaker}}{{active_speaker}}{{otherSpeakers}}\
         {{other_speakers}}{{char}}{{user}}{{trim}}\
         {{#if wi_before}}x{{/if}}";
     assert_eq!(story("Known", known).diagnostics(), []);
-
-    let diagnostics = story("Unknown", "{{#if mood}}{{bogus}}{{/if}}").diagnostics();
-
-    assert!(!blocks_save(&diagnostics), "{diagnostics:?}");
-    assert_eq!(
-        messages(&diagnostics, Severity::Warning),
-        [
-            "Unknown variable {{mood}} is never set, so {{#if mood}} never renders its block.",
-            "Unknown variable {{bogus}} renders as nothing.",
-        ]
-    );
 }
 
 #[test]

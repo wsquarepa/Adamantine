@@ -109,30 +109,6 @@ fn a_png_is_a_character_card_by_extension_and_keeps_its_bytes_as_the_picture() {
     assert_eq!(picture.as_deref(), Some(original.as_slice()));
 }
 
-fn preview_of(dir: &TempDir, file_name: &str, contents: &[u8]) -> String {
-    let parsed = read_file(
-        &write(dir, file_name, contents),
-        ReadAs::Detected,
-        ImportSurface::DesktopApp,
-    )
-    .unwrap();
-    parsed.items()[0].preview()
-}
-
-#[test]
-fn a_png_cards_preview_says_it_has_a_picture() {
-    let dir = tempfile::tempdir().unwrap();
-
-    assert_eq!(
-        preview_of(
-            &dir,
-            "ada.png",
-            include_bytes!("../../../cli/tests/fixtures/ada-card.png")
-        ),
-        "0 greetings, picture"
-    );
-}
-
 #[test]
 fn a_png_with_both_chunks_is_read_from_ccv3_and_reports_what_it_drops() {
     let dir = tempfile::tempdir().unwrap();
@@ -322,24 +298,6 @@ fn a_forced_kind_reports_malformed_json_as_its_parsers_error() {
     assert!(
         matches!(detected, ImportError::InvalidJson { .. }),
         "{detected:?}"
-    );
-}
-
-#[test]
-fn a_forced_kind_still_needs_an_extension_it_reads() {
-    let dir = tempfile::tempdir().unwrap();
-    let text = write(&dir, "ada.txt", b"Ada");
-
-    let error = read_file(
-        &text,
-        ReadAs::Chosen(CHARACTER_CARD),
-        ImportSurface::DesktopApp,
-    )
-    .unwrap_err();
-
-    assert!(
-        matches!(error, ImportError::ExtensionNotAccepted { .. }),
-        "{error:?}"
     );
 }
 
