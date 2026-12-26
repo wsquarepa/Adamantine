@@ -101,8 +101,7 @@ async fn files_dropped_on_the_window_show_the_overlay_then_one_row_per_item(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
     let (_files, paths) = files_on_disk(&[
         ("grace.json", DROPPED_CARD),
         ("lore.json", DROPPED_BOOK),
@@ -163,8 +162,7 @@ async fn files_dropped_on_the_window_show_the_overlay_then_one_row_per_item(
 #[gpui::test]
 async fn files_dropped_on_the_composer_are_not_imported(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
     let (_files, paths) = files_on_disk(&[("grace.json", DROPPED_CARD)]);
     let composer = rendered(&mut visual, COMPOSER_CARD_SELECTOR)
         .expect("the composer is shown")
@@ -182,8 +180,7 @@ async fn files_dropped_on_the_composer_are_not_imported(cx: &mut TestAppContext)
 #[gpui::test]
 async fn files_dropped_while_settings_is_open_are_ignored(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
     let (_files, paths) = files_on_disk(&[("grace.json", DROPPED_CARD)]);
     open_settings(&mut visual);
     let settings = rendered(&mut visual, SETTINGS_SELECTOR)
@@ -202,8 +199,7 @@ async fn files_dropped_while_settings_is_open_are_ignored(cx: &mut TestAppContex
 #[gpui::test]
 async fn files_dropped_while_a_data_operation_runs_are_ignored(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
     let (_files, paths) = files_on_disk(&[("grace.json", DROPPED_CARD)]);
     let position = somewhere_in_the_window(&mut visual);
     let restore = hold_data_operation(&view, &visual, DataOperation::Restore);
@@ -361,8 +357,7 @@ async fn a_toasts_details_ask_about_a_changed_draft_before_they_show_the_import(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
     let (_files, paths) = files_on_disk(&[("grace.json", DROPPED_CARD)]);
     drop_in_the_window(&view, &mut visual, &paths);
     let held = hold_write_lock();
@@ -482,8 +477,7 @@ async fn a_line_that_does_not_fit_its_row_has_details_whether_or_not_the_row_fai
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
     visual.simulate_resize(gpui::size(px(MIN_WINDOW_WIDTH), px(MIN_WINDOW_HEIGHT)));
     let long_name = format!("{}.json", "the lore of the northern coast ".repeat(6));
     let (_files, paths) = files_on_disk(&[(&long_name, DROPPED_BOOK)]);
@@ -557,8 +551,7 @@ async fn the_footer_counts_the_files_left_out_before_the_import_and_nothing_move
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
     let (_files, paths) = files_on_disk(&[
         ("grace.json", DROPPED_CARD),
         ("broken.json", "{not json"),
@@ -704,10 +697,7 @@ async fn every_row_shows_its_file_and_stays_in_place_from_reading_to_its_end(
         let choice = bounds_of(&mut visual, collision);
         store_grace_behind_the_import_view();
         commit_import(&view, &mut visual);
-        let states: Vec<RowState> = import_rows(&view, &mut visual)
-            .into_iter()
-            .map(|row| row.state)
-            .collect();
+        let states = row_states(&view, &mut visual);
         assert!(
             matches!(
                 states.as_slice(),
@@ -819,8 +809,7 @@ async fn import_in_system_prompts_reads_a_text_file_as_a_system_prompt_and_offer
 #[gpui::test]
 async fn the_kind_select_reads_a_file_as_the_kind_chosen(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
     let (_files, paths) = files_on_disk(&[("Dana.txt", "A dancer.\nOf note.")]);
     assert_eq!(drop_in_the_window(&view, &mut visual, &paths)[0].kind, None);
 
@@ -857,6 +846,13 @@ pub(crate) fn stored_character_names() -> Vec<String> {
     names
 }
 
+fn row_states(view: &Entity<AppView>, visual: &mut VisualTestContext) -> Vec<RowState> {
+    import_rows(view, visual)
+        .into_iter()
+        .map(|row| row.state)
+        .collect()
+}
+
 fn ready_count(view: &Entity<AppView>, visual: &VisualTestContext) -> usize {
     import_view(view, visual)
         .expect("the Import view is open")
@@ -869,8 +865,7 @@ async fn rename_is_the_default_for_taken_names_and_skip_leaves_an_item_out(
 ) {
     let feedback = capture_feedback(cx);
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
     let (_files, paths) = files_on_disk(&[
         ("ada.json", DROPPED_ADA),
         ("ada-again.json", DROPPED_LOWERCASE_ADA),
@@ -909,10 +904,7 @@ async fn rename_is_the_default_for_taken_names_and_skip_leaves_an_item_out(
 
     commit_import(&view, &mut visual);
 
-    let states: Vec<RowState> = import_rows(&view, &mut visual)
-        .into_iter()
-        .map(|row| row.state)
-        .collect();
+    let states = row_states(&view, &mut visual);
     assert_eq!(
         states,
         [RowState::Imported, RowState::Skipped, RowState::Imported]
@@ -948,8 +940,7 @@ fn store_grace_behind_the_import_view() {
 #[gpui::test]
 async fn a_row_that_fails_to_store_shows_why_and_the_others_are_stored(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
     let (_files, paths) = files_on_disk(&[
         ("grace.json", DROPPED_CARD),
         (
@@ -994,8 +985,7 @@ async fn a_macro_list_that_lands_while_the_drawer_is_open_leaves_the_highlight(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
     let (_files, paths) = files_on_disk(&[(
         "greet.json",
         r#"{"kind": "macro", "name": "greet", "template": "Hello"}"#,
@@ -1032,8 +1022,7 @@ async fn a_commit_that_ends_after_the_library_closed_is_a_toast_that_reopens_the
 ) {
     let feedback = capture_feedback(cx);
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
     let (_files, paths) = files_on_disk(&[
         ("grace.json", DROPPED_CARD),
         (
@@ -1078,10 +1067,7 @@ async fn a_commit_that_ends_after_the_library_closed_is_a_toast_that_reopens_the
         [("greet".to_owned(), "Hello".to_owned())]
     );
     open_toast_details(&mut visual);
-    let states: Vec<RowState> = import_rows(&view, &mut visual)
-        .into_iter()
-        .map(|row| row.state)
-        .collect();
+    let states = row_states(&view, &mut visual);
     assert!(
         matches!(
             states.as_slice(),
@@ -1126,8 +1112,7 @@ fn import_behind_the_read_of(
 #[gpui::test]
 async fn the_library_lists_what_an_import_stored_while_it_was_being_read(cx: &mut TestAppContext) {
     let data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
     let (_files, paths) = files_on_disk(&[("grace.json", DROPPED_CARD)]);
     drop_in_the_window(&view, &mut visual, &paths);
 
@@ -1140,8 +1125,7 @@ async fn the_library_lists_what_an_import_stored_while_it_was_being_read(cx: &mu
 #[gpui::test]
 async fn the_wizard_offers_what_an_import_stored_while_it_was_being_read(cx: &mut TestAppContext) {
     let data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
     press_new_chat_button(&mut visual);
     let (_files, paths) = files_on_disk(&[
         ("grace.json", DROPPED_CARD),
@@ -1185,8 +1169,7 @@ async fn a_toasts_details_leave_an_import_that_is_still_committing_in_place(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
     let (_files, paths) = files_on_disk(&[("grace.json", DROPPED_CARD)]);
     drop_in_the_window(&view, &mut visual, &paths);
     let held = hold_write_lock();
@@ -1226,8 +1209,7 @@ async fn a_replace_aborted_after_the_library_closed_is_a_toast_whose_details_try
 
     let feedback = capture_feedback(cx);
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
     let (_files, paths) = files_on_disk(&[("ada.json", DROPPED_ADA)]);
     drop_in_the_window(&view, &mut visual, &paths);
     replace_item(&mut visual, 0, 0);
@@ -1479,21 +1461,15 @@ async fn replace_is_offered_against_a_stored_item_and_asks_naming_the_sessions_t
     );
 }
 
-fn startup_with_a_persona_named_like_the_built_in_system_prompt() -> Startup {
-    startup_after(|db| {
-        import_persona(db, "Assistant", "A helper.");
-    })
-}
-
 #[gpui::test]
 async fn a_replace_confirmed_after_the_kind_changed_leaves_the_new_item_as_it_was(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_visual_app_with(
-        cx,
-        startup_with_a_persona_named_like_the_built_in_system_prompt(),
-    );
+    let startup = startup_after(|db| {
+        import_persona(db, "Assistant", "A helper.");
+    });
+    let (view, mut visual) = open_visual_app_with(cx, startup);
     let (_files, paths) = files_on_disk(&[("Assistant.txt", "Be helpful.")]);
     drop_in_the_window(&view, &mut visual, &paths);
     pick(
@@ -1602,8 +1578,7 @@ async fn a_failed_backup_before_a_replace_stores_nothing_says_why_and_can_be_ret
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
     let (_files, paths) = files_on_disk(&[("ada.json", DROPPED_ADA), ("grace.json", DROPPED_CARD)]);
     drop_in_the_window(&view, &mut visual, &paths);
     replace_item(&mut visual, 0, 0);
@@ -1618,10 +1593,7 @@ async fn a_failed_backup_before_a_replace_stores_nothing_says_why_and_can_be_ret
         "{status}"
     );
     assert_eq!(spoken(&mut visual, "Alert"), [(status, String::new())]);
-    let states: Vec<RowState> = import_rows(&view, &mut visual)
-        .into_iter()
-        .map(|row| row.state)
-        .collect();
+    let states = row_states(&view, &mut visual);
     assert_eq!(states, [RowState::Ready, RowState::Ready]);
     assert_eq!(stored_character_names(), ["Ada Lovelace", "Bob Builder"]);
     assert_eq!(
@@ -1709,8 +1681,7 @@ async fn a_two_theme_set_shows_a_row_per_theme_and_commits_each_as_its_own_file(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
     let set = theme_set(&[OCEAN_THEME, PAPER_THEME]);
     let (_files, paths) = files_on_disk(&[("shared.json", &set)]);
     let rows = drop_in_the_window(&view, &mut visual, &paths);
@@ -1746,8 +1717,7 @@ async fn a_two_theme_set_shows_a_row_per_theme_and_commits_each_as_its_own_file(
 #[gpui::test]
 async fn a_theme_set_is_detected_ahead_of_the_character_card_detector(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
     let set =
         format!(r#"{{"name": "Ocean", "description": "A card field", "themes": [{OCEAN_THEME}]}}"#);
     let (_files, paths) = files_on_disk(&[("ocean.json", &set)]);
@@ -1772,8 +1742,7 @@ async fn a_theme_named_after_a_built_in_is_renamed_or_skipped_but_never_replaces
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
     let set = theme_set(&[
         r##"{"name": "light", "mode": "light", "colors": {"background": "#fafafa"}}"##,
         r##"{"name": "DARK", "mode": "dark"}"##,
@@ -1803,10 +1772,7 @@ async fn a_theme_named_after_a_built_in_is_renamed_or_skipped_but_never_replaces
 
     commit_import(&view, &mut visual);
 
-    let states: Vec<RowState> = import_rows(&view, &mut visual)
-        .into_iter()
-        .map(|row| row.state)
-        .collect();
+    let states = row_states(&view, &mut visual);
     assert_eq!(states, [RowState::Imported, RowState::Skipped]);
     assert_eq!(
         theme_files(),
@@ -1915,8 +1881,7 @@ fn active_background(visual: &mut VisualTestContext) -> gpui::Hsla {
 #[gpui::test]
 async fn a_theme_row_that_fails_validation_shows_why_and_is_not_written(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
     let set = theme_set(&[
         OCEAN_THEME,
         r#"{"name": "Murky", "mode": "dark", "colors": {"background": "not-a-colour"}}"#,
@@ -1963,8 +1928,7 @@ async fn an_unnamed_theme_is_refused_on_its_own_row_and_its_siblings_still_impor
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
     let set = theme_set(&[
         r#"{"name": 5, "mode": "dark"}"#,
         OCEAN_THEME,
@@ -2045,8 +2009,7 @@ async fn an_entry_of_a_set_that_is_not_an_object_is_refused_on_its_own_row_namin
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
     let set = theme_set(&[OCEAN_THEME, "7", PAPER_THEME]);
     let (_files, paths) = files_on_disk(&[("entries.json", &set)]);
     let rows = drop_in_the_window(&view, &mut visual, &paths);
@@ -2174,8 +2137,7 @@ async fn a_dropped_master_export_shows_a_row_per_preset_and_stores_each_one(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
     let (_files, paths) = files_on_disk(&[("master.json", MASTER_EXPORT)]);
     let rows = drop_in_the_window(&view, &mut visual, &paths);
 

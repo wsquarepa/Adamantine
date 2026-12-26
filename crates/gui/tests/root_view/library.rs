@@ -151,8 +151,7 @@ async fn library_opens_on_its_filter_traps_tab_and_returns_focus_on_escape(
 #[gpui::test]
 async fn the_first_frame_of_the_library_lists_everything(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
 
     click_without_running_tasks(&mut visual, LIBRARY_BUTTON_SELECTOR);
     step_until_dialog(&mut visual);
@@ -1861,8 +1860,7 @@ async fn a_system_prompt_editor_asked_for_a_deleted_prompt_says_it_no_longer_exi
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
     let shown = capture_feedback(cx);
     let open_stale = |visual: &mut VisualTestContext| {
         view.update(visual, |view, cx| {
