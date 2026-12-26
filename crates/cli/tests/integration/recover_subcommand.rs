@@ -1343,8 +1343,8 @@ fn recover_verify_rejects_an_empty_archived_passkey() {
         .expect("spawn verify");
 
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(1), "{stderr}");
-    assert!(stderr.contains("no passkey provided"), "{stderr}");
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("the passkey is empty"), "{stderr}");
     assert!(output.stdout.is_empty());
 }
 

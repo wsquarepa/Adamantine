@@ -1135,6 +1135,39 @@ fn a_missing_askpass_program_is_reported_for_a_saved_message() {
 }
 
 #[test]
+fn an_empty_passkey_is_refused_before_a_directory_is_created_with_it() {
+    let parent = common::temp_dir();
+    let data = parent.path().join("new");
+    for (flag, variable, named) in [
+        (
+            Some("--passkey="),
+            "a passkey the flag outranks",
+            "--passkey",
+        ),
+        (None, "", "ADAMANTINE_PASSKEY"),
+    ] {
+        let output = std::process::Command::new(common::client_bin())
+            .arg("-d")
+            .arg(&data)
+            .args(flag)
+            .args(["-m", "hi", "--api-url", "http://127.0.0.1:1"])
+            .env("ADAMANTINE_PASSKEY", variable)
+            .env_remove("ADAMANTINE_ASKPASS")
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{stderr}");
+        assert!(
+            stderr.contains(&format!("the passkey given by {named} is empty")),
+            "{stderr}"
+        );
+        assert!(!data.exists());
+    }
+}
+
+#[test]
 fn passkey_is_rejected_for_plaintext_data_directory() {
     let dir = common::temp_dir();
     let sessions_dir = dir.path().join("sessions");

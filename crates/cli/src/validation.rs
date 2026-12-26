@@ -13,7 +13,7 @@ use adamantine_app::os_reauth::OsAuthenticator;
 use adamantine_app::passkey_sources::{key_sources, obtain_passkey};
 use adamantine_app::remembered_device::{self, CredentialStore, RememberedDeviceError};
 use adamantine_core::crypto;
-use adamantine_core::crypto::{DerivedKey, KeySet, derive_key, derive_key_set};
+use adamantine_core::crypto::{DerivedKey, KeySet, SALT_LEN, derive_key, derive_key_set};
 use adamantine_core::text::error_chain;
 use adamantine_storage::DbError;
 use adamantine_storage::db::Database;
@@ -22,14 +22,27 @@ use clap::{CommandFactory, error::ErrorKind, parser::ValueSource};
 use zeroize::Zeroizing;
 
 use crate::cli::Args;
+use crate::exit::ExitError;
 use crate::os_reauth::NoTerminalAuthenticator;
 
+/// Takes the passkey out of `args`. An empty one is refused here as well as in [`derive_keys`], while
+/// the flag or the variable it came from can still be named and nothing has been created.
 pub(crate) fn validate_passkey_argument(
     args: &mut Args,
     source: Option<ValueSource>,
 ) -> Result<Option<Zeroizing<String>>, clap::Error> {
     let passkey = args.passkey.take().map(Zeroizing::new);
     if args.data.is_some() {
+        if !args.no_encrypt && passkey.as_ref().is_some_and(|passkey| passkey.is_empty()) {
+            let given_by = match source {
+                Some(ValueSource::CommandLine) => "--passkey",
+                _ => "ADAMANTINE_PASSKEY",
+            };
+            return Err(Args::command().error(
+                ErrorKind::InvalidValue,
+                format!("the passkey given by {given_by} is empty"),
+            ));
+        }
         return Ok(passkey);
     }
     if source == Some(ValueSource::CommandLine) {
@@ -307,8 +320,10 @@ fn consult_remembered(
     }
 }
 
+/// The keys of `passkey` in `data_dir`, whose `.salt` is created when it is missing. Errors with
+/// [`ExitError::InvalidRequest`] for an empty passkey, before anything is created.
 pub(crate) fn derive_keys(data_dir: &Path, passkey: Zeroizing<String>) -> Result<KeySet> {
-    let salt = crypto::load_or_create_salt(&data_dir.join(".salt"))?;
+    let salt = salt_for(data_dir, &passkey)?;
     Ok(derive_key_set(passkey, &salt)?)
 }
 
@@ -317,8 +332,16 @@ pub(crate) fn derive_database_key(
     data_dir: &Path,
     passkey: Zeroizing<String>,
 ) -> Result<DerivedKey> {
-    let salt = crypto::load_or_create_salt(&data_dir.join(".salt"))?;
+    let salt = salt_for(data_dir, &passkey)?;
     Ok(derive_key(&passkey, &salt)?)
+}
+
+/// Every passkey that keys are derived from passes here, whichever source it came from.
+fn salt_for(data_dir: &Path, passkey: &str) -> Result<[u8; SALT_LEN]> {
+    if passkey.is_empty() {
+        return Err(ExitError::InvalidRequest("error: the passkey is empty".to_owned()).into());
+    }
+    Ok(crypto::load_or_create_salt(&data_dir.join(".salt"))?)
 }
 
 /// Resolves keys without a terminal prompt. Returns an open database when the remembered device
@@ -450,6 +473,22 @@ mod tests {
         )
         .unwrap();
         (dir, keys)
+    }
+
+    /// What a prompt answered with Enter leads to.
+    #[test]
+    fn no_key_is_derived_and_no_salt_created_from_an_empty_passkey() {
+        let dir = tempfile::tempdir().unwrap();
+        let refused = [
+            derive_keys(dir.path(), Zeroizing::default()).map(drop),
+            derive_database_key(dir.path(), Zeroizing::default()).map(drop),
+        ];
+
+        for refusal in refused {
+            let code = crate::exit::code_and_message(&refusal.unwrap_err()).map(|(code, _)| code);
+            assert_eq!(code, Some(2));
+        }
+        assert!(!dir.path().join(".salt").exists());
     }
 
     #[test]

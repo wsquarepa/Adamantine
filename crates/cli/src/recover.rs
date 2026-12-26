@@ -420,9 +420,6 @@ impl Recovery<'_> {
             )?,
             None => return Ok(None),
         };
-        if passkey.is_empty() {
-            bail!("no passkey provided");
-        }
         Ok(Some(validation::derive_keys(self.data_dir, passkey)?))
     }
 }

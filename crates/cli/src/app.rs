@@ -596,9 +596,6 @@ fn resolve_recover_keys(
         return Ok(Some(keys.keys));
     }
     let entered = sources.read_current_passkey(data_dir)?;
-    if entered.is_empty() {
-        anyhow::bail!("no passkey provided");
-    }
     Ok(Some(validation::derive_keys(data_dir, entered)?))
 }
 
