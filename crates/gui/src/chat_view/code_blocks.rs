@@ -9,7 +9,7 @@ use gpui_component::menu::{PopupMenu, PopupMenuItem};
 
 use super::ChatView;
 use super::message_list::RowMessage;
-use crate::code_block_header::{CodeBlockHeader, code_block_copy_label};
+use crate::code_block_header::CodeBlockHeader;
 use crate::copy_feedback::{CopyState, confirm};
 use crate::markdown::{CodeBlockSource, code_blocks};
 
@@ -81,14 +81,6 @@ impl ChatView {
     fn code_blocks(&self, index: usize) -> Vec<CodeBlockSource> {
         self.rendered_markdown(index)
             .map_or_else(Vec::new, code_blocks)
-    }
-
-    /// What the Copy button of each code block of row `index` announces, in order.
-    pub fn code_block_copy_labels(&self, index: usize) -> Vec<String> {
-        self.code_blocks(index)
-            .iter()
-            .map(|block| code_block_copy_label(block.lang.as_deref()))
-            .collect()
     }
 
     /// The labels of the context menu entries that copy the code blocks of row `index`: a lone

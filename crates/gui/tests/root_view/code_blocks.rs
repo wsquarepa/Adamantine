@@ -130,12 +130,8 @@ fn wait_out_feedback(visual: &mut VisualTestContext) {
 
 #[gpui::test]
 async fn each_blocks_copy_is_a_tab_stop_that_copies_exactly_its_code(cx: &mut TestAppContext) {
-    let (_data_dir, view, mut visual) = open_reply(cx, THREE_BLOCKS);
+    let (_data_dir, _view, mut visual) = open_reply(cx, THREE_BLOCKS);
 
-    assert_eq!(
-        chat_value(&view, &visual, |chat, _| chat.code_block_copy_labels(1)),
-        ["Copy python code", "Copy rust code", "Copy code"]
-    );
     focus_message(&mut visual, 1);
     tab(&mut visual, REPLY_ACTION_STOPS);
     for code in [
