@@ -6,11 +6,6 @@
 //! the marker without matching the configured whitespace (e.g. `</think>`
 //! instead of `\n</think>`). Without an active preset, no thought block can be
 //! detected.
-//!
-//! Stored assistant messages always carry the opener at the start: the model's
-//! raw response is normalized via [`normalize_assistant_content`] before it
-//! lands in the tree. Messages that lack an explicit opener at position 0 are
-//! treated as plain content.
 
 use std::time::Instant;
 
@@ -33,27 +28,17 @@ pub fn split_first_think_block<'a>(
     content: &'a str,
     preset: Option<&ReasoningPreset>,
 ) -> ThinkSplit<'a> {
-    let Some(preset) = preset else {
-        return ThinkSplit {
-            thought: None,
-            after: content,
-            closed: false,
-        };
+    let plain = ThinkSplit {
+        thought: None,
+        after: content,
+        closed: false,
     };
-    if !preset.splits_thoughts() {
-        return ThinkSplit {
-            thought: None,
-            after: content,
-            closed: false,
-        };
-    }
+    let Some(preset) = preset.filter(|preset| preset.splits_thoughts()) else {
+        return plain;
+    };
     let (open, close) = (preset.prefix.trim(), preset.suffix.trim());
     let Some(after_open) = content.strip_prefix(open) else {
-        return ThinkSplit {
-            thought: None,
-            after: content,
-            closed: false,
-        };
+        return plain;
     };
     if let Some(close_rel) = after_open.find(close) {
         let after_idx = close_rel + close.len();
@@ -103,18 +88,6 @@ pub fn measured_thought_seconds(
         return None;
     }
     Some(elapsed.try_into().unwrap_or(u32::MAX))
-}
-
-pub fn resolve_thought_seconds(
-    content: &str,
-    existing: Option<u32>,
-    measured: Option<u32>,
-    preset: Option<&ReasoningPreset>,
-) -> Option<u32> {
-    if !split_first_think_block(content, preset).closed {
-        return None;
-    }
-    existing.or(measured)
 }
 
 #[cfg(test)]
@@ -221,45 +194,5 @@ mod tests {
     fn measured_thought_seconds_sub_second_returns_none() {
         let started = Instant::now();
         assert_eq!(measured_thought_seconds(Some(started), Some(started)), None);
-    }
-
-    #[test]
-    fn resolve_thought_seconds_returns_none_without_closed_block() {
-        let p = deepseek();
-        assert_eq!(
-            resolve_thought_seconds("hello", Some(3), Some(2), Some(&p)),
-            None
-        );
-        assert_eq!(
-            resolve_thought_seconds("<think>hello", Some(3), Some(2), Some(&p)),
-            None
-        );
-    }
-
-    #[test]
-    fn resolve_thought_seconds_prefers_existing_when_closed() {
-        let p = deepseek();
-        assert_eq!(
-            resolve_thought_seconds("<think>body</think>world", Some(9), Some(2), Some(&p)),
-            Some(9)
-        );
-    }
-
-    #[test]
-    fn resolve_thought_seconds_uses_measured_when_no_existing() {
-        let p = deepseek();
-        assert_eq!(
-            resolve_thought_seconds("<think>body</think>world", None, Some(2), Some(&p)),
-            Some(2)
-        );
-    }
-
-    #[test]
-    fn resolve_thought_seconds_allows_moment_fallback() {
-        let p = deepseek();
-        assert_eq!(
-            resolve_thought_seconds("<think>body</think>world", None, None, Some(&p)),
-            None
-        );
     }
 }

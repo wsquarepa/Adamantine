@@ -9,7 +9,7 @@ use adamantine_core::regex_rules::RegexRule;
 use adamantine_core::sample_conversation::{SAMPLE_THOUGHT_SECONDS, sample_reply};
 use adamantine_core::segmented_text::SegmentedText;
 use adamantine_core::session::Role;
-use adamantine_core::thought::resolve_thought_seconds;
+use adamantine_core::thought::split_first_think_block;
 
 use crate::chat::turn::{Turn, read_prompt};
 use crate::chat::{ChatContext, ChatError, NextPrompt, PromptTokens, TokenizerState};
@@ -182,8 +182,9 @@ fn split_sample_reply(preset: &ReasoningPreset, rules: &[RegexRule]) -> SampleRe
         &text,
         Some(&names),
     );
-    let thought_seconds =
-        resolve_thought_seconds(&text, Some(SAMPLE_THOUGHT_SECONDS), None, Some(preset));
+    let thought_seconds = split_first_think_block(&text, Some(preset))
+        .closed
+        .then_some(SAMPLE_THOUGHT_SECONDS);
     SampleReply {
         text,
         shown,
