@@ -50,6 +50,9 @@ const STORED_KINDS: [(Kind, &str); 10] = [
     (Kind::Macro, "macros"),
 ];
 
+/// How many polls of [`WAIT_STEP`] a picture chosen for a closed draft is given to show up.
+const STALE_PICTURE_POLLS: u32 = 200;
+
 /// The kinds whose copy is stored as soon as it is asked for.
 const COPIED_AT_ONCE: [Kind; 6] = [
     Kind::SamplingPreset,

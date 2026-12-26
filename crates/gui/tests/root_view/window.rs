@@ -346,7 +346,7 @@ async fn a_quit_signal_closes_through_the_app_view_without_asking_about_a_draft(
     show_presets(&mut visual);
     edit_from_list(&mut visual, creative);
     type_text(&mut visual, "!");
-    toggle_sidebar(&view, &mut visual);
+    visual.update(|window, cx| view.update(cx, |view, cx| view.toggle_sidebar(window, cx)));
 
     let answered = cx.update(|cx| answer_quit_signal(window, cx));
 

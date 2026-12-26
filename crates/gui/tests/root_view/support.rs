@@ -35,9 +35,7 @@ use adamantine_app::update_check::UpdateCheck;
 use adamantine_backup::index::{BackupIndex, BackupType, SCHEMA_VERSION, load_index};
 use adamantine_core::character::CharacterId;
 use adamantine_core::commands;
-use adamantine_core::config::{
-    AuthKind, BackupConfig, ComposerConfig, Config, SummarizationConfig, ThemeChoice,
-};
+use adamantine_core::config::{AuthKind, BackupConfig, Config, SummarizationConfig, ThemeChoice};
 use adamantine_core::crypto::DerivedKey;
 use adamantine_core::files::{FileSummary, content_hash_hex};
 use adamantine_core::group_chat::{CharacterAttachment, ChatMode};
@@ -1900,10 +1898,6 @@ pub(crate) fn composer_text(view: &Entity<AppView>, visual: &VisualTestContext) 
     chat_value(view, visual, |chat, cx| chat.composer_text(cx))
 }
 
-pub(crate) fn toggle_sidebar(view: &Entity<AppView>, visual: &mut VisualTestContext) {
-    visual.update(|window, cx| view.update(cx, |view, cx| view.toggle_sidebar(window, cx)));
-}
-
 pub(crate) fn focus_composer(visual: &mut VisualTestContext) {
     click(visual, COMPOSER_SELECTOR);
 }
@@ -1927,20 +1921,6 @@ pub(crate) fn press_shift_enter(visual: &mut VisualTestContext) {
         is_held: false,
         prefer_character_input: false,
     });
-}
-
-/// Opens a chat on `server` with Send with Enter switched off in the saved config.
-pub(crate) fn open_chat_sending_with_shift_enter(
-    cx: &mut TestAppContext,
-    server: &MockServer,
-) -> (Entity<AppView>, VisualTestContext, String) {
-    let config = Config {
-        composer: ComposerConfig {
-            send_with_enter: false,
-        },
-        ..Config::default()
-    };
-    open_chat_configured(cx, config, &mock_backend_url(server), &[])
 }
 
 pub(crate) fn type_message(visual: &mut VisualTestContext, text: &str) {
@@ -3009,9 +2989,6 @@ pub(crate) const ADA: &str = "Ada Lovelace";
 pub(crate) const BOB: &str = "Bob Builder";
 pub(crate) const CHARLES: &str = "Charles";
 pub(crate) const ADA_PICTURE: &[u8] = include_bytes!("../../../cli/tests/fixtures/ada-card.png");
-
-/// How many polls of [`WAIT_STEP`] a picture chosen for a closed draft is given to show up.
-pub(crate) const STALE_PICTURE_POLLS: u32 = 200;
 
 pub(crate) const ANNOTATED_ADA_CARD: &str = r#"{
     "name": "Ada Lovelace",

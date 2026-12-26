@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use adamantine_core::config::Config;
+use adamantine_core::config::{ComposerConfig, Config};
 use adamantine_core::files::build_snapshot_body;
 use adamantine_core::regex_rules::{RegexRule, Scope, Target as RuleTarget};
 use adamantine_core::session::Role;
@@ -182,7 +182,13 @@ async fn a_macro_looked_up_in_one_session_is_not_run_in_another(cx: &mut TestApp
 #[gpui::test]
 async fn with_send_with_enter_off_enter_adds_a_line_and_shift_enter_sends(cx: &mut TestAppContext) {
     let (_runtime, server, _data_dir) = server_fixture(chat_server);
-    let (view, mut visual, id) = open_chat_sending_with_shift_enter(cx, &server);
+    let config = Config {
+        composer: ComposerConfig {
+            send_with_enter: false,
+        },
+        ..Config::default()
+    };
+    let (view, mut visual, id) = open_chat_configured(cx, config, &mock_backend_url(&server), &[]);
     type_message(&mut visual, "first line");
 
     press_enter(&mut visual);
