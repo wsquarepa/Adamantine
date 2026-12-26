@@ -7,12 +7,8 @@
 //! backup file a backup or its retention could be writing or deleting. Export database counts as
 //! well, because a restore, replace or passkey change would swap or rekey the database it reads.
 //! Two of them at once could interleave writes to the database or the backup index, or change what
-//! a read sees, so the app holds one [`DataOperations`] and every operation begins through it:
-//! [`DataOperations::begin`] refuses while another runs or waits,
-//! [`DataOperations::begin_when_free`] waits its turn ahead of any later `begin`, and the returned
-//! [`DataOperationGuard`] ends the operation when it is dropped, whether the work finished or
-//! failed. Work the app only schedules, such as the hourly backup, asks [`DataOperations::running`]
-//! and skips instead.
+//! a read sees, so the app holds one [`DataOperations`] and every operation begins through it. Work
+//! the app only schedules, such as the hourly backup, is skipped when it is refused.
 
 use std::fmt;
 
@@ -112,14 +108,13 @@ impl DataOperations {
         // Subscribed before the first attempt, so a release between a refusal and the wait
         // still wakes it.
         let mut released = self.slot.subscribe();
-        let mut place = WaitingPlace::hold(&self.slot, operation);
+        let _place = WaitingPlace::hold(&self.slot, operation);
         loop {
             let mut taken = false;
             self.slot.send_if_modified(|slot| {
                 taken = slot.running.is_none();
                 if taken {
                     slot.running = Some(operation);
-                    place.leave(slot);
                 }
                 taken
             });
@@ -144,12 +139,11 @@ impl DataOperations {
     }
 }
 
-/// The place [`DataOperations::begin_when_free`] holds in the slot's waiting list, given up when
-/// it takes the slot or when the wait is dropped.
+/// The place [`DataOperations::begin_when_free`] holds in the slot's waiting list until it has taken
+/// the slot or the wait is dropped.
 struct WaitingPlace {
     slot: watch::Sender<Slot>,
     operation: DataOperation,
-    held: bool,
 }
 
 impl WaitingPlace {
@@ -161,27 +155,18 @@ impl WaitingPlace {
         Self {
             slot: slot.clone(),
             operation,
-            held: true,
         }
-    }
-
-    fn leave(&mut self, slot: &mut Slot) {
-        if let Some(position) = slot.waiting.iter().position(|w| *w == self.operation) {
-            slot.waiting.remove(position);
-        }
-        self.held = false;
     }
 }
 
 impl Drop for WaitingPlace {
     fn drop(&mut self) {
-        if self.held {
-            let slot = self.slot.clone();
-            slot.send_if_modified(|slot| {
-                self.leave(slot);
-                false
-            });
-        }
+        self.slot.send_if_modified(|slot| {
+            if let Some(position) = slot.waiting.iter().position(|w| *w == self.operation) {
+                slot.waiting.remove(position);
+            }
+            false
+        });
     }
 }
 
