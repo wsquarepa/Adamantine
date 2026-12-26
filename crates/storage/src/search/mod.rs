@@ -210,76 +210,49 @@ fn run(
     );
 
     let mut stmt = conn.prepare(&sql)?;
-    let rows = stmt.query_map(rusqlite::params_from_iter(params.iter()), |row| {
-        let ListedText(snippet) = row.get(6)?;
-        let ListedText(full_text) = row.get(7)?;
-        let session_id: String = row.get(0)?;
-        let speaker = listed_uuid(&session_id, row, 5).map(CharacterId::from_uuid);
-        Ok(RawHit {
-            session_id,
-            session_name: listed_text(row, 1)?.unwrap_or_default(),
-            message_id: row.get::<_, i64>(2)? as NodeId,
-            role_raw: row.get(3)?,
-            timestamp_raw: row.get(4)?,
-            speaker,
-            snippet,
-            full_text,
-            score: row.get(8)?,
-        })
-    })?;
-
-    rows.map(|row| row.map_err(match_or_db_error)?.into_hit())
-        .collect()
-}
-
-struct RawHit {
-    session_id: String,
-    session_name: String,
-    message_id: NodeId,
-    role_raw: String,
-    timestamp_raw: String,
-    speaker: Option<CharacterId>,
-    snippet: String,
-    full_text: String,
-    score: f64,
-}
-
-impl RawHit {
-    /// The row as a hit, its snippet and full text split into segments at the index's highlight
-    /// markers.
-    ///
-    /// # Errors
-    ///
-    /// [`SearchError::CorruptRow`] naming the session and message when the stored role or
-    /// timestamp does not parse.
-    fn into_hit(self) -> Result<SearchHit, SearchError> {
-        let corrupt = |source| SearchError::CorruptRow {
-            session_id: self.session_id.clone(),
-            message_id: self.message_id,
-            source,
-        };
-        let role: Role = self
-            .role_raw
-            .parse()
-            .map_err(|source| corrupt(CorruptColumn::Role(source)))?;
-        let timestamp = OffsetDateTime::parse(&self.timestamp_raw, &Rfc3339).map_err(|source| {
-            corrupt(CorruptColumn::Timestamp {
-                value: self.timestamp_raw.clone(),
-                source,
-            })
-        })?;
-        Ok(SearchHit {
-            session_id: self.session_id,
-            session_name: self.session_name,
-            message_id: self.message_id,
-            role,
-            speaker: self.speaker,
-            timestamp,
-            snippet: parse_highlights(&self.snippet),
-            full_text: parse_highlights(&self.full_text),
-            score: self.score,
-        })
+    let mut rows = stmt.query(rusqlite::params_from_iter(params.iter()))?;
+    let mut hits = Vec::new();
+    while let Some(row) = rows.next().map_err(match_or_db_error)? {
+        hits.push(read_hit(row)?);
     }
+    Ok(hits)
+}
+
+/// The row as a hit, its snippet and full text split into segments at the index's highlight
+/// markers.
+///
+/// # Errors
+///
+/// [`SearchError::CorruptRow`] naming the session and message when the stored role or timestamp
+/// does not parse, and [`SearchError::Db`] when a column cannot be read.
+fn read_hit(row: &rusqlite::Row<'_>) -> Result<SearchHit, SearchError> {
+    let session_id: String = row.get(0)?;
+    let message_id = row.get::<_, i64>(2)? as NodeId;
+    let corrupt = |source| SearchError::CorruptRow {
+        session_id: session_id.clone(),
+        message_id,
+        source,
+    };
+    let role = row
+        .get::<_, String>(3)?
+        .parse()
+        .map_err(|source| corrupt(CorruptColumn::Role(source)))?;
+    let value: String = row.get(4)?;
+    let timestamp = OffsetDateTime::parse(&value, &Rfc3339)
+        .map_err(|source| corrupt(CorruptColumn::Timestamp { value, source }))?;
+    let ListedText(snippet) = row.get(6)?;
+    let ListedText(full_text) = row.get(7)?;
+    Ok(SearchHit {
+        session_name: listed_text(row, 1)?.unwrap_or_default(),
+        message_id,
+        role,
+        speaker: listed_uuid(&session_id, row, 5).map(CharacterId::from_uuid),
+        timestamp,
+        snippet: parse_highlights(&snippet),
+        full_text: parse_highlights(&full_text),
+        score: row.get(8)?,
+        session_id,
+    })
 }
 
 /// Splits text the index marked with [`HIGHLIGHT_START`] and [`HIGHLIGHT_END`] into segments,
