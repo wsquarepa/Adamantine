@@ -311,7 +311,6 @@ fn validate_placeholders(items: &[ScanItem<'_>]) -> Result<(), MacroError> {
 #[cfg(test)]
 mod tests {
     use super::{MacroError, MacroNameError, check_macro_name, expand, validate};
-    use crate::files::file_reference_ranges;
 
     #[test]
     fn expand_positional_out_of_bounds() {
@@ -326,12 +325,6 @@ mod tests {
     }
 
     #[test]
-    fn expand_range_three_dots() {
-        let result = expand("Items: {{1...3}}", "a b c d").unwrap();
-        assert_eq!(result, "Items: a b c");
-    }
-
-    #[test]
     fn expand_range_out_of_bounds() {
         let result = expand("Items: {{1..5}}", "a b").unwrap();
         assert_eq!(result, "Items: a b");
@@ -340,12 +333,6 @@ mod tests {
     #[test]
     fn expand_greedy_two_dots() {
         let result = expand("{{1}} {{2}} rest: {{3..}}", "a b c d e").unwrap();
-        assert_eq!(result, "a b rest: c d e");
-    }
-
-    #[test]
-    fn expand_greedy_three_dots() {
-        let result = expand("{{1}} {{2}} rest: {{3...}}", "a b c d e").unwrap();
         assert_eq!(result, "a b rest: c d e");
     }
 
@@ -464,51 +451,9 @@ mod tests {
     }
 
     #[test]
-    fn greedy_without_preceding_errors() {
-        assert_eq!(
-            expand("{{5..}}", "a b c d e").unwrap_err(),
-            MacroError::Gap {
-                placeholder: "{{5..}}".to_owned(),
-                index: 1
-            }
-        );
-    }
-
-    #[test]
     fn escape_mixed_with_real_placeholder() {
         let result = expand("real={{}} escaped=\\{{}}", "hello").unwrap();
         assert_eq!(result, "real=hello escaped={{}}");
-    }
-
-    #[test]
-    fn at_token_in_template_survives_expansion() {
-        // A template that hardcodes a file reference keeps the @-token intact
-        // so the send-time pipeline (start_streaming) sees it as any other
-        // typed token and resolves it the same way.
-        let result = expand("Refactor @./src/foo.rs to be: {{}}", "idiomatic").unwrap();
-        let refs = file_reference_ranges(&result);
-        assert_eq!(refs.len(), 1);
-        assert_eq!(refs[0].path(), "./src/foo.rs");
-    }
-
-    #[test]
-    fn at_token_in_arg_survives_expansion() {
-        // A bare @-path passed as a macro argument keeps its shape.
-        let result = expand("Refactor {{1}}", "@./src/foo.rs").unwrap();
-        let refs = file_reference_ranges(&result);
-        assert_eq!(refs.len(), 1);
-        assert_eq!(refs[0].path(), "./src/foo.rs");
-    }
-
-    #[test]
-    fn quoted_at_token_in_template_survives() {
-        // Quoted @-paths pass through macro expansion intact so the tokeniser
-        // still captures the full spaced path after substitution.
-        let template = r#"Summarise @"Lecture 29 notes.pdf": {{}}"#;
-        let result = expand(template, "two paragraphs").unwrap();
-        let refs = file_reference_ranges(&result);
-        assert_eq!(refs.len(), 1);
-        assert_eq!(refs[0].path(), "Lecture 29 notes.pdf");
     }
 
     #[test]

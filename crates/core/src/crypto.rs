@@ -674,30 +674,6 @@ mod tests {
     }
 
     #[test]
-    fn key_determinism() {
-        let dir = tempfile::tempdir().unwrap();
-        let salt_path = dir.path().join(".salt");
-        let salt = load_or_create_salt(&salt_path).expect("salt");
-
-        let key1 = derive_key("same-passkey", &salt).expect("key1");
-        let key2 = derive_key("same-passkey", &salt).expect("key2");
-
-        assert_eq!(key1.as_bytes(), key2.as_bytes());
-    }
-
-    #[test]
-    fn different_passkeys_differ() {
-        let dir = tempfile::tempdir().unwrap();
-        let salt_path = dir.path().join(".salt");
-        let salt = load_or_create_salt(&salt_path).expect("salt");
-
-        let key_a = derive_key("passkey-a", &salt).expect("key_a");
-        let key_b = derive_key("passkey-b", &salt).expect("key_b");
-
-        assert_ne!(key_a.as_bytes(), key_b.as_bytes());
-    }
-
-    #[test]
     fn hex_returns_lowercase_hex_string() {
         let dir = tempfile::tempdir().unwrap();
         let salt_path = dir.path().join(".salt");

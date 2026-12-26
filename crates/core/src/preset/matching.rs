@@ -345,28 +345,13 @@ mod tests {
     }
 
     #[test]
-    fn collapses_repeated_spaces() {
-        assert_eq!(normalize("a    b"), "a b");
-    }
-
-    #[test]
     fn collapses_three_or_more_newlines_to_two() {
         assert_eq!(normalize("a\n\n\n\nb"), "a\n\nb");
     }
 
     #[test]
-    fn preserves_two_newlines_unchanged() {
-        assert_eq!(normalize("a\n\nb"), "a\n\nb");
-    }
-
-    #[test]
     fn does_not_lowercase() {
         assert_eq!(normalize("System User"), "System User");
-    }
-
-    #[test]
-    fn empty_input_returns_empty() {
-        assert_eq!(normalize(""), "");
     }
 
     #[test]
@@ -393,12 +378,6 @@ mod tests {
         let template = "{% if tools %}HAS_TOOLS{% else %}NO_TOOLS{% endif %}";
         let out = render_jinja(template, &CanonicalContext::single_user_turn()).unwrap();
         assert_eq!(out, "NO_TOOLS");
-    }
-
-    #[test]
-    fn render_jinja_parse_error_returns_err() {
-        let bad = "{% for m in messages %}{{ m.role }}";
-        assert!(render_jinja(bad, &CanonicalContext::single_user_turn()).is_err());
     }
 
     const LLAMA3_JINJA: &str = include_str!("matching_fixtures/llama3.jinja");

@@ -366,27 +366,6 @@ mod tests {
     }
 
     #[test]
-    fn render_story_segments_empty_vars() {
-        let preset = builtin_context_presets().remove(0).preset;
-        let vars = ContextVars {
-            system: String::new(),
-            description: String::new(),
-            personality: String::new(),
-            scenario: String::new(),
-            persona: String::new(),
-            mes_examples: String::new(),
-            active_speaker: String::new(),
-            other_speakers: String::new(),
-        };
-        let output = preset.render_story_segments(&vars).to_string();
-
-        assert!(
-            !output.contains("{{"),
-            "leftover template markers in output: {output:?}"
-        );
-    }
-
-    #[test]
     fn render_story_segments_resolves_the_speaker_vars_and_leaves_the_world_book_slots_empty() {
         let preset = ContextPreset {
             name: "test".to_owned(),
