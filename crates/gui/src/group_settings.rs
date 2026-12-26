@@ -363,7 +363,7 @@ impl GroupSettings {
 
     fn modes(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let options = MODES.map(|mode| RadioOption {
-            id: mode.as_str(),
+            id: speaker_mode_selector(mode),
             label: mode_label(mode),
             selector: speaker_mode_selector(mode),
             tooltip: Some(mode_tooltip(mode)),

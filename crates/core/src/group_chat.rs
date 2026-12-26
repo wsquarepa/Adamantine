@@ -6,7 +6,7 @@
 //! historical name): its time until its next automatic turn, lower being sooner. In Action value
 //! mode the member with the lowest action value among those still eligible speaks; the turn takes
 //! that member's action value in time, so every other member's action value advances by it, and
-//! the speaker's becomes its base action value, `BASE_ACTION_VALUE_NUMERATOR / talkativeness`
+//! the speaker's becomes its base action value, `1 / talkativeness`
 //! ([`ActionValueChange::Turn`]). A user message renormalises the action values so the lowest is
 //! zero, which keeps their magnitude bounded ([`ActionValueChange::Renormalise`]).
 //!
@@ -28,10 +28,6 @@ pub const MIN_GROUP_SIZE: usize = 2;
 
 pub const MAX_GROUP_SIZE: usize = 8;
 pub const DEFAULT_TALKATIVENESS: f32 = 0.5;
-/// SPD-to-period scaling constant. Mirrors HSR's `Base AV = 10000 / SPD`, scaled to
-/// our (talkativeness ∈ [0, 1]) range: with `numerator = 1`, a character at
-/// talkativeness 1.0 (the cap) has base AV 1.0; at 0.5, base AV 2.0; at 1/6, base AV 6.
-pub const BASE_ACTION_VALUE_NUMERATOR: f32 = 1.0;
 
 /// Talkativeness slider granularity for a group of `character_count` members: two notches
 /// per character. A two-character chat gets four notches; a full eight-character group gets
@@ -62,49 +58,22 @@ impl CharacterAttachment {
 /// Every member's action value from before a group turn, keyed by card UUID, as the reply it
 /// produced records it (`pre_turn_action_points`).
 ///
-/// It is stored as a JSON object from card UUID to action value. A finite value is a JSON number.
-/// JSON has no number for the values that are not finite, such as a muted member's infinite one,
-/// so those are the strings `"Infinity"`, `"-Infinity"` and `"NaN"`.
-#[derive(Debug, Clone)]
-pub struct ActionValueSnapshot(BTreeMap<CharacterId, f32>);
+/// It is stored as a JSON object from card UUID to action value, a number. JSON has no number for
+/// a muted member's infinite action value, so that one is the string `"Infinity"`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ActionValueSnapshot(BTreeMap<CharacterId, StoredActionValue>);
 
 /// An action value as a snapshot stores it.
-#[derive(Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 enum StoredActionValue {
     Finite(f32),
-    NotFinite(NotFiniteActionValue),
+    Muted(MutedActionValue),
 }
 
-#[derive(Serialize, Deserialize)]
-enum NotFiniteActionValue {
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+enum MutedActionValue {
     Infinity,
-    #[serde(rename = "-Infinity")]
-    NegativeInfinity,
-    NaN,
-}
-
-impl StoredActionValue {
-    fn of(value: f32) -> Self {
-        if value.is_finite() {
-            Self::Finite(value)
-        } else if value.is_nan() {
-            Self::NotFinite(NotFiniteActionValue::NaN)
-        } else if value > 0.0 {
-            Self::NotFinite(NotFiniteActionValue::Infinity)
-        } else {
-            Self::NotFinite(NotFiniteActionValue::NegativeInfinity)
-        }
-    }
-
-    fn value(self) -> f32 {
-        match self {
-            Self::Finite(value) => value,
-            Self::NotFinite(NotFiniteActionValue::Infinity) => f32::INFINITY,
-            Self::NotFinite(NotFiniteActionValue::NegativeInfinity) => f32::NEG_INFINITY,
-            Self::NotFinite(NotFiniteActionValue::NaN) => f32::NAN,
-        }
-    }
 }
 
 /// A stored snapshot that is not a JSON object from card UUID to action value.
@@ -119,17 +88,27 @@ pub struct ActionValueSnapshotError {
 impl ActionValueSnapshot {
     /// The action values `members` hold now.
     pub fn of(members: &[CharacterAttachment]) -> Self {
+        let stored = |value: f32| {
+            if value.is_finite() {
+                StoredActionValue::Finite(value)
+            } else {
+                StoredActionValue::Muted(MutedActionValue::Infinity)
+            }
+        };
         Self(
             members
                 .iter()
-                .map(|member| (member.id.clone(), member.action_points))
+                .map(|member| (member.id.clone(), stored(member.action_points)))
                 .collect(),
         )
     }
 
     /// The action value the snapshot holds for `member`, `None` when it holds none.
     pub fn get(&self, member: &CharacterId) -> Option<f32> {
-        self.0.get(member).copied()
+        self.0.get(member).map(|value| match value {
+            StoredActionValue::Finite(value) => *value,
+            StoredActionValue::Muted(MutedActionValue::Infinity) => f32::INFINITY,
+        })
     }
 
     /// The snapshot as it is stored, described on [`ActionValueSnapshot`].
@@ -138,44 +117,17 @@ impl ActionValueSnapshot {
         reason = "a map from UUID strings to numbers and plain strings always serializes"
     )]
     pub fn encode(&self) -> String {
-        let stored: BTreeMap<&CharacterId, StoredActionValue> = self
-            .0
-            .iter()
-            .map(|(member, value)| (member, StoredActionValue::of(*value)))
-            .collect();
-        serde_json::to_string(&stored).expect("the snapshot serializes")
+        serde_json::to_string(self).expect("the snapshot serializes")
     }
 
     /// The snapshot `stored` holds, in the form [`Self::encode`] writes. Errors with
     /// [`ActionValueSnapshotError`] when it is not, such as a value that is `null` or a string
-    /// other than the three [`Self::encode`] writes.
+    /// other than `"Infinity"`.
     pub fn decode(stored: &str) -> Result<Self, ActionValueSnapshotError> {
-        let values: BTreeMap<CharacterId, StoredActionValue> = serde_json::from_str(stored)
-            .map_err(|source| ActionValueSnapshotError {
-                stored: stored.to_owned(),
-                source,
-            })?;
-        Ok(Self(
-            values
-                .into_iter()
-                .map(|(member, value)| (member, value.value()))
-                .collect(),
-        ))
-    }
-}
-
-/// Two snapshots are equal when they hold the same members with bit-identical action values, so
-/// a snapshot holding `NaN` equals itself.
-impl PartialEq for ActionValueSnapshot {
-    fn eq(&self, other: &Self) -> bool {
-        self.0.len() == other.0.len()
-            && self
-                .0
-                .iter()
-                .zip(&other.0)
-                .all(|((a, a_value), (b, b_value))| {
-                    a == b && a_value.to_bits() == b_value.to_bits()
-                })
+        serde_json::from_str(stored).map_err(|source| ActionValueSnapshotError {
+            stored: stored.to_owned(),
+            source,
+        })
     }
 }
 
@@ -187,7 +139,7 @@ pub fn base_action_value(talkativeness: f32) -> f32 {
     if talkativeness <= 0.0 {
         f32::INFINITY
     } else {
-        BASE_ACTION_VALUE_NUMERATOR / talkativeness
+        1.0 / talkativeness
     }
 }
 
@@ -199,11 +151,8 @@ pub fn talkativeness_to_notch(talkativeness: f32, notches: u8) -> u8 {
 }
 
 /// Converts a notch index back into the canonical talkativeness f32 (notch/notches) for a
-/// slider with the given total notch count. A zero-notch slider maps everything to 0.0.
+/// slider with the given total notch count.
 pub fn notch_to_talkativeness(notch: u8, notches: u8) -> f32 {
-    if notches == 0 {
-        return 0.0;
-    }
     let n = notch.min(notches);
     n as f32 / notches as f32
 }
@@ -224,15 +173,6 @@ impl ChatMode {
         match self {
             Self::ActionValue | Self::WeightedRandom => true,
             Self::RoundRobin | Self::Directed => false,
-        }
-    }
-
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::ActionValue => "action-value",
-            Self::RoundRobin => "round-robin",
-            Self::WeightedRandom => "weighted-random",
-            Self::Directed => "directed",
         }
     }
 
@@ -462,7 +402,6 @@ mod tests {
     use rand::rngs::StdRng;
 
     use super::*;
-    use crate::session::{Message, Role};
 
     /// The id of the test character labelled `label`, a label of at most 16 bytes: its bytes.
     fn id(label: &str) -> CharacterId {
@@ -721,16 +660,6 @@ mod tests {
         assert_eq!(decoded, snapshot);
         assert_eq!(decoded.get(&id("a")), Some(0.25));
         assert_eq!(decoded.get(&id("b")), Some(f32::INFINITY));
-    }
-
-    #[test]
-    fn a_snapshot_holding_nan_equals_itself_decoded_and_differs_from_one_with_another_value() {
-        let snapshot = ActionValueSnapshot::of(&[att("a", 0.5, f32::NAN)]);
-
-        let decoded = ActionValueSnapshot::decode(&snapshot.encode()).unwrap();
-
-        assert_eq!(decoded, snapshot);
-        assert_ne!(snapshot, ActionValueSnapshot::of(&[att("a", 0.5, 0.0)]));
     }
 
     #[test]
