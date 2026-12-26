@@ -69,7 +69,8 @@ fn write_text(hits: &[search::SearchHit], full: bool) -> Result<()> {
         writeln!(handle, "  {body}")?;
         writeln!(handle)?;
     }
-    writeln!(handle, "{} hits.", hits.len())?;
+    let noun = if hits.len() == 1 { "hit" } else { "hits" };
+    writeln!(handle, "{} {noun}.", hits.len())?;
     Ok(())
 }
 

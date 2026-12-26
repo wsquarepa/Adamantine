@@ -348,7 +348,7 @@ fn search_punctuated_words_match_indexed_text() {
         );
         let stdout = String::from_utf8(output.stdout).unwrap();
         assert!(
-            stdout.contains(matched_text) && stdout.contains("1 hits."),
+            stdout.contains(matched_text) && stdout.contains("1 hit."),
             "expected one hit for {query:?} containing {matched_text:?}, got: {stdout}"
         );
     }
@@ -420,7 +420,7 @@ fn search_prints_nothing_of_a_stored_escape_sequence_a_match_falls_inside() {
         .filter(|line| line.starts_with("  "))
         .collect();
     assert_eq!(body, ["  before  after"], "stdout: {stdout:?}");
-    assert!(stdout.contains("1 hits."), "stdout: {stdout:?}");
+    assert!(stdout.contains("1 hit."), "stdout: {stdout:?}");
 }
 
 #[test]
@@ -442,7 +442,7 @@ fn search_drops_a_term_of_combining_marks_alone() {
         String::from_utf8_lossy(&output.stderr)
     );
     assert!(
-        stdout.contains("**hello**") && stdout.contains("1 hits."),
+        stdout.contains("**hello**") && stdout.contains("1 hit."),
         "stdout: {stdout}"
     );
 }
