@@ -884,16 +884,6 @@ async fn the_remove_button_of_a_thumbnail_removes_it_without_opening_the_viewer(
     assert!(viewed(&view, &visual).is_none(), "the viewer stays shut");
 }
 
-fn file_summary_requests(runtime: &Runtime, server: &MockServer) -> usize {
-    runtime
-        .block_on(server.received_requests())
-        .expect("requests are recorded")
-        .iter()
-        .filter(|request| request.url.path() == "/v1/completions")
-        .filter(|request| String::from_utf8_lossy(&request.body).contains(FILE_REQUEST_START))
-        .count()
-}
-
 /// The default config with its summary requests sent to `held`.
 fn summarizing_at(held: &HeldSummaries) -> Config {
     let mut config = Config::default();
@@ -1095,7 +1085,7 @@ async fn a_failed_summary_shows_its_reason_and_summarize_now_tries_again(cx: &mu
     );
     assert_eq!(action, Some(SUMMARIZE_NOW));
     assert_eq!(
-        file_summary_requests(&runtime, &server),
+        file_prompts(&runtime, &server).len(),
         3,
         "a failed request is retried twice"
     );
@@ -1209,7 +1199,7 @@ async fn a_pending_thumbnail_without_a_summary_has_no_summary_section(cx: &mut T
 
     assert_eq!(summary_shown(&view, &visual), (None, None));
     assert!(rendered(&mut visual, ATTACHMENT_VIEWER_SUMMARY_SELECTOR).is_none());
-    assert_eq!(file_summary_requests(&runtime, &server), 0);
+    assert_eq!(file_prompts(&runtime, &server).len(), 0);
 }
 
 fn composer_center(visual: &mut VisualTestContext) -> Point<gpui::Pixels> {
@@ -1634,7 +1624,7 @@ async fn a_viewer_that_cannot_read_the_settings_says_so_and_offers_no_summary_ac
         action, None,
         "nothing is offered while the state is unknown"
     );
-    assert_eq!(file_summary_requests(&runtime, &server), 0);
+    assert_eq!(file_prompts(&runtime, &server).len(), 0);
 }
 
 #[gpui::test]
@@ -1656,7 +1646,7 @@ async fn summarize_now_after_condensing_was_turned_off_asks_for_nothing_and_drop
         summary_shown(&view, visual) == (None, None)
     });
     assert!(rendered(&mut visual, ATTACHMENT_VIEWER_SUMMARY_SELECTOR).is_none());
-    assert_eq!(file_summary_requests(&runtime, &server), 0);
+    assert_eq!(file_prompts(&runtime, &server).len(), 0);
 }
 
 #[gpui::test]
@@ -1674,7 +1664,7 @@ async fn a_pending_thumbnail_shows_the_sessions_summary_of_the_same_text_and_off
     wait_for_summary(&view, &mut visual, FIRST_SUMMARY);
 
     assert_eq!(summary_shown(&view, &visual).1, None);
-    assert_eq!(file_summary_requests(&runtime, &server), 0);
+    assert_eq!(file_prompts(&runtime, &server).len(), 0);
 }
 
 #[gpui::test]
@@ -1800,14 +1790,7 @@ async fn a_file_summary_prompt_changed_in_settings_is_sent_with_the_next_summary
     click(&mut visual, ATTACHMENT_VIEWER_SUMMARIZE_SELECTOR);
     wait_for_summary(&view, &mut visual, FIRST_SUMMARY);
 
-    let sent: Vec<String> = runtime
-        .block_on(server.received_requests())
-        .expect("requests are recorded")
-        .iter()
-        .filter(|request| request.url.path() == "/v1/completions")
-        .map(|request| String::from_utf8_lossy(&request.body).into_owned())
-        .filter(|body| body.contains(FILE_REQUEST_START))
-        .collect();
+    let sent = file_prompts(&runtime, &server);
     assert!(
         sent.len() == 1 && sent[0].contains(PROMPT),
         "the summary request carries the new prompt: {sent:?}"

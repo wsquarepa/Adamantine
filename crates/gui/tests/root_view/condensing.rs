@@ -36,14 +36,6 @@ use crate::support::*;
 const CONDENSING_STATUS: &str = "Condensing the session\u{2026}";
 const NOTES_SUMMARY: &str = "The notes list three errands.";
 
-/// The prompts of the file summary requests the server received, oldest first.
-fn file_prompts(runtime: &Runtime, server: &MockServer) -> Vec<String> {
-    prompts(runtime, server, false)
-        .into_iter()
-        .filter(|prompt| prompt.starts_with(FILE_REQUEST_START))
-        .collect()
-}
-
 /// Whether `request` asks for a chat reply.
 fn asks_for_a_reply(request: &str) -> bool {
     request.contains(r#""stream":true"#)

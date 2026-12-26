@@ -700,6 +700,14 @@ pub(crate) fn summaries(
 /// The line a file summary request opens with, before the file's text.
 pub(crate) const FILE_REQUEST_START: &str = "--- FILE ---";
 
+/// The prompts of the file summary requests the server received, oldest first.
+pub(crate) fn file_prompts(runtime: &Runtime, server: &MockServer) -> Vec<String> {
+    prompts(runtime, server, false)
+        .into_iter()
+        .filter(|prompt| prompt.starts_with(FILE_REQUEST_START))
+        .collect()
+}
+
 /// The prompts of the conversation summary requests the server received, oldest first.
 pub(crate) fn conversation_prompts(runtime: &Runtime, server: &MockServer) -> Vec<String> {
     prompts(runtime, server, false)
