@@ -356,15 +356,6 @@ fn assert_sent_under_the_kept_file(
     assert!(prompt.contains("NOTES TEXT"), "{prompt}");
 }
 
-/// Waits until no thumbnail of the composer is still being read.
-fn wait_for_read_thumbnails(view: &Entity<AppView>, visual: &mut VisualTestContext) {
-    wait_until(visual, |visual| {
-        thumbnails(view, visual)
-            .iter()
-            .all(|label| !label.ends_with("Reading\u{2026}"))
-    });
-}
-
 #[gpui::test]
 async fn a_kept_file_the_tokenizer_cannot_count_stays_and_the_edit_branches_under_it(
     cx: &mut TestAppContext,
@@ -401,7 +392,7 @@ async fn with_attachments_turned_off_an_edit_keeps_its_files_and_branches_under_
     let (view, mut visual, id) = open_chat_with_sent_file(cx, &server, config);
 
     click(&mut visual, leak(edit_selector(0)));
-    wait_for_read_thumbnails(&view, &mut visual);
+    wait_for_read_thumbnail(&view, &mut visual, 0);
 
     assert_eq!(
         thumbnails(&view, &visual),
