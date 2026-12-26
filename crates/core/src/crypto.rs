@@ -107,10 +107,6 @@ const OWNER_ONLY_MODE: u32 = 0o600;
 /// The mode a user's own tools ask for a new file, which the kernel narrows by the umask.
 const UMASK_MODE: u32 = 0o666;
 
-fn create_restricted(path: &Path, data: &[u8]) -> std::io::Result<()> {
-    create_with_mode(path, data, OWNER_ONLY_MODE)
-}
-
 fn create_with_mode(path: &Path, data: &[u8], mode: u32) -> std::io::Result<()> {
     let mut file = create_new_file(path, mode)?;
     file.write_all(data)?;
@@ -328,7 +324,7 @@ pub fn load_or_create_salt(path: &Path) -> Result<[u8; SALT_LEN], CryptoError> {
             source,
         })?;
     }
-    match create_restricted(path, &salt) {
+    match create_with_mode(path, &salt, OWNER_ONLY_MODE) {
         Ok(()) => {
             tracing::info!(
                 phase = "create",
@@ -576,13 +572,13 @@ mod tests {
     }
 
     #[test]
-    fn create_restricted_refuses_to_overwrite() {
+    fn create_with_mode_refuses_to_overwrite() {
         let dir = tempfile::tempdir().unwrap();
         let salt_path = dir.path().join(".salt");
 
-        create_restricted(&salt_path, &[1u8; SALT_LEN]).expect("first write");
-        let err =
-            create_restricted(&salt_path, &[2u8; SALT_LEN]).expect_err("second write must fail");
+        create_with_mode(&salt_path, &[1u8; SALT_LEN], OWNER_ONLY_MODE).expect("first write");
+        let err = create_with_mode(&salt_path, &[2u8; SALT_LEN], OWNER_ONLY_MODE)
+            .expect_err("second write must fail");
         assert_eq!(err.kind(), std::io::ErrorKind::AlreadyExists);
 
         let on_disk = std::fs::read(&salt_path).expect("read salt");
