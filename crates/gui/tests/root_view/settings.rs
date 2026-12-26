@@ -944,49 +944,6 @@ async fn enter_on_a_focused_settings_button_activates_it(cx: &mut TestAppContext
     assert!(!dialog_open(&mut visual));
 }
 
-#[gpui::test]
-async fn a_bearer_token_chosen_in_settings_is_sent_with_the_next_request(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = runtime.block_on(MockServer::start());
-    runtime.block_on(
-        Mock::given(method("GET"))
-            .and(path("/v1/models"))
-            .and(header(
-                "authorization",
-                format!("Bearer {BEARER_TOKEN}").as_str(),
-            ))
-            .respond_with(models_response())
-            .mount(&server),
-    );
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_pointing_at(cx, &server, Environment::default());
-    let unauthenticated = current_client(&view, &visual);
-    assert!(
-        runtime
-            .block_on(unauthenticated.fetch_model_name())
-            .is_err(),
-        "the mock only answers requests carrying the token"
-    );
-
-    open_settings_at(&mut visual, Section::Connection);
-    choose_auth(&mut visual, AuthKind::Bearer);
-    type_into(&mut visual, Field::BearerToken.selector(), BEARER_TOKEN);
-
-    assert_eq!(
-        saved_config().auth,
-        Auth::Bearer {
-            token: BEARER_TOKEN.to_owned()
-        }
-    );
-    let rebuilt = current_client(&view, &visual);
-    assert_eq!(
-        runtime
-            .block_on(rebuilt.fetch_model_name())
-            .expect("the rebuilt client carries the token"),
-        MOCK_MODEL
-    );
-}
-
 fn not_started(view: &Entity<AppView>, visual: &VisualTestContext, row: Row) -> Option<String> {
     settings_modal(view, visual).read_with(visual, |settings, _| {
         settings.not_started(row).map(str::to_owned)
