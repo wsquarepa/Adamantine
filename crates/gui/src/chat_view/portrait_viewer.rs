@@ -6,9 +6,9 @@ use std::sync::Arc;
 use adamantine_app::characters::picture_dimensions;
 use adamantine_core::text::error_chain;
 use gpui::{
-    App, AppContext as _, Asset, Context, Image, InteractiveElement as _, IntoElement, ObjectFit,
-    ParentElement as _, Pixels, RenderOnce, SharedString, Size, StatefulInteractiveElement as _,
-    Styled as _, StyledImage as _, Window, div, img, px,
+    App, AppContext as _, Asset, Bounds, Context, Image, InteractiveElement as _, IntoElement,
+    ObjectFit, ParentElement as _, Pixels, Point, RenderOnce, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Window, div, img, px, size,
 };
 use gpui_component::ActiveTheme as _;
 
@@ -29,16 +29,6 @@ const DIALOG_CHROME_WIDTH: Pixels = px(32.);
 /// What the dialog spends above and below the picture: its padding, the title and the gap
 /// under it.
 const DIALOG_CHROME_HEIGHT: Pixels = px(72.);
-
-/// The largest size with the aspect ratio of `natural` that fits in `bound`, enlarging a small
-/// picture as well as shrinking a large one.
-fn fitted(natural: Size<f32>, bound: Size<Pixels>) -> Size<Pixels> {
-    let scale = (bound.width.as_f32() / natural.width).min(bound.height.as_f32() / natural.height);
-    Size {
-        width: px(natural.width * scale),
-        height: px(natural.height * scale),
-    }
-}
 
 /// A picture shown whole. Decoded at full size it takes megabytes that gpui would keep until the
 /// app quits, so the last viewer of it to go, exit transition included, drops them.
@@ -132,17 +122,13 @@ impl ChatView {
             }
         };
         let viewport = window.viewport_size();
-        let bound = Size {
-            width: viewport.width * WINDOW_SHARE - DIALOG_CHROME_WIDTH,
-            height: viewport.height * WINDOW_SHARE - DIALOG_CHROME_HEIGHT,
-        };
-        let shown = fitted(
-            Size {
-                width: width as f32,
-                height: height as f32,
-            },
-            bound,
+        let bound = size(
+            viewport.width * WINDOW_SHARE - DIALOG_CHROME_WIDTH,
+            viewport.height * WINDOW_SHARE - DIALOG_CHROME_HEIGHT,
         );
+        let natural = size(width.into(), height.into());
+        let room = Bounds::new(Point::default(), bound);
+        let shown = ObjectFit::Contain.get_bounds(room, natural).size;
         let name = SharedString::from(header.name);
         let radius = cx.theme().radius;
         window.focus(&return_focus, cx);
@@ -180,43 +166,5 @@ impl ChatView {
                         ),
                 )
         });
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use gpui::{Size, px};
-
-    use super::fitted;
-
-    #[test]
-    fn a_picture_is_scaled_to_the_bound_that_it_meets_first_keeping_its_shape() {
-        let natural = Size {
-            width: 100.,
-            height: 150.,
-        };
-        let wide_short = Size {
-            width: px(1000.),
-            height: px(300.),
-        };
-        let narrow_tall = Size {
-            width: px(50.),
-            height: px(1000.),
-        };
-
-        assert_eq!(
-            fitted(natural, wide_short),
-            Size {
-                width: px(200.),
-                height: px(300.)
-            }
-        );
-        assert_eq!(
-            fitted(natural, narrow_tall),
-            Size {
-                width: px(50.),
-                height: px(75.)
-            }
-        );
     }
 }
