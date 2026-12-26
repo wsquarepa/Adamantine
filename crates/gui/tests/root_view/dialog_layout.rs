@@ -210,14 +210,9 @@ fn lore(number: usize) -> Entry {
     Entry {
         title: format!("Entry {number}"),
         keys: vec![format!("key {number}")],
-        secondary_keys: Vec::new(),
-        selective: false,
         content: "A story about the sea.".to_owned(),
-        constant: false,
-        enabled: true,
         order: 100,
-        depth: 4,
-        case_sensitive: false,
+        ..Entry::blank()
     }
 }
 

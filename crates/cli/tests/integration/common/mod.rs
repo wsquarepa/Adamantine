@@ -82,12 +82,7 @@ pub fn linear_session(messages: Vec<Message>) -> Session {
     }
     Session {
         tree,
-        worldbooks: Vec::new(),
-        persona: None,
-        scenario: None,
-        characters: Vec::new(),
-        chat_mode: adamantine_core::group_chat::ChatMode::default(),
-        author_note: None,
+        ..Session::default()
     }
 }
 
@@ -96,15 +91,7 @@ pub fn simple_character(name: &str, description: &str) -> CharacterCard {
     CharacterCard {
         name: name.to_string(),
         description: description.to_string(),
-        creator_notes: None,
-        personality: String::new(),
-        scenario: String::new(),
-        first_mes: String::new(),
-        mes_example: String::new(),
-        system_prompt: String::new(),
-        post_history_instructions: String::new(),
-        alternate_greetings: Vec::new(),
-        author_note: None,
+        ..CharacterCard::default()
     }
 }
 
@@ -119,16 +106,10 @@ pub fn worldbook(name: &str, entries: Vec<Entry>) -> WorldBook {
 /// Build a single worldbook `Entry` with keyword triggers and content.
 pub fn worldbook_entry(keys: Vec<&str>, content: &str) -> Entry {
     Entry {
-        title: String::new(),
         keys: keys.into_iter().map(String::from).collect(),
-        secondary_keys: Vec::new(),
-        selective: false,
         content: content.to_string(),
-        constant: false,
-        enabled: true,
         order: 0,
-        depth: 4,
-        case_sensitive: false,
+        ..Entry::blank()
     }
 }
 
