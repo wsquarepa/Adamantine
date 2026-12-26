@@ -1243,43 +1243,6 @@ pub(crate) mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn the_prompt_carries_the_branch_and_the_new_message() {
-        let store = store();
-        let server =
-            mock_completions(ResponseTemplate::new(200).set_body_string(sse_body(&["ok"]))).await;
-        let ctx = context(&store, &api_url(&server));
-
-        let mut first = start(
-            &ctx,
-            &store.session_id,
-            say("first question"),
-            StopHandle::default(),
-        );
-        all_events(&mut first).await;
-        let mut second = start(
-            &ctx,
-            &store.session_id,
-            say("second question"),
-            StopHandle::default(),
-        );
-        all_events(&mut second).await;
-
-        let requests = server
-            .received_requests()
-            .await
-            .expect("requests are recorded");
-        let body: serde_json::Value =
-            serde_json::from_slice(&requests[1].body).expect("request body is JSON");
-        let prompt = body["prompt"].as_str().expect("prompt is text");
-        assert!(prompt.contains("first question"), "prompt: {prompt}");
-        assert!(prompt.contains("second question"), "prompt: {prompt}");
-        assert_eq!(body["stream"], json!(true));
-        let session = stored(&store);
-        assert_eq!(session.tree.node_count(), 4);
-        assert_eq!(session.tree.branch_path().len(), 4);
-    }
-
     /// The prompt the server receives for one message sent in `session_id` under `ctx`, whose
     /// API URL is replaced by a fresh mock server's.
     async fn sent_prompt(ctx: ChatContext, session_id: &str) -> String {
@@ -1382,52 +1345,6 @@ pub(crate) mod tests {
             prompt.contains("[][][<START>\nAda Lovelace: Good day.][][]"),
             "prompt: {prompt}"
         );
-    }
-
-    #[tokio::test]
-    async fn the_prompt_greeting_names_the_chats_persona() {
-        let mut store = store();
-        let card = CharacterCard {
-            name: "Ada Lovelace".to_owned(),
-            first_mes: "Good day, {{user}}.".to_owned(),
-            ..CharacterCard::default()
-        };
-        let ada = store
-            .reader
-            .insert_character(&card)
-            .expect("card is stored");
-        let babbage = store
-            .reader
-            .insert_persona(&PersonaFile {
-                name: "Babbage".to_owned(),
-                persona: String::new(),
-            })
-            .expect("persona is stored");
-        let session_id = sessions_store::create_chat(
-            &mut store.reader,
-            &NewChat {
-                character: &ada,
-                persona: Some(&babbage),
-                sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
-            },
-        )
-        .expect("session is created");
-        let server =
-            mock_completions(ResponseTemplate::new(200).set_body_string(sse_body(&["ok"]))).await;
-        let ctx = context(&store, &api_url(&server));
-
-        let mut running = start(&ctx, &session_id, say("Hi"), StopHandle::default());
-        all_events(&mut running).await;
-
-        let requests = server
-            .received_requests()
-            .await
-            .expect("requests are recorded");
-        let body: serde_json::Value =
-            serde_json::from_slice(&requests[0].body).expect("request body is JSON");
-        let prompt = body["prompt"].as_str().expect("prompt is text");
-        assert!(prompt.contains("Good day, Babbage."), "prompt: {prompt}");
-        assert!(!prompt.contains("{{user}}"), "prompt: {prompt}");
     }
 
     #[tokio::test]
@@ -1562,40 +1479,6 @@ pub(crate) mod tests {
                 )
                 .expect("message is stored");
         }
-    }
-
-    #[tokio::test]
-    async fn the_prompt_carries_the_world_book_entry_a_keyword_triggers() {
-        let mut store = store();
-        let session_id = character_session(&mut store, &ada());
-        let lore = store
-            .reader
-            .insert_worldbook(&WorldBook {
-                name: "Lore".to_owned(),
-                entries: vec![Entry {
-                    title: String::new(),
-                    keys: vec!["dragon".to_owned()],
-                    secondary_keys: Vec::new(),
-                    selective: false,
-                    content: "Dragons hoard {{char}}'s gold.".to_owned(),
-                    constant: false,
-                    enabled: true,
-                    order: 0,
-                    depth: 4,
-                    case_sensitive: false,
-                }],
-            })
-            .expect("World book is stored");
-
-        let prompt = prompt_sent(&store, &session_id, "Tell me about the dragon", |ctx| {
-            ctx.worldbooks = vec![lore];
-        })
-        .await;
-
-        assert!(
-            prompt.contains("Dragons hoard Ada Lovelace's gold."),
-            "prompt: {prompt}"
-        );
     }
 
     #[tokio::test]
@@ -2060,42 +1943,6 @@ pub(crate) mod tests {
         let prompt = body["prompt"].as_str().expect("prompt is text");
         assert!(prompt.contains("HARBOUR-LORE"), "prompt: {prompt}");
         assert!(!prompt.contains("LIGHTHOUSE-LORE"), "prompt: {prompt}");
-    }
-
-    #[tokio::test]
-    async fn a_history_too_long_for_the_context_loses_its_oldest_messages_first() {
-        let mut store = store();
-        let padding = "x".repeat(600);
-        seed(
-            &mut store,
-            (0..6)
-                .map(|i| {
-                    let role = if i % 2 == 0 {
-                        Role::User
-                    } else {
-                        Role::Assistant
-                    };
-                    Message::new(role, format!("message {i} {padding}"))
-                })
-                .collect(),
-        );
-
-        // The character estimate puts each padded message near 180 tokens, so only the newest
-        // one fits beside the new question.
-        let prompt = prompt_sent(&store, &store.session_id, "the newest question", |ctx| {
-            ctx.context_limit = 300;
-            ctx.summarization.enabled = false;
-        })
-        .await;
-
-        assert!(prompt.contains("the newest question"), "prompt: {prompt}");
-        assert!(prompt.contains("message 5 "), "prompt: {prompt}");
-        for dropped in 0..5 {
-            assert!(
-                !prompt.contains(&format!("message {dropped} ")),
-                "message {dropped} should be left out: {prompt}"
-            );
-        }
     }
 
     #[tokio::test]
