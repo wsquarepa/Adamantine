@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use adamantine_backup::BackupError;
-use adamantine_backup::snapshot::{Snapshot, create_snapshot_if_changed};
+use adamantine_backup::snapshot::{Snapshot, Taken, create_snapshot_if_changed};
 use adamantine_core::config::BackupConfig;
 use adamantine_core::crypto::KeySet;
 
@@ -15,7 +15,7 @@ use crate::data_dir::{DATABASE_FILE, SALT_FILE};
 pub enum SessionBackup {
     Taken {
         /// The last full backup could not be read, so the point is a new full one (see
-        /// [`Snapshot::Taken`]).
+        /// [`Taken`]).
         base_unreadable: bool,
     },
     /// The database's plaintext hash matches the newest backup point's, so no point was added.
@@ -38,7 +38,7 @@ pub fn snapshot_session(
         return Ok(SessionBackup::Skipped);
     }
     Ok(match create_snapshot_if_changed(data_dir, keys, config)? {
-        Snapshot::Taken { base_unreadable } => SessionBackup::Taken { base_unreadable },
+        Snapshot::Taken(Taken { base_unreadable }) => SessionBackup::Taken { base_unreadable },
         Snapshot::Unchanged => SessionBackup::Unchanged,
     })
 }

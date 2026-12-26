@@ -42,33 +42,24 @@ pub fn create_snapshot(
     data_dir: &Path,
     keys: Option<&KeySet>,
     config: &BackupConfig,
-) -> Result<Snapshot> {
-    snapshot(data_dir, keys, config, false)
+) -> Result<Taken> {
+    PendingPoint::read(data_dir, keys)?.store(config)
 }
 
-/// What [`create_snapshot`] or [`create_snapshot_if_changed`] did.
+/// A backup point that was taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Taken {
+    /// The latest base could not be opened or held other content, so the point is a new base.
+    /// That one and every diff made from it are lost unless a good copy of its file is put back.
+    pub base_unreadable: bool,
+}
+
+/// What [`create_snapshot_if_changed`] did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Snapshot {
-    Taken {
-        /// The latest base could not be opened or held other content, so the point is a new base.
-        /// That one and every diff made from it are lost unless a good copy of its file is put back.
-        base_unreadable: bool,
-    },
+    Taken(Taken),
     /// The database's plaintext hash matches the newest entry's, so nothing was written.
-    /// [`create_snapshot`] writes a point all the same.
     Unchanged,
-}
-
-impl Snapshot {
-    /// Whether a new base was taken because the latest one is lost (see [`Snapshot::Taken`]).
-    pub fn found_base_unreadable(self) -> bool {
-        matches!(
-            self,
-            Self::Taken {
-                base_unreadable: true
-            }
-        )
-    }
 }
 
 /// [`create_snapshot`], unless the database's plaintext hash matches that of the point taken last.
@@ -78,132 +69,161 @@ pub fn create_snapshot_if_changed(
     keys: Option<&KeySet>,
     config: &BackupConfig,
 ) -> Result<Snapshot> {
-    snapshot(data_dir, keys, config, true)
-}
-
-#[expect(
-    clippy::expect_used,
-    reason = "in an encrypted directory a diff is made only against an encrypted base, and \
-              opening one gives its key"
-)]
-fn snapshot(
-    data_dir: &Path,
-    keys: Option<&KeySet>,
-    config: &BackupConfig,
-    only_when_changed: bool,
-) -> Result<Snapshot> {
-    let database = data_dir.join("data.db");
-    if !holds_database(&database).map_err(BackupError::io(
-        "the database could not be looked for",
-        &database,
-    ))? {
-        return Err(BackupError::NoDatabase { path: database });
-    }
-    let backups_dir = data_dir.join("backups");
-    std::fs::create_dir_all(&backups_dir).map_err(BackupError::io(
-        "the backups folder could not be created",
-        &backups_dir,
-    ))?;
-
-    let index_path = backups_dir.join("index.json");
-    let backup_key = keys.map(KeySet::backup_key);
-    let mut index = open_index(data_dir, keys)?;
-    remove_unfinished_writes(&backups_dir);
-    let db_key = keys.map(KeySet::db_key);
-    // Before a rebuild, because only this proves the keys.
-    let plaintext = crate::export::export_plaintext_db(&database, db_key)?;
-    if index.lost_its_entries(&backups_dir)? {
-        index = whole_rebuilt_index(data_dir, keys)?;
-        save_index(&index_path, &index)?;
-        crate::kill_point::reached("lost index rebuilt");
-    }
-
-    // Only a chain the index has under this passkey is continued. After any other, such as one
-    // whose key a rebuild could not name, a new one starts.
-    let current = backup_key.map(|kek| FingerprintField::Known(compute_kek_fingerprint(kek)));
-    let latest_base = index
-        .latest_base()
-        .filter(|base| base.encrypted == backup_key.is_some() && base.kek_fingerprint == current);
-
-    let plaintext_hash = hash_bytes(&plaintext);
-    // The one taken last, whose date can be any if the clock was wrong.
-    let newest = index.entries.last();
-    if only_when_changed
-        && latest_base.is_some()
-        && newest.is_some_and(|entry| entry.plaintext_hash == plaintext_hash)
-    {
+    let point = PendingPoint::read(data_dir, keys)?;
+    if point.is_unchanged() {
         return Ok(Snapshot::Unchanged);
     }
+    point.store(config).map(Snapshot::Taken)
+}
 
-    let opened = latest_base
-        .filter(|_| index.diffs_since_last_base() < config.rebase_hard_ceiling as usize)
-        .map(|base| {
-            let point = Point::of_base(base);
-            OpenedBase::open(&backups_dir, point, backup_key)
-                .and_then(|opened| check_content(point, &opened.plaintext).map(|()| opened))
-                .inspect_err(|error| {
-                    tracing::warn!(
-                        base_id = %base.id,
-                        error = %error_chain(error),
-                        "backup.snapshot.base_unreadable"
-                    );
-                })
-        });
-    // Were it an error, every later backup would fail with it too: the base stays the latest one until
-    // a new one is stored.
-    let base_unreadable = matches!(opened, Some(Err(_)));
-    let base = opened.and_then(Result::ok);
-    let (kind, compressed) = build_payload(&plaintext, base.as_ref(), config)?;
-    let chain_dek = base.and_then(|base| base.chain_dek);
+/// The database as it is now, and the index its backup point goes in.
+struct PendingPoint<'a> {
+    backups_dir: PathBuf,
+    backup_key: Option<&'a [u8; 32]>,
+    /// That of `backup_key`.
+    fingerprint: Option<FingerprintField>,
+    index: BackupIndex,
+    plaintext: Vec<u8>,
+    plaintext_hash: String,
+}
 
-    let entry_type = kind.backup_type();
-    let (stored, wrapped_dek, kek_fingerprint) = match (backup_key, entry_type) {
-        (Some(kek), BackupType::Base) => {
-            let sealed = seal_base(&compressed, kek)?;
-            (sealed.file, Some(sealed.wrapped_dek), current)
+impl<'a> PendingPoint<'a> {
+    fn read(data_dir: &Path, keys: Option<&'a KeySet>) -> Result<Self> {
+        let database = data_dir.join("data.db");
+        if !holds_database(&database).map_err(BackupError::io(
+            "the database could not be looked for",
+            &database,
+        ))? {
+            return Err(BackupError::NoDatabase { path: database });
         }
-        (Some(_), BackupType::Diff) => {
-            let dek = chain_dek.expect("encrypted diff requires a base key");
-            (encrypt_payload(&compressed, &dek)?, None, None)
+        let backups_dir = data_dir.join("backups");
+        std::fs::create_dir_all(&backups_dir).map_err(BackupError::io(
+            "the backups folder could not be created",
+            &backups_dir,
+        ))?;
+
+        let mut index = open_index(data_dir, keys)?;
+        remove_unfinished_writes(&backups_dir);
+        // Before a rebuild, because only this proves the keys.
+        let plaintext = crate::export::export_plaintext_db(&database, keys.map(KeySet::db_key))?;
+        if index.lost_its_entries(&backups_dir)? {
+            index = whole_rebuilt_index(data_dir, keys)?;
+            save_index(&backups_dir.join("index.json"), &index)?;
+            crate::kill_point::reached("lost index rebuilt");
         }
-        (None, _) => (compressed, None, None),
-    };
+        let backup_key = keys.map(KeySet::backup_key);
+        Ok(Self {
+            backups_dir,
+            backup_key,
+            fingerprint: backup_key
+                .map(|kek| FingerprintField::Known(compute_kek_fingerprint(kek))),
+            index,
+            plaintext_hash: hash_bytes(&plaintext),
+            plaintext,
+        })
+    }
 
-    let (id, filename, file_path) = unique_backup_id(&backups_dir, &kind)?;
+    /// The base a diff can be made of. Only a chain the index has under this passkey is continued.
+    /// After any other, such as one whose key a rebuild could not name, a new one starts.
+    fn latest_base(&self) -> Option<&BackupEntry> {
+        self.index.latest_base().filter(|base| {
+            base.encrypted == self.backup_key.is_some() && base.kek_fingerprint == self.fingerprint
+        })
+    }
 
-    write_atomic(&file_path, &stored).map_err(BackupError::write(
-        "a backup file could not be written",
-        &file_path,
-    ))?;
-    crate::kill_point::reached("backup point file");
+    /// Whether the point taken last, whose date can be any if the clock was wrong, holds this
+    /// database, in a chain that can go on.
+    fn is_unchanged(&self) -> bool {
+        self.latest_base().is_some()
+            && (self.index.entries.last())
+                .is_some_and(|entry| entry.plaintext_hash == self.plaintext_hash)
+    }
 
-    let file_hash = hash_bytes(&stored);
+    #[expect(
+        clippy::expect_used,
+        reason = "in an encrypted directory a diff is made only against an encrypted base, and \
+                  opening one gives its key"
+    )]
+    fn store(self, config: &BackupConfig) -> Result<Taken> {
+        let opened = self
+            .latest_base()
+            .filter(|_| self.index.diffs_since_last_base() < config.rebase_hard_ceiling as usize)
+            .map(|base| {
+                let point = Point::of_base(base);
+                OpenedBase::open(&self.backups_dir, point, self.backup_key)
+                    .and_then(|opened| check_content(point, &opened.plaintext).map(|()| opened))
+                    .inspect_err(|error| {
+                        tracing::warn!(
+                            base_id = %base.id,
+                            error = %error_chain(error),
+                            "backup.snapshot.base_unreadable"
+                        );
+                    })
+            });
+        // Were it an error, every later backup would fail with it too: the base stays the latest one
+        // until a new one is stored.
+        let base_unreadable = matches!(opened, Some(Err(_)));
+        let base = opened.and_then(Result::ok);
+        let Self {
+            backups_dir,
+            backup_key,
+            fingerprint,
+            mut index,
+            plaintext,
+            plaintext_hash,
+        } = self;
+        let (kind, compressed) = build_payload(&plaintext, base.as_ref(), config)?;
+        let chain_dek = base.and_then(|base| base.chain_dek);
 
-    let base_id = match kind {
-        BackupFileKind::Diff { base_id } => Some(base_id),
-        BackupFileKind::Base => None,
-    };
+        let entry_type = kind.backup_type();
+        let (stored, wrapped_dek, kek_fingerprint) = match (backup_key, entry_type) {
+            (Some(kek), BackupType::Base) => {
+                let sealed = seal_base(&compressed, kek)?;
+                (sealed.file, Some(sealed.wrapped_dek), fingerprint)
+            }
+            (Some(_), BackupType::Diff) => {
+                let dek = chain_dek.expect("encrypted diff requires a base key");
+                (encrypt_payload(&compressed, &dek)?, None, None)
+            }
+            (None, _) => (compressed, None, None),
+        };
 
-    let entry = BackupEntry {
-        id,
-        entry_type,
-        filename,
-        base_id,
-        plaintext_hash,
-        file_hash,
-        plaintext_size: plaintext.len() as u64,
-        stored_size: stored.len() as u64,
-        encrypted: backup_key.is_some(),
-        created_at: Utc::now(),
-        wrapped_dek,
-        kek_fingerprint,
-        found_damaged: None,
-    };
+        let (id, filename, file_path) = unique_backup_id(&backups_dir, &kind)?;
 
-    index.entries.push(entry);
-    run_retention(index, config, &backups_dir)?;
+        write_atomic(&file_path, &stored).map_err(BackupError::write(
+            "a backup file could not be written",
+            &file_path,
+        ))?;
+        crate::kill_point::reached("backup point file");
 
-    Ok(Snapshot::Taken { base_unreadable })
+        let file_hash = hash_bytes(&stored);
+
+        let base_id = match kind {
+            BackupFileKind::Diff { base_id } => Some(base_id),
+            BackupFileKind::Base => None,
+        };
+
+        let entry = BackupEntry {
+            id,
+            entry_type,
+            filename,
+            base_id,
+            plaintext_hash,
+            file_hash,
+            plaintext_size: plaintext.len() as u64,
+            stored_size: stored.len() as u64,
+            encrypted: backup_key.is_some(),
+            created_at: Utc::now(),
+            wrapped_dek,
+            kek_fingerprint,
+            found_damaged: None,
+        };
+
+        index.entries.push(entry);
+        run_retention(index, config, &backups_dir)?;
+
+        Ok(Taken { base_unreadable })
+    }
 }
 
 /// Removes the temporary files that a killed process left in `backups_dir` for a file of the backups,
@@ -896,7 +916,7 @@ mod tests {
 
             assert_eq!(
                 taken,
-                Snapshot::Taken {
+                Taken {
                     base_unreadable: true
                 },
                 "{case}"
@@ -916,7 +936,7 @@ mod tests {
             change();
             assert_eq!(
                 back_up(),
-                Snapshot::Taken {
+                Taken {
                     base_unreadable: false
                 },
                 "{case}"
@@ -1001,7 +1021,7 @@ mod tests {
         let taken = back_up();
 
         let base_unreadable = true;
-        assert_eq!(taken, Snapshot::Taken { base_unreadable });
+        assert_eq!(taken, Taken { base_unreadable });
         let newest = &load_test_index(dir.path()).entries[1];
         assert_eq!(newest.entry_type, BackupType::Base);
         crate::restore::replay_point(dir.path(), &newest.id, None, None).unwrap();
@@ -1171,7 +1191,7 @@ mod tests {
         let taken = back_up(10);
 
         let base_unreadable = true;
-        assert_eq!(taken, Snapshot::Taken { base_unreadable });
+        assert_eq!(taken, Taken { base_unreadable });
         let after = load_test_index(dir.path());
         for entry in &index.entries {
             assert!(after.find_entry(&entry.id).is_some(), "{}", entry.filename);
@@ -1195,7 +1215,7 @@ mod tests {
         modify_test_db(&database);
 
         let base_unreadable = false;
-        assert_eq!(back_up(), Snapshot::Taken { base_unreadable });
+        assert_eq!(back_up(), Snapshot::Taken(Taken { base_unreadable }));
         assert_eq!(back_up(), Snapshot::Unchanged);
     }
 

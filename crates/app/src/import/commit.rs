@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use adamantine_backup::BackupError;
-use adamantine_backup::snapshot::Snapshot;
+use adamantine_backup::snapshot::Taken;
 use adamantine_core::config::BackupConfig;
 use adamantine_core::crypto::KeySet;
 use adamantine_storage::ObjectKind;
@@ -71,7 +71,7 @@ pub fn commit(
     themes: &ThemeStore,
     rows: Vec<CommitRow>,
     mut stored: impl FnMut(usize, Result<(), ImportError>),
-) -> Result<Option<Snapshot>, CommitError> {
+) -> Result<Option<Taken>, CommitError> {
     let backup = (rows.iter().any(CommitRow::needs_backup))
         .then(|| backup_points::back_up_now(data_dir, keys, backup))
         .transpose()?;

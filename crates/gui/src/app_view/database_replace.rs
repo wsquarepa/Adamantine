@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use adamantine_app::backup_points::IndexUnavailable;
 use adamantine_app::data_operation::DataOperation;
 use adamantine_app::database_replace::{self, DatabaseReplaceError, NotACopy};
-use adamantine_backup::snapshot::Snapshot;
+use adamantine_backup::snapshot::Taken;
 use adamantine_config::ConfigError;
 use adamantine_core::text::error_chain;
 use gpui::{Context, PathPromptOptions, Window};
@@ -97,12 +97,12 @@ fn report_of(error: &ReplaceError) -> RowReport {
 /// Logs how the replace went, and gives what to say of it and why the backup index cannot open, when
 /// that is what stopped it.
 fn how_it_went(
-    outcome: Result<Option<Snapshot>, ReplaceError>,
+    outcome: Result<Option<Taken>, ReplaceError>,
 ) -> (RowReport, Option<IndexUnavailable>) {
     match outcome {
         Ok(backup) => {
             tracing::info!(backup = ?backup, result = "replaced", "app_view.replace_database");
-            let report = if backup.is_some_and(Snapshot::found_base_unreadable) {
+            let report = if backup.is_some_and(|taken| taken.base_unreadable) {
                 RowReport::Warned(format!("The database is replaced. {TAKEN_IN_FULL}"))
             } else {
                 RowReport::Said(REPLACED.to_owned())

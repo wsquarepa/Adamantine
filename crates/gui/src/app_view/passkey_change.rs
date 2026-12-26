@@ -248,7 +248,7 @@ impl AppView {
         // The chains of the old passkey are archived now.
         self.load_backup_points(cx);
         self.close_passkey_dialog(window, cx);
-        let lost = changed.backup.found_base_unreadable();
+        let lost = changed.backup.base_unreadable;
         let to_know: Vec<String> = lost
             .then(|| TAKEN_IN_FULL.to_owned())
             .into_iter()

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use adamantine_backup::BackupError;
 use adamantine_backup::index::refuse_other_version;
 use adamantine_backup::restore::replace_live_database;
-use adamantine_backup::snapshot::{Snapshot, create_snapshot};
+use adamantine_backup::snapshot::{Taken, create_snapshot};
 use adamantine_core::config::BackupConfig;
 use adamantine_core::crypto::{DerivedKey, KeySet, holds_database, sqlite_sidecars};
 use adamantine_storage::db::migrations::schema_version;
@@ -260,7 +260,7 @@ pub fn replace_database(
     keys: Option<&KeySet>,
     copy: &Path,
     backup_config: &BackupConfig,
-) -> Result<Option<Snapshot>, DatabaseReplaceError> {
+) -> Result<Option<Taken>, DatabaseReplaceError> {
     check_replacement(data_dir, keys, copy)?;
     let live = data_dir.join(DATABASE_FILE);
     let backup = has_database(&live)?

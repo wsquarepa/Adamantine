@@ -15,7 +15,7 @@ use adamantine_backup::kill_point::recording::states_during;
 use adamantine_backup::rekey::{journal_path, prepare_rekey, settle_rekey};
 use adamantine_backup::restore::restore_to_point;
 use adamantine_backup::snapshot::{
-    Snapshot, create_snapshot, create_snapshot_if_changed, rebuild_index,
+    Snapshot, Taken, create_snapshot, create_snapshot_if_changed, rebuild_index,
 };
 use adamantine_backup::verify::verify_chain;
 use adamantine_core::config::BackupConfig;
@@ -355,9 +355,9 @@ fn unchanged_data_is_backed_up_again_when_only_another_passkey_opens_its_point()
 
     assert_eq!(
         taken.unwrap(),
-        Snapshot::Taken {
+        Snapshot::Taken(Taken {
             base_unreadable: false
-        }
+        })
     );
 }
 
@@ -373,7 +373,7 @@ fn a_wrong_key_in_the_index_for_the_newest_chain_stops_no_backup() {
 
     assert_eq!(
         taken,
-        Snapshot::Taken {
+        Taken {
             base_unreadable: false
         }
     );

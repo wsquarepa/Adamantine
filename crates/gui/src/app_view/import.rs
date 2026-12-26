@@ -9,7 +9,7 @@ use adamantine_app::import::{
 };
 use adamantine_app::stored;
 use adamantine_app::theme_store::{ThemeStore, same_theme_name};
-use adamantine_backup::snapshot::Snapshot;
+use adamantine_backup::snapshot::Taken;
 use adamantine_core::config::BackupConfig;
 use adamantine_core::text::error_chain;
 use adamantine_storage::ObjectKind;
@@ -78,7 +78,7 @@ fn stored_theme_name(themes: &ThemeStore, name: String) -> anyhow::Result<String
 
 enum CommitEnd {
     /// Every row was tried, after the backup taken before them, if any.
-    Finished(Option<Snapshot>),
+    Finished(Option<Taken>),
     /// Nothing was stored, for this reason.
     Aborted(anyhow::Error),
     /// The commit stopped partway, because its worker did not return.
@@ -343,7 +343,7 @@ impl AppView {
             .unzip();
         let config_path = self.config_path(cx);
         let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
-        let commit = move || -> anyhow::Result<Option<Snapshot>> {
+        let commit = move || -> anyhow::Result<Option<Taken>> {
             // `config.toml` is read only when a backup will be taken, so an unreadable one never
             // blocks any other import.
             let backup = if rows.iter().any(CommitRow::needs_backup) {

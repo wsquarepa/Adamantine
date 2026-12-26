@@ -10,7 +10,6 @@ use adamantine_app::data_dir_validation::require_salt;
 use adamantine_app::database_replace::{self, DatabaseReplaceError};
 use adamantine_app::passkey_check::{PasskeyCheckError, require_right_passkey};
 use adamantine_backup::index::{load_index, open_index};
-use adamantine_backup::snapshot::Snapshot;
 use adamantine_core::crypto::{KeySet, holds_database};
 use anyhow::{Context, Result};
 
@@ -127,7 +126,7 @@ fn replace(
         path.display(),
         data_dir.join("data.db").display()
     );
-    if backup.is_some_and(Snapshot::found_base_unreadable) {
+    if backup.is_some_and(|taken| taken.base_unreadable) {
         warn_full_backup_lost(data_dir);
     }
     Ok(())

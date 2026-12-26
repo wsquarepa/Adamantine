@@ -15,7 +15,7 @@ use adamantine_backup::index::{
     BackupEntry, BackupIndex, BackupType, KeyStatus, chain_root, key_status, known_plaintext_size,
     open_index,
 };
-use adamantine_backup::snapshot::{Snapshot, create_snapshot};
+use adamantine_backup::snapshot::{Taken, create_snapshot};
 use adamantine_core::config::BackupConfig;
 use adamantine_core::crypto::KeySet;
 use adamantine_core::text::format_size;
@@ -256,7 +256,7 @@ pub fn back_up_now(
     data_dir: &Path,
     keys: Option<&KeySet>,
     config: &BackupConfig,
-) -> Result<Snapshot, BackupError> {
+) -> Result<Taken, BackupError> {
     create_snapshot(data_dir, keys, config)
 }
 

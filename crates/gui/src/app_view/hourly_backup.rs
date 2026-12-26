@@ -7,7 +7,7 @@ use adamantine_app::backup_schedule::{
     self, HourlyBackupBlocker, HourlyBackupDecision, HourlyBackupState,
 };
 use adamantine_app::data_operation::DataOperation;
-use adamantine_backup::snapshot::Snapshot;
+use adamantine_backup::snapshot::{Snapshot, Taken};
 use adamantine_core::text::error_chain;
 use gpui::{Context, Task, Window};
 
@@ -105,7 +105,7 @@ impl AppView {
         match outcome {
             Ok(backup) => {
                 tracing::info!(outcome = ?backup, "app_view.hourly_backup");
-                if let Snapshot::Taken { base_unreadable } = backup {
+                if let Snapshot::Taken(Taken { base_unreadable }) = backup {
                     self.load_backup_points(cx);
                     if base_unreadable {
                         feedback::warning(feedback::TAKEN_IN_FULL, window, cx);

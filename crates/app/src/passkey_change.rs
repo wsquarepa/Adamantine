@@ -54,7 +54,7 @@ use adamantine_backup::BackupError;
 use adamantine_backup::kill_point;
 use adamantine_backup::rekey::{prepare_rekey, require_full_backups, settle_rekey};
 use adamantine_backup::restore::safety_files;
-use adamantine_backup::snapshot::{Snapshot, create_snapshot};
+use adamantine_backup::snapshot::{Taken, create_snapshot};
 use adamantine_core::config::BackupConfig;
 use adamantine_core::crypto::{CryptoError, KeySet};
 use adamantine_core::text::error_chain;
@@ -116,7 +116,7 @@ pub struct PasskeyChange {
     /// The key set derived from the new passkey; the open session must use it from now on.
     pub keys: KeySet,
     /// The backup taken before the change.
-    pub backup: Snapshot,
+    pub backup: Taken,
     /// The files of the safety copies that restores left. The change leaves them as they are, so each
     /// opens with the passkey it had when it was made, which can be an earlier one than the old one,
     /// or with none.

@@ -84,7 +84,7 @@ pub fn take_hourly_backup(
 #[cfg(test)]
 mod tests {
     use adamantine_backup::index::load_index;
-    use adamantine_backup::snapshot::Snapshot;
+    use adamantine_backup::snapshot::{Snapshot, Taken};
     use adamantine_core::config::BackupConfig;
     use adamantine_storage::db::Database;
 
@@ -131,9 +131,9 @@ mod tests {
         );
     }
 
-    const TAKEN: Snapshot = Snapshot::Taken {
+    const TAKEN: Snapshot = Snapshot::Taken(Taken {
         base_unreadable: false,
-    };
+    });
 
     #[test]
     fn a_point_is_taken_only_when_the_plaintext_hash_differs_from_the_newest_points() {

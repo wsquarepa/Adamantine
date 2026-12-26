@@ -7,7 +7,7 @@ use std::sync::Arc;
 use adamantine_app::backup_points::{self, BackupPoint, ListBackupPointsError};
 use adamantine_app::data_dir::OpenedDataDir;
 use adamantine_app::data_operation::{DataOperation, DataOperationGuard, DataOperations};
-use adamantine_backup::snapshot::Snapshot;
+use adamantine_backup::snapshot::Taken;
 use adamantine_core::config::BackupConfig;
 use adamantine_core::crypto::KeySet;
 use adamantine_core::text::error_chain;
@@ -170,14 +170,14 @@ impl AppView {
     /// Says how Back up now went. An open Settings also lists the new point.
     fn finish_back_up_now(
         &mut self,
-        outcome: anyhow::Result<Snapshot>,
+        outcome: anyhow::Result<Taken>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let report = match outcome {
             Ok(backup) => {
                 tracing::info!(outcome = ?backup, "app_view.back_up_now");
-                if backup.found_base_unreadable() {
+                if backup.base_unreadable {
                     RowReport::Warned(feedback::TAKEN_IN_FULL.to_owned())
                 } else {
                     RowReport::Said("A backup point was taken.".to_owned())

@@ -17,7 +17,7 @@ use adamantine_app::import::{
     self, Batch, BatchEntry, CollisionChoice, CommitRow, ImportError, ImportItem, ImportKind,
     ImportSurface, ParsedFile, ReadAs, Resolution, StoredNames,
 };
-use adamantine_backup::snapshot::Snapshot;
+use adamantine_backup::snapshot::Taken;
 use adamantine_core::character::CharacterError;
 use adamantine_core::files::basename;
 use adamantine_core::text::{error_chain, sentence_case};
@@ -352,7 +352,7 @@ pub struct ImportView {
     /// Why the last "Import N" stored nothing: it did not start, or stopped before any row.
     refusal: Option<SharedString>,
     /// The backup taken before the rows were stored, if any, once the commit has finished.
-    backup: Option<Snapshot>,
+    backup: Option<Taken>,
     data_operations: DataOperations,
     focus: FocusHandle,
     /// The button under the rows: "Import N", which becomes Done where it stands.
@@ -547,7 +547,7 @@ impl ImportView {
 
     /// Whether the backup before the finished commit found the last full one lost.
     fn full_backup_lost(&self) -> bool {
-        self.backup.is_some_and(Snapshot::found_base_unreadable)
+        self.backup.is_some_and(|taken| taken.base_unreadable)
     }
 
     /// What the finished commit did: an error when any row failed, else a warning when the backup
@@ -956,7 +956,7 @@ impl ImportView {
     /// `unreached`, why its worker did not return.
     pub(crate) fn finish_commit(
         &mut self,
-        backup: Option<Snapshot>,
+        backup: Option<Taken>,
         unreached: Option<TokioBridgeError>,
         cx: &mut Context<Self>,
     ) {
