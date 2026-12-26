@@ -461,19 +461,16 @@ async fn nothing_is_asked_for_until_the_branch_switched_to_is_on_screen(cx: &mut
     let on_screen = |visual: &VisualTestContext| shown_texts(&view, visual)[1].clone();
     assert_eq!(on_screen(&visual), "beta");
     drop(held);
-    let mut steps = 0;
-    while on_screen(&visual) == "beta" {
-        assert_eq!(
-            send_unavailable(&view, &visual).as_deref(),
-            Some(MOVING_BRANCH),
-            "after {steps} steps"
-        );
-        if !visual.executor().tick() {
-            std::thread::sleep(WAIT_STEP);
+    wait_until_ticking(&mut visual, |visual, _| {
+        let moving = on_screen(visual) == "beta";
+        if moving {
+            assert_eq!(
+                send_unavailable(&view, visual).as_deref(),
+                Some(MOVING_BRANCH)
+            );
         }
-        steps += 1;
-        assert!(steps < WAIT_STEPS, "the branch never opened");
-    }
+        !moving
+    });
 
     assert_eq!(on_screen(&visual), "alpha");
     press_enter(&mut visual);
