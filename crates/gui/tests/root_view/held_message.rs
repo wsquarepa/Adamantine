@@ -22,7 +22,6 @@ use crate::fake_servers::*;
 use crate::steady_layout::open_tree;
 use crate::support::*;
 
-const NO_SERVER: &str = "http://127.0.0.1:9/v1";
 /// The reply whose versions the tests switch, after five rounds of messages.
 const REPLY: usize = 11;
 /// How far over the end of the chat a list that is not at it stands.
@@ -77,7 +76,7 @@ fn open_versions(cx: &mut TestAppContext, api_url: &str) -> (Entity<AppView>, Vi
 
 /// Opens a chat whose last reply is `text`.
 fn open_reply(cx: &mut TestAppContext, text: &str) -> (Entity<AppView>, VisualTestContext) {
-    open_tree(cx, NO_SERVER, &["Ada"], &[], |tree| {
+    open_tree(cx, CLOSED_API_URL, &["Ada"], &[], |tree| {
         let asked = push_rounds(tree);
         push(tree, Some(asked), Role::Assistant, text);
     })
@@ -146,7 +145,7 @@ fn everywhere(visual: &mut VisualTestContext, mut check: impl FnMut(&mut VisualT
 #[gpui::test]
 async fn the_version_arrows_stay_under_the_pointer_through_every_version(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_versions(cx, NO_SERVER);
+    let (view, mut visual) = open_versions(cx, CLOSED_API_URL);
     everywhere(&mut visual, |visual, at| {
         let header = name(visual, REPLY);
         let back = button(visual, REPLY, previous_selector(REPLY));
@@ -173,7 +172,7 @@ async fn the_version_arrows_stay_under_the_pointer_through_every_version(cx: &mu
 #[gpui::test]
 async fn an_older_message_stays_as_its_versions_replace_the_rows_after_it(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_tree(cx, NO_SERVER, &["Ada"], &[], |tree| {
+    let (view, mut visual) = open_tree(cx, CLOSED_API_URL, &["Ada"], &[], |tree| {
         let asked = push_rounds(tree);
         for (text, after) in [(lines(2), 6), ("Short.".to_owned(), 0), (lines(1), 1)] {
             let reply = push(tree, Some(asked), Role::Assistant, &text);
@@ -202,7 +201,7 @@ async fn a_message_switched_to_its_end_by_key_from_below_its_header_stays_in_vie
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (_view, mut visual) = open_tree(cx, NO_SERVER, &["Ada"], &[], |tree| {
+    let (_view, mut visual) = open_tree(cx, CLOSED_API_URL, &["Ada"], &[], |tree| {
         let asked = push_rounds(tree);
         for text in ["Short.".to_owned(), lines(60)] {
             push(tree, Some(asked), Role::Assistant, &text);
@@ -239,7 +238,8 @@ async fn thinking_and_stored_text_open_and_close_under_the_pointer(cx: &mut Test
             _ => (Role::Assistant, &*rounds),
         })
         .collect();
-    let (_view, mut visual, _) = open_chat_configured(cx, reasoning_config(), NO_SERVER, &messages);
+    let (_view, mut visual, _) =
+        open_chat_configured(cx, reasoning_config(), CLOSED_API_URL, &messages);
     let toggles = [
         (
             reasoning_toggle_selector(index),
@@ -267,7 +267,7 @@ async fn thinking_and_stored_text_open_and_close_under_the_pointer(cx: &mut Test
 #[gpui::test]
 async fn a_summary_opens_and_closes_under_a_header_that_stays(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (_view, mut visual) = open_tree(cx, NO_SERVER, &["Ada"], &[], |tree| {
+    let (_view, mut visual) = open_tree(cx, CLOSED_API_URL, &["Ada"], &[], |tree| {
         let asked = push_rounds(tree);
         let text = "They met at the harbour. ".repeat(60);
         push(tree, Some(asked), Role::Summary, &text);
@@ -358,7 +358,7 @@ async fn an_edited_reply_keeps_its_header_while_the_carets_line_is_in_view(
 #[gpui::test]
 async fn cancel_leaves_the_header_where_the_pencil_was_pressed(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (_view, mut visual) = open_tree(cx, NO_SERVER, &["Ada"], &[], |tree| {
+    let (_view, mut visual) = open_tree(cx, CLOSED_API_URL, &["Ada"], &[], |tree| {
         let asked = push_rounds(tree);
         let reply = push(tree, Some(asked), Role::Assistant, "One\n\n\nTwo");
         // Keeps the last line of the open editor over the end of the list.
@@ -406,7 +406,7 @@ async fn an_edit_saved_as_a_new_version_leaves_the_header_in_place(cx: &mut Test
 #[gpui::test]
 async fn an_edit_cancelled_out_of_view_leaves_the_list_at_its_end(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_versions(cx, NO_SERVER);
+    let (view, mut visual) = open_versions(cx, CLOSED_API_URL);
     resize(&mut visual, NARROWEST);
     wheel(&mut visual, -100_000.);
     let at_end = under(&mut visual, REPLY);
@@ -474,7 +474,7 @@ async fn the_room_under_a_shorter_version_goes_once_the_list_is_scrolled_or_resi
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_versions(cx, NO_SERVER);
+    let (view, mut visual) = open_versions(cx, CLOSED_API_URL);
     for window in [WIDE, NARROWEST] {
         let other = if window == WIDE { NARROWEST } else { WIDE };
         for (what, over) in [("up", 10.), ("down", -10.), ("a new size", 0.)] {
@@ -505,7 +505,7 @@ async fn the_room_under_a_shorter_version_goes_once_the_list_is_scrolled_or_resi
 #[gpui::test]
 async fn typing_uses_up_the_room_before_it_moves_the_messages(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (_view, mut visual) = open_versions(cx, NO_SERVER);
+    let (_view, mut visual) = open_versions(cx, CLOSED_API_URL);
     resize(&mut visual, WIDE);
     let at_end = leave_room(&mut visual);
     let header = name(&mut visual, REPLY);
@@ -529,7 +529,7 @@ async fn typing_uses_up_the_room_before_it_moves_the_messages(cx: &mut TestAppCo
 #[gpui::test]
 async fn another_chat_and_the_way_back_show_no_room(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_versions(cx, NO_SERVER);
+    let (view, mut visual) = open_versions(cx, CLOSED_API_URL);
     resize(&mut visual, WIDE);
     let at_end = leave_room(&mut visual);
     let first = open_id(&view, &visual).expect("a session is open");
@@ -583,7 +583,7 @@ async fn a_reply_asked_for_over_the_room_is_followed(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn the_prompt_rail_places_its_ticks_as_if_the_room_were_not_there(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (_view, mut visual) = open_versions(cx, NO_SERVER);
+    let (_view, mut visual) = open_versions(cx, CLOSED_API_URL);
     let ticks = |visual: &mut VisualTestContext| {
         for _ in 0..3 {
             draw_again(visual);
@@ -602,7 +602,7 @@ async fn the_prompt_rail_places_its_ticks_as_if_the_room_were_not_there(cx: &mut
 #[gpui::test]
 async fn a_tick_of_the_rail_jumps_from_the_room_to_its_prompt(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_versions(cx, NO_SERVER);
+    let (view, mut visual) = open_versions(cx, CLOSED_API_URL);
     resize(&mut visual, (1600., 500.));
     let at_end = leave_room(&mut visual);
 
@@ -708,7 +708,7 @@ async fn typing_shows_the_caret_after_another_message_pushed_it_out_of_view(
     let _data_dir = isolated_data_dir();
     let other = REPLY;
     let edited = REPLY + 2;
-    let (view, mut visual) = open_tree(cx, NO_SERVER, &["Ada"], &[], |tree| {
+    let (view, mut visual) = open_tree(cx, CLOSED_API_URL, &["Ada"], &[], |tree| {
         // One line, and many as stored text.
         let link = format!("[Link](http://127.0.0.1/{})", "long".repeat(800));
         let asked = push_rounds(tree);
@@ -799,7 +799,7 @@ async fn a_list_as_low_as_a_line_comes_to_rest_with_the_caret_in_it(cx: &mut Tes
 #[gpui::test]
 async fn up_and_down_leave_the_room_until_the_list_has_to_scroll(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (_view, mut visual) = open_versions(cx, NO_SERVER);
+    let (_view, mut visual) = open_versions(cx, CLOSED_API_URL);
     // High enough for the prompt over the reply to be in view.
     for window in [WIDE, (NARROWEST.0, 480.)] {
         resize(&mut visual, window);
@@ -831,7 +831,7 @@ async fn up_and_down_leave_the_room_until_the_list_has_to_scroll(cx: &mut TestAp
 #[gpui::test]
 async fn a_header_at_the_lower_edge_of_the_list_stays_too(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (_view, mut visual) = open_versions(cx, NO_SERVER);
+    let (_view, mut visual) = open_versions(cx, CLOSED_API_URL);
     for window in [WIDE, NARROWEST] {
         resize(&mut visual, window);
         wheel(&mut visual, -100_000.);

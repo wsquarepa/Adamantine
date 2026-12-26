@@ -19,7 +19,6 @@ use crate::fake_servers::*;
 use crate::reply_failures::refuse_replies;
 use crate::support::*;
 
-const NOWHERE: &str = "http://127.0.0.1:9/v1";
 const EMPTY: &str = "Type a message to send it.";
 const REPLYING: &str = "Wait for the reply, or press Esc to stop it.";
 const STORING: &str = "Wait for the reply to be saved.";
@@ -30,7 +29,7 @@ const EDIT_OPEN: &str = "Save or cancel the open edit first.";
 #[gpui::test]
 async fn enter_on_nothing_says_to_type_a_message(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_chat(cx, NOWHERE, &[]);
+    let (view, mut visual, _) = open_chat(cx, CLOSED_API_URL, &[]);
     for typed in ["", "  "] {
         type_message(&mut visual, typed);
 
@@ -51,7 +50,7 @@ async fn enter_says_what_a_chat_that_cannot_ask_for_a_reply_lacks(cx: &mut TestA
     let _data_dir = isolated_data_dir();
     let (startup, _) =
         startup_with_deleted_character(&[(Role::User, "Hello"), (Role::Assistant, "Hi")], None);
-    let (view, mut visual) = open_chatting(cx, NOWHERE, startup);
+    let (view, mut visual) = open_chatting(cx, CLOSED_API_URL, startup);
     let deleted = "Choose a character: this session's was deleted.";
     assert_eq!(send_hint(&view, &visual), deleted);
     for typed in ["Hello again", "/retry", "/continue"] {
@@ -75,7 +74,7 @@ async fn enter_says_what_a_chat_that_cannot_ask_for_a_reply_lacks(cx: &mut TestA
 #[gpui::test]
 async fn enter_says_why_a_command_has_nothing_to_act_on(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_chat(cx, NOWHERE, &[]);
+    let (view, mut visual, _) = open_chat(cx, CLOSED_API_URL, &[]);
     focus_composer(&mut visual);
     for (typed, reason) in [
         ("/retry", "There is no reply to retry."),
@@ -111,7 +110,7 @@ async fn enter_says_why_next_names_no_speaker_in_a_group(cx: &mut TestAppContext
             ..GroupSetup::default()
         };
         let messages = [(Role::User, None, "Hi")];
-        let (view, mut visual, _) = open_group_on(cx, NOWHERE, setup, &messages);
+        let (view, mut visual, _) = open_group_on(cx, CLOSED_API_URL, setup, &messages);
         type_message(&mut visual, typed);
 
         assert_refused(&view, &mut visual, reason);
@@ -122,7 +121,7 @@ async fn enter_says_why_next_names_no_speaker_in_a_group(cx: &mut TestAppContext
 async fn enter_says_to_finish_the_edit_that_a_command_would_take_away(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let messages = [(Role::User, "Hello"), (Role::Assistant, "Hi")];
-    let (view, mut visual, _) = open_chat(cx, NOWHERE, &messages);
+    let (view, mut visual, _) = open_chat(cx, CLOSED_API_URL, &messages);
     click(&mut visual, leak(edit_selector(1)));
     visual.simulate_input(" there");
     type_message(&mut visual, "/retry");
@@ -155,7 +154,7 @@ async fn a_changed_edit_is_the_reason_even_in_a_chat_that_cannot_answer(cx: &mut
         (Role::Assistant, "Again"),
     ];
     let (startup, _) = startup_with_deleted_character(&messages, None);
-    let (view, mut visual) = open_chatting(cx, NOWHERE, startup);
+    let (view, mut visual) = open_chatting(cx, CLOSED_API_URL, startup);
     click(&mut visual, leak(edit_selector(1)));
     visual.simulate_input(" there");
 
@@ -390,7 +389,7 @@ async fn a_new_group_names_who_likely_replies_next_unless_it_is_a_draw(cx: &mut 
             members,
             ..GroupSetup::default()
         };
-        let (view, mut visual, _) = open_group_on(cx, NOWHERE, setup, messages);
+        let (view, mut visual, _) = open_group_on(cx, CLOSED_API_URL, setup, messages);
         type_message(&mut visual, typed);
         assert_eq!(send_hint(&view, &visual), hint);
         if typed == "@bob" {

@@ -19,7 +19,6 @@ use crate::chat::following;
 use crate::fake_servers::*;
 use crate::support::*;
 
-const NO_SERVER: &str = "http://127.0.0.1:9/v1";
 const MESSAGES: usize = 300;
 const TEXT: &str = "Words";
 
@@ -52,7 +51,7 @@ fn rows_drawn(visual: &mut VisualTestContext) -> Vec<usize> {
 #[gpui::test]
 async fn only_the_messages_in_view_are_built(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_messages(cx, NO_SERVER, MESSAGES);
+    let (view, mut visual) = open_messages(cx, CLOSED_API_URL, MESSAGES);
 
     let drawn = rows_drawn(&mut visual);
 
@@ -66,7 +65,7 @@ async fn only_the_messages_in_view_are_built(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn prompts_too_many_for_the_rail_share_ticks_that_say_so(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (_view, mut visual) = open_messages(cx, NO_SERVER, MESSAGES);
+    let (_view, mut visual) = open_messages(cx, CLOSED_API_URL, MESSAGES);
     resize(&mut visual, (1600., 400.));
     draw_next_frame(&mut visual);
 
@@ -100,7 +99,7 @@ async fn prompts_too_many_for_the_rail_share_ticks_that_say_so(cx: &mut TestAppC
 #[gpui::test]
 async fn a_selection_ends_once_a_message_in_it_is_out_of_view(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (_view, mut visual) = open_messages(cx, NO_SERVER, MESSAGES);
+    let (_view, mut visual) = open_messages(cx, CLOSED_API_URL, MESSAGES);
     let selected = |visual: &mut VisualTestContext| visual.update(TextSelection::selected_text);
     wheel(&mut visual, 2000.);
     let (first, last) = (283, 285);
@@ -152,7 +151,7 @@ async fn a_text_changed_out_of_view_is_right_when_it_comes_into_view(cx: &mut Te
 async fn an_editor_opened_out_of_view_is_shown_and_takes_the_typing(cx: &mut TestAppContext) {
     for (index, away) in [(3, -100_000.), (31, 100_000.)] {
         let _data_dir = isolated_data_dir();
-        let (view, mut visual) = open_messages(cx, NO_SERVER, 40);
+        let (view, mut visual) = open_messages(cx, CLOSED_API_URL, 40);
         focus_message(&mut visual, index);
         wheel(&mut visual, away);
         let list = bounds_of(&mut visual, MESSAGE_LIST_SELECTOR);
@@ -180,7 +179,7 @@ async fn an_editor_opened_out_of_view_is_shown_and_takes_the_typing(cx: &mut Tes
 #[gpui::test]
 async fn a_message_says_its_place_among_all_of_them(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (_view, mut visual) = open_messages(cx, NO_SERVER, MESSAGES);
+    let (_view, mut visual) = open_messages(cx, CLOSED_API_URL, MESSAGES);
     let drawn = rows_drawn(&mut visual);
 
     let mut places: Vec<_> = spoken_nodes(&mut visual, "Article")
@@ -244,7 +243,7 @@ fn open_replies(
         .cycle()
         .take(count)
         .collect();
-    let (view, mut visual, _) = open_chat(cx, NO_SERVER, &messages);
+    let (view, mut visual, _) = open_chat(cx, CLOSED_API_URL, &messages);
     resize(&mut visual, WIDE);
     (view, visual)
 }
@@ -253,7 +252,7 @@ fn open_replies(
 async fn scrolling_from_a_message_changed_near_the_end_goes_on_from_there(cx: &mut TestAppContext) {
     for window in [WIDE, (1600., 2100.)] {
         let _data_dir = isolated_data_dir();
-        let (view, mut visual) = open_messages(cx, NO_SERVER, 120);
+        let (view, mut visual) = open_messages(cx, CLOSED_API_URL, 120);
         resize(&mut visual, window);
         wheel(&mut visual, 300.);
         let (changed, _) = rows_in_view(&mut visual, 120)[3];
@@ -304,7 +303,7 @@ async fn a_jump_to_long_replies_shows_no_frame_without_their_text(cx: &mut TestA
 async fn down_brings_a_long_message_not_yet_read_to_the_top(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let long = "Some words of a message that goes on for a while.\n\n".repeat(160);
-    let (_view, mut visual, _) = open_chat(cx, NO_SERVER, &[(Role::User, long.as_str()); 16]);
+    let (_view, mut visual, _) = open_chat(cx, CLOSED_API_URL, &[(Role::User, long.as_str()); 16]);
     resize(&mut visual, WIDE);
     focus_message(&mut visual, 0);
     let list = bounds_of(&mut visual, MESSAGE_LIST_SELECTOR);
@@ -318,7 +317,7 @@ async fn down_brings_a_long_message_not_yet_read_to_the_top(cx: &mut TestAppCont
 #[gpui::test]
 async fn down_brings_a_message_into_view_with_its_whole_focus_ring(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (_view, mut visual) = open_messages(cx, NO_SERVER, 40);
+    let (_view, mut visual) = open_messages(cx, CLOSED_API_URL, 40);
     focus_message(&mut visual, 0);
     let list = bounds_of(&mut visual, MESSAGE_LIST_SELECTOR);
     for index in 1..30 {
@@ -351,7 +350,8 @@ async fn a_message_at_the_top_edge_stays_there_under_a_sliver_of_the_one_above(
 ) {
     let _data_dir = isolated_data_dir();
     let text = "word ".repeat(150);
-    let (_view, mut visual, _) = open_chat(cx, NO_SERVER, &[(Role::Assistant, text.as_str()); 40]);
+    let (_view, mut visual, _) =
+        open_chat(cx, CLOSED_API_URL, &[(Role::Assistant, text.as_str()); 40]);
     resize(&mut visual, WIDE);
     wheel(&mut visual, 1500.);
     let list = bounds_of(&mut visual, MESSAGE_LIST_SELECTOR);
@@ -370,7 +370,7 @@ async fn a_message_at_the_top_edge_stays_there_after_a_wheel_past_what_was_laid_
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_messages(cx, NO_SERVER, MESSAGES);
+    let (view, mut visual) = open_messages(cx, CLOSED_API_URL, MESSAGES);
     for distance in [2600., 4000., 5000.] {
         wheel(&mut visual, distance);
         let top = rows_in_view(&mut visual, MESSAGES)[0];
@@ -388,7 +388,7 @@ async fn a_message_at_the_top_edge_stays_there_after_a_wheel_past_what_was_laid_
 #[gpui::test]
 async fn an_end_reached_past_messages_not_laid_out_is_followed(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_messages(cx, NO_SERVER, MESSAGES);
+    let (view, mut visual) = open_messages(cx, CLOSED_API_URL, MESSAGES);
     focus_message(&mut visual, 200);
     // In another width no height is known any more.
     resize(&mut visual, (WIDE.0 - 1., WIDE.1));
@@ -421,7 +421,8 @@ async fn messages_scroll_evenly_once_thinking_is_shown_by_default(cx: &mut TestA
         .cycle()
         .take(30)
         .collect();
-    let (view, mut visual, _) = open_chat_configured(cx, reasoning_config(), NO_SERVER, &messages);
+    let (view, mut visual, _) =
+        open_chat_configured(cx, reasoning_config(), CLOSED_API_URL, &messages);
     resize(&mut visual, WIDE);
     wheel(&mut visual, 700.);
 
@@ -438,7 +439,7 @@ async fn messages_scroll_evenly_once_thinking_is_shown_by_default(cx: &mut TestA
 #[gpui::test]
 async fn messages_scroll_evenly_once_those_out_of_view_are_stored_longer(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_messages(cx, NO_SERVER, 40);
+    let (view, mut visual) = open_messages(cx, CLOSED_API_URL, 40);
     // All but those in view.
     show_changed(&view, &mut visual, |messages| {
         for message in &mut messages[..33] {
@@ -453,7 +454,7 @@ async fn a_wheel_past_messages_that_came_since_does_not_pass_over_them_all(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_messages(cx, NO_SERVER, MESSAGES);
+    let (view, mut visual) = open_messages(cx, CLOSED_API_URL, MESSAGES);
     let all = chat_value(&view, &visual, |chat, _| chat.messages().to_vec());
     show_changed(&view, &mut visual, |messages| messages.truncate(1));
     show_changed(&view, &mut visual, |messages| *messages = all);
@@ -472,7 +473,7 @@ async fn long_summaries_scroll_into_view_as_high_as_they_are(cx: &mut TestAppCon
         .into_iter()
         .chain([(Role::User, TEXT); 9]);
     let messages: Vec<_> = round.cycle().take(80).collect();
-    let (_view, mut visual, _) = open_chat(cx, NO_SERVER, &messages);
+    let (_view, mut visual, _) = open_chat(cx, CLOSED_API_URL, &messages);
     resize(&mut visual, WIDE);
     assert_scrolls_up_evenly(&mut visual, 80);
 }
@@ -480,7 +481,7 @@ async fn long_summaries_scroll_into_view_as_high_as_they_are(cx: &mut TestAppCon
 #[gpui::test]
 async fn an_open_editor_out_of_view_keeps_its_place_in_the_tab_order(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (_view, mut visual) = open_messages(cx, NO_SERVER, 100);
+    let (_view, mut visual) = open_messages(cx, CLOSED_API_URL, 100);
     focus_message(&mut visual, 51);
     press(&mut visual, "e");
     focus_composer(&mut visual);
@@ -497,7 +498,7 @@ async fn typing_in_an_editor_left_above_the_view_brings_it_back_from_there(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (_view, mut visual) = open_messages(cx, NO_SERVER, 100);
+    let (_view, mut visual) = open_messages(cx, CLOSED_API_URL, 100);
     focus_message(&mut visual, 51);
     press(&mut visual, "e");
     wheel(&mut visual, -2000.);
@@ -516,7 +517,7 @@ async fn typing_in_an_editor_left_above_the_view_brings_it_back_from_there(
 #[gpui::test]
 async fn the_rail_marks_where_a_scroll_came_to_rest_without_another_event(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (_view, mut visual) = open_messages(cx, NO_SERVER, 40);
+    let (_view, mut visual) = open_messages(cx, CLOSED_API_URL, 40);
     resize(&mut visual, (1600., 800.));
     draw_next_frame(&mut visual);
     let marked = |visual: &mut VisualTestContext| {
@@ -546,7 +547,7 @@ async fn tab_scrolls_back_to_the_chip_of_a_message_whose_header_a_wheel_moved_aw
     let snapshot = build_snapshot_body("notes.md", "Some notes");
     let text = "Line\n\n".repeat(80);
     let messages = [(Role::System, snapshot.as_str()), (Role::User, &text)];
-    let (_view, mut visual, _) = open_chat(cx, NO_SERVER, &messages);
+    let (_view, mut visual, _) = open_chat(cx, CLOSED_API_URL, &messages);
     let chip = leak(attachment_chip_selector(0, 0));
     let list = bounds_of(&mut visual, MESSAGE_LIST_SELECTOR);
     focus_message(&mut visual, 0);
@@ -595,7 +596,7 @@ async fn tab_comes_back_to_a_message_the_wheel_moved_out_of_view(cx: &mut TestAp
     let _data_dir = isolated_data_dir();
     let long = "Line\n\n".repeat(120);
     let messages = [(Role::User, TWO_LINKS), (Role::Assistant, &long)];
-    let (_view, mut visual, _) = open_chat(cx, NO_SERVER, &messages);
+    let (_view, mut visual, _) = open_chat(cx, CLOSED_API_URL, &messages);
     focus_message(&mut visual, 0);
     press_until_focused(&mut visual, "tab", "one");
 
@@ -616,7 +617,7 @@ async fn tab_comes_back_to_a_message_far_above_or_below_what_is_in_view(cx: &mut
     let _data_dir = isolated_data_dir();
     let mut messages = vec![(Role::User, TEXT); 60];
     messages[30].1 = TWO_LINKS;
-    let (_view, mut visual, _) = open_chat(cx, NO_SERVER, &messages);
+    let (_view, mut visual, _) = open_chat(cx, CLOSED_API_URL, &messages);
     focus_message(&mut visual, 30);
     press_until_focused(&mut visual, "tab", "one");
 
@@ -631,7 +632,7 @@ async fn a_chip_that_left_the_view_under_its_viewer_gets_the_focus_back(cx: &mut
     let snapshot = build_snapshot_body("notes.md", "Some notes");
     let mut messages = vec![(Role::User, TEXT); 24];
     messages.insert(4, (Role::System, &snapshot));
-    let (view, mut visual, _) = open_chat(cx, NO_SERVER, &messages);
+    let (view, mut visual, _) = open_chat(cx, CLOSED_API_URL, &messages);
     resize(&mut visual, WIDE);
     focus_message(&mut visual, 0);
     press(&mut visual, "down down down down tab");
