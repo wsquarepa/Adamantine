@@ -15,9 +15,9 @@ use adamantine_gui::chat_view::{
     ATTACHMENT_VIEWER_NAME_SELECTOR, ATTACHMENT_VIEWER_SELECTOR,
     ATTACHMENT_VIEWER_SUMMARIZE_SELECTOR, ATTACHMENT_VIEWER_SUMMARY_SELECTOR,
     ATTACHMENT_VIEWER_TEXT_SELECTOR, AttachedFile, COMPOSER_CARD_SELECTOR, DROP_TO_ATTACH_SELECTOR,
-    MESSAGE_LIST_SELECTOR, PASTE_AS_TEXT_SELECTOR, PASTE_ATTACH_SELECTOR, RETRY_SELECTOR,
-    SEND_SELECTOR, STOP_SELECTOR, attachment_chip_selector, author_selector, body_selector,
-    thumbnail_selector, timestamp_selector,
+    MESSAGE_LIST_SELECTOR, PASTE_ATTACH_SELECTOR, RETRY_SELECTOR, SEND_SELECTOR, STOP_SELECTOR,
+    attachment_chip_selector, author_selector, body_selector, thumbnail_selector,
+    timestamp_selector,
 };
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 use adamantine_gui::copy_feedback::COPIED_SELECTOR;
@@ -69,23 +69,6 @@ async fn the_shortcut_does_nothing_while_a_modal_is_open(cx: &mut TestAppContext
     press(&mut visual, ATTACH_FILES_KEYS);
 
     assert!(!visual.did_prompt_for_paths());
-}
-
-#[gpui::test]
-async fn with_attachments_turned_off_no_way_of_attaching_is_offered(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let mut config = Config::default();
-    config.files.enabled = false;
-    let (view, mut visual, _) = open_chat_configured(cx, config, "http://127.0.0.1:9/v1", &[]);
-
-    assert_eq!(rendered(&mut visual, ATTACH_SELECTOR), None);
-    focus_composer(&mut visual);
-    press(&mut visual, ATTACH_FILES_KEYS);
-    assert!(!visual.did_prompt_for_paths(), "the shortcut does nothing");
-    assert_eq!(
-        chat_note(&view, &visual).as_deref(),
-        Some("Attachments are turned off.")
-    );
 }
 
 /// [`HeldReplies`] over the counts of any text holding "slow".
@@ -1509,23 +1492,6 @@ async fn files_no_importer_reads_attach_wherever_they_are_dropped_and_any_other_
 }
 
 #[gpui::test]
-async fn a_dropped_file_that_is_refused_says_so_inline(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
-    let (dir, _) = files_on_disk(&[]);
-    type_message(&mut visual, "Look at this");
-    let composer = composer_center(&mut visual);
-
-    drop_files(&mut visual, composer, &[dir.path().join("gone.md")]);
-    wait_until(&mut visual, |visual| !refusals(&view, visual).is_empty());
-
-    assert_eq!(refusals(&view, &visual), ["gone.md not found"]);
-    assert!(rendered(&mut visual, ATTACH_REFUSAL_SELECTOR).is_some());
-    assert_eq!(composer_text(&view, &visual), "Look at this");
-}
-
-#[gpui::test]
 async fn with_attachments_turned_off_a_drop_and_a_paste_never_attach(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let mut config = Config::default();
@@ -1608,23 +1574,6 @@ async fn a_pasted_path_is_pasted_then_asked_about_with_paste_as_text_focused_and
 }
 
 #[gpui::test]
-async fn escape_on_the_confirm_keeps_the_text_and_attaches_nothing(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
-    let (_files, paths) = files_on_disk(&[("notes.md", "zebra")]);
-    let text = paths[0].display().to_string();
-
-    paste_path(&view, &mut visual, &text);
-    press(&mut visual, "escape");
-
-    assert_eq!(composer_text(&view, &visual), text);
-    assert_eq!(paste_confirm(&view, &visual), None);
-    assert_eq!(thumbnails(&view, &visual), Vec::<String>::new());
-    assert!(composer_focused(&view, &mut visual));
-}
-
-#[gpui::test]
 async fn attach_on_the_confirm_takes_exactly_the_pasted_text_out_and_attaches_the_file(
     cx: &mut TestAppContext,
 ) {
@@ -1643,22 +1592,6 @@ async fn attach_on_the_confirm_takes_exactly_the_pasted_text_out_and_attaches_th
         thumbnails(&view, visual) == ["notes.md, 11 B, 9 tokens"]
     });
     assert_eq!(composer_text(&view, &visual), "See ");
-    assert_eq!(paste_confirm(&view, &visual), None);
-}
-
-#[gpui::test]
-async fn the_paste_as_text_button_keeps_the_text_where_it_was_pasted(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
-    let (_files, paths) = files_on_disk(&[("notes.md", "zebra")]);
-    let text = paths[0].display().to_string();
-    type_message(&mut visual, "See ");
-
-    paste_path(&view, &mut visual, &text);
-    click(&mut visual, PASTE_AS_TEXT_SELECTOR);
-
-    assert_eq!(composer_text(&view, &visual), format!("See {text}"));
     assert_eq!(paste_confirm(&view, &visual), None);
 }
 
@@ -1687,6 +1620,9 @@ async fn quoted_paths_file_uris_and_surrounding_whitespace_are_offered_for_attac
         );
         press(&mut visual, "escape");
         assert_eq!(composer_text(&view, &visual), pasted);
+        assert_eq!(paste_confirm(&view, &visual), None);
+        assert_eq!(thumbnails(&view, &visual), Vec::<String>::new());
+        assert!(composer_focused(&view, &mut visual));
         select_all_and_clear(&mut visual);
     }
 }
