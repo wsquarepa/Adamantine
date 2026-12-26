@@ -7,7 +7,7 @@ use std::time::Duration;
 use adamantine_app::data_dir::set_up_plaintext;
 use adamantine_app::settings::{NumberSetting, PromptKind};
 use adamantine_core::config::{Config, SummarizationConfig};
-use adamantine_core::files::{build_snapshot_body, content_hash_hex};
+use adamantine_core::files::build_snapshot_body;
 use adamantine_core::session::{Message, Role, Session, generate_session_id};
 use adamantine_gui::app_view::{ATTACH_FILES_KEYS, AppView, FEEDBACK_DETAILS_SELECTOR};
 use adamantine_gui::chat_view::{
@@ -1482,30 +1482,6 @@ async fn a_pending_thumbnail_without_a_summary_has_no_summary_section(cx: &mut T
     assert_eq!(summary_shown(&view, &visual), (None, None));
     assert!(rendered(&mut visual, ATTACHMENT_VIEWER_SUMMARY_SELECTOR).is_none());
     assert_eq!(file_summary_requests(&runtime, &server), 0);
-}
-
-#[gpui::test]
-async fn a_summary_an_earlier_build_never_finished_is_offered_again(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, id, server) =
-        open_chat_over_stored_file(cx, &runtime, Config::default());
-    file_summaries(&runtime, &server, file_summary_reply(FIRST_SUMMARY), None);
-    stored_database()
-        .execute_batch(&format!(
-            "INSERT INTO file_summaries
-             SELECT id, '{}', 'notes.md', '', 'pending', updated_at, updated_at
-             FROM sessions WHERE id = '{id}'",
-            content_hash_hex(STORED_TEXT.as_bytes())
-        ))
-        .expect("the row is stored");
-
-    open_stored_viewer(&view, &mut visual);
-
-    wait_for_summarize_offer(&view, &mut visual);
-    click(&mut visual, ATTACHMENT_VIEWER_SUMMARIZE_SELECTOR);
-    wait_for_summary(&view, &mut visual, FIRST_SUMMARY);
-    assert_eq!(file_summary_requests(&runtime, &server), 1);
 }
 
 fn composer_center(visual: &mut VisualTestContext) -> Point<gpui::Pixels> {

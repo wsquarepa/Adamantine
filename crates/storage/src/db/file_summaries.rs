@@ -12,10 +12,6 @@ use adamantine_core::session::now_iso8601;
 const DONE: &str = "done";
 const FAILED: &str = "failed";
 
-/// The `status` of a row that an earlier build stored while it made the summary. One that its
-/// process never finished says nothing about the file, so it reads as no row.
-const UNFINISHED: &str = "pending";
-
 /// Copies into `fork_id` the file summaries of `source_id` for the file snapshots `fork_id` holds.
 pub(crate) fn copy_for_fork(conn: &Connection, source_id: &str, fork_id: &str) -> Result<()> {
     let failed = |source| {
@@ -62,8 +58,8 @@ impl Database {
         self.conn
             .query_row(
                 "SELECT status, summary FROM file_summaries
-                 WHERE session_id = ?1 AND content_hash = ?2 AND status != ?3",
-                params![session_id, content_hash, UNFINISHED],
+                 WHERE session_id = ?1 AND content_hash = ?2",
+                params![session_id, content_hash],
                 |row| {
                     let status: String = row.get(0)?;
                     let summary = row.get(1)?;
@@ -127,21 +123,6 @@ impl Database {
         );
         Ok(())
     }
-
-    /// Deletes the rows that earlier builds left for summaries they never finished.
-    pub fn delete_unfinished_file_summaries(&self) -> Result<()> {
-        let deleted = self
-            .conn
-            .execute(
-                "DELETE FROM file_summaries WHERE status = ?1",
-                params![UNFINISHED],
-            )
-            .map_err(query_error(
-                "failed to delete the unfinished file summaries",
-            ))?;
-        tracing::debug!(deleted, "db.file_summaries.delete_unfinished");
-        Ok(())
-    }
 }
 
 #[cfg(test)]
@@ -194,22 +175,6 @@ mod tests {
             .unwrap();
 
         assert_eq!(db.file_summary("s1", "hash").unwrap(), None);
-    }
-
-    #[test]
-    fn a_row_an_earlier_build_never_finished_reads_as_none_and_is_replaced() {
-        let db = setup();
-        db.execute_batch(
-            "INSERT INTO file_summaries
-             VALUES ('s1', 'hash', 'a.md', '', 'pending', 'now', 'now')",
-        )
-        .unwrap();
-        assert_eq!(db.file_summary("s1", "hash").unwrap(), None);
-
-        db.store_file_summary("s1", "hash", "a.md", &failed("why"))
-            .unwrap();
-
-        assert_eq!(db.file_summary("s1", "hash").unwrap(), Some(failed("why")));
     }
 
     #[test]

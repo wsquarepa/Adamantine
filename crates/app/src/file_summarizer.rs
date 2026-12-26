@@ -775,25 +775,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_row_an_earlier_build_left_pending_is_summarized_at_once() {
-        let store = store();
-        let server = answering(&[reply("fresh")]).await;
-        store
-            .reader
-            .execute_batch(&format!(
-                "INSERT INTO file_summaries
-                 SELECT '{}', '{}', 'notes.md', '', 'pending', updated_at, updated_at FROM sessions",
-                store.session_id,
-                notes().content_hash
-            ))
-            .expect("the row is stored");
-        let summarizer = open(context(&store, &api_url(&server))).await;
-
-        assert_eq!(condensed_with(&summarizer, &store).await, done("fresh"));
-        assert_eq!(stored(&store), Some(done("fresh")));
-    }
-
-    #[tokio::test]
     async fn a_request_the_tokenizer_cannot_count_is_an_error_that_stores_nothing() {
         let store = store();
         let server = answering(&[reply("unused")]).await;

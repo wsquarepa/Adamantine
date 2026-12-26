@@ -685,16 +685,10 @@ pub fn set_up_plaintext(path: &Path) -> Result<Database, DataDirError> {
 }
 
 /// Opens the main database in a directory whose writer lock the caller holds, creating it when
-/// missing. Removes the file summaries earlier builds never finished. That does not stop the open:
-/// a failure is logged, and the next open tries again.
+/// missing.
 pub fn open_database(path: &Path, key: Option<&DerivedKey>) -> Result<Database, DataDirError> {
-    let database = Database::open(&path.join(DATABASE_FILE), key)
-        .map_err(|source| database_open_error(path, key, source))?;
-    if let Err(error) = database.delete_unfinished_file_summaries() {
-        // They read as absent and the next summary of the file replaces them, so they can stay.
-        tracing::warn!(error = %error_chain(&error), "data_dir.unfinished_file_summaries");
-    }
-    Ok(database)
+    Database::open(&path.join(DATABASE_FILE), key)
+        .map_err(|source| database_open_error(path, key, source))
 }
 
 fn database_open_error(path: &Path, key: Option<&DerivedKey>, source: DbError) -> DataDirError {
@@ -1218,31 +1212,5 @@ mod tests {
         ));
         assert!(!dev_build_refuses_default_data_dir("unknown", true, None));
         assert!(!dev_build_refuses_default_data_dir("stable", false, None));
-    }
-
-    #[test]
-    fn opening_for_writing_removes_the_unfinished_file_summaries_of_earlier_builds() {
-        let dir = tempfile::tempdir().unwrap();
-        drop(set_up_plaintext(dir.path()).unwrap());
-        let file = rusqlite::Connection::open(dir.path().join("data.db")).unwrap();
-        file.execute_batch(
-            "INSERT INTO sessions (id, created_at, updated_at) VALUES ('s', 'now', 'now');
-             INSERT INTO file_summaries VALUES
-                 ('s', 'unfinished', 'a.md', '', 'pending', 'now', 'now'),
-                 ('s', 'finished', 'b.md', 'A summary', 'done', 'now', 'now'),
-                 ('s', 'refused', 'c.md', 'Too large', 'failed', 'now', 'now');",
-        )
-        .unwrap();
-
-        drop(open_plaintext(dir.path()).unwrap());
-
-        let kept: String = file
-            .query_row(
-                "SELECT group_concat(content_hash, ' ' ORDER BY content_hash) FROM file_summaries",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(kept, "finished refused");
     }
 }
