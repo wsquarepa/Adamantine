@@ -307,7 +307,7 @@ async fn an_empty_or_taken_name_is_refused_at_the_name_field(cx: &mut TestAppCon
     save(&mut visual);
     assert_eq!(
         name_error(&view, &visual).as_deref(),
-        Some("Name is required")
+        Some("a character needs a name")
     );
     assert!(rendered(&mut visual, EDITOR_NAME_ERROR_SELECTOR).is_some());
 

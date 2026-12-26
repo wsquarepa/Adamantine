@@ -10,7 +10,6 @@ use adamantine_core::session::{Message, MessageTree, Role, Session};
 use adamantine_core::text::{copy_name, error_chain};
 use adamantine_storage::db::{Database, ResolvedCharacter, StoredPicture};
 use adamantine_storage::{DbError, ObjectKind};
-use uuid::Uuid;
 
 pub use adamantine_storage::db::LibraryEntry;
 
@@ -90,8 +89,6 @@ pub trait RoleId: Clone + std::fmt::Display + std::fmt::Debug {
     /// What the editor holds and a save stores: a character card or a persona file.
     type Document: Clone + std::fmt::Debug;
 
-    fn from_uuid(id: Uuid) -> Self;
-
     fn name_mut(document: &mut Self::Document) -> &mut String;
 
     /// Every live one's id and name, ordered by name.
@@ -123,10 +120,6 @@ pub trait RoleId: Clone + std::fmt::Display + std::fmt::Debug {
 impl RoleId for CharacterId {
     const KIND: ObjectKind = ObjectKind::Character;
     type Document = CharacterCard;
-
-    fn from_uuid(id: Uuid) -> Self {
-        Self::from_uuid(id)
-    }
 
     fn name_mut(card: &mut CharacterCard) -> &mut String {
         &mut card.name
@@ -169,10 +162,6 @@ impl RoleId for PersonaId {
     const KIND: ObjectKind = ObjectKind::Persona;
     type Document = PersonaFile;
 
-    fn from_uuid(id: Uuid) -> Self {
-        Self::from_uuid(id)
-    }
-
     fn name_mut(persona: &mut PersonaFile) -> &mut String {
         &mut persona.name
     }
@@ -207,68 +196,40 @@ impl RoleId for PersonaId {
     }
 }
 
-/// The refusal `error` is when a save of an `Id` object returns it: a blank name, a name in use,
-/// or no such object. Any other error comes back as it was.
-fn refusal<Id: RoleId>(error: DbError) -> Result<RoleSaveError<Id>, DbError> {
-    match error {
-        DbError::BlankName { kind } if kind == Id::KIND => Ok(RoleSaveError::NameRequired),
-        DbError::NameInUse { kind, name } if kind == Id::KIND => {
-            Ok(RoleSaveError::NameTaken { name })
-        }
-        DbError::NotFound { kind, id } if kind == Id::KIND => Ok(RoleSaveError::NotFound {
-            id: Id::from_uuid(id),
-        }),
-        other => Err(other),
-    }
-}
-
 /// Why a character card or persona was not stored.
 #[derive(Debug, thiserror::Error)]
-pub enum RoleSaveError<Id: RoleId> {
-    /// The name is empty or holds only whitespace.
-    #[error("a {} needs a name", Id::KIND)]
-    NameRequired,
-    /// Another one's name equals this one case-insensitively: a live card for a character.
-    /// `name` is that one's name as stored.
-    #[error("a {} named {name:?} already exists", Id::KIND)]
-    NameTaken { name: String },
+pub enum RoleSaveError {
+    /// The name is blank, or another one has it: a live card for a character.
+    #[error(transparent)]
+    Name(DbError),
     /// None has this id; for a character, no live card.
-    #[error(
-        "this {} no longer exists, so the changes cannot be saved to it",
-        Id::KIND
-    )]
-    NotFound { id: Id },
-    #[error("failed to store {} {id}", Id::KIND)]
+    #[error("this {kind} no longer exists, so the changes cannot be saved to it")]
+    NotFound { kind: ObjectKind },
+    #[error("failed to store {role}")]
     Storage {
-        id: Id,
-        #[source]
-        source: DbError,
-    },
-    /// The database failed while storing a new one.
-    #[error("failed to store the new {}", Id::KIND)]
-    NotStored {
+        /// The kind with the id of a stored one, or "the new" and the kind.
+        role: String,
         #[source]
         source: DbError,
     },
 }
 
-impl<Id: RoleId> RoleSaveError<Id> {
-    /// The error a database write creating a new one returned.
-    fn of_create(error: DbError) -> Self {
-        refusal(error).unwrap_or_else(|source| Self::NotStored { source })
-    }
-
-    /// The error a database write changing the stored `id` returned.
-    fn of_update(id: &Id, error: DbError) -> Self {
-        refusal(error).unwrap_or_else(|source| Self::Storage {
-            id: id.clone(),
-            source,
-        })
+impl RoleSaveError {
+    /// The error the database returned for a write to the stored `id`, or of a new one for `None`.
+    fn new<Id: RoleId>(id: Option<&Id>, error: DbError) -> Self {
+        match error {
+            DbError::BlankName { .. } | DbError::NameInUse { .. } => Self::Name(error),
+            DbError::NotFound { kind, .. } => Self::NotFound { kind },
+            source => Self::Storage {
+                role: match id {
+                    Some(id) => format!("{} {id}", Id::KIND),
+                    None => format!("the new {}", Id::KIND),
+                },
+                source,
+            },
+        }
     }
 }
-
-/// Why a character card was not stored.
-pub type CharacterSaveError = RoleSaveError<CharacterId>;
 
 /// A character or persona and its picture as the editor opens on them: a stored one, or an
 /// unsaved copy of one that a save stores.
@@ -299,16 +260,17 @@ pub fn save<Id: RoleId>(
     id: Option<Id>,
     document: &Id::Document,
     picture_png: Option<Vec<u8>>,
-) -> Result<SavedRole<Id>, RoleSaveError<Id>> {
+) -> Result<SavedRole<Id>, RoleSaveError> {
     let picture = picture_png.map(StoredPicture::new);
     let written = picture.as_ref().map(|picture| picture.png.as_slice());
     let id = match id {
         Some(id) => {
             id.update(db, document, written)
-                .map_err(|error| RoleSaveError::of_update(&id, error))?;
+                .map_err(|error| RoleSaveError::new(Some(&id), error))?;
             id
         }
-        None => Id::insert(db, document, written).map_err(RoleSaveError::of_create)?,
+        None => Id::insert(db, document, written)
+            .map_err(|error| RoleSaveError::new::<Id>(None, error))?,
     };
     Ok(SavedRole { id, picture })
 }
@@ -1126,27 +1088,31 @@ pub(crate) mod tests {
             for id in [Some(ada.clone()), None] {
                 let error = save(&mut db, id, &(probe.named)(blank), Some(offered.clone()))
                     .expect_err("refused");
-                assert!(matches!(error, RoleSaveError::NameRequired), "{error:?}");
+                assert!(
+                    matches!(error, RoleSaveError::Name(DbError::BlankName { .. })),
+                    "{error:?}"
+                );
             }
         }
         for id in [Some(ada.clone()), None] {
             let error = save(&mut db, id, &(probe.named)(" bob "), Some(offered.clone()))
                 .expect_err("refused");
             assert!(
-                matches!(&error, RoleSaveError::NameTaken { name } if name == "Bob"),
+                matches!(&error, RoleSaveError::Name(DbError::NameInUse { name, .. }) if name == "Bob"),
                 "{error:?}"
             );
         }
-        let ghost = Id::from_uuid(Uuid::new_v4());
+        let (_elsewhere, other_db) = database();
+        let ghost = (probe.seed)(&other_db, "Ghost");
         let error = save(
             &mut db,
-            Some(ghost.clone()),
+            Some(ghost),
             &(probe.named)("Ghost"),
             Some(offered.clone()),
         )
         .expect_err("refused");
         assert!(
-            matches!(&error, RoleSaveError::NotFound { id } if *id == ghost),
+            matches!(error, RoleSaveError::NotFound { kind } if kind == Id::KIND),
             "{error:?}"
         );
         assert_eq!(
@@ -1253,7 +1219,8 @@ pub(crate) mod tests {
             "Ada (copy 3)"
         );
 
-        let ghost = Id::from_uuid(Uuid::new_v4());
+        let (_elsewhere, other_db) = database();
+        let ghost = (probe.seed)(&other_db, "Ghost");
         for result in [duplicate(&db, &ghost), to_edit(&db, &ghost)] {
             let error = result.expect_err("an unknown one is refused");
             assert!(
@@ -1340,8 +1307,8 @@ pub(crate) mod tests {
         };
         assert!(
             matches!(
-                save(&mut db, Some(ada.clone()), &renamed, None),
-                Err(CharacterSaveError::NotFound { id }) if id == ada
+                save(&mut db, Some(ada), &renamed, None),
+                Err(RoleSaveError::NotFound { .. })
             ),
             "a deleted character cannot be renamed"
         );

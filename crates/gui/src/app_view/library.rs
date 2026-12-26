@@ -5,14 +5,12 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use adamantine_app::characters::{self, PictureError, RoleId, RoleSaveError};
+use adamantine_app::characters::{self, PictureError, RoleSaveError};
 use adamantine_app::preset_store::PresetSaveError;
-use adamantine_core::character::CharacterId;
 use adamantine_core::files::basename;
-use adamantine_core::persona::PersonaId;
 use adamantine_core::text::error_chain;
-use adamantine_storage::DbError;
 use adamantine_storage::db::{Database, StoredPicture};
+use adamantine_storage::{DbError, ObjectKind};
 use anyhow::Context as _;
 use gpui::{App, Context, Entity, Image, PathPromptOptions, Window, prelude::*};
 use uuid::Uuid;
@@ -32,42 +30,31 @@ use crate::portrait::PortraitId;
 
 pub(super) const PICTURE_NOT_CHANGED: &str = "Could not change the picture";
 
-/// Why the name of a character or persona kept it from being stored, when `error` is about that.
-fn role_name_refusal<Id: RoleId + Send + Sync + 'static>(error: &anyhow::Error) -> Option<Refusal> {
-    match error.downcast_ref::<RoleSaveError<Id>>()? {
-        RoleSaveError::NameRequired => Some(Refusal::Name(
-            BadName::Missing,
-            "Name is required".to_owned(),
-        )),
-        RoleSaveError::NameTaken { name } => {
-            let reason = format!("A {} named {name} already exists", Id::KIND);
-            Some(Refusal::Name(BadName::Taken, reason))
-        }
-        RoleSaveError::NotFound { .. }
-        | RoleSaveError::Storage { .. }
-        | RoleSaveError::NotStored { .. } => None,
-    }
-}
-
 const FIX_THE_ERRORS: &str = "Fix the errors to save.";
 
 /// What an editor says about its draft, which `error` kept from being stored.
 pub(super) fn refusal(error: &anyhow::Error) -> Refusal {
-    let of_a_role =
-        role_name_refusal::<CharacterId>(error).or_else(|| role_name_refusal::<PersonaId>(error));
-    if let Some(refusal) = of_a_role {
-        return refusal;
-    }
     let stored = match error.downcast_ref() {
         Some(PresetSaveError::Database(error)) => Some(error),
         // The editor lists the errors; the error's own message is for where nothing does.
         Some(PresetSaveError::Blocked { .. }) => {
             return Refusal::Listed(FIX_THE_ERRORS);
         }
-        None => error.downcast_ref(),
+        None => match error.downcast_ref() {
+            Some(RoleSaveError::Name(error)) => Some(error),
+            Some(_) => None,
+            None => error.downcast_ref(),
+        },
     };
     let reason = format!("{error:#}");
     match stored {
+        Some(DbError::NameInUse {
+            kind: kind @ (ObjectKind::Character | ObjectKind::Persona),
+            name,
+        }) => Refusal::Name(
+            BadName::Taken,
+            format!("A {kind} named {name} already exists"),
+        ),
         Some(DbError::NameInUse { .. }) => Refusal::Name(BadName::Taken, reason),
         Some(DbError::BlankName { .. }) => Refusal::Name(BadName::Missing, reason),
         Some(DbError::InvalidMacroName { reason: rule, .. }) => {
