@@ -10,7 +10,7 @@ use adamantine_core::text::error_chain;
 use gpui::{Context, Window};
 
 use super::AppView;
-use super::work::DATABASE_CLOSED;
+use super::work::{DATABASE_CLOSED, once_done};
 use crate::confirm::Reported;
 use crate::tokio_bridge;
 
@@ -43,31 +43,26 @@ impl AppView {
             let checked = archived_chain_keys(directory.path(), keys.as_ref(), &point_id, passkey);
             (operation, checked)
         });
-        cx.spawn_in(window, async move |this, cx| {
-            let outcome = work.await;
-            this.update_in(cx, |view, window, cx| {
-                view.redraw_settings(cx);
-                if !question.is_open() {
+        once_done(work, window, cx, move |view, outcome, window, cx| {
+            view.redraw_settings(cx);
+            if !question.is_open() {
+                return;
+            }
+            let refused = match outcome {
+                Ok((operation, Ok(keys))) => {
+                    accepted(view, operation, keys, window, cx);
                     return;
                 }
-                let refused = match outcome {
-                    Ok((operation, Ok(keys))) => {
-                        accepted(view, operation, keys, window, cx);
-                        return;
-                    }
-                    Ok((_, Err(error))) => {
-                        tracing::info!(error = %error_chain(&error), "app_view.chain_passkey");
-                        error_chain(&error)
-                    }
-                    Err(error) => {
-                        tracing::error!(error = %error_chain(&error), "app_view.chain_passkey");
-                        error_chain(&error)
-                    }
-                };
-                question.refuse(refused, window, cx);
-            })
-            .ok();
-        })
-        .detach();
+                Ok((_, Err(error))) => {
+                    tracing::info!(error = %error_chain(&error), "app_view.chain_passkey");
+                    error_chain(&error)
+                }
+                Err(error) => {
+                    tracing::error!(error = %error_chain(&error), "app_view.chain_passkey");
+                    error_chain(&error)
+                }
+            };
+            question.refuse(refused, window, cx);
+        });
     }
 }

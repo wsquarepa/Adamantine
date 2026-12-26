@@ -450,6 +450,22 @@ where
     async move { working.await? }
 }
 
+/// Gives `then` the outcome of `work`, such as that of [`run_blocking`], in an update of `window`.
+/// A view that is gone by then drops the outcome.
+pub(super) fn once_done<T: 'static>(
+    work: impl Future<Output = T> + 'static,
+    window: &Window,
+    cx: &mut Context<AppView>,
+    then: impl FnOnce(&mut AppView, T, &mut Window, &mut Context<AppView>) + 'static,
+) {
+    cx.spawn_in(window, async move |this, cx| {
+        let outcome = work.await;
+        this.update_in(cx, |view, window, cx| then(view, outcome, window, cx))
+            .ok();
+    })
+    .detach();
+}
+
 #[cfg(test)]
 mod tests {
     use gpui::TestAppContext;

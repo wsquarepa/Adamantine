@@ -21,6 +21,7 @@ use gpui_component::notification::NotificationType as Level;
 use super::AppView;
 use super::feedback::TAKEN_IN_FULL;
 use super::row_operation::RowReport;
+use super::work::once_done;
 use crate::confirm;
 use crate::file_dialog::after_dialog;
 use crate::settings_modal::Row;
@@ -157,14 +158,9 @@ impl AppView {
             let copy = copy.clone();
             move || database_replace::check_copy_and_index(directory.path(), &copy)
         });
-        cx.spawn_in(window, async move |this, cx| {
-            let checked = checked.await;
-            this.update_in(cx, |view, window, cx| {
-                view.replacement_checked(copy, checked, window, cx);
-            })
-            .ok();
-        })
-        .detach();
+        once_done(checked, window, cx, |view, checked, window, cx| {
+            view.replacement_checked(copy, checked, window, cx);
+        });
     }
 
     fn replacement_checked(

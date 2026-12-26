@@ -19,7 +19,7 @@ use gpui::{Context, Window};
 
 use super::AppView;
 use super::row_operation::RowReport;
-use super::work::{DATABASE_CLOSED, run_blocking};
+use super::work::{DATABASE_CLOSED, once_done, run_blocking};
 use crate::confirm;
 use crate::file_dialog::after_dialog;
 use crate::settings_modal::Row;
@@ -79,15 +79,15 @@ impl AppView {
             let destination = destination.clone();
             move || refuse_source_as_destination(&source, &destination)
         });
-        cx.spawn_in(window, async move |this, cx| {
-            let checked = checked.await;
-            this.update_in(cx, |view, window, cx| match checked {
+        once_done(
+            checked,
+            window,
+            cx,
+            |view, checked, window, cx| match checked {
                 Ok(()) => view.ask_to_export_unencrypted(destination, window, cx),
                 Err(error) => view.fail_database_export(format!("{error:#}"), window, cx),
-            })
-            .ok();
-        })
-        .detach();
+            },
+        );
     }
 
     /// Asks to confirm a plaintext copy of an encrypted directory's database at `destination`.

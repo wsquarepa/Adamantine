@@ -8,7 +8,7 @@ use anyhow::Context as _;
 use gpui::{App, Context, Window};
 
 use super::unlock::RememberedProblem;
-use super::work::{DATABASE_CLOSED, EveryTime, run_blocking};
+use super::work::{DATABASE_CLOSED, EveryTime, once_done, run_blocking};
 use super::{AppView, feedback};
 use crate::tokio_bridge::{self, TokioBridgeError};
 
@@ -97,15 +97,10 @@ fn take_back_remembered_keys(
     cx: &mut Context<AppView>,
 ) {
     let work = run_blocking(cx, move || remembered_device::forget(store.as_ref(), &path));
-    cx.spawn_in(window, async move |this, cx| {
-        let deleted = work.await;
-        this.update_in(cx, |_, window, cx| {
-            let report = take_back_report(recording_error.as_ref(), deleted);
-            feedback::failure(COULD_NOT_REMEMBER, report, window, cx);
-        })
-        .ok();
-    })
-    .detach();
+    once_done(work, window, cx, move |_, deleted, window, cx| {
+        let report = take_back_report(recording_error.as_ref(), deleted);
+        feedback::failure(COULD_NOT_REMEMBER, report, window, cx);
+    });
 }
 
 impl AppView {
@@ -172,53 +167,44 @@ impl AppView {
                 )
             }
         });
-        cx.spawn_in(window, async move |this, cx| {
-            let stored = work.await;
-            this.update_in(cx, |view, window, cx| {
-                if wanted.strong_count() == 0 {
-                    if let Ok(Some(Err(error))) = stored {
-                        ForgetProblem::could_not_forget(still_stored_report(&error))
-                            .show(window, cx);
-                    }
-                    return;
+        once_done(work, window, cx, move |view, stored, window, cx| {
+            if wanted.strong_count() == 0 {
+                if let Ok(Some(Err(error))) = stored {
+                    ForgetProblem::could_not_forget(still_stored_report(&error)).show(window, cx);
                 }
-                if let Err(error) = stored {
-                    let report = error_chain(error.as_ref());
-                    feedback::failure(COULD_NOT_REMEMBER, report, window, cx);
-                    if let Some(problem) = problem {
-                        feedback::remembered_device_problem(
-                            problem.into_message(),
-                            cx.weak_entity(),
-                        )
+                return;
+            }
+            if let Err(error) = stored {
+                let report = error_chain(error.as_ref());
+                feedback::failure(COULD_NOT_REMEMBER, report, window, cx);
+                if let Some(problem) = problem {
+                    feedback::remembered_device_problem(problem.into_message(), cx.weak_entity())
                         .show(window, cx);
-                    }
-                    return;
                 }
-                let in_use = view
-                    .keys()
-                    .is_some_and(|open| open.to_bytes() == keys.to_bytes());
-                if !in_use {
-                    let error = anyhow::Error::msg(KEYS_OUT_OF_USE);
-                    take_back_remembered_keys(store, path, error, window, cx);
-                    return;
-                }
-                view.record_remembered(
-                    true,
-                    |_, recorded, window, cx| match recorded {
-                        Ok(()) => {
-                            if let Some(RememberedProblem::OsCheckUnavailable(message)) = problem {
-                                feedback::remembered_device_problem(message, cx.weak_entity())
-                                    .show(window, cx);
-                            }
+                return;
+            }
+            let in_use = view
+                .keys()
+                .is_some_and(|open| open.to_bytes() == keys.to_bytes());
+            if !in_use {
+                let error = anyhow::Error::msg(KEYS_OUT_OF_USE);
+                take_back_remembered_keys(store, path, error, window, cx);
+                return;
+            }
+            view.record_remembered(
+                true,
+                |_, recorded, window, cx| match recorded {
+                    Ok(()) => {
+                        if let Some(RememberedProblem::OsCheckUnavailable(message)) = problem {
+                            feedback::remembered_device_problem(message, cx.weak_entity())
+                                .show(window, cx);
                         }
-                        Err(error) => take_back_remembered_keys(store, path, error, window, cx),
-                    },
-                    cx,
-                );
-            })
-            .ok();
-        })
-        .detach();
+                    }
+                    Err(error) => take_back_remembered_keys(store, path, error, window, cx),
+                },
+                cx,
+            );
+        });
     }
 
     /// Deletes the remembered device's entry for this directory, turns the setting off and says
@@ -241,14 +227,7 @@ impl AppView {
         let work = tokio_bridge::spawn_blocking(cx, move || {
             remembered_device::forget(store.as_ref(), &path)
         });
-        cx.spawn_in(window, async move |this, cx| {
-            let deleted = work.await;
-            this.update_in(cx, |view, window, cx| {
-                view.finish_forgetting(deleted, window, cx);
-            })
-            .ok();
-        })
-        .detach();
+        once_done(work, window, cx, Self::finish_forgetting);
     }
 
     fn forget_without_store(&mut self, window: &mut Window, cx: &mut Context<Self>) {

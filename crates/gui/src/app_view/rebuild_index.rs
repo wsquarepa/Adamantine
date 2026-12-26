@@ -22,7 +22,7 @@ use gpui_component::notification::NotificationType as Level;
 
 use super::AppView;
 use super::row_operation::RowReport;
-use super::work::run_blocking;
+use super::work::{once_done, run_blocking};
 use crate::confirm;
 use crate::open_dialogs::close_dialog;
 use crate::settings_modal::Row;
@@ -131,16 +131,11 @@ impl AppView {
             return;
         };
         let work = run_blocking(cx, move || rebuilt.save());
-        cx.spawn_in(window, async move |this, cx| {
-            let outcome = work.await;
-            this.update_in(cx, |view, window, cx| {
-                view.finish_rebuild(outcome, window, cx);
-                drop(operation);
-                view.load_backup_points(cx);
-            })
-            .ok();
-        })
-        .detach();
+        once_done(work, window, cx, |view, outcome, window, cx| {
+            view.finish_rebuild(outcome, window, cx);
+            drop(operation);
+            view.load_backup_points(cx);
+        });
     }
 
     /// Drops the rebuilt index waiting for an answer, if any, keeping the old one, and ends the

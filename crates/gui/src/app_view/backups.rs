@@ -14,6 +14,7 @@ use adamantine_core::text::error_chain;
 use gpui::{Context, Task, Window};
 
 use super::row_operation::RowReport;
+use super::work::once_done;
 use super::{AppView, feedback};
 use crate::settings_modal::Row;
 
@@ -160,12 +161,7 @@ impl AppView {
                     drop(operation);
                     outcome
                 });
-                cx.spawn_in(window, async move |this, cx| {
-                    let outcome = work.await;
-                    this.update_in(cx, |view, window, cx| finish(view, outcome, window, cx))
-                        .ok();
-                })
-                .detach();
+                once_done(work, window, cx, finish);
             },
             cx,
         );

@@ -10,7 +10,7 @@ use adamantine_core::text::error_chain;
 use gpui::{App, Context, Window};
 
 use super::backend::ModelStatus;
-use super::work::{Exported, Read, run_blocking};
+use super::work::{Exported, Read, once_done, run_blocking};
 use super::{AppView, feedback};
 use crate::file_dialog::after_dialog;
 
@@ -95,19 +95,19 @@ impl AppView {
                 } = export;
                 let target = path.clone();
                 let writing = run_blocking(cx, move || write_export(&target, &contents, mode));
-                cx.spawn_in(window, async move |this, cx| {
-                    let written = writing.await;
-                    this.update_in(cx, |view, window, cx| match written {
+                once_done(
+                    writing,
+                    window,
+                    cx,
+                    move |view, written, window, cx| match written {
                         Ok(()) => {
                             view.exported_to(&path);
                             let exported = format!("Exported \"{name}\" to {}", path.display());
                             feedback::Toast::file_written(exported, path).show(window, cx);
                         }
                         Err(error) => report_export_failure(failure_title, &error, window, cx),
-                    })
-                    .ok();
-                })
-                .detach();
+                    },
+                );
             },
         );
     }

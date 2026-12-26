@@ -11,7 +11,7 @@ use adamantine_app::data_operation::DataOperationGuard;
 use adamantine_app::operation_progress::OperationProgress;
 use gpui::{Context, Task, Window};
 
-use super::work::run_blocking;
+use super::work::{once_done, run_blocking};
 use super::{AppView, feedback};
 use crate::feedback_line::Tone;
 use crate::settings_modal::{Row, RowOperation, RowResult, RowStatus};
@@ -142,18 +142,13 @@ impl AppView {
             _redraw: redraw,
         });
         self.show_row_operation(cx);
-        cx.spawn_in(window, async move |this, cx| {
-            let outcome = work.await;
-            this.update_in(cx, |view, window, cx| {
-                view.row_operation = None;
-                view.show_row_operation(cx);
-                finished(view, outcome, operation, window, cx);
-                // A Settings opened while the operation ran left the point list unread.
-                view.load_backup_points(cx);
-            })
-            .ok();
-        })
-        .detach();
+        once_done(work, window, cx, |view, outcome, window, cx| {
+            view.row_operation = None;
+            view.show_row_operation(cx);
+            finished(view, outcome, operation, window, cx);
+            // A Settings opened while the operation ran left the point list unread.
+            view.load_backup_points(cx);
+        });
     }
 
     /// Clears how the last operation of `row` ended from the open Settings, if any.
