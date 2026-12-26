@@ -87,7 +87,7 @@ fn editor_value(
 }
 
 /// The Library on its Sampling presets, with Default and "Creative" stored and one session.
-fn open_preset_library(
+pub(crate) fn open_preset_library(
     cx: &mut TestAppContext,
     width: f32,
 ) -> (Entity<AppView>, VisualTestContext, String, Uuid) {

@@ -45,6 +45,7 @@ use gpui::{Entity, FileDropEvent, Pixels, TestAppContext, VisualTestContext, px}
 use gpui_component::Theme;
 
 use crate::fake_servers::*;
+use crate::presets::open_preset_library;
 use crate::support::*;
 
 const DROP_LABEL_SELECTOR: &str = "import-drop-label";
@@ -290,9 +291,7 @@ async fn files_dropped_on_the_library_show_at_once_whatever_is_being_stored(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _, creative) = startup_with_preset();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    click(&mut visual, leak(rail_selector(Kind::SamplingPreset)));
+    let (view, mut visual, _, creative) = open_preset_library(cx, WIDE_WINDOW);
     click(&mut visual, preset_row(creative));
     let (_files, paths) = files_on_disk(&[("grace.json", DROPPED_CARD)]);
     let position = in_the_library(&mut visual);
@@ -352,10 +351,8 @@ async fn a_drop_on_a_changed_draft_asks_first_and_cancel_drops_the_import(cx: &m
 #[gpui::test]
 async fn files_dropped_over_a_question_are_ignored(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _, creative) = startup_with_preset();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual, _, creative) = open_preset_library(cx, WIDE_WINDOW);
     let (_files, paths) = files_on_disk(&[("grace.json", DROPPED_CARD)]);
-    show_presets(&mut visual);
     click(&mut visual, preset_row(creative));
     press(&mut visual, "delete");
     assert!(rendered(&mut visual, CONFIRM_ACCEPT_SELECTOR).is_some());

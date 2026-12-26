@@ -4,6 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::library_editors::show_section;
+use crate::presets::open_preset_library;
 use crate::world_books::store_book;
 #[cfg(unix)]
 use adamantine_app::characters::encode_picture;
@@ -58,10 +60,6 @@ pub(crate) fn open_app_with_settings_toast(
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     advance_feedback_clock(&visual, Duration::from_secs(1));
     (view, visual, key)
-}
-
-fn show_section(visual: &mut VisualTestContext, kind: Kind) {
-    click(visual, leak(rail_selector(kind)));
 }
 
 #[gpui::test]
@@ -133,9 +131,7 @@ fn rename_twice(
     first: &str,
     second: &str,
 ) -> (Entity<AppView>, VisualTestContext) {
-    let (startup, _, creative) = startup_with_preset();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_section(&mut visual, Kind::SamplingPreset);
+    let (view, mut visual, _, creative) = open_preset_library(cx, WIDE_WINDOW);
     click(&mut visual, preset_row(creative));
     let held = hold_write_lock();
     press_unsettled(&mut visual, "f2 ctrl-a");
@@ -173,9 +169,7 @@ async fn a_refused_rename_says_so_in_a_toast_and_not_at_the_name_typed_since(
 #[gpui::test]
 async fn the_last_row_an_editor_is_asked_for_is_the_one_it_opens_on(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _, creative) = startup_with_preset();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_section(&mut visual, Kind::SamplingPreset);
+    let (view, mut visual, _, creative) = open_preset_library(cx, WIDE_WINDOW);
     click(&mut visual, preset_row(creative));
     let held = hold_write_lock();
     press_unsettled(&mut visual, DUPLICATE_ITEM_KEYS);
@@ -223,9 +217,7 @@ async fn a_question_that_waited_does_not_open_over_an_editor_opened_meanwhile(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _, creative) = startup_with_preset();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_section(&mut visual, Kind::SamplingPreset);
+    let (view, mut visual, _, creative) = open_preset_library(cx, WIDE_WINDOW);
     click(&mut visual, preset_row(creative));
     let held = hold_write_lock();
     press_unsettled(&mut visual, DUPLICATE_ITEM_KEYS);

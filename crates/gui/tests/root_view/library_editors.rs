@@ -100,7 +100,7 @@ fn stored_drafts(table: &str) -> rusqlite::Result<Vec<String>> {
         .collect()
 }
 
-fn show_section(visual: &mut VisualTestContext, kind: Kind) {
+pub(crate) fn show_section(visual: &mut VisualTestContext, kind: Kind) {
     click(visual, leak(rail_selector(kind)));
 }
 
