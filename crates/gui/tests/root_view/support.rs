@@ -3215,6 +3215,7 @@ pub(crate) fn chosen_preset(view: &Entity<AppView>, visual: &VisualTestContext) 
 }
 
 /// Opens the wizard from the start screen.
+#[track_caller]
 pub(crate) fn open_wizard(view: &Entity<AppView>, visual: &mut VisualTestContext) {
     // GPUI tells focus listeners nothing while a window is inactive.
     activate_window(visual);
@@ -3225,14 +3226,23 @@ pub(crate) fn open_wizard(view: &Entity<AppView>, visual: &mut VisualTestContext
     wait_until(visual, |visual| wizard_is_open(view, visual));
 }
 
+/// Picks `characters` on the open wizard's first step and goes on to its last, keeping the
+/// preselected persona.
+#[track_caller]
+pub(crate) fn walk_to_the_last_step(visual: &mut VisualTestContext, characters: &[&str]) {
+    for name in characters {
+        click(visual, leak(new_chat_card(name)));
+    }
+    press(visual, primary_enter());
+    press(visual, primary_enter());
+}
+
 /// Starts a chat with the character named `name` through the wizard, keeping what it
 /// preselects.
 pub(crate) fn new_chat_with(view: &Entity<AppView>, visual: &mut VisualTestContext, name: &str) {
     open_wizard(view, visual);
-    click(visual, leak(new_chat_card(name)));
-    for _ in 0..3 {
-        press(visual, primary_enter());
-    }
+    walk_to_the_last_step(visual, &[name]);
+    press(visual, primary_enter());
     assert!(!wizard_is_open(view, visual), "the wizard finished");
 }
 

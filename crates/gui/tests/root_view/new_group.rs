@@ -250,15 +250,6 @@ async fn a_group_is_created_by_keyboard_alone(cx: &mut TestAppContext) {
     assert_eq!(stored_sessions().len(), 2);
 }
 
-/// Takes the open wizard to its last step with the characters named, without a persona change.
-fn finalize_with(visual: &mut VisualTestContext, names: &[&str]) {
-    for name in names {
-        click_card(visual, name);
-    }
-    press(visual, primary_enter());
-    press(visual, primary_enter());
-}
-
 /// Clicks the far end of the slider of the member at `position`.
 fn click_slider_end(visual: &mut VisualTestContext, position: usize) {
     let track = bounds_of(visual, leak(talkativeness_slider_selector(position)));
@@ -273,7 +264,7 @@ async fn the_group_settings_explain_their_modes_names_and_idle_sliders(cx: &mut 
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _) = open_cast_app(cx);
     open_wizard(&view, &mut visual);
-    finalize_with(&mut visual, &[ADA, BOB]);
+    walk_to_the_last_step(&mut visual, &[ADA, BOB]);
     let name = bounds_of(&mut visual, leak(talkativeness_name_selector(0)));
     let slider = bounds_of(&mut visual, leak(talkativeness_slider_selector(0)));
     assert!(name.size.width > px(120.), "the row has room: {name:?}");
@@ -305,7 +296,7 @@ async fn the_sliders_are_off_in_the_modes_that_ignore_talkativeness(cx: &mut Tes
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _) = open_cast_app(cx);
     open_wizard(&view, &mut visual);
-    finalize_with(&mut visual, &[ADA, BOB]);
+    walk_to_the_last_step(&mut visual, &[ADA, BOB]);
 
     for ignoring in [ChatMode::RoundRobin, ChatMode::Directed] {
         click(&mut visual, speaker_mode_selector(ignoring));
@@ -334,7 +325,7 @@ async fn going_back_to_change_the_cast_keeps_the_choices_made_for_the_rest(
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _) = open_cast_app(cx);
     open_wizard(&view, &mut visual);
-    finalize_with(&mut visual, &[ADA, BOB]);
+    walk_to_the_last_step(&mut visual, &[ADA, BOB]);
     click_slider_end(&mut visual, 0);
     click(&mut visual, speaker_mode_selector(ChatMode::WeightedRandom));
     click(&mut visual, SCENARIO_SELECTOR);
@@ -342,7 +333,7 @@ async fn going_back_to_change_the_cast_keeps_the_choices_made_for_the_rest(
 
     click(&mut visual, WIZARD_BACK_SELECTOR);
     click(&mut visual, WIZARD_BACK_SELECTOR);
-    finalize_with(&mut visual, &[CAROL_NAME]);
+    walk_to_the_last_step(&mut visual, &[CAROL_NAME]);
 
     assert_eq!(
         readings(&view, &visual),
@@ -361,7 +352,7 @@ async fn the_scenario_field_expands_over_the_step_and_escape_collapses_it(cx: &m
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _) = open_cast_app(cx);
     open_wizard(&view, &mut visual);
-    finalize_with(&mut visual, &[ADA, BOB]);
+    walk_to_the_last_step(&mut visual, &[ADA, BOB]);
     let collapsed = bounds_of(&mut visual, SCENARIO_SELECTOR);
     click(&mut visual, SCENARIO_SELECTOR);
 

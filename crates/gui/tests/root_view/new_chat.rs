@@ -60,13 +60,17 @@ fn wizard_startup() -> (Startup, String, Uuid) {
     (acquire_startup(), id, warm)
 }
 
-/// The wizard fixture opened with the persona named `default_persona` as the saved config's
-/// default persona.
+/// The wizard fixture with its wizard open, and the persona named `default_persona` as the
+/// saved config's default persona.
+#[track_caller]
 fn open_wizard_app(
     cx: &mut TestAppContext,
     default_persona: Option<&str>,
 ) -> (Entity<AppView>, VisualTestContext, String, Uuid) {
-    open_wizard_app_with(cx, || default_persona.map(persona_id))
+    let (view, mut visual, first, warm) =
+        open_wizard_app_with(cx, || default_persona.map(persona_id));
+    open_wizard(&view, &mut visual);
+    (view, visual, first, warm)
 }
 
 /// The wizard fixture opened with the id `default_persona` gives, read once the fixture is
@@ -127,8 +131,6 @@ async fn choosing_a_character_opens_the_wizard_on_its_filter_and_escape_returns_
     let _data_dir = isolated_data_dir();
     let (view, mut visual, first, _) = open_wizard_app(cx, None);
 
-    open_wizard(&view, &mut visual);
-
     assert!(rendered(&mut visual, NEW_CHAT_WIZARD_SELECTOR).is_some());
     assert_eq!(announced(&view, &visual), "Step 1 of 3");
     assert_eq!(composer_text(&view, &visual), "");
@@ -168,7 +170,6 @@ async fn choosing_a_character_opens_the_wizard_on_its_filter_and_escape_returns_
 async fn the_wizard_is_finished_by_keyboard_alone(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, first, warm) = open_wizard_app(cx, Some(CHARLES));
-    open_wizard(&view, &mut visual);
 
     type_text(&mut visual, "ada");
     press(&mut visual, "down enter");
@@ -234,10 +235,7 @@ async fn the_wizard_is_finished_by_keyboard_alone(cx: &mut TestAppContext) {
 async fn the_wizard_takes_no_input_while_it_creates_the_session(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _, _) = open_wizard_app(cx, Some(CHARLES));
-    open_wizard(&view, &mut visual);
-    click(&mut visual, leak(new_chat_card(ADA)));
-    click(&mut visual, WIZARD_NEXT_SELECTOR);
-    click(&mut visual, WIZARD_NEXT_SELECTOR);
+    walk_to_the_last_step(&mut visual, &[ADA]);
     let create = bounds_of(&mut visual, WIZARD_NEXT_SELECTOR);
     let (release, holder) = hold_write_lock();
     click_unsettled(&mut visual, WIZARD_NEXT_SELECTOR);
@@ -268,10 +266,7 @@ fn create_a_refused_session(
     meanwhile: impl FnOnce(&mut VisualTestContext),
 ) -> (Entity<AppView>, VisualTestContext) {
     let (view, mut visual, _, _) = open_wizard_app(cx, Some(CHARLES));
-    open_wizard(&view, &mut visual);
-    click(&mut visual, leak(new_chat_card(ADA)));
-    click(&mut visual, WIZARD_NEXT_SELECTOR);
-    click(&mut visual, WIZARD_NEXT_SELECTOR);
+    walk_to_the_last_step(&mut visual, &[ADA]);
     let (release, holder) = hold_write_lock_then(
         "CREATE TRIGGER refuse BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT, 'the session is refused'); END"
             .to_owned(),
@@ -316,7 +311,6 @@ async fn a_session_that_cannot_be_stored_after_the_wizard_closed_says_so_in_a_to
 async fn the_wizard_is_finished_by_mouse(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, first, warm) = open_wizard_app(cx, Some(CHARLES));
-    open_wizard(&view, &mut visual);
 
     click(&mut visual, leak(new_chat_card(ADA)));
     click(&mut visual, WIZARD_NEXT_SELECTOR);
@@ -361,11 +355,7 @@ async fn new_preset_in_the_wizard_opens_the_library_at_its_editor_without_showin
 ) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _, _) = open_wizard_app(cx, None);
-    open_wizard(&view, &mut visual);
-    click(&mut visual, leak(new_chat_card(ADA)));
-    click(&mut visual, WIZARD_NEXT_SELECTOR);
-    click(&mut visual, leak(new_chat_persona(None)));
-    click(&mut visual, WIZARD_NEXT_SELECTOR);
+    finalize_with(&mut visual, &[ADA], None);
     click(&mut visual, WIZARD_PRESET_SELECTOR);
 
     let states =
@@ -383,11 +373,7 @@ async fn new_preset_in_the_wizard_opens_the_editor_over_it_and_chooses_the_saved
 ) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _, _) = open_wizard_app(cx, None);
-    open_wizard(&view, &mut visual);
-    click(&mut visual, leak(new_chat_card(ADA)));
-    click(&mut visual, WIZARD_NEXT_SELECTOR);
-    click(&mut visual, leak(new_chat_persona(None)));
-    click(&mut visual, WIZARD_NEXT_SELECTOR);
+    finalize_with(&mut visual, &[ADA], None);
 
     pick(
         &mut visual,
@@ -427,8 +413,6 @@ async fn the_wizard_opens_describing_the_first_character_with_the_filter_focused
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _, _) = open_wizard_app(cx, None);
 
-    open_wizard(&view, &mut visual);
-
     assert_eq!(
         wizard_about(&view, &visual).as_deref(),
         Some("A **pioneer** of computing.")
@@ -459,7 +443,6 @@ async fn the_wizard_side_panel_shows_about_and_the_first_message_of_the_card_at_
 ) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _, _) = open_wizard_app(cx, None);
-    open_wizard(&view, &mut visual);
 
     press(&mut visual, "tab");
 
@@ -530,7 +513,6 @@ async fn the_wizard_details_show_unsupported_tags_literally(cx: &mut TestAppCont
 async fn focusing_a_wizard_grid_with_the_mouse_leaves_its_cursor_alone(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _, _) = open_wizard_app(cx, None);
-    open_wizard(&view, &mut visual);
     let card = bounds_of(&mut visual, leak(new_chat_card(ADA)));
     let below_the_cards = point(card.center().x, card.bottom() + px(60.));
 
@@ -575,7 +557,7 @@ async fn the_wizard_grid_loads_the_pictures_of_its_cards(cx: &mut TestAppContext
 #[gpui::test]
 async fn a_created_chat_keeps_the_pictures_only_the_wizard_showed(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _) = open_wizard_app(cx, Some(CHARLES));
+    let (view, mut visual, _, _) = open_wizard_app_with(cx, || Some(persona_id(CHARLES)));
     let (ada, charles) = (character_id(ADA), persona_id(CHARLES));
     let db = stored_database();
     db.set_character_picture(&ada, b"Ada")
@@ -646,8 +628,7 @@ async fn the_persona_step_shows_the_picture_of_a_default_persona_below_the_drawn
 #[gpui::test]
 async fn the_wizard_marks_the_picked_card_and_frames_the_highlighted_one(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _) = open_wizard_app(cx, None);
-    open_wizard(&view, &mut visual);
+    let (_view, mut visual, _, _) = open_wizard_app(cx, None);
     let cards @ [ada, _] = [ADA, BOB].map(|name| leak(new_chat_card(name)));
     let places = cards.map(|card| bounds_of(&mut visual, card));
     assert!(places[0].size.width >= px(104.), "{places:?}");
@@ -729,7 +710,6 @@ async fn the_wizard_marks_the_picked_card_and_frames_the_highlighted_one(cx: &mu
 async fn the_wizard_is_laid_out_header_picker_detail_panel_and_footer(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _, _) = open_wizard_app(cx, None);
-    open_wizard(&view, &mut visual);
 
     let dialog = bounds_of(&mut visual, NEW_CHAT_WIZARD_SELECTOR);
     let header = bounds_of(&mut visual, WIZARD_HEADER_SELECTOR);
@@ -770,7 +750,7 @@ async fn the_wizard_is_laid_out_header_picker_detail_panel_and_footer(cx: &mut T
 #[gpui::test]
 async fn a_narrow_window_gives_the_cards_the_room_of_the_detail_panel(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _) = open_wizard_app(cx, None);
+    let (view, mut visual, _, _) = open_wizard_app_with(cx, || None);
     visual.simulate_resize(size(px(800.), px(600.)));
     open_wizard(&view, &mut visual);
 
@@ -787,7 +767,6 @@ async fn a_narrow_window_gives_the_cards_the_room_of_the_detail_panel(cx: &mut T
 async fn the_persona_step_shows_cards_with_a_search_and_a_description(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _, _) = open_wizard_app(cx, Some(CHARLES));
-    open_wizard(&view, &mut visual);
     click(&mut visual, leak(new_chat_card(ADA)));
     press(&mut visual, primary_enter());
     let without = leak(new_chat_persona(None));
@@ -849,7 +828,6 @@ async fn escape_in_the_wizards_filter_empties_it_before_it_closes_the_wizard(
 ) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _, _) = open_wizard_app(cx, None);
-    open_wizard(&view, &mut visual);
     let all = wizard_cards(&view, &visual);
     type_text(&mut visual, "zzz");
     assert!(wizard_cards(&view, &visual).is_empty());
@@ -867,8 +845,7 @@ async fn escape_in_the_wizards_filter_empties_it_before_it_closes_the_wizard(
 #[gpui::test]
 async fn no_persona_is_drawn_as_nobody_on_its_card_and_beside_the_grid(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _) = open_wizard_app(cx, None);
-    open_wizard(&view, &mut visual);
+    let (_view, mut visual, _, _) = open_wizard_app(cx, None);
     click(&mut visual, leak(new_chat_card(ADA)));
     press(&mut visual, primary_enter());
 
@@ -884,7 +861,6 @@ async fn no_persona_is_drawn_as_nobody_on_its_card_and_beside_the_grid(cx: &mut 
 async fn space_places_the_persona_cursor_before_picking_a_card(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _, _) = open_wizard_app(cx, Some(CHARLES));
-    open_wizard(&view, &mut visual);
     click(&mut visual, leak(new_chat_card(ADA)));
     press(&mut visual, primary_enter());
     let card = bounds_of(&mut visual, leak(new_chat_persona(None)));
@@ -912,10 +888,7 @@ async fn space_places_the_persona_cursor_before_picking_a_card(cx: &mut TestAppC
 async fn finalize_for_one_character_holds_the_sampling_preset_alone(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _, _) = open_wizard_app(cx, Some(CHARLES));
-    open_wizard(&view, &mut visual);
-    click(&mut visual, leak(new_chat_card(ADA)));
-    press(&mut visual, primary_enter());
-    press(&mut visual, primary_enter());
+    walk_to_the_last_step(&mut visual, &[ADA]);
 
     let dialog = bounds_of(&mut visual, NEW_CHAT_WIZARD_SELECTOR);
     let preset = bounds_of(&mut visual, WIZARD_PRESET_SELECTOR);
@@ -949,7 +922,6 @@ async fn finalize_for_one_character_holds_the_sampling_preset_alone(cx: &mut Tes
 async fn space_picks_and_drops_a_character_and_the_footer_counts_them(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _, _) = open_wizard_app(cx, None);
-    open_wizard(&view, &mut visual);
     assert_eq!(
         wizard_summary(&view, &visual).as_deref(),
         Some("Choose a character to continue")
@@ -973,7 +945,6 @@ async fn space_picks_and_drops_a_character_and_the_footer_counts_them(cx: &mut T
 async fn advancing_needs_a_character_and_back_keeps_the_choices(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _, _) = open_wizard_app(cx, Some(CHARLES));
-    open_wizard(&view, &mut visual);
     assert_eq!(rendered(&mut visual, WIZARD_BACK_SELECTOR), None);
 
     press(&mut visual, primary_enter());
@@ -1027,8 +998,7 @@ async fn advancing_needs_a_character_and_back_keeps_the_choices(cx: &mut TestApp
 #[gpui::test]
 async fn the_last_two_steps_say_their_line_in_one_place_after_back(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _) = open_wizard_app(cx, Some(CHARLES));
-    open_wizard(&view, &mut visual);
+    let (_view, mut visual, _, _) = open_wizard_app(cx, Some(CHARLES));
     click(&mut visual, leak(new_chat_card(ADA)));
     press(&mut visual, primary_enter());
 
@@ -1056,10 +1026,7 @@ async fn the_last_two_steps_say_their_line_in_one_place_after_back(cx: &mut Test
 async fn the_wizard_goes_back_by_keyboard(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _, _) = open_wizard_app(cx, Some(CHARLES));
-    open_wizard(&view, &mut visual);
-    click(&mut visual, leak(new_chat_card(BOB)));
-    press(&mut visual, primary_enter());
-    press(&mut visual, primary_enter());
+    walk_to_the_last_step(&mut visual, &[BOB]);
     assert_eq!(announced(&view, &visual), "Step 3 of 3");
 
     // From the preset select, the next stop is Back.
@@ -1087,10 +1054,7 @@ async fn the_next_step_key_in_the_open_preset_list_picks_the_preset_and_creates_
 ) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _, warm) = open_wizard_app(cx, Some(CHARLES));
-    open_wizard(&view, &mut visual);
-    click(&mut visual, leak(new_chat_card(ADA)));
-    press(&mut visual, primary_enter());
-    press(&mut visual, primary_enter());
+    walk_to_the_last_step(&mut visual, &[ADA]);
     press(&mut visual, "enter down");
     let option = leak(new_chat_preset_selector(warm));
     assert!(rendered(&mut visual, option).is_some(), "the list is open");
@@ -1113,7 +1077,6 @@ async fn the_next_step_key_in_the_open_preset_list_picks_the_preset_and_creates_
 async fn without_a_default_persona_the_wizard_preselects_none(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _, _) = open_wizard_app(cx, None);
-    open_wizard(&view, &mut visual);
     click(&mut visual, leak(new_chat_card(BOB)));
     press(&mut visual, primary_enter());
 
@@ -1239,7 +1202,7 @@ async fn the_wizard_opens_past_stored_text_that_cannot_be_read(cx: &mut TestAppC
 #[gpui::test]
 async fn a_config_that_cannot_be_read_keeps_the_wizard_closed(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _) = open_wizard_app(cx, None);
+    let (view, mut visual, _, _) = open_wizard_app_with(cx, || None);
     press_new_chat_button(&mut visual);
     std::fs::write(
         adamantine_config::data_dir().join("config.toml"),
@@ -1256,7 +1219,7 @@ async fn a_config_that_cannot_be_read_keeps_the_wizard_closed(cx: &mut TestAppCo
 #[gpui::test]
 async fn the_wizard_opens_with_its_characters_already_listed(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _) = open_wizard_app(cx, None);
+    let (view, mut visual, _, _) = open_wizard_app_with(cx, || None);
     activate_window(&mut visual);
 
     press_new_chat_button(&mut visual);
@@ -1275,7 +1238,7 @@ async fn an_offer_that_cannot_be_read_says_so_in_a_toast_and_opens_no_wizard(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _) = open_wizard_app(cx, None);
+    let (view, mut visual, _, _) = open_wizard_app_with(cx, || None);
     let shown = capture_feedback(cx);
     activate_window(&mut visual);
     press_new_chat_button(&mut visual);
@@ -1454,7 +1417,6 @@ async fn a_member_deleted_over_the_last_step_leaves_the_session_create_makes(
 ) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _, _) = open_wizard_app(cx, None);
-    open_wizard(&view, &mut visual);
     finalize_with(&mut visual, &[ADA, BOB], None);
     open_cards_over_the_last_step(&mut visual, Kind::Character);
     delete_card(&mut visual, Kind::Character, ADA);
@@ -1495,7 +1457,6 @@ async fn the_last_step_without_its_only_character_asks_for_one_and_creates_nothi
 ) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, first, _) = open_wizard_app(cx, None);
-    open_wizard(&view, &mut visual);
     finalize_with(&mut visual, &[ADA], None);
     open_cards_over_the_last_step(&mut visual, Kind::Character);
     delete_card(&mut visual, Kind::Character, ADA);
@@ -1518,7 +1479,6 @@ async fn a_member_renamed_over_the_last_step_joins_the_group_under_the_new_name(
 ) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, first, _) = open_wizard_app(cx, None);
-    open_wizard(&view, &mut visual);
     finalize_with(&mut visual, &[ADA, BOB], None);
 
     open_cards_over_the_last_step(&mut visual, Kind::Character);
@@ -1542,7 +1502,6 @@ async fn personas_changed_over_a_later_step_are_the_ones_the_persona_step_shows(
 ) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, first, _) = open_wizard_app(cx, None);
-    open_wizard(&view, &mut visual);
     finalize_with(&mut visual, &[ADA], Some(CHARLES));
     open_cards_over_the_last_step(&mut visual, Kind::Persona);
 
@@ -1584,7 +1543,7 @@ async fn a_persona_picture_changed_over_a_later_step_shows_on_the_persona_step(
     cx: &mut TestAppContext,
 ) {
     let data_dir = isolated_data_dir();
-    let (view, mut visual, _, _) = open_wizard_app(cx, None);
+    let (view, mut visual, _, _) = open_wizard_app_with(cx, || None);
     let charles = persona_id(CHARLES);
     let db = stored_database();
     db.set_persona_picture(
@@ -1617,11 +1576,7 @@ async fn a_persona_picture_changed_over_a_later_step_shows_on_the_persona_step(
 async fn a_preset_deleted_over_the_wizard_gives_way_to_default(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _, warm) = open_wizard_app(cx, None);
-    open_wizard(&view, &mut visual);
-    click(&mut visual, leak(new_chat_card(ADA)));
-    click(&mut visual, WIZARD_NEXT_SELECTOR);
-    click(&mut visual, leak(new_chat_persona(None)));
-    click(&mut visual, WIZARD_NEXT_SELECTOR);
+    finalize_with(&mut visual, &[ADA], None);
     pick(
         &mut visual,
         WIZARD_PRESET_SELECTOR,
@@ -1750,7 +1705,7 @@ async fn a_character_replaced_by_an_import_shows_its_new_picture_in_the_library_
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _) = open_wizard_app(cx, None);
+    let (view, mut visual, _, _) = open_wizard_app_with(cx, || None);
     let db = stored_database();
     import_card(&db, r#"{"name": "Ada", "description": "d"}"#);
     let ada = character_id("Ada");
