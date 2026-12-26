@@ -14,7 +14,7 @@ use adamantine_storage::{DbError, ObjectKind};
 use thiserror::Error;
 use uuid::Uuid;
 
-use crate::export_file::ExportFile;
+use crate::export_file::{ExportError, ExportFile};
 use crate::prompt::global_worldbook_ids;
 
 const FALLBACK_EXPORT_STEM: &str = "world-book";
@@ -31,14 +31,6 @@ pub struct WorldBookSummary {
     pub chats: usize,
     /// Whether the configuration attaches the book to every session.
     pub global: bool,
-}
-
-#[derive(Debug, Error)]
-pub enum ExportError {
-    #[error(transparent)]
-    Database(#[from] DbError),
-    #[error("the World book could not be written as JSON")]
-    Serialize(#[from] serde_json::Error),
 }
 
 #[derive(Debug, Error)]

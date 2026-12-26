@@ -10,7 +10,7 @@ use adamantine_storage::db::Database;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
-use crate::export_file::ExportFile;
+use crate::export_file::{ExportError, ExportFile};
 
 /// The `kind` value that marks a file as a Macro file.
 pub const FILE_KIND: &str = "macro";
@@ -26,17 +26,9 @@ pub(crate) struct MacroFile {
     pub(crate) template: String,
 }
 
-#[derive(Debug, Error)]
-pub enum MacroExportError {
-    #[error(transparent)]
-    Database(#[from] DbError),
-    #[error("the macro could not be written as JSON")]
-    Serialize(#[from] serde_json::Error),
-}
-
 /// The Macro named `name` (ignoring case) as the file the Library exports it as. Returns
 /// `MacroNotFound` when there is none.
-pub fn export(db: &Database, name: &str) -> std::result::Result<ExportFile, MacroExportError> {
+pub fn export(db: &Database, name: &str) -> std::result::Result<ExportFile, ExportError> {
     let stored = db.find_macro(name)?.ok_or_else(|| DbError::MacroNotFound {
         name: name.to_owned(),
     })?;
@@ -147,7 +139,7 @@ mod tests {
         let error = export(&db, "gone").unwrap_err();
 
         assert!(
-            matches!(&error, MacroExportError::Database(DbError::MacroNotFound { name }) if name == "gone"),
+            matches!(&error, ExportError::Database(DbError::MacroNotFound { name }) if name == "gone"),
             "{error:?}"
         );
     }

@@ -7,8 +7,8 @@ use adamantine_storage::error::Result;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::export_file::ExportFile;
-use crate::preset_store::{FALLBACK_EXPORT_STEM, PresetExportError};
+use crate::export_file::{ExportError, ExportFile};
+use crate::preset_store::FALLBACK_EXPORT_STEM;
 
 /// A sampling preset as a JSON file holds it: one flat object of its `name` and its seven
 /// parameters, which is what `admc preset show` prints and an export writes.
@@ -21,7 +21,7 @@ pub struct SamplingDocument {
 
 /// Preset `id` as the file the Library exports, as [`SamplingDocument`] writes it. Errors with
 /// `NotFound` or a serialization failure.
-pub fn export(db: &Database, id: Uuid) -> std::result::Result<ExportFile, PresetExportError> {
+pub fn export(db: &Database, id: Uuid) -> std::result::Result<ExportFile, ExportError> {
     let preset = db.get_sampling_preset(id)?;
     let json = serde_json::to_string_pretty(&SamplingDocument {
         name: preset.name.clone(),

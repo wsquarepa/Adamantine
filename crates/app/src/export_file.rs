@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use adamantine_core::crypto::{CryptoError, write_atomic, write_atomic_shared};
+use adamantine_storage::DbError;
 use chrono::{Local, NaiveDate};
 use thiserror::Error;
 
@@ -39,6 +40,15 @@ impl ExportFile {
             mode: WriteMode::Shared,
         }
     }
+}
+
+/// Why the JSON file of a Library item could not be made.
+#[derive(Debug, Error)]
+pub enum ExportError {
+    #[error(transparent)]
+    Database(#[from] DbError),
+    #[error("the export could not be written as JSON")]
+    Serialize(#[from] serde_json::Error),
 }
 
 /// Why [`write_export`] could not write the file.

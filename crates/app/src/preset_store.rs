@@ -18,7 +18,7 @@ use serde::Serialize;
 use thiserror::Error;
 use uuid::Uuid;
 
-use crate::export_file::ExportFile;
+use crate::export_file::{ExportError, ExportFile};
 
 /// A preset kind that is global (ADR-0029): Settings › Generation holds the one default every
 /// session uses, under [`NamedPreset::KIND`]'s setting.
@@ -147,15 +147,6 @@ pub fn list<T: GlobalPreset>(db: &Database) -> Result<Vec<PresetEntry<T>>> {
     Ok(entries)
 }
 
-/// Why a preset's JSON file could not be made.
-#[derive(Debug, Error)]
-pub enum PresetExportError {
-    #[error(transparent)]
-    Database(#[from] DbError),
-    #[error("failed to write the preset as JSON")]
-    Serialize(#[from] serde_json::Error),
-}
-
 pub(crate) const FALLBACK_EXPORT_STEM: &str = "preset";
 
 /// Preset `id` as the file the Library exports. Errors with [`DbError::NotFound`] or a
@@ -163,7 +154,7 @@ pub(crate) const FALLBACK_EXPORT_STEM: &str = "preset";
 pub fn export<T: GlobalPreset>(
     db: &Database,
     id: Uuid,
-) -> std::result::Result<ExportFile, PresetExportError> {
+) -> std::result::Result<ExportFile, ExportError> {
     let preset = db.get_preset::<T>(id)?.preset;
     Ok(ExportFile::new(
         preset.name().to_owned(),
