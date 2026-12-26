@@ -455,7 +455,7 @@ fn system_mode(window: &Window) -> Mode {
     app_mode(window.appearance().into())
 }
 
-fn app_mode(mode: ToolkitThemeMode) -> Mode {
+pub(crate) fn app_mode(mode: ToolkitThemeMode) -> Mode {
     match mode {
         ToolkitThemeMode::Light => Mode::Light,
         ToolkitThemeMode::Dark => Mode::Dark,

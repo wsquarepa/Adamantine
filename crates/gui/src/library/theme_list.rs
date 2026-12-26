@@ -6,13 +6,13 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use adamantine_app::theme_store::{Mode, same_theme_name};
+use adamantine_app::theme_store::same_theme_name;
 use adamantine_core::config::{AppearanceConfig, ThemeChoice};
 use adamantine_core::text::{copy_name, error_chain};
 use gpui::{
     App, Context, Div, Hsla, Pixels, Role, SharedString, Stateful, Window, div, prelude::*, px,
 };
-use gpui_component::{ActiveTheme as _, ThemeMode as ToolkitThemeMode, ThemeToken, h_flex};
+use gpui_component::{ActiveTheme as _, ThemeToken, h_flex};
 
 use super::editing::{Arrival, OpenEditor};
 use super::editor::{EditorId, Refusal};
@@ -20,7 +20,7 @@ use super::items::{Item, RowId};
 use super::row_list::invalid_mark;
 use super::theme_editor::{StoredFile, ThemeEditor, ThemeFile, ThemeStart};
 use super::{Kind, Library, LibraryEvent};
-use crate::theme::{InvalidTheme, LoadedTheme, ThemeSource, built_in_names, mode_label};
+use crate::theme::{InvalidTheme, LoadedTheme, ThemeSource, app_mode, built_in_names, mode_label};
 use crate::tooltip::tooltipped;
 
 const ROW_HEIGHT: Pixels = px(60.);
@@ -70,7 +70,7 @@ impl ListedTheme {
             Self::Valid { preview, usage } => match usage {
                 Usage::Unused => false,
                 Usage::Configured => true,
-                Usage::ShownByDefault => preview.mode == window_mode(cx),
+                Usage::ShownByDefault => preview.mode == app_mode(cx.theme().mode),
             },
             Self::Invalid { in_use, .. } => *in_use,
         }
@@ -212,13 +212,6 @@ fn in_use_badge(cx: &App) -> Div {
         .text_xs()
         .bg(cx.theme().muted_foreground.opacity(0.2))
         .child("In use")
-}
-
-fn window_mode(cx: &App) -> Mode {
-    match cx.theme().mode {
-        ToolkitThemeMode::Light => Mode::Light,
-        ToolkitThemeMode::Dark => Mode::Dark,
-    }
 }
 
 /// The theme an editor asked for from outside the Library opens on.
@@ -420,27 +413,27 @@ impl Library {
         let start = ThemeStart {
             stored: None,
             name: String::new(),
-            mode: window_mode(cx),
+            mode: app_mode(cx.theme().mode),
             theme: Rc::default(),
             taken: self.taken_theme_names(None),
         };
         self.open_theme_draft(start, Arrival::List, window, cx);
     }
 
-    /// Opens an editor on the custom theme called `name`. Returns whether it opened: a built-in
-    /// or a theme that is not listed has none.
+    /// Opens an editor on the custom theme called `name`. A built-in or a theme that is not listed
+    /// has none.
     pub(super) fn edit_theme(
         &mut self,
         name: &str,
         arrival: Arrival,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) {
         let Some(preview) = self.valid_theme(name) else {
-            return false;
+            return;
         };
         let ThemeSource::File(path) = &preview.source else {
-            return false;
+            return;
         };
         let start = ThemeStart {
             stored: Some(StoredFile {
@@ -452,21 +445,21 @@ impl Library {
             theme: preview.theme.clone(),
             taken: self.taken_theme_names(Some(&preview.name)),
         };
-        self.open_theme_draft(start, arrival, window, cx)
+        self.open_theme_draft(start, arrival, window, cx);
     }
 
     /// Opens an editor on a copy of the valid theme called `name`, built-ins included, under the
-    /// first copy name free. Nothing is written until the draft is saved. Returns whether it
-    /// opened.
+    /// first copy name free. Nothing is written until the draft is saved, and nothing opens for a
+    /// theme that is not listed.
     pub(super) fn duplicate_theme(
         &mut self,
         name: &str,
         arrival: Arrival,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) {
         let Some(preview) = self.valid_theme(name) else {
-            return false;
+            return;
         };
         let taken = self.taken_theme_names(None);
         let start = ThemeStart {
@@ -476,21 +469,21 @@ impl Library {
             theme: preview.theme.clone(),
             taken,
         };
-        self.open_theme_draft(start, arrival, window, cx)
+        self.open_theme_draft(start, arrival, window, cx);
     }
 
     /// Shows the Themes and opens an editor on `start`, for a user who asked for it from outside
-    /// the Library, which finishing leaves as `arrival` says. Returns whether it opened: not
-    /// while an editor or an import is open, nor on a theme that is not listed.
+    /// the Library, which finishing leaves as `arrival` says. None opens while an editor or an
+    /// import is open, nor on a theme that is not listed.
     pub(crate) fn edit_theme_from_outside(
         &mut self,
         start: ThemeEditorStart,
         arrival: Arrival,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) {
         if self.holds_editor_or_import() {
-            return false;
+            return;
         }
         self.switch_kind(Kind::Theme, window, cx);
         let (ThemeEditorStart::Edit(name) | ThemeEditorStart::Duplicate(name)) = &start;
@@ -507,10 +500,10 @@ impl Library {
         arrival: Arrival,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> bool {
+    ) {
         self.open_editor(arrival, window, cx, |window, cx| {
             ThemeEditor::new(start, window, cx)
-        })
+        });
     }
 
     /// Keeps the theme editor open after its save was refused for `reason`, that the draft's file
