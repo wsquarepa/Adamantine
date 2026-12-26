@@ -9,7 +9,7 @@
 //! so whichever passkey opens the database, the other copy can be rebuilt from the one that
 //! passkey opens. Each stage is flushed to disk before the next one starts.
 
-use adamantine_core::crypto::{KeySet, holds_database, sync_dir, write_atomic};
+use adamantine_core::crypto::{KeySet, holds_database, write_atomic};
 use adamantine_core::text::error_chain;
 use rusqlite::{ErrorCode, OpenFlags};
 use serde::{Deserialize, Serialize};
@@ -24,7 +24,7 @@ use crate::index::{
     encrypted_base, index_copies, load_index, open_index, refuse_other_version, save_index,
 };
 use crate::kill_point;
-use crate::restore::read_backup_file;
+use crate::restore::{read_backup_file, remove, sync};
 
 pub(crate) const JOURNAL_FILENAME: &str = ".rekey.journal";
 
@@ -231,7 +231,11 @@ pub fn settle_rekey(data_dir: &Path, keys: Option<&KeySet>) -> Result<()> {
     adopt_headers(&backups_dir, kek, &current)?;
     adopt_into_copies(&backups_dir, &current)?;
     sync(&backups_dir)?;
-    remove(&journal_path(&backups_dir), "journal removed")
+    remove(
+        &journal_path(&backups_dir),
+        "a file of the backups could not be removed",
+        "journal removed",
+    )
 }
 
 /// Whether `keys` open the database at `path`, or there is none (see [`holds_database`]). Only the
@@ -407,30 +411,6 @@ fn embed_wrap(backups_dir: &Path, entry: &BackupEntry, wrapped: &WrappedDek) -> 
     ))?;
     kill_point::reached("base header");
     Ok(())
-}
-
-pub(crate) fn sync(backups_dir: &Path) -> Result<()> {
-    sync_dir(backups_dir).map_err(BackupError::io(
-        "a change could not be flushed to disk",
-        backups_dir,
-    ))?;
-    kill_point::flushed(backups_dir);
-    Ok(())
-}
-
-/// Removes the file at `path` if there is one; `change` names that to [`kill_point`].
-fn remove(path: &Path, change: &'static str) -> Result<()> {
-    match std::fs::remove_file(path) {
-        Ok(()) => {
-            kill_point::reached(change);
-            Ok(())
-        }
-        Err(source) if source.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(source) => Err(BackupError::io(
-            "a file of the backups could not be removed",
-            path,
-        )(source)),
-    }
 }
 
 #[cfg(test)]

@@ -123,7 +123,7 @@ fn apply_prune(mut index: BackupIndex, prunable_ids: &[String], backups_dir: &Pa
         .retain(|entry| !prunable.contains(entry.id.as_str()));
     save_index(index_path, &index)?;
     crate::kill_point::reached("backup point index");
-    crate::rekey::sync(backups_dir)?;
+    crate::restore::sync(backups_dir)?;
 
     let mut undeleted: HashSet<&str> = HashSet::new();
     // A point is listed after its base, so the reverse order meets the points that need a base first.

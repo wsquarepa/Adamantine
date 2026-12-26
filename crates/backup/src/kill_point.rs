@@ -21,8 +21,8 @@ pub fn reached(change: &'static str) {
     let _ = change;
 }
 
-/// Everything changed so far in the backups folder `dir` has just been flushed to disk, so that it
-/// outlives a power cut. A test sees between which two changes that was ([`recording::State`]).
+/// Everything changed so far in the folder `dir` has just been flushed to disk, so that it outlives a
+/// power cut. A test sees between which two changes that was ([`recording::State`]).
 pub(crate) fn flushed(dir: &Path) {
     #[cfg(any(test, feature = "test-support"))]
     recording::record_flush(dir);
@@ -46,7 +46,7 @@ pub mod recording {
     pub struct State {
         pub change: &'static str,
         pub dir: TempDir,
-        /// The backups folders flushed since the change before this one.
+        /// The folders flushed since the change before this one.
         pub flushed: Vec<PathBuf>,
     }
 

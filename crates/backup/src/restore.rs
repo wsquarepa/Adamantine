@@ -261,37 +261,29 @@ impl ReplayedPoint {
         self.restore_at(keys, Utc::now())
     }
 
+    /// A kill or a power cut leaves the old live database, whole and with its latest changes, or the
+    /// restored one. An empty live database replaces no earlier safety copy, and is copied only with
+    /// a log that still holds something.
     fn restore_at(self, keys: Option<&KeySet>, time: DateTime<Utc>) -> Result<()> {
-        write_live_database(&self.data_dir, &self.plaintext, keys, time)
+        let data_dir = &self.data_dir;
+        let db_path = data_dir.join("data.db");
+        let replacement = build_replacement(data_dir, &self.plaintext, keys)?;
+        kill_point::reached("replacement");
+        let has_database = holds_database(&db_path).map_err(BackupError::io(
+            "the database could not be looked for",
+            &db_path,
+        ))?;
+        let earlier = if has_database || is_emptied_beside_a_log(&db_path) {
+            make_safety_copy(&data_dir.join(PRE_RESTORE_DIR), &db_path, time)?
+        } else {
+            Vec::new()
+        };
+        replace_live_database(data_dir, keys, replacement)?;
+        if has_database {
+            remove_safety_files(earlier)?;
+        }
+        Ok(())
     }
-}
-
-/// A kill or a power cut leaves the old live database, whole and with its latest changes, or the
-/// restored one. An empty live database replaces no earlier safety copy, and is copied only with a
-/// log that still holds something.
-fn write_live_database(
-    data_dir: &Path,
-    plaintext: &[u8],
-    keys: Option<&KeySet>,
-    time: DateTime<Utc>,
-) -> Result<()> {
-    let db_path = data_dir.join("data.db");
-    let replacement = build_replacement(data_dir, plaintext, keys)?;
-    kill_point::reached("replacement");
-    let has_database = holds_database(&db_path).map_err(BackupError::io(
-        "the database could not be looked for",
-        &db_path,
-    ))?;
-    let earlier = if has_database || is_emptied_beside_a_log(&db_path) {
-        make_safety_copy(&data_dir.join(PRE_RESTORE_DIR), &db_path, time)?
-    } else {
-        Vec::new()
-    };
-    replace_live_database(data_dir, keys, replacement)?;
-    if has_database {
-        remove_safety_files(earlier)?;
-    }
-    Ok(())
 }
 
 /// Whether an empty file is at `db_path`, with a log beside it that is not empty or cannot be looked
@@ -462,11 +454,26 @@ fn checkpoint(db_path: &Path, keys: Option<&KeySet>) -> rusqlite::Result<()> {
     Ok(())
 }
 
-fn sync(dir: &Path) -> Result<()> {
+pub(crate) fn sync(dir: &Path) -> Result<()> {
     sync_dir(dir).map_err(BackupError::io(
         "a change could not be flushed to disk",
         dir,
-    ))
+    ))?;
+    kill_point::flushed(dir);
+    Ok(())
+}
+
+/// Removes the file at `path` if there is one. `action` is what an error says, and `change` names
+/// the removal to [`kill_point`].
+pub(crate) fn remove(path: &Path, action: &'static str, change: &'static str) -> Result<()> {
+    match std::fs::remove_file(path) {
+        Ok(()) => {
+            kill_point::reached(change);
+            Ok(())
+        }
+        Err(source) if source.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(source) => Err(BackupError::io(action, path)(source)),
+    }
 }
 
 /// [`replay_point`] followed at once by [`ReplayedPoint::restore`], so a test restores a point in
@@ -484,16 +491,11 @@ pub fn restore_to_point(
 
 fn remove_database_sidecars(db_path: &Path) -> Result<()> {
     for path in sqlite_sidecars(db_path) {
-        match std::fs::remove_file(&path) {
-            Ok(()) => kill_point::reached("live sidecar removed"),
-            Err(source) if source.kind() == std::io::ErrorKind::NotFound => {}
-            Err(source) => {
-                return Err(BackupError::io(
-                    "a file of the old database could not be removed",
-                    &path,
-                )(source));
-            }
-        }
+        remove(
+            &path,
+            "a file of the old database could not be removed",
+            "live sidecar removed",
+        )?;
     }
     Ok(())
 }
