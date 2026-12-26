@@ -232,6 +232,7 @@ jobs:
               CHANNEL_TITLE="$BRANCH"
             fi
             NOTES_START=HEAD
+            RELEASE_NOTES=""
 
             echo "tag=${CHANNEL_TAG}" >> "$GITHUB_OUTPUT"
             echo "title=${CHANNEL_TITLE}" >> "$GITHUB_OUTPUT"
