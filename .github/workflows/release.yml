@@ -237,7 +237,8 @@ jobs:
             RELEASE_NOTES="docs/release-notes/${TAG#v}.md"
             {
               if [[ -f "$RELEASE_NOTES" ]]; then
-                cat "$RELEASE_NOTES"
+                # GitHub resolves links in release notes from the repository root.
+                sed "s#](\.\./#](${REPO_URL}/blob/${TAG}/docs/#g" "$RELEASE_NOTES"
                 echo ""
               fi
               echo "Changes this release:"

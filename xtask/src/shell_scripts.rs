@@ -186,3 +186,42 @@ fn the_installer_names_the_reason_when_github_cannot_be_reached() {
         assert!(terminal.contains("Error: could not reach"), "{terminal}");
     }
 }
+
+#[test]
+fn the_guide_links_of_the_release_notes_work_on_the_release_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let notes = dir.path().join("docs/release-notes");
+    fs::create_dir_all(&notes).unwrap();
+    fs::write(
+        notes.join("9.8.7.md"),
+        "See [Presets](../configuration.md#presets) and [Import](../cli.md#import).\n",
+    )
+    .unwrap();
+    let step = step_script("release.yml", "Determine release params")
+        .replace("${{ github.server_url }}", "https://github.com")
+        .replace("${{ github.repository }}", "owner/repo")
+        .replace("${{ github.ref }}", "refs/tags/v9.8.7");
+    let output = Command::new("bash")
+        .args(["-eo", "pipefail", "-c"])
+        .arg(format!(
+            "git init -q; git add .; git commit -qm x; git tag v9.8.7\n{step}"
+        ))
+        .current_dir(dir.path())
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .envs(["GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"].map(|key| (key, "t")))
+        .envs(["GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"].map(|key| (key, "t")))
+        .env("GITHUB_REF", "refs/tags/v9.8.7")
+        .env("GITHUB_OUTPUT", dir.path().join("output"))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let published = fs::read_to_string(dir.path().join("notes.md")).unwrap();
+    let guides = "https://github.com/owner/repo/blob/v9.8.7/docs";
+    assert!(
+        published.starts_with(&format!(
+            "See [Presets]({guides}/configuration.md#presets) and [Import]({guides}/cli.md#import).\n"
+        )),
+        "{published}"
+    );
+}
