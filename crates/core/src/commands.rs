@@ -1,5 +1,4 @@
-//! The slash commands of the chat, in one list that slash completion, the command drawer and
-//! dispatch all read.
+//! The slash commands of the chat, in one list that the command drawer and dispatch both read.
 //!
 //! A command exists to keep the user at the keyboard: it may repeat a control (`/retry`), but only
 //! when it completes the whole action from the composer. A command that would only open a picker
@@ -65,35 +64,25 @@ pub fn find(name: &str) -> Option<&'static CommandInfo> {
         .find(|command| command.name == name || command.aliases.contains(&name))
 }
 
-/// The commands that match `query`, which slash completion and the command drawer both list.
+/// The commands that the command drawer lists for `query`, the text typed after the slash.
 ///
-/// A query that starts with a slash is a command name being typed: it matches the start of a name
-/// or alias. Any other query matches the start of a name or alias without its slash, as the slash
-/// form would, and also any part of a description, ignoring case. An empty query or a bare slash
-/// matches every command, in the order of [`COMMANDS`]. Otherwise name and alias matches come
-/// first, shortest matching name first, and commands matched only by their description follow in
-/// the order of [`COMMANDS`].
+/// `query` matches the start of a name or alias, or any part of a description, ignoring case. An
+/// empty query matches every command, in the order of [`COMMANDS`]. Otherwise name and alias
+/// matches come first, shortest matching name first, and commands matched only by their
+/// description follow in the order of [`COMMANDS`].
 pub fn matching_commands(query: &str) -> Vec<&'static CommandInfo> {
-    let (stem, description_query) = match query.strip_prefix('/') {
-        Some(stem) => (stem.to_owned(), None),
-        None => {
-            let lowercase = query.to_lowercase();
-            (lowercase.clone(), Some(lowercase))
-        }
-    };
-    if stem.is_empty() {
+    let query = query.to_lowercase();
+    if query.is_empty() {
         return COMMANDS.iter().collect();
     }
     let mut matches: Vec<(usize, &'static CommandInfo)> = COMMANDS
         .iter()
         .filter_map(|command| {
             let by_description = || {
-                description_query
-                    .as_ref()
-                    .filter(|part| command.description.to_lowercase().contains(part.as_str()))
-                    .map(|_| usize::MAX)
+                let description = command.description.to_lowercase();
+                description.contains(&query).then_some(usize::MAX)
             };
-            shortest_name_starting_with(command, &stem)
+            shortest_name_starting_with(command, &query)
                 .or_else(by_description)
                 .map(|rank| (rank, command))
         })
@@ -153,7 +142,7 @@ mod tests {
 
     #[test]
     fn matching_commands_empty_returns_all() {
-        let all = matching_commands("/");
+        let all = matching_commands("");
         assert_eq!(all.len(), COMMANDS.len());
     }
 
@@ -161,16 +150,15 @@ mod tests {
     #[test]
     fn a_bare_slash_lists_the_commands_in_their_own_order() {
         assert_eq!(
-            matched_names("/"),
+            matched_names(""),
             ["/retry", "/continue", "/clear", "/macro", "/next"]
         );
     }
 
     #[test]
     fn matching_commands_shorter_first() {
-        let matches = matching_commands("/c");
         assert_eq!(
-            matches.iter().map(|c| c.name).collect::<Vec<_>>(),
+            matched_names("c")[..2],
             ["/continue", "/clear"],
             "/cont (the alias) is shorter than /clear, so /continue ranks first"
         );
@@ -181,14 +169,13 @@ mod tests {
     }
 
     #[test]
-    fn a_bare_word_matches_a_name_or_an_alias_as_its_slash_form_does() {
-        assert_eq!(matched_names("cont"), matched_names("/cont"));
+    fn a_query_matches_the_start_of_a_name_or_an_alias() {
         assert_eq!(matched_names("cont"), ["/continue"]);
         assert_eq!(matched_names("mac"), ["/macro"]);
     }
 
     #[test]
-    fn a_bare_query_also_matches_descriptions_ignoring_case() {
+    fn a_query_also_matches_descriptions_ignoring_case() {
         assert_eq!(matched_names("START screen"), ["/clear"]);
     }
 
@@ -199,21 +186,11 @@ mod tests {
     }
 
     #[test]
-    fn a_slash_query_does_not_match_descriptions() {
-        assert!(matched_names("/screen").is_empty());
-    }
-
-    #[test]
     fn name_matches_rank_before_description_matches() {
         assert_eq!(
             matched_names("re"),
             ["/retry", "/continue", "/clear", "/next"]
         );
-    }
-
-    #[test]
-    fn an_empty_query_lists_what_a_lone_slash_lists() {
-        assert_eq!(matched_names(""), matched_names("/"));
     }
 
     #[test]
