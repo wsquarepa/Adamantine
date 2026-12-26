@@ -1,9 +1,9 @@
 //! Versioned database migration runner.
 //!
-//! [`run_migrations`] reads the current schema version, runs every missing migration in order and
+//! `run_migrations` reads the current schema version, runs every missing migration in order and
 //! stamps each one as it finishes. The first one creates the schema of a new database (`base.rs`).
 //! A later one lives in its own file, named after its version, with an entry in the `MIGRATIONS`
-//! table below and a bump of [`CURRENT_VERSION`]. One that adds a table of the user's content comes
+//! table below and a bump of `CURRENT_VERSION`. One that adds a table of the user's content comes
 //! with a guard on restoring an older backup (ADR-0024).
 
 mod base;
