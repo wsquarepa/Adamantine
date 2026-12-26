@@ -3763,6 +3763,24 @@ pub(crate) fn answer_save_dialog(visual: &mut VisualTestContext, path: Option<Pa
     settle_stored_work(visual);
 }
 
+/// Answers the save dialog with `path` once it has been asked for, and returns the folder it
+/// opened in.
+#[track_caller]
+pub(crate) fn answer_save_dialog_when_it_opens(
+    visual: &mut VisualTestContext,
+    path: Option<PathBuf>,
+) -> PathBuf {
+    wait_until(visual, |visual| visual.did_prompt_for_new_path());
+    let opened_in = Rc::new(RefCell::new(PathBuf::new()));
+    let seen = opened_in.clone();
+    visual.simulate_new_path_selection(move |directory| {
+        *seen.borrow_mut() = directory.to_path_buf();
+        path
+    });
+    visual.run_until_parked();
+    opened_in.take()
+}
+
 /// What the platform was asked to reveal.
 pub(crate) fn reveals(cx: &mut TestAppContext) -> Rc<RefCell<Vec<PathBuf>>> {
     let revealed = Rc::new(RefCell::new(Vec::new()));

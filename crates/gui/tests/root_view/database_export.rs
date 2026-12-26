@@ -1,9 +1,7 @@
 //! Export database in Settings › Data & security: the save dialog, the confirmation an
 //! encrypted directory asks, the copy, Cancel, and where the outcome is shown.
 
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::time::Duration;
 
 use adamantine_gui::app_view::{
@@ -34,20 +32,6 @@ fn open_data_security(view: &Entity<AppView>, visual: &mut VisualTestContext) {
         view.read_with(visual, |view, _| view.data_operations().running())
             .is_none()
     });
-}
-
-/// Answers the save dialog Export database opens with `path` and returns the folder it opened in.
-fn answer_save_dialog(visual: &mut VisualTestContext, path: &Path) -> PathBuf {
-    wait_until(visual, |visual| visual.did_prompt_for_new_path());
-    let opened_in = Rc::new(RefCell::new(PathBuf::new()));
-    let seen = opened_in.clone();
-    let chosen = path.to_path_buf();
-    visual.simulate_new_path_selection(move |directory| {
-        *seen.borrow_mut() = directory.to_path_buf();
-        Some(chosen)
-    });
-    visual.run_until_parked();
-    opened_in.take()
 }
 
 fn export_result(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
@@ -102,7 +86,7 @@ async fn an_unencrypted_directory_exports_without_asking_and_says_the_path_in_it
     open_data_security(&view, &mut visual);
 
     click(&mut visual, EXPORT_DATABASE_SELECTOR);
-    let opened_in = answer_save_dialog(&mut visual, &destination);
+    let opened_in = answer_save_dialog_when_it_opens(&mut visual, Some(destination.clone()));
     let result = wait_for_export_result(&view, &mut visual);
 
     assert_eq!(opened_in, dirs::home_dir().unwrap_or_default());
@@ -158,7 +142,7 @@ async fn an_encrypted_directory_asks_first_with_cancel_focused_and_enter_does_no
     open_data_security(&view, &mut visual);
 
     click(&mut visual, EXPORT_DATABASE_SELECTOR);
-    answer_save_dialog(&mut visual, &destination);
+    answer_save_dialog_when_it_opens(&mut visual, Some(destination.clone()));
     wait_until(&mut visual, |visual| {
         rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
     });
@@ -186,7 +170,7 @@ async fn an_encrypted_directory_asks_first_with_cancel_focused_and_enter_does_no
     assert_eq!(toast_count(&mut visual), 0);
 
     click(&mut visual, EXPORT_DATABASE_SELECTOR);
-    answer_save_dialog(&mut visual, &destination);
+    answer_save_dialog_when_it_opens(&mut visual, Some(destination.clone()));
     wait_until(&mut visual, |visual| {
         rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
     });
@@ -211,7 +195,7 @@ async fn cancel_after_the_copy_starts_leaves_neither_the_copy_nor_its_temporary_
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     open_data_security(&view, &mut visual);
     click(&mut visual, EXPORT_DATABASE_SELECTOR);
-    answer_save_dialog(&mut visual, &destination);
+    answer_save_dialog_when_it_opens(&mut visual, Some(destination.clone()));
     wait_until(&mut visual, |visual| {
         rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
     });
@@ -247,7 +231,7 @@ async fn closing_settings_leaves_the_export_running_behind_a_gear_spinner_and_en
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
     open_data_security(&view, &mut visual);
     click(&mut visual, EXPORT_DATABASE_SELECTOR);
-    answer_save_dialog(&mut visual, &destination);
+    answer_save_dialog_when_it_opens(&mut visual, Some(destination.clone()));
     wait_until(&mut visual, |_| hold.reached());
 
     press(&mut visual, "escape");
@@ -274,7 +258,7 @@ async fn an_export_cancelled_before_settings_closed_ends_in_a_toast(cx: &mut Tes
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
     open_data_security(&view, &mut visual);
     click(&mut visual, EXPORT_DATABASE_SELECTOR);
-    answer_save_dialog(&mut visual, &destination);
+    answer_save_dialog_when_it_opens(&mut visual, Some(destination.clone()));
     wait_until(&mut visual, |_| hold.reached());
     click(&mut visual, CANCEL_OPERATION_SELECTOR);
 
@@ -299,7 +283,7 @@ async fn an_export_that_ends_with_settings_open_offers_show_in_folder_beside_its
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
     open_data_security(&view, &mut visual);
     click(&mut visual, EXPORT_DATABASE_SELECTOR);
-    answer_save_dialog(&mut visual, &destination);
+    answer_save_dialog_when_it_opens(&mut visual, Some(destination.clone()));
     wait_until(&mut visual, |_| hold.reached());
     assert_eq!(
         rendered(&mut visual, FEEDBACK_REVEAL_SELECTOR),
@@ -327,7 +311,7 @@ fn export_that_ends_out_of_sight(
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
     open_data_security(&view, &mut visual);
     click(&mut visual, EXPORT_DATABASE_SELECTOR);
-    answer_save_dialog(&mut visual, &destination);
+    answer_save_dialog_when_it_opens(&mut visual, Some(destination.clone()));
     wait_until(&mut visual, |_| hold.reached());
     away(&mut visual);
     hold.release();
@@ -383,7 +367,7 @@ async fn an_encrypted_directory_refuses_the_live_database_before_asking_to_confi
     open_data_security(&view, &mut visual);
 
     click(&mut visual, EXPORT_DATABASE_SELECTOR);
-    answer_save_dialog(&mut visual, &live);
+    answer_save_dialog_when_it_opens(&mut visual, Some(live.clone()));
 
     let result = wait_for_export_result(&view, &mut visual);
     assert!(
@@ -416,7 +400,7 @@ async fn a_failure_after_settings_closed_is_a_sticky_toast_with_details(cx: &mut
     click(&mut visual, EXPORT_DATABASE_SELECTOR);
     press(&mut visual, "escape");
     assert!(view.read_with(&visual, |view, _| view.settings_modal().is_none()));
-    answer_save_dialog(&mut visual, &destination);
+    answer_save_dialog_when_it_opens(&mut visual, Some(destination.clone()));
     wait_until(&mut visual, |visual| toast_count(visual) > 0);
 
     assert_toast_text(&shown, "Could not export the database");
@@ -442,7 +426,7 @@ async fn an_export_and_its_cancellation_leave_every_row_the_height_it_had(cx: &m
     let idle = operation_row_bounds(&mut visual);
 
     click(&mut visual, EXPORT_DATABASE_SELECTOR);
-    answer_save_dialog(&mut visual, &destination);
+    answer_save_dialog_when_it_opens(&mut visual, Some(destination.clone()));
     wait_until(&mut visual, |_| hold.reached());
 
     assert!(
@@ -478,7 +462,7 @@ async fn a_failed_export_keeps_the_row_height_and_gives_the_whole_reason_under_d
     let idle = operation_row_bounds(&mut visual);
 
     click(&mut visual, EXPORT_DATABASE_SELECTOR);
-    answer_save_dialog(&mut visual, &live);
+    answer_save_dialog_when_it_opens(&mut visual, Some(live.clone()));
     let result = wait_for_export_result(&view, &mut visual);
 
     assert!(
@@ -509,7 +493,7 @@ async fn cancel_and_cancelling_stand_exactly_where_export_stood(cx: &mut TestApp
     let export = bounds_of(&mut visual, EXPORT_DATABASE_SELECTOR);
 
     click(&mut visual, EXPORT_DATABASE_SELECTOR);
-    answer_save_dialog(&mut visual, &destination);
+    answer_save_dialog_when_it_opens(&mut visual, Some(destination.clone()));
     wait_until(&mut visual, |_| hold.reached());
     assert_eq!(bounds_of(&mut visual, CANCEL_OPERATION_SELECTOR), export);
 
