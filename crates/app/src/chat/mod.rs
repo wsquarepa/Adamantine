@@ -1007,18 +1007,25 @@ pub(crate) mod tests {
     }
 
     /// The prompts the server was asked to complete, oldest first.
-    pub(crate) async fn prompts_sent(server: &MockServer) -> Vec<String> {
-        server
-            .received_requests()
-            .await
-            .expect("requests are recorded")
-            .iter()
-            .filter(|request| request.url.path() == "/v1/completions")
-            .map(|request| {
-                let body: serde_json::Value = request.body_json().expect("request body is JSON");
-                body["prompt"].as_str().expect("prompt is text").to_owned()
-            })
-            .collect()
+    #[track_caller]
+    pub(crate) fn prompts_sent(server: &MockServer) -> impl Future<Output = Vec<String>> {
+        let caller = Location::caller();
+        async move {
+            let requests = server.received_requests().await;
+            requests
+                .expect("requests are recorded")
+                .iter()
+                .filter(|request| request.url.path() == "/v1/completions")
+                .map(|request| {
+                    let body: serde_json::Value =
+                        request.body_json().expect("request body is JSON");
+                    let prompt = body["prompt"].as_str();
+                    prompt
+                        .unwrap_or_else(|| panic!("{caller}: no prompt in {body}"))
+                        .to_owned()
+                })
+                .collect()
+        }
     }
 
     pub(crate) fn api_url(server: &MockServer) -> String {

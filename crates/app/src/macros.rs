@@ -102,10 +102,11 @@ pub fn copy_name<'a>(source: &str, taken: impl IntoIterator<Item = &'a str>) -> 
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::characters::tests::database;
     use adamantine_core::macros::Macro;
     use adamantine_storage::DbError;
+
+    use super::*;
+    use crate::characters::tests::database;
 
     #[test]
     fn a_macro_copy_takes_the_first_copy_name_free_ignoring_case() {

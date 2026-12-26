@@ -31,7 +31,7 @@ use uuid::Uuid;
 const SENT_AT: &str = "2026-03-01T10:00:00Z";
 const ANSWERED_AT: &str = "2026-03-01T10:01:00Z";
 
-fn database() -> (TempDir, Database) {
+pub(crate) fn database() -> (TempDir, Database) {
     let dir = tempfile::tempdir().unwrap();
     let db = Database::open(&dir.path().join("data.db"), None).unwrap();
     (dir, db)

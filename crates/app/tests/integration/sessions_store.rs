@@ -14,19 +14,12 @@ use adamantine_core::files::build_snapshot_body;
 use adamantine_core::session::{Message, Role, Session};
 use adamantine_storage::DbError;
 use adamantine_storage::db::Database;
-use tempfile::TempDir;
 
-use crate::conversation_export::card;
+use crate::conversation_export::{card, database};
 
 /// Display settings with no rules and no reasoning preset.
 fn plain() -> DisplaySettings {
     DisplaySettings::new(&[], None)
-}
-
-fn database() -> (TempDir, Database) {
-    let dir = tempfile::tempdir().unwrap();
-    let db = Database::open(&dir.path().join("data.db"), None).unwrap();
-    (dir, db)
 }
 
 fn session_with(messages: &[&str]) -> Session {

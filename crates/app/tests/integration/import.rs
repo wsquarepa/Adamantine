@@ -31,6 +31,8 @@ use adamantine_storage::db::Database;
 use tempfile::TempDir;
 use uuid::Uuid;
 
+use crate::conversation_export::database;
+
 const CHARACTER_CARD: ImportKind = ImportKind::Object(ObjectKind::Character);
 const WORLD_BOOK: ImportKind = ImportKind::Object(ObjectKind::Worldbook);
 const PERSONA: ImportKind = ImportKind::Object(ObjectKind::Persona);
@@ -456,12 +458,6 @@ fn a_png_card_over_the_json_cap_is_within_its_own_cap() {
     let error = read(&png, ReadAs::Detected).unwrap_err();
 
     assert!(matches!(error, ImportError::Card { .. }), "{error:?}");
-}
-
-fn database() -> (TempDir, Database) {
-    let dir = tempfile::tempdir().unwrap();
-    let db = Database::open(&dir.path().join("data.db"), None).unwrap();
-    (dir, db)
 }
 
 fn only_item(path: &Path, forced: Option<ImportKind>) -> ImportItem {
