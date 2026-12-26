@@ -34,9 +34,8 @@ fn wait_for_counted_thumbnails(
 async fn editing_a_message_opens_it_in_the_composer_with_its_files_and_cancel_brings_back_the_draft(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, id, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, id) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", "NOTES TEXT"), ("plan.txt", "PLAN")]);
     attach(&mut visual, &paths[..1]);
     wait_for_counted_thumbnails(&view, &mut visual, 1);
@@ -118,10 +117,8 @@ fn send_edit(view: &Entity<AppView>, visual: &mut VisualTestContext, addition: &
 async fn an_edit_that_keeps_the_files_branches_under_them_and_sends_their_stored_text(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, id, server) = open_counting_chat(cx, &runtime, &[]);
-    mount_replies(&runtime, &server, &["Read it again."]);
+    let (runtime, server, _data_dir) = counting_fixture(&["Read it.", "Read it again."]);
+    let (view, mut visual, id) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", "NOTES TEXT")]);
     attach(&mut visual, &paths);
     wait_for_counted_thumbnails(&view, &mut visual, 1);
@@ -188,10 +185,9 @@ async fn an_edit_that_keeps_the_files_branches_under_them_and_sends_their_stored
 async fn an_edit_that_changes_the_files_branches_above_them_and_every_version_is_one_step_apart(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, id, server) = open_counting_chat(cx, &runtime, &[]);
-    mount_replies(&runtime, &server, &["Read it now.", "Read it again."]);
+    let (runtime, server, _data_dir) =
+        counting_fixture(&["Read it.", "Read it now.", "Read it again."]);
+    let (view, mut visual, id) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[
         ("notes.md", "NOTES TEXT"),
         ("plan.txt", "PLAN TEXT"),
@@ -297,9 +293,8 @@ async fn an_edit_that_changes_the_files_branches_above_them_and_every_version_is
 async fn the_estimate_of_an_edit_counts_the_new_version_in_place_of_the_message(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", COUNTED_WORD)]);
     attach(&mut visual, &paths);
     wait_for_counted_thumbnails(&view, &mut visual, 1);
@@ -318,21 +313,19 @@ async fn the_estimate_of_an_edit_counts_the_new_version_in_place_of_the_message(
     wait_for_strip_reading(&view, &mut visual, &counting(4));
 }
 
-/// Opens a chat configured with `config` on a server that replies "Read it again.", whose
-/// branch is the file `notes.md` stored as "NOTES TEXT" by an earlier session, with no count,
-/// then the user message "Summarise it" and the reply "Read it.".
+/// Opens a chat configured with `config` on `server`, whose branch is the file `notes.md` stored
+/// as "NOTES TEXT" by an earlier session, with no count, then the user message "Summarise it" and
+/// the reply "Read it.".
 fn open_chat_with_sent_file(
     cx: &mut TestAppContext,
-    runtime: &Runtime,
+    server: &MockServer,
     config: Config,
-) -> (Entity<AppView>, VisualTestContext, String, MockServer) {
-    let server = probed_server(runtime, PROBED_CONTEXT_SIZE, BASE_TOKENS);
-    mount_replies(runtime, &server, &["Read it again."]);
+) -> (Entity<AppView>, VisualTestContext, String) {
     let snapshot = build_snapshot_body("notes.md", "NOTES TEXT");
     let (view, mut visual, id) = open_chat_configured(
         cx,
         config,
-        &mock_backend_url(&server),
+        &mock_backend_url(server),
         &[
             (Role::System, &snapshot),
             (Role::User, "Summarise it"),
@@ -340,7 +333,7 @@ fn open_chat_with_sent_file(
         ],
     );
     wait_for_backend_probe(&view, &mut visual);
-    (view, visual, id, server)
+    (view, visual, id)
 }
 
 /// Asserts that the edit of the first message, sent with its file kept, is a sibling under the
@@ -388,9 +381,8 @@ fn wait_for_read_thumbnails(view: &Entity<AppView>, visual: &mut VisualTestConte
 async fn a_kept_file_the_tokenizer_cannot_count_stays_and_the_edit_branches_under_it(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, id, server) = open_chat_with_sent_file(cx, &runtime, Config::default());
+    let (runtime, server, _data_dir) = counting_fixture(&["Read it again."]);
+    let (view, mut visual, id) = open_chat_with_sent_file(cx, &server, Config::default());
     runtime.block_on(
         Mock::given(method("POST"))
             .and(path("/tokenize"))
@@ -415,11 +407,10 @@ const UNCOUNTED_NOTES: &str = "notes.md, 10 B";
 async fn with_attachments_turned_off_an_edit_keeps_its_files_and_branches_under_them(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = counting_fixture(&["Read it again."]);
     let mut config = Config::default();
     config.files.enabled = false;
-    let (view, mut visual, id, server) = open_chat_with_sent_file(cx, &runtime, config);
+    let (view, mut visual, id) = open_chat_with_sent_file(cx, &server, config);
 
     click(&mut visual, leak(edit_selector(0)));
     wait_for_read_thumbnails(&view, &mut visual);

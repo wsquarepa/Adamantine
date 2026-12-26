@@ -120,9 +120,8 @@ fn hold_tokenizer(
 
 #[gpui::test]
 async fn a_file_read_after_attachments_are_turned_off_is_refused(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, server) = open_counting_chat(cx, &runtime, &[]);
+    let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let counted = ResponseTemplate::new(200).set_body_json(json!({ "tokens": vec![0; 9] }));
     let held_count = hold_tokenizer(&runtime, &server, "slow", counted);
     let (_files, paths) = files_on_disk(&[("slow.md", "slow words")]);
@@ -155,9 +154,8 @@ fn refusals(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<String> {
 async fn a_refused_file_never_becomes_a_thumbnail_and_the_draft_is_untouched(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (dir, mut paths) = files_on_disk(&[("notes.md", "zebra"), ("blob.bin", "\u{0}")]);
     std::fs::write(&paths[1], [0xff, 0xfe, 0x00]).expect("binary file is written");
     paths.push(dir.path().join("gone.md"));
@@ -186,9 +184,7 @@ async fn a_refused_file_never_becomes_a_thumbnail_and_the_draft_is_untouched(
 async fn a_file_that_takes_the_message_over_its_cap_is_refused_as_it_is_added(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let server = probed_server(&runtime, PROBED_CONTEXT_SIZE, BASE_TOKENS);
+    let (_runtime, server, _data_dir) = counting_fixture(&[]);
     let mut config = Config::default();
     config.files.per_message_bytes = 10;
     let (view, mut visual, _) = open_chat_configured(cx, config, &mock_backend_url(&server), &[]);
@@ -211,9 +207,7 @@ async fn a_file_that_takes_the_message_over_its_cap_is_refused_as_it_is_added(
 
 #[gpui::test]
 async fn the_cap_keeps_the_files_attached_first_whichever_is_read_first(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let server = probed_server(&runtime, PROBED_CONTEXT_SIZE, BASE_TOKENS);
+    let (runtime, server, _data_dir) = counting_fixture(&[]);
     let held = hold_slow_counts(&runtime, &server);
     let mut config = Config::default();
     config.files.per_message_bytes = 10;
@@ -246,9 +240,8 @@ async fn the_cap_keeps_the_files_attached_first_whichever_is_read_first(cx: &mut
 
 #[gpui::test]
 async fn send_waits_for_a_file_being_read_which_the_count_then_holds(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, server) = open_counting_chat(cx, &runtime, &[]);
+    let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let counted = ResponseTemplate::new(200).set_body_json(json!({ "tokens": vec![0; 40] }));
     let (_files, paths) = files_on_disk(&[("slow.md", "slow zebra")]);
     type_message(&mut visual, "Have a look");
@@ -277,9 +270,8 @@ async fn send_waits_for_a_file_being_read_which_the_count_then_holds(cx: &mut Te
 async fn thumbnails_follow_the_draft_in_tab_order_and_delete_or_backspace_removes_one(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("one.md", "1"), ("two.md", "2"), ("three.md", "3")]);
     attach(&mut visual, &paths);
     wait_until(&mut visual, |visual| {
@@ -321,9 +313,8 @@ async fn thumbnails_follow_the_draft_in_tab_order_and_delete_or_backspace_remove
 async fn a_send_stores_the_files_in_order_ahead_of_the_text_as_typed_without_reading_them_again(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, id, server) = open_counting_chat(cx, &runtime, &[]);
+    let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, id) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", "NOTES TEXT"), ("plan.txt", "PLAN TEXT")]);
     attach(&mut visual, &paths);
     wait_until(&mut visual, |visual| {
@@ -358,9 +349,8 @@ async fn a_send_stores_the_files_in_order_ahead_of_the_text_as_typed_without_rea
 
 #[gpui::test]
 async fn an_unknown_macro_keeps_the_pending_attachment_and_invocation(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, id, server) = open_counting_chat(cx, &runtime, &[]);
+    let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, id) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", "zebra zebra")]);
     attach(&mut visual, &paths);
     wait_until(&mut visual, |visual| {
@@ -385,9 +375,8 @@ async fn an_unknown_macro_keeps_the_pending_attachment_and_invocation(cx: &mut T
 #[gpui::test]
 async fn an_at_path_in_a_macro_expansion_stays_plain_text(cx: &mut TestAppContext) {
     const FILE_TEXT: &str = "UNATTACHED NOTES";
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, id, server) = open_counting_chat(cx, &runtime, &[]);
+    let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, id) = open_counting_chat(cx, &server, &[]);
     store_macro("reference", "Read @{{}}");
     let (_files, paths) = files_on_disk(&[("notes.md", FILE_TEXT)]);
     let path = paths[0].display();
@@ -436,9 +425,8 @@ fn rows(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<(Role, String
 async fn a_sent_message_shows_its_files_as_header_chips_and_no_file_snapshot_rows(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", "NOTES TEXT")]);
     attach(&mut visual, &paths);
     wait_until(&mut visual, |visual| {
@@ -523,9 +511,8 @@ async fn a_file_snapshot_run_with_no_user_message_after_it_is_a_file_row(cx: &mu
 
 #[gpui::test]
 async fn retry_after_the_file_is_deleted_sends_the_same_content(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, id, server) = open_counting_chat(cx, &runtime, &[]);
+    let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, id) = open_counting_chat(cx, &server, &[]);
     runtime.block_on(
         Mock::given(method("POST"))
             .and(path("/v1/completions"))
@@ -570,9 +557,8 @@ async fn retry_after_the_file_is_deleted_sends_the_same_content(cx: &mut TestApp
 
 #[gpui::test]
 async fn a_send_that_is_refused_puts_the_text_and_the_files_back(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, id, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, id) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", "NOTES TEXT")]);
     attach(&mut visual, &paths);
     wait_until(&mut visual, |visual| {
@@ -596,10 +582,9 @@ async fn a_send_that_is_refused_puts_the_text_and_the_files_back(cx: &mut TestAp
 async fn a_message_refused_after_another_was_begun_is_in_a_report_with_its_files(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
     let feedback = capture_feedback(cx);
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", "NOTES TEXT")]);
     attach(&mut visual, &paths);
     wait_until(&mut visual, |visual| {
@@ -630,10 +615,7 @@ async fn a_message_refused_after_another_was_begun_is_in_a_report_with_its_files
 
 #[gpui::test]
 async fn a_send_refused_while_its_prompt_is_built_stores_nothing(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = probed_server(&runtime, PROBED_CONTEXT_SIZE, BASE_TOKENS);
-    mount_replies(&runtime, &server, &["Read it."]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
     let (startup, _) = startup_with_roles(&[]);
     save_chat_config(&server, None);
     let (view, mut visual) = open_visual_app_with(cx, startup);
@@ -665,9 +647,7 @@ async fn a_send_refused_while_its_prompt_is_built_stores_nothing(cx: &mut TestAp
 
 #[gpui::test]
 async fn removing_a_file_being_read_decides_the_file_read_after_it(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let server = probed_server(&runtime, PROBED_CONTEXT_SIZE, BASE_TOKENS);
+    let (runtime, server, _data_dir) = counting_fixture(&[]);
     let held = hold_slow_counts(&runtime, &server);
     let (view, mut visual, _) = open_chat(cx, &held.api_url, &[]);
     wait_for_strip_reading(&view, &mut visual, "7 / 8,192 tokens");
@@ -702,19 +682,17 @@ fn chip_focused(
     visual.update(|window, cx| chat.read(cx).chip_focused(row, chip, window))
 }
 
-/// Opens a chat on a server that counts words, whose rows are the user message "About notes"
-/// with the file `notes.md` stored as `text` ahead of it, once the chat counts with that server.
+/// Opens a chat on the server of a [`counting_fixture`], whose rows are the user message "About
+/// notes" with the file `notes.md` stored as `text` ahead of it, once the chat counts with it.
 fn open_chat_with_stored_file(
     cx: &mut TestAppContext,
-    runtime: &Runtime,
+    server: &MockServer,
     text: &str,
-) -> (Entity<AppView>, VisualTestContext, wiremock::MockServer) {
-    let server = probed_server(runtime, PROBED_CONTEXT_SIZE, BASE_TOKENS);
-    mount_replies(runtime, &server, &["Read it."]);
+) -> (Entity<AppView>, VisualTestContext) {
     let snapshot = build_snapshot_body("notes.md", text);
     let (view, mut visual, _) = open_chat(
         cx,
-        &mock_backend_url(&server),
+        &mock_backend_url(server),
         &[(Role::System, &snapshot), (Role::User, "About notes")],
     );
     let expected = format!(
@@ -722,16 +700,15 @@ fn open_chat_with_stored_file(
         BASE_TOKENS + text.matches(COUNTED_WORD).count()
     );
     wait_for_strip(&view, &mut visual, |strip| strip == expected);
-    (view, visual, server)
+    (view, visual)
 }
 
 #[gpui::test]
 async fn enter_on_a_focused_thumbnail_opens_the_viewer_and_escape_returns_the_focus(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", "# zebra\n**zebra**")]);
     attach(&mut visual, &paths);
     wait_until(&mut visual, |visual| {
@@ -767,9 +744,8 @@ async fn a_long_file_name_in_the_viewers_title_stays_clear_of_the_close_button(
 ) {
     /// The close button's inset from the dialog's right edge, and its width.
     const CLOSE_BUTTON_REACH: gpui::Pixels = gpui::px(8. + 24.);
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let name = format!("{}.md", "zebra ".repeat(30));
     let (_files, paths) = files_on_disk(&[(&name, "zebra")]);
     attach(&mut visual, &paths);
@@ -791,9 +767,8 @@ async fn a_long_file_name_in_the_viewers_title_stays_clear_of_the_close_button(
 async fn a_stored_chip_opens_the_viewer_with_a_token_count_and_gives_the_focus_back(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _server) = open_chat_with_stored_file(cx, &runtime, "zebra zebra");
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual) = open_chat_with_stored_file(cx, &server, "zebra zebra");
 
     focus_message(&mut visual, 0);
     press(&mut visual, "tab");
@@ -824,9 +799,8 @@ async fn a_stored_chip_opens_the_viewer_with_a_token_count_and_gives_the_focus_b
 async fn the_message_menu_lists_its_files_under_attachments_and_each_opens_the_viewer(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _server) = open_chat_with_stored_file(cx, &runtime, "zebra zebra");
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual) = open_chat_with_stored_file(cx, &server, "zebra zebra");
 
     focus_message(&mut visual, 0);
     press(&mut visual, "shift-f10");
@@ -849,9 +823,8 @@ async fn the_message_menu_lists_its_files_under_attachments_and_each_opens_the_v
 async fn a_message_menu_opens_the_file_of_its_message_once_a_summary_is_put_in_above(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _server) = open_chat_with_stored_file(cx, &runtime, "zebra zebra");
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual) = open_chat_with_stored_file(cx, &server, "zebra zebra");
     focus_message(&mut visual, 0);
     press(&mut visual, "shift-f10");
 
@@ -872,9 +845,8 @@ fn message_focused(view: &Entity<AppView>, visual: &mut VisualTestContext, row: 
 
 #[gpui::test]
 async fn typing_or_pasting_into_the_viewer_leaves_its_text_unchanged(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _server) = open_chat_with_stored_file(cx, &runtime, "zebra zebra");
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual) = open_chat_with_stored_file(cx, &server, "zebra zebra");
     open_stored_viewer(&view, &mut visual);
 
     type_text(&mut visual, "typed");
@@ -892,9 +864,8 @@ async fn typing_or_pasting_into_the_viewer_leaves_its_text_unchanged(cx: &mut Te
 async fn a_stored_chip_reads_counting_tokens_until_the_count_fails_and_then_why(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, server) = open_chat_with_stored_file(cx, &runtime, STORED_TEXT);
+    let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual) = open_chat_with_stored_file(cx, &server, STORED_TEXT);
     let failed = ResponseTemplate::new(500).set_body_string("tokenizer down");
     let held_failure = hold_tokenizer(&runtime, &server, STORED_TEXT, failed);
 
@@ -919,10 +890,9 @@ async fn a_stored_chip_reads_counting_tokens_until_the_count_fails_and_then_why(
 
 #[gpui::test]
 async fn copy_puts_the_whole_extracted_text_on_the_clipboard(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
     let text = "zebra line\n".repeat(40);
-    let (view, mut visual, _server) = open_chat_with_stored_file(cx, &runtime, &text);
+    let (view, mut visual) = open_chat_with_stored_file(cx, &server, &text);
 
     click(&mut visual, leak(attachment_chip_selector(0, 0)));
     let copy = bounds_of(&mut visual, ATTACHMENT_VIEWER_COPY_SELECTOR);
@@ -977,9 +947,8 @@ async fn a_four_mebibyte_attachment_lays_out_only_the_rows_in_view(cx: &mut Test
 async fn the_remove_button_of_a_thumbnail_removes_it_without_opening_the_viewer(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", "zebra zebra")]);
     attach(&mut visual, &paths);
     wait_until(&mut visual, |visual| {
@@ -1021,20 +990,18 @@ fn summarizing_at(held: &HeldSummaries) -> Config {
 /// Opens a chat holding `notes.md` as [`STORED_TEXT`] and a user message, under `config`.
 fn open_chat_over_stored_file(
     cx: &mut TestAppContext,
-    runtime: &Runtime,
+    server: &MockServer,
     config: Config,
-) -> (Entity<AppView>, VisualTestContext, String, MockServer) {
-    let server = probed_server(runtime, PROBED_CONTEXT_SIZE, BASE_TOKENS);
-    mount_replies(runtime, &server, &["Read it."]);
+) -> (Entity<AppView>, VisualTestContext, String) {
     let snapshot = build_snapshot_body("notes.md", STORED_TEXT);
     let (view, mut visual, id) = open_chat_configured(
         cx,
         config,
-        &mock_backend_url(&server),
+        &mock_backend_url(server),
         &[(Role::System, &snapshot), (Role::User, "About notes")],
     );
     wait_for_backend_probe(&view, &mut visual);
-    (view, visual, id, server)
+    (view, visual, id)
 }
 
 /// Opens a chat holding `notes.md` as [`STORED_TEXT`] above messages that the next one sent
@@ -1064,11 +1031,9 @@ fn open_long_chat_over_stored_file(
 async fn an_unsummarized_stored_file_offers_summarize_now_and_shows_the_summary_when_it_arrives(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
     let held = HeldSummaries::start(&runtime);
-    let (view, mut visual, id, _server) =
-        open_chat_over_stored_file(cx, &runtime, summarizing_at(&held));
+    let (view, mut visual, id) = open_chat_over_stored_file(cx, &server, summarizing_at(&held));
     open_stored_viewer(&view, &mut visual);
     wait_for_summarize_offer(&view, &mut visual);
     assert!(
@@ -1106,11 +1071,9 @@ fn the_viewers_summary_comes_under_the_text_and_moves_nothing_at(
     cx: &mut TestAppContext,
     window: (f32, f32),
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
     let held = HeldSummaries::start(&runtime);
-    let (view, mut visual, _, _server) =
-        open_chat_over_stored_file(cx, &runtime, summarizing_at(&held));
+    let (view, mut visual, _) = open_chat_over_stored_file(cx, &server, summarizing_at(&held));
     resize(&mut visual, window);
     open_stored_viewer(&view, &mut visual);
     let placed = |visual: &mut VisualTestContext| {
@@ -1145,11 +1108,9 @@ fn the_viewers_summary_comes_under_the_text_and_moves_nothing_at(
 
 #[gpui::test]
 async fn regenerate_replaces_the_stored_summary_with_a_new_one(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
     let held = HeldSummaries::start(&runtime);
-    let (view, mut visual, id, _server) =
-        open_chat_over_stored_file(cx, &runtime, summarizing_at(&held));
+    let (view, mut visual, id) = open_chat_over_stored_file(cx, &server, summarizing_at(&held));
     seed_file_summary(&id, &done(FIRST_SUMMARY));
     open_stored_viewer(&view, &mut visual);
     wait_for_summary(&view, &mut visual, FIRST_SUMMARY);
@@ -1177,11 +1138,9 @@ async fn regenerate_replaces_the_stored_summary_with_a_new_one(cx: &mut TestAppC
 async fn a_restored_database_asks_for_its_own_summary_while_one_for_the_old_is_under_way(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
     let held = HeldSummaries::start(&runtime);
-    let (view, mut visual, id, _server) =
-        open_chat_over_stored_file(cx, &runtime, summarizing_at(&held));
+    let (view, mut visual, id) = open_chat_over_stored_file(cx, &server, summarizing_at(&held));
     take_points(1);
     let point = indexed_points_newest_first().remove(0);
     let summarize = |visual: &mut VisualTestContext| {
@@ -1209,10 +1168,8 @@ async fn a_restored_database_asks_for_its_own_summary_while_one_for_the_old_is_u
 
 #[gpui::test]
 async fn a_failed_summary_shows_its_reason_and_summarize_now_tries_again(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _id, server) =
-        open_chat_over_stored_file(cx, &runtime, Config::default());
+    let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _id) = open_chat_over_stored_file(cx, &server, Config::default());
     let crashed = ResponseTemplate::new(500).set_body_string("model crashed");
     file_summaries(&runtime, &server, crashed, Some(3));
     file_summaries(&runtime, &server, file_summary_reply(FIRST_SUMMARY), None);
@@ -1248,10 +1205,8 @@ async fn a_failed_summary_shows_its_reason_and_summarize_now_tries_again(cx: &mu
 
 #[gpui::test]
 async fn the_viewer_follows_a_summary_condensing_makes(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
+    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     let held = HeldSummaries::start(&runtime);
-    let _data_dir = isolated_data_dir();
     let (view, mut visual, _id) = open_long_chat_over_stored_file(cx, &held, &server);
     send(&mut visual, "Go on");
     wait_until(&mut visual, |_| held.prompts().len() == 1);
@@ -1271,8 +1226,7 @@ async fn the_viewer_follows_a_summary_condensing_makes(cx: &mut TestAppContext) 
 
 #[gpui::test]
 async fn with_condensing_off_the_viewer_has_no_summary_section(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
     let off = Config {
         summarization: SummarizationConfig {
             enabled: false,
@@ -1280,7 +1234,7 @@ async fn with_condensing_off_the_viewer_has_no_summary_section(cx: &mut TestAppC
         },
         ..Config::default()
     };
-    let (view, mut visual, _id, _server) = open_chat_over_stored_file(cx, &runtime, off);
+    let (view, mut visual, _id) = open_chat_over_stored_file(cx, &server, off);
 
     open_stored_viewer(&view, &mut visual);
     wait_until(&mut visual, |visual| {
@@ -1299,9 +1253,7 @@ fn viewer_ends_at_its_text(visual: &mut VisualTestContext) -> bool {
 
 #[gpui::test]
 async fn the_viewer_keeps_no_summary_room_for_a_draft_with_no_session(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let server = probed_server(&runtime, PROBED_CONTEXT_SIZE, BASE_TOKENS);
+    let (_runtime, server, _data_dir) = counting_fixture(&[]);
     let config = Config {
         api_url: Some(mock_backend_url(&server)),
         ..Config::default()
@@ -1353,9 +1305,8 @@ async fn the_viewer_keeps_no_summary_room_without_a_connection(cx: &mut TestAppC
 
 #[gpui::test]
 async fn a_pending_thumbnail_without_a_summary_has_no_summary_section(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, server) = open_counting_chat(cx, &runtime, &[]);
+    let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", STORED_TEXT)]);
     attach(&mut visual, &paths);
     wait_until(&mut visual, |visual| {
@@ -1419,9 +1370,8 @@ fn paste_files(visual: &mut VisualTestContext, paths: &[PathBuf]) {
 
 #[gpui::test]
 async fn files_dragged_over_the_composer_tint_it_and_a_drop_attaches_them(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", "zebra zebra")]);
     let composer = composer_center(&mut visual);
     assert_eq!(rendered(&mut visual, DROP_TO_ATTACH_SELECTOR), None);
@@ -1448,9 +1398,8 @@ async fn files_dragged_over_the_composer_tint_it_and_a_drop_attaches_them(cx: &m
 async fn files_no_importer_reads_attach_wherever_they_are_dropped_and_any_other_drop_imports(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[(Role::User, "Hello")]);
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[(Role::User, "Hello")]);
     let (_files, paths) = files_on_disk(&[("ledger.csv", "zebra"), ("grace.json", DROPPED_CARD)]);
     let messages = rendered(&mut visual, MESSAGE_LIST_SELECTOR)
         .expect("the messages are shown")
@@ -1519,9 +1468,8 @@ async fn with_attachments_turned_off_a_drop_and_a_paste_never_attach(cx: &mut Te
 
 #[gpui::test]
 async fn pasted_files_attach_directly_and_leave_the_draft_alone(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", "zebra zebra"), ("plan.txt", "plan")]);
     type_message(&mut visual, "Look");
 
@@ -1539,9 +1487,8 @@ async fn pasted_files_attach_directly_and_leave_the_draft_alone(cx: &mut TestApp
 async fn a_pasted_path_is_pasted_then_asked_about_with_paste_as_text_focused_and_enter_keeps_it(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", "zebra zebra")]);
     let text = paths[0].display().to_string();
 
@@ -1591,9 +1538,8 @@ async fn a_key_typed_right_after_escape_closes_the_paste_question_reaches_the_dr
 async fn attach_on_the_confirm_takes_exactly_the_pasted_text_out_and_attaches_the_file(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", "zebra zebra")]);
     let pasted = format!("\"{}\"", paths[0].display());
     type_message(&mut visual, "See ");
@@ -1613,9 +1559,8 @@ async fn attach_on_the_confirm_takes_exactly_the_pasted_text_out_and_attaches_th
 async fn quoted_paths_file_uris_and_surrounding_whitespace_are_offered_for_attaching(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("my notes.md", "zebra")]);
     let plain = paths[0].display().to_string();
     let uri = format!("file://{}", plain.replace(' ', "%20"));
@@ -1643,9 +1588,8 @@ async fn quoted_paths_file_uris_and_surrounding_whitespace_are_offered_for_attac
 
 #[gpui::test]
 async fn a_pasted_path_that_is_no_file_is_plain_text_with_no_prompt(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (dir, _) = files_on_disk(&[]);
     let cases = [
         dir.path().join("gone.md").display().to_string(),
@@ -1665,9 +1609,8 @@ async fn a_pasted_path_that_is_no_file_is_plain_text_with_no_prompt(cx: &mut Tes
 
 #[gpui::test]
 async fn a_pasted_path_replaces_the_selection_as_a_paste_does(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", "zebra")]);
     let text = paths[0].display().to_string();
     type_message(&mut visual, "replace me");
@@ -1685,9 +1628,8 @@ async fn a_pasted_path_replaces_the_selection_as_a_paste_does(cx: &mut TestAppCo
 
 #[gpui::test]
 async fn a_second_paste_closes_the_open_question_and_keeps_both_texts(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("one.md", "1"), ("two.md", "22")]);
     let (first, second) = (
         paths[0].display().to_string(),
@@ -1713,9 +1655,8 @@ async fn a_second_paste_closes_the_open_question_and_keeps_both_texts(cx: &mut T
 
 #[gpui::test]
 async fn enter_right_after_pasting_a_path_sends_the_pasted_text(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, id, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, id) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", "zebra")]);
     let text = paths[0].display().to_string();
     type_message(&mut visual, "Read ");
@@ -1740,9 +1681,8 @@ async fn enter_right_after_pasting_a_path_sends_the_pasted_text(cx: &mut TestApp
 async fn typing_before_the_lookup_ends_drops_the_question_and_keeps_the_text_in_order(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", "zebra")]);
     let text = paths[0].display().to_string();
     focus_composer(&mut visual);
@@ -1761,9 +1701,8 @@ async fn typing_before_the_lookup_ends_drops_the_question_and_keeps_the_text_in_
 async fn a_lookup_that_ends_after_the_focus_left_the_composer_asks_nothing(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", "zebra")]);
     let text = paths[0].display().to_string();
     focus_composer(&mut visual);
@@ -1802,10 +1741,8 @@ async fn switching_sessions_closes_the_question(cx: &mut TestAppContext) {
 async fn a_viewer_that_cannot_read_the_settings_says_so_and_offers_no_summary_action(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _id, server) =
-        open_chat_over_stored_file(cx, &runtime, Config::default());
+    let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _id) = open_chat_over_stored_file(cx, &server, Config::default());
     std::fs::write(adamantine_config::config_path(), "tls_skip_verify = nope\n")
         .expect("config.toml is writable");
 
@@ -1832,10 +1769,8 @@ async fn a_viewer_that_cannot_read_the_settings_says_so_and_offers_no_summary_ac
 async fn summarize_now_after_condensing_was_turned_off_asks_for_nothing_and_drops_the_section(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _id, server) =
-        open_chat_over_stored_file(cx, &runtime, Config::default());
+    let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _id) = open_chat_over_stored_file(cx, &server, Config::default());
     file_summaries(&runtime, &server, file_summary_reply(FIRST_SUMMARY), None);
     open_stored_viewer(&view, &mut visual);
     wait_for_summarize_offer(&view, &mut visual);
@@ -1856,10 +1791,8 @@ async fn summarize_now_after_condensing_was_turned_off_asks_for_nothing_and_drop
 async fn a_pending_thumbnail_shows_the_sessions_summary_of_the_same_text_and_offers_no_action(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, id, server) =
-        open_chat_over_stored_file(cx, &runtime, Config::default());
+    let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, id) = open_chat_over_stored_file(cx, &server, Config::default());
     seed_file_summary(&id, &done(FIRST_SUMMARY));
     let (_files, paths) = files_on_disk(&[("again.md", STORED_TEXT)]);
     attach(&mut visual, &paths);
@@ -1879,9 +1812,8 @@ async fn a_pending_thumbnail_shows_the_sessions_summary_of_the_same_text_and_off
 
 #[gpui::test]
 async fn attaching_without_a_connection_refuses_each_file_as_uncountable(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", "zebra zebra")]);
     let chat = view.read_with(&visual, |view, _| view.chat().clone());
     chat.update(&mut visual, |chat, cx| {
@@ -1929,9 +1861,8 @@ fn set_limit(visual: &mut VisualTestContext, query: &str, number: NumberSetting,
 async fn a_per_file_limit_changed_in_settings_holds_the_next_file_attached(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", &"zebra ".repeat(200))]);
 
     set_limit(&mut visual, "per-file", NumberSetting::PerFileBytes, "1");
@@ -1948,9 +1879,8 @@ async fn a_per_file_limit_changed_in_settings_holds_the_next_file_attached(
 async fn a_per_message_limit_changed_in_settings_holds_the_next_files_attached(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("one.md", "123456"), ("two.md", &"zebra ".repeat(200))]);
 
     set_limit(
@@ -1971,9 +1901,8 @@ async fn a_per_message_limit_changed_in_settings_holds_the_next_files_attached(
 
 #[gpui::test]
 async fn a_context_size_changed_in_settings_holds_the_next_file_attached(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", "zebra zebra")]);
 
     set_limit(&mut visual, "context size", NumberSetting::ContextSize, "8");
@@ -1991,10 +1920,8 @@ async fn a_file_summary_prompt_changed_in_settings_is_sent_with_the_next_summary
     cx: &mut TestAppContext,
 ) {
     const PROMPT: &str = "Name every zebra.";
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _id, server) =
-        open_chat_over_stored_file(cx, &runtime, Config::default());
+    let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _id) = open_chat_over_stored_file(cx, &server, Config::default());
     file_summaries(&runtime, &server, file_summary_reply(FIRST_SUMMARY), None);
     open_settings(&mut visual);
     find_setting(&mut visual, "file summary prompt");
@@ -2030,10 +1957,8 @@ async fn a_file_summary_prompt_changed_in_settings_is_sent_with_the_next_summary
 async fn stopping_a_condensing_leaves_the_summary_the_viewer_asked_for_to_finish(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
+    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     let held = HeldSummaries::start(&runtime);
-    let _data_dir = isolated_data_dir();
     let (view, mut visual, id) = open_long_chat_over_stored_file(cx, &held, &server);
     open_stored_viewer(&view, &mut visual);
     wait_for_summarize_offer(&view, &mut visual);
@@ -2065,9 +1990,8 @@ async fn stopping_a_condensing_leaves_the_summary_the_viewer_asked_for_to_finish
 
 #[gpui::test]
 async fn a_long_name_is_cut_and_the_token_count_beside_it_never_is(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     resize(&mut visual, NARROWEST);
     let name = format!("{}.md", "very-long-name-".repeat(8));
     let (_files, paths) = files_on_disk(&[(&name, "zebra"), ("a.md", "zebra")]);
@@ -2097,9 +2021,8 @@ async fn a_long_name_is_cut_and_the_token_count_beside_it_never_is(cx: &mut Test
 
 #[gpui::test]
 async fn a_refused_files_line_goes_when_its_dismiss_button_is_pressed(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (dir, paths) = files_on_disk(&[("one.bin", ""), ("two.bin", "")]);
     for path in &paths {
         std::fs::write(path, [0xff, 0xfe, 0x00]).expect("binary file is written");
@@ -2130,10 +2053,9 @@ async fn a_refused_files_line_goes_when_its_dismiss_button_is_pressed(cx: &mut T
 
 #[gpui::test]
 async fn many_files_scroll_inside_the_card_which_keeps_send_in_the_window(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
     for window in [NARROWEST, WIDE] {
-        let _data_dir = isolated_data_dir();
-        let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
+        let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+        let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
         resize(&mut visual, window);
         let names: Vec<String> = (0..30).map(|number| format!("file-{number}.md")).collect();
         let files: Vec<(&str, &str)> = names.iter().map(|name| (name.as_str(), "x")).collect();
@@ -2176,9 +2098,8 @@ async fn many_files_scroll_inside_the_card_which_keeps_send_in_the_window(cx: &m
 async fn the_files_room_shows_a_refusal_once_as_it_comes_and_once_as_reading_ends(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, server) = open_counting_chat(cx, &runtime, &[]);
+    let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     resize(&mut visual, NARROWEST);
     let counted = ResponseTemplate::new(200).set_body_json(json!({ "tokens": vec![0; 9] }));
     let held_count = hold_tokenizer(&runtime, &server, "slow", counted);

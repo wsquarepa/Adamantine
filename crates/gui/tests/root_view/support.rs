@@ -138,6 +138,16 @@ pub(crate) fn replies_fixture(replies: &[&str]) -> (Runtime, MockServer, TempDir
     })
 }
 
+/// [`replies_fixture`] whose server has a tokenizer, which counts [`BASE_TOKENS`] and the words.
+#[track_caller]
+pub(crate) fn counting_fixture(replies: &[&str]) -> (Runtime, MockServer, TempDir) {
+    server_fixture(|runtime| {
+        let server = probed_server(runtime, PROBED_CONTEXT_SIZE, BASE_TOKENS);
+        mount_replies(runtime, &server, replies);
+        server
+    })
+}
+
 /// [`server_fixture`] with a [`streaming_backend`] of `reply`.
 #[track_caller]
 pub(crate) fn streaming_backend_fixture(reply: &str) -> (Runtime, MockServer, TempDir) {
@@ -3370,24 +3380,17 @@ pub(crate) fn thumbnail_focused(
     visual.update(|window, cx| chat.read(cx).thumbnail_focused(index, window))
 }
 
-/// Opens a chat on a server whose tokenizer answers, and waits until the chat counts with it.
+/// Opens a chat on the server of a [`counting_fixture`], and waits until the chat counts with it.
 pub(crate) fn open_counting_chat(
     cx: &mut TestAppContext,
-    runtime: &Runtime,
+    server: &MockServer,
     messages: &[(Role, &str)],
-) -> (
-    Entity<AppView>,
-    VisualTestContext,
-    String,
-    wiremock::MockServer,
-) {
-    let server = probed_server(runtime, PROBED_CONTEXT_SIZE, BASE_TOKENS);
-    mount_replies(runtime, &server, &["Read it."]);
-    let (view, mut visual, id) = open_chat(cx, &mock_backend_url(&server), messages);
+) -> (Entity<AppView>, VisualTestContext, String) {
+    let (view, mut visual, id) = open_chat(cx, &mock_backend_url(server), messages);
     wait_for_strip(&view, &mut visual, |strip| {
         strip == format!("{BASE_TOKENS} / 8,192 tokens")
     });
-    (view, visual, id, server)
+    (view, visual, id)
 }
 
 /// Opens the dialog with the Attach button and chooses `paths` in it.
