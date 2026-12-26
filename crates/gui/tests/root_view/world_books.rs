@@ -54,7 +54,7 @@ use gpui::{
     Entity, KeyUpEvent, Keystroke, Modifiers, Pixels, Size, TestAppContext, VisualTestContext,
     point, px, size,
 };
-use serde_json::json;
+use tempfile::TempDir;
 use uuid::Uuid;
 
 use crate::fake_servers::*;
@@ -62,21 +62,14 @@ use crate::support::*;
 
 const WORLD_BOOK: ImportKind = ImportKind::Object(ObjectKind::Worldbook);
 
-/// An entry whose content always reaches the prompt. Built from JSON so that fields the entry
-/// gains with their defaults leave these tests alone.
+/// An entry whose content always reaches the prompt.
 fn entry(content: &str, enabled: bool) -> Entry {
-    serde_json::from_value(json!({
-        "keys": [],
-        "secondary_keys": [],
-        "selective": false,
-        "content": content,
-        "constant": true,
-        "enabled": enabled,
-        "order": 10,
-        "depth": 4,
-        "case_sensitive": false,
-    }))
-    .expect("the entry is valid")
+    Entry {
+        content: content.to_owned(),
+        constant: true,
+        enabled,
+        ..Entry::blank()
+    }
 }
 
 pub(crate) fn store_book(db: &Database, name: &str, entries: Vec<Entry>) -> Uuid {
@@ -235,11 +228,8 @@ fn stored_book(id: Uuid) -> WorldBook {
         .expect("the book is stored")
 }
 
-fn contents(book: &WorldBook) -> Vec<String> {
-    book.entries
-        .iter()
-        .map(|entry| entry.content.clone())
-        .collect()
+fn contents(entries: &[Entry]) -> Vec<String> {
+    entries.iter().map(|entry| entry.content.clone()).collect()
 }
 
 #[gpui::test]
@@ -256,8 +246,8 @@ async fn a_duplicate_takes_the_next_free_copy_name_and_no_attachments(cx: &mut T
     assert_ne!(copy, books.alpha);
     assert_eq!(stored_book(copy).name, "Alpha (copy 2)");
     assert_eq!(
-        contents(&stored_book(copy)),
-        contents(&stored_book(books.alpha))
+        contents(&stored_book(copy).entries),
+        contents(&stored_book(books.alpha).entries)
     );
     assert_eq!(chats_with(copy), 0);
     assert_eq!(chats_with(books.alpha), 1);
@@ -543,21 +533,14 @@ async fn a_switch_that_fails_once_its_book_is_off_the_screen_says_so_in_a_toast(
     }
 }
 
-/// An entry that activates on `keys`, built from JSON like [`entry`].
+/// An entry that activates on `keys`.
 fn lore(title: &str, keys: &[&str], content: &str) -> Entry {
-    serde_json::from_value(json!({
-        "title": title,
-        "keys": keys,
-        "secondary_keys": [],
-        "selective": false,
-        "content": content,
-        "constant": false,
-        "enabled": true,
-        "order": 10,
-        "depth": 4,
-        "case_sensitive": false,
-    }))
-    .expect("the entry is valid")
+    Entry {
+        title: title.to_owned(),
+        keys: keys.iter().map(|&key| key.to_owned()).collect(),
+        content: content.to_owned(),
+        ..Entry::blank()
+    }
 }
 
 /// "Atlas", whose three entries show the row labels: titled, keyed only, and neither.
@@ -589,11 +572,16 @@ fn editor_entries(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<Ent
     editor_value(view, visual, |editor, _| editor.entries())
 }
 
+fn selected_entry(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<usize> {
+    editor_value(view, visual, |editor, _| editor.selected_entry())
+}
+
 fn editor_part(view: &Entity<AppView>, visual: &mut VisualTestContext) -> Option<EditorPart> {
     let editor = open_editor::<WorldBookEditor>(view, visual);
     visual.update(|window, cx| editor.read(cx).focused_part(window, cx))
 }
 
+#[track_caller]
 fn edit_book(visual: &mut VisualTestContext, id: Uuid) {
     click(visual, book_row(id));
     click(visual, action(Kind::WorldBook, Act::Edit));
@@ -608,7 +596,7 @@ async fn edit_opens_the_book_in_place_and_every_field_of_an_entry_is_saved(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, books) = world_books_startup();
+    let (startup, _) = world_books_startup();
     let atlas = store_atlas(&stored_database());
     let (view, mut visual) = open_library_on(cx, startup, Kind::WorldBook);
 
@@ -628,10 +616,7 @@ async fn edit_opens_the_book_in_place_and_every_field_of_an_entry_is_saved(
             "No keys, entry 3 of 3, never activates"
         ]
     );
-    assert_eq!(
-        editor_value(&view, &visual, |editor, _| editor.selected_entry()),
-        Some(0)
-    );
+    assert_eq!(selected_entry(&view, &visual), Some(0));
 
     type_into(&mut visual, ENTRY_TITLE_SELECTOR, "The harbour");
     type_into(&mut visual, ENTRY_KEYS_SELECTOR, "pier");
@@ -661,7 +646,6 @@ async fn edit_opens_the_book_in_place_and_every_field_of_an_entry_is_saved(
     assert_eq!((first.depth, first.order), (6, -3));
     assert_eq!(saved.entries[1].keys, ["lighthouse"]);
     assert_eq!(selected_row(&view, &visual), Some(atlas));
-    let _ = books;
 }
 
 #[gpui::test]
@@ -699,12 +683,7 @@ async fn a_book_opens_in_the_editor_from_its_menu_its_row_and_a_double_click(
 async fn a_name_that_is_empty_or_taken_is_refused_inline_and_nothing_is_stored(
     cx: &mut TestAppContext,
 ) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = world_books_startup();
-    let atlas = store_atlas(&stored_database());
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-    edit_book(&mut visual, atlas);
+    let (_data_dir, view, mut visual, atlas) = open_atlas_editor(cx);
 
     replace_text(&mut visual, EDITOR_NAME_SELECTOR, "");
     let below = bounds_of(&mut visual, ENTRY_FILTER_SELECTOR);
@@ -797,12 +776,7 @@ async fn new_opens_an_unsaved_draft_with_a_free_name_and_stores_nothing_until_sa
 
 #[gpui::test]
 async fn saving_from_the_guard_stores_the_draft_and_returns_to_the_list(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = world_books_startup();
-    let atlas = store_atlas(&stored_database());
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-    edit_book(&mut visual, atlas);
+    let (_data_dir, view, mut visual, atlas) = open_atlas_editor(cx);
     type_into(&mut visual, ENTRY_TITLE_SELECTOR, "Changed");
 
     press(&mut visual, "escape");
@@ -847,7 +821,7 @@ async fn reordering_two_entries_with_equal_order_swaps_them_in_the_next_request(
         ["Second, entry 1 of 2", "First, entry 2 of 2"]
     );
     assert_eq!(
-        editor_value(&view, &visual, |editor, _| editor.selected_entry()),
+        selected_entry(&view, &visual),
         Some(1),
         "the selection follows the moved entry"
     );
@@ -874,19 +848,8 @@ async fn reordering_two_entries_with_equal_order_swaps_them_in_the_next_request(
 
 #[gpui::test]
 async fn the_filter_hides_rows_and_the_reorder_keys_while_it_is_not_empty(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = world_books_startup();
-    let atlas = store_atlas(&stored_database());
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-    edit_book(&mut visual, atlas);
-    let contents = |view: &Entity<AppView>, visual: &VisualTestContext| -> Vec<String> {
-        editor_entries(view, visual)
-            .iter()
-            .map(|entry| entry.content.clone())
-            .collect()
-    };
-    let original = contents(&view, &visual);
+    let (_data_dir, view, mut visual, _) = open_atlas_editor(cx);
+    let original = contents(&editor_entries(&view, &visual));
 
     click(&mut visual, ENTRY_TITLE_SELECTOR);
     press(&mut visual, filter_shortcut());
@@ -896,7 +859,11 @@ async fn the_filter_hides_rows_and_the_reorder_keys_while_it_is_not_empty(cx: &m
     assert_eq!(entry_labels(&view, &visual), ["lighthouse, entry 2 of 3"]);
     select_entry(&mut visual, 1);
     press(&mut visual, "alt-up alt-down");
-    assert_eq!(contents(&view, &visual), original, "no move while filtered");
+    assert_eq!(
+        contents(&editor_entries(&view, &visual)),
+        original,
+        "no move while filtered"
+    );
 
     press(&mut visual, filter_shortcut());
     press(&mut visual, "ctrl-a backspace");
@@ -915,12 +882,7 @@ async fn the_filter_hides_rows_and_the_reorder_keys_while_it_is_not_empty(cx: &m
 
 #[gpui::test]
 async fn an_entry_that_never_activates_is_marked_and_still_saves(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = world_books_startup();
-    let atlas = store_atlas(&stored_database());
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-    edit_book(&mut visual, atlas);
+    let (_data_dir, view, mut visual, atlas) = open_atlas_editor(cx);
     let hint = |view: &Entity<AppView>, visual: &VisualTestContext| {
         editor_value(view, visual, |editor, _| editor.hint())
     };
@@ -952,12 +914,7 @@ async fn an_entry_that_never_activates_is_marked_and_still_saves(cx: &mut TestAp
 
 #[gpui::test]
 async fn the_foot_names_the_first_of_two_numbers_that_are_not_ones(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = world_books_startup();
-    let atlas = store_atlas(&stored_database());
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-    edit_book(&mut visual, atlas);
+    let (_data_dir, view, mut visual, _) = open_atlas_editor(cx);
 
     type_into(&mut visual, ENTRY_DEPTH_SELECTOR, "-1");
     type_into(&mut visual, ENTRY_ORDER_SELECTOR, "ten");
@@ -973,12 +930,7 @@ async fn the_foot_names_the_first_of_two_numbers_that_are_not_ones(cx: &mut Test
 async fn a_number_that_is_not_one_stays_with_its_entry_when_another_is_selected(
     cx: &mut TestAppContext,
 ) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = world_books_startup();
-    let atlas = store_atlas(&stored_database());
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-    edit_book(&mut visual, atlas);
+    let (_data_dir, view, mut visual, atlas) = open_atlas_editor(cx);
     type_into(&mut visual, ENTRY_DEPTH_SELECTOR, "-1");
 
     select_entry(&mut visual, 1);
@@ -991,7 +943,7 @@ async fn a_number_that_is_not_one_stays_with_its_entry_when_another_is_selected(
         Some("Harbour: Depth must be a whole number, 0 or more")
     );
     assert_eq!(
-        editor_value(&view, &visual, |editor, _| editor.selected_entry()),
+        selected_entry(&view, &visual),
         Some(0),
         "the entry holding the text is selected to show it"
     );
@@ -1008,12 +960,7 @@ async fn a_number_that_is_not_one_stays_with_its_entry_when_another_is_selected(
 async fn secondary_keys_are_disabled_while_selective_is_off_and_keep_their_keys(
     cx: &mut TestAppContext,
 ) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = world_books_startup();
-    let atlas = store_atlas(&stored_database());
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-    edit_book(&mut visual, atlas);
+    let (_data_dir, view, mut visual, _) = open_atlas_editor(cx);
     let secondary = |view: &Entity<AppView>, visual: &VisualTestContext| {
         editor_entries(view, visual)[0].secondary_keys.clone()
     };
@@ -1075,12 +1022,7 @@ async fn selective_and_the_first_and_last_key_move_nothing_in_the_smallest_or_a_
         ENTRY_CONTENT_SELECTOR,
         ENTRY_DEPTH_SELECTOR,
     ];
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = world_books_startup();
-    let atlas = store_atlas(&stored_database());
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-    edit_book(&mut visual, atlas);
+    let (_data_dir, view, mut visual, _) = open_atlas_editor(cx);
     let places = |visual: &mut VisualTestContext| FIELDS.map(|field| bounds_of(visual, field));
 
     // The entry with no keys, whose first one is the change. A narrow window shows its form in
@@ -1119,12 +1061,7 @@ async fn selective_and_the_first_and_last_key_move_nothing_in_the_smallest_or_a_
 
 #[gpui::test]
 async fn the_chips_stand_under_their_box_and_tab_reaches_them_after_it(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = world_books_startup();
-    let atlas = store_atlas(&stored_database());
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-    edit_book(&mut visual, atlas);
+    let (_data_dir, view, mut visual, _) = open_atlas_editor(cx);
 
     let input = bounds_of(&mut visual, ENTRY_KEYS_SELECTOR);
     let chip = bounds_of(&mut visual, leak(key_chip_selector(0)));
@@ -1139,12 +1076,7 @@ async fn the_chips_stand_under_their_box_and_tab_reaches_them_after_it(cx: &mut 
 
 #[gpui::test]
 async fn the_hint_and_the_number_errors_each_keep_their_own_place(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = world_books_startup();
-    let atlas = store_atlas(&stored_database());
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-    edit_book(&mut visual, atlas);
+    let (_data_dir, _view, mut visual, _) = open_atlas_editor(cx);
     // The entry with no key, which the hint speaks of.
     select_entry(&mut visual, 2);
     click(&mut visual, ENTRY_TITLE_SELECTOR);
@@ -1199,12 +1131,7 @@ async fn the_hint_and_the_number_errors_each_keep_their_own_place(cx: &mut TestA
 
 #[gpui::test]
 async fn key_chips_announce_themselves_and_delete_removes_the_focused_one(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = world_books_startup();
-    let atlas = store_atlas(&stored_database());
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-    edit_book(&mut visual, atlas);
+    let (_data_dir, view, mut visual, atlas) = open_atlas_editor(cx);
 
     assert_eq!(
         editor_value(&view, &visual, |editor, cx| editor.key_labels(cx)),
@@ -1231,12 +1158,7 @@ async fn key_chips_announce_themselves_and_delete_removes_the_focused_one(cx: &m
 
 #[gpui::test]
 async fn tab_goes_from_the_name_to_the_entry_list_to_the_form(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = world_books_startup();
-    let atlas = store_atlas(&stored_database());
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-    edit_book(&mut visual, atlas);
+    let (_data_dir, view, mut visual, _) = open_atlas_editor(cx);
 
     click(&mut visual, EDITOR_NAME_SELECTOR);
     assert_eq!(editor_part(&view, &mut visual), Some(EditorPart::Name));
@@ -1248,7 +1170,7 @@ async fn tab_goes_from_the_name_to_the_entry_list_to_the_form(cx: &mut TestAppCo
     assert_eq!(editor_part(&view, &mut visual), Some(EditorPart::EntryList));
     press(&mut visual, "down");
     assert_eq!(
-        editor_value(&view, &visual, |editor, _| editor.selected_entry()),
+        selected_entry(&view, &visual),
         Some(1),
         "Down moves the selection"
     );
@@ -1257,32 +1179,24 @@ async fn tab_goes_from_the_name_to_the_entry_list_to_the_form(cx: &mut TestAppCo
 
 #[gpui::test]
 async fn new_entry_and_delete_work_by_button_and_key_without_asking(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = world_books_startup();
-    let atlas = store_atlas(&stored_database());
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-    edit_book(&mut visual, atlas);
-    let selected = |view: &Entity<AppView>, visual: &VisualTestContext| {
-        editor_value(view, visual, |editor, _| editor.selected_entry())
-    };
+    let (_data_dir, view, mut visual, _) = open_atlas_editor(cx);
 
     click(&mut visual, NEW_ENTRY_SELECTOR);
     assert_eq!(editor_entries(&view, &visual).len(), 4);
     assert_eq!(editor_entries(&view, &visual)[3], Entry::blank());
-    assert_eq!(selected(&view, &visual), Some(3));
+    assert_eq!(selected_entry(&view, &visual), Some(3));
     assert_eq!(editor_part(&view, &mut visual), Some(EditorPart::Form));
 
     press(&mut visual, NEW_ITEM_KEYS);
     assert_eq!(editor_entries(&view, &visual).len(), 5);
-    assert_eq!(selected(&view, &visual), Some(4));
+    assert_eq!(selected_entry(&view, &visual), Some(4));
 
     select_entry(&mut visual, 4);
     press(&mut visual, "delete");
 
     assert_eq!(editor_entries(&view, &visual).len(), 4);
     assert_eq!(
-        selected(&view, &visual),
+        selected_entry(&view, &visual),
         Some(3),
         "the neighbour is selected"
     );
@@ -1294,12 +1208,7 @@ async fn new_entry_and_delete_work_by_button_and_key_without_asking(cx: &mut Tes
 async fn expand_fills_the_editor_with_the_content_and_escape_returns_to_the_form(
     cx: &mut TestAppContext,
 ) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = world_books_startup();
-    let atlas = store_atlas(&stored_database());
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-    edit_book(&mut visual, atlas);
+    let (_data_dir, view, mut visual, _) = open_atlas_editor(cx);
     let expanded = |view: &Entity<AppView>, visual: &VisualTestContext| {
         editor_value(view, visual, |editor, cx| editor.expanded(cx))
     };
@@ -1368,6 +1277,19 @@ async fn the_expanded_content_field_fills_the_editor_body(cx: &mut TestAppContex
 }
 
 /// Opens a book of `count` entries in the editor.
+/// The Library on World books with "Atlas" in the editor, over [`world_books_startup`].
+#[track_caller]
+fn open_atlas_editor(
+    cx: &mut TestAppContext,
+) -> (TempDir, Entity<AppView>, VisualTestContext, Uuid) {
+    let data_dir = isolated_data_dir();
+    let (startup, _) = world_books_startup();
+    let atlas = store_atlas(&stored_database());
+    let (view, mut visual) = open_library_on(cx, startup, Kind::WorldBook);
+    edit_book(&mut visual, atlas);
+    (data_dir, view, visual, atlas)
+}
+
 fn edit_numbered_book(
     cx: &mut TestAppContext,
     count: usize,
@@ -1583,10 +1505,7 @@ async fn the_number_fields_show_100_whole_and_the_arrows_keep_the_entry_on_show(
         press(&mut visual, "down");
     }
 
-    assert_eq!(
-        editor_value(&view, &visual, |editor, _| editor.selected_entry()),
-        Some(25)
-    );
+    assert_eq!(selected_entry(&view, &visual), Some(25));
     let row = bounds_of(&mut visual, leak(entry_row_selector(25)));
     let save = bounds_of(&mut visual, EDITOR_SAVE_SELECTOR);
     assert!(row.bottom() <= save.top(), "{row:?} above {save:?}");
@@ -1596,12 +1515,7 @@ async fn the_number_fields_show_100_whole_and_the_arrows_keep_the_entry_on_show(
 async fn a_name_refused_while_the_content_is_expanded_is_shown_at_the_name_field(
     cx: &mut TestAppContext,
 ) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = world_books_startup();
-    let atlas = store_atlas(&stored_database());
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-    edit_book(&mut visual, atlas);
+    let (_data_dir, view, mut visual, atlas) = open_atlas_editor(cx);
     replace_text(&mut visual, EDITOR_NAME_SELECTOR, "BETA");
     click(&mut visual, ENTRY_EXPAND_SELECTOR);
 
@@ -1636,7 +1550,7 @@ fn assert_focused_row(
         "{label:?} names entry {index}"
     );
     assert_eq!(
-        editor_value(view, visual, |editor, _| editor.selected_entry()),
+        selected_entry(view, visual),
         Some(index),
         "the focused row is the selected entry"
     );
@@ -1646,20 +1560,9 @@ fn assert_focused_row(
 async fn the_list_keys_act_on_the_focused_row_when_the_filter_hides_the_selected_entry(
     cx: &mut TestAppContext,
 ) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = world_books_startup();
-    let atlas = store_atlas(&stored_database());
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-    edit_book(&mut visual, atlas);
+    let (_data_dir, view, mut visual, _) = open_atlas_editor(cx);
     // Focus listeners, which select the row Tab lands on, only hear an active window.
     activate_window(&mut visual);
-    let contents = |view: &Entity<AppView>, visual: &VisualTestContext| -> Vec<String> {
-        editor_entries(view, visual)
-            .into_iter()
-            .map(|entry| entry.content)
-            .collect()
-    };
 
     select_entry(&mut visual, 2);
     press(&mut visual, filter_shortcut());
@@ -1678,7 +1581,7 @@ async fn the_list_keys_act_on_the_focused_row_when_the_filter_hides_the_selected
     press(&mut visual, "enter");
     assert_eq!(editor_part(&view, &mut visual), Some(EditorPart::Form));
     assert_eq!(
-        editor_value(&view, &visual, |editor, _| editor.selected_entry()),
+        selected_entry(&view, &visual),
         Some(1),
         "Enter opens the focused entry's form"
     );
@@ -1695,12 +1598,12 @@ async fn the_list_keys_act_on_the_focused_row_when_the_filter_hides_the_selected
     press(&mut visual, "delete");
 
     assert_eq!(
-        contents(&view, &visual),
+        contents(&editor_entries(&view, &visual)),
         ["HARBOUR-LORE", "KEYLESS-LORE"],
         "the focused entry, not the hidden one, is removed"
     );
     assert_eq!(
-        editor_value(&view, &visual, |editor, _| editor.selected_entry()),
+        selected_entry(&view, &visual),
         None,
         "with nothing left shown, no hidden entry is selected"
     );
@@ -1718,9 +1621,9 @@ async fn the_list_keys_act_on_the_focused_row_when_the_filter_hides_the_selected
     press(&mut visual, "tab");
     assert_focused_row(&view, &mut visual, 0, "Harbour, entry 1 of 2");
     press(&mut visual, "delete");
-    assert_eq!(contents(&view, &visual), ["KEYLESS-LORE"]);
+    assert_eq!(contents(&editor_entries(&view, &visual)), ["KEYLESS-LORE"]);
     assert_eq!(
-        editor_value(&view, &visual, |editor, _| editor.selected_entry()),
+        selected_entry(&view, &visual),
         None,
         "the hidden neighbour is not selected after a delete"
     );
@@ -1806,7 +1709,7 @@ async fn import_in_world_books_reads_the_files_as_world_books_and_lists_the_new_
         row_labels(&view, visual).contains(&"Lore, 2 entries, 2 enabled".to_owned())
     });
     assert_eq!(
-        stored_book_named("lore").map(|book| contents(&book)),
+        stored_book_named("lore").map(|book| contents(&book.entries)),
         Some(vec!["d".to_owned(), "c".to_owned()])
     );
 }
@@ -1832,10 +1735,10 @@ async fn a_name_collision_defaults_to_rename(cx: &mut TestAppContext) {
     );
     commit_import(&view, &mut visual);
     assert_eq!(
-        stored_book_named("alpha (2)").map(|book| contents(&book)),
+        stored_book_named("alpha (2)").map(|book| contents(&book.entries)),
         Some(vec!["d".to_owned(), "c".to_owned()])
     );
-    assert_eq!(contents(&stored_book(books.alpha))[0], ALPHA_LORE);
+    assert_eq!(contents(&stored_book(books.alpha).entries)[0], ALPHA_LORE);
 }
 
 #[gpui::test]
@@ -1854,7 +1757,7 @@ async fn replace_overwrites_the_book_in_place_and_keeps_its_attachments(cx: &mut
 
     let replaced = stored_book(books.alpha);
     assert_eq!(replaced.name, "ALPHA");
-    assert_eq!(contents(&replaced), ["d", "c"]);
+    assert_eq!(contents(&replaced.entries), ["d", "c"]);
     assert_eq!(chats_with(books.alpha), 1);
     assert_eq!(attached_books(&books.with_alpha), [books.alpha]);
     assert_eq!(global_entries(), [books.alpha.to_string()]);
@@ -1939,7 +1842,7 @@ async fn export_in_the_row_menu_saves_the_book_where_the_dialog_chooses(cx: &mut
         serde_json::from_str(&std::fs::read_to_string(&file).expect("the file is written"))
             .expect("the file is a World book");
     assert_eq!(exported.name, "beta");
-    assert_eq!(contents(&exported), ["BETA-ONLY"]);
+    assert_eq!(contents(&exported.entries), ["BETA-ONLY"]);
     assert_toast_mentions(&shown, &["beta", &file.display().to_string()]);
 }
 
@@ -1952,11 +1855,8 @@ async fn an_export_neither_waits_for_a_write_nor_holds_one_up(cx: &mut TestAppCo
     let out = tempfile::tempdir().expect("a directory to save in");
     let file = out.path().join("beta.json");
     let held = hold_write_lock();
-    visual.simulate_keystrokes(DUPLICATE_ITEM_KEYS);
-
-    // `click` would wait for the write, so the click is dispatched without it.
-    let export = bounds_of(&mut visual, action(Kind::WorldBook, Act::Export));
-    visual.simulate_click(export.center(), Modifiers::none());
+    press_unsettled(&mut visual, DUPLICATE_ITEM_KEYS);
+    click_unsettled(&mut visual, action(Kind::WorldBook, Act::Export));
     wait_until(&mut visual, |visual| visual.did_prompt_for_new_path());
     store_what_waits(held, &mut visual);
     assert!(stored_book_named("beta (copy)").is_some());
@@ -1985,8 +1885,7 @@ async fn an_exported_file_dropped_on_the_window_is_detected_as_a_world_book_and_
         .delete_worldbook(atlas)
         .expect("the book is deleted");
 
-    let position = somewhere_in_the_window(&mut visual);
-    drop_files(&mut visual, position, &[file]);
+    drop_in_the_window(&view, &mut visual, &[file]);
 
     assert_eq!(
         import_row_summaries(&view, &mut visual),
@@ -2542,10 +2441,7 @@ async fn open_on_an_active_entry_opens_the_editor_at_that_entry(cx: &mut TestApp
         editor_breadcrumb(&view, &visual).as_deref(),
         Some("Library / World books / Atlas")
     );
-    assert_eq!(
-        editor_value(&view, &visual, |editor, _| editor.selected_entry()),
-        Some(1)
-    );
+    assert_eq!(selected_entry(&view, &visual), Some(1));
     click(&mut visual, EDITOR_CANCEL_SELECTOR);
     assert!(back_in_the_composer(&view, &mut visual));
 
@@ -2557,10 +2453,7 @@ async fn open_on_an_active_entry_opens_the_editor_at_that_entry(cx: &mut TestApp
         .expect("the book is saved");
     open_world_books_menu(&mut visual);
     open_active_entry(&mut visual, 0);
-    assert_eq!(
-        editor_value(&view, &visual, |editor, _| editor.selected_entry()),
-        Some(0)
-    );
+    assert_eq!(selected_entry(&view, &visual), Some(0));
     click(&mut visual, EDITOR_CANCEL_SELECTOR);
     assert!(back_in_the_composer(&view, &mut visual));
 
@@ -2571,10 +2464,7 @@ async fn open_on_an_active_entry_opens_the_editor_at_that_entry(cx: &mut TestApp
         .expect("the book is saved");
     open_world_books_menu(&mut visual);
     open_active_entry(&mut visual, 0);
-    assert_eq!(
-        editor_value(&view, &visual, |editor, _| editor.selected_entry()),
-        None
-    );
+    assert_eq!(selected_entry(&view, &visual), None);
 }
 
 #[gpui::test]
@@ -2625,12 +2515,7 @@ async fn each_chat_shows_its_own_last_active_entries_and_none_before_any(cx: &mu
 
 #[gpui::test]
 async fn an_entry_under_the_pointer_is_filled_apart_from_the_selected_one(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = world_books_startup();
-    let atlas = store_atlas(&stored_database());
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-    edit_book(&mut visual, atlas);
+    let (_data_dir, _view, mut visual, _) = open_atlas_editor(cx);
     select_entry(&mut visual, 1);
     let rows = [0, 1].map(|index| bounds_of(&mut visual, leak(entry_row_selector(index))));
 
@@ -2646,15 +2531,7 @@ async fn an_entry_under_the_pointer_is_filled_apart_from_the_selected_one(cx: &m
 async fn the_x_at_the_end_of_a_row_removes_that_entry_and_leaves_the_selected_one_as_typed(
     cx: &mut TestAppContext,
 ) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = world_books_startup();
-    let atlas = store_atlas(&stored_database());
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-    edit_book(&mut visual, atlas);
-    let selected = |view: &Entity<AppView>, visual: &VisualTestContext| {
-        editor_value(view, visual, |editor, _| editor.selected_entry())
-    };
+    let (_data_dir, view, mut visual, atlas) = open_atlas_editor(cx);
     for index in 0..3 {
         let row = bounds_of(&mut visual, leak(entry_row_selector(index)));
         let remove = bounds_of(&mut visual, leak(entry_remove_selector(index)));
@@ -2667,15 +2544,15 @@ async fn the_x_at_the_end_of_a_row_removes_that_entry_and_leaves_the_selected_on
     click(&mut visual, leak(entry_remove_selector(0)));
 
     assert_eq!(editor_entries(&view, &visual).len(), 2);
-    assert_eq!(selected(&view, &visual), Some(0), "the same entry");
+    assert_eq!(selected_entry(&view, &visual), Some(0), "the same entry");
     assert_eq!(editor_part(&view, &mut visual), Some(EditorPart::Form));
     assert!(!guard_open(&mut visual));
 
     click(&mut visual, leak(entry_remove_selector(1)));
-    assert_eq!(selected(&view, &visual), Some(0));
+    assert_eq!(selected_entry(&view, &visual), Some(0));
     press(&mut visual, SAVE_DRAFT_KEYS);
     let stored = stored_book(atlas);
-    assert_eq!(contents(&stored), ["LIGHTHOUSE-LORE"]);
+    assert_eq!(contents(&stored.entries), ["LIGHTHOUSE-LORE"]);
     assert_eq!(stored.entries[0].keys, ["lighthouse", "pending"]);
 
     edit_book(&mut visual, atlas);
@@ -2685,12 +2562,7 @@ async fn the_x_at_the_end_of_a_row_removes_that_entry_and_leaves_the_selected_on
 
 #[gpui::test]
 async fn deleting_an_entry_withdraws_the_refusal_of_its_number(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = world_books_startup();
-    let atlas = store_atlas(&stored_database());
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-    edit_book(&mut visual, atlas);
+    let (_data_dir, view, mut visual, _) = open_atlas_editor(cx);
     type_into(&mut visual, ENTRY_DEPTH_SELECTOR, "x");
     press(&mut visual, SAVE_DRAFT_KEYS);
     assert!(editor_error(&view, &visual).is_some());
@@ -2704,12 +2576,7 @@ async fn deleting_an_entry_withdraws_the_refusal_of_its_number(cx: &mut TestAppC
 
 #[gpui::test]
 async fn renaming_an_entry_withdraws_the_refusal_that_names_it(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = world_books_startup();
-    let atlas = store_atlas(&stored_database());
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-    edit_book(&mut visual, atlas);
+    let (_data_dir, view, mut visual, _) = open_atlas_editor(cx);
     type_into(&mut visual, ENTRY_DEPTH_SELECTOR, "x");
     press(&mut visual, SAVE_DRAFT_KEYS);
     assert!(editor_error(&view, &visual).is_some());
@@ -2724,12 +2591,7 @@ async fn renaming_an_entry_withdraws_the_refusal_that_names_it(cx: &mut TestAppC
 async fn removing_a_focused_row_that_is_not_selected_leaves_the_keyboard_somewhere(
     cx: &mut TestAppContext,
 ) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = world_books_startup();
-    let atlas = store_atlas(&stored_database());
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-    edit_book(&mut visual, atlas);
+    let (_data_dir, view, mut visual, _) = open_atlas_editor(cx);
     select_entry(&mut visual, 1);
     click(&mut visual, ENTRY_FILTER_SELECTOR);
     type_text(&mut visual, "harbour");
@@ -2746,12 +2608,7 @@ async fn removing_a_focused_row_that_is_not_selected_leaves_the_keyboard_somewhe
 
 #[gpui::test]
 async fn filtering_keeps_the_rows_in_place_and_says_when_nothing_matches(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = world_books_startup();
-    let atlas = store_atlas(&stored_database());
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-    edit_book(&mut visual, atlas);
+    let (_data_dir, view, mut visual, _) = open_atlas_editor(cx);
     let first = leak(entry_row_selector(0));
     let row = bounds_of(&mut visual, first);
 
