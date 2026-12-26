@@ -87,14 +87,7 @@ async fn an_unencrypted_directory_exports_without_asking_and_says_the_path_in_it
     let result = wait_for_export_result(&view, &mut visual);
 
     assert_eq!(opened_in, dirs::home_dir().unwrap_or_default());
-    assert!(
-        !shown
-            .borrow()
-            .iter()
-            .any(|text| matches!(text, FeedbackText::Question { .. })),
-        "{:?}",
-        shown.borrow()
-    );
+    assert_eq!(last_question(&shown), "");
     assert_eq!(
         result,
         format!("Exported the database to {}", destination.display())
@@ -209,14 +202,7 @@ async fn closing_settings_leaves_the_export_running_behind_a_gear_spinner_and_en
 ) {
     let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
-    let out = tempfile::tempdir().expect("a folder to save in");
-    let destination = out.path().join("copy.sqlite");
-    let hold = ExportHold::new(&destination);
-    let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    open_data_security(&view, &mut visual);
-    click(&mut visual, EXPORT_DATABASE_SELECTOR);
-    answer_save_dialog_when_it_opens(&mut visual, Some(destination.clone()));
-    wait_until(&mut visual, |_| hold.reached());
+    let (out, destination, hold, view, mut visual) = start_held_export(cx);
 
     press(&mut visual, "escape");
     assert!(view.read_with(&visual, |view, _| view.settings_modal().is_none()));
@@ -236,14 +222,7 @@ async fn closing_settings_leaves_the_export_running_behind_a_gear_spinner_and_en
 async fn an_export_cancelled_before_settings_closed_ends_in_a_toast(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
-    let out = tempfile::tempdir().expect("a folder to save in");
-    let destination = out.path().join("copy.sqlite");
-    let hold = ExportHold::new(&destination);
-    let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    open_data_security(&view, &mut visual);
-    click(&mut visual, EXPORT_DATABASE_SELECTOR);
-    answer_save_dialog_when_it_opens(&mut visual, Some(destination.clone()));
-    wait_until(&mut visual, |_| hold.reached());
+    let (out, _destination, hold, view, mut visual) = start_held_export(cx);
     click(&mut visual, CANCEL_OPERATION_SELECTOR);
 
     press(&mut visual, "escape");
@@ -261,14 +240,7 @@ async fn an_export_that_ends_with_settings_open_offers_show_in_folder_beside_its
 ) {
     let _data_dir = isolated_data_dir();
     let revealed = reveals(cx);
-    let out = tempfile::tempdir().expect("a folder to save in");
-    let destination = out.path().join("copy.sqlite");
-    let hold = ExportHold::new(&destination);
-    let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    open_data_security(&view, &mut visual);
-    click(&mut visual, EXPORT_DATABASE_SELECTOR);
-    answer_save_dialog_when_it_opens(&mut visual, Some(destination.clone()));
-    wait_until(&mut visual, |_| hold.reached());
+    let (_out, destination, hold, view, mut visual) = start_held_export(cx);
     assert_eq!(
         rendered(&mut visual, FEEDBACK_REVEAL_SELECTOR),
         None,
@@ -283,12 +255,18 @@ async fn an_export_that_ends_with_settings_open_offers_show_in_folder_beside_its
     assert_eq!(toast_count(&mut visual), 0);
 }
 
-/// Starts an export that stays held, and leaves it ending after `away` moved Settings off the
-/// Export row, with Settings still open. The copy lasts as long as the folder returned with it.
-fn export_that_ends_out_of_sight(
+/// Opens a plaintext directory and starts an export to a new folder, which stays held until the
+/// hold is released. The copy lasts as long as the folder returned with it.
+#[track_caller]
+fn start_held_export(
     cx: &mut TestAppContext,
-    away: impl FnOnce(&mut VisualTestContext),
-) -> (Entity<AppView>, VisualTestContext, TempDir, PathBuf) {
+) -> (
+    TempDir,
+    PathBuf,
+    ExportHold,
+    Entity<AppView>,
+    VisualTestContext,
+) {
     let out = tempfile::tempdir().expect("a folder to save in");
     let destination = out.path().join("copy.sqlite");
     let hold = ExportHold::new(&destination);
@@ -297,6 +275,16 @@ fn export_that_ends_out_of_sight(
     click(&mut visual, EXPORT_DATABASE_SELECTOR);
     answer_save_dialog_when_it_opens(&mut visual, Some(destination.clone()));
     wait_until(&mut visual, |_| hold.reached());
+    (out, destination, hold, view, visual)
+}
+
+/// Starts an export that stays held, and leaves it ending after `away` moved Settings off the
+/// Export row, with Settings still open. The copy lasts as long as the folder returned with it.
+fn export_that_ends_out_of_sight(
+    cx: &mut TestAppContext,
+    away: impl FnOnce(&mut VisualTestContext),
+) -> (Entity<AppView>, VisualTestContext, TempDir, PathBuf) {
+    let (out, destination, hold, view, mut visual) = start_held_export(cx);
     away(&mut visual);
     hold.release();
     wait_until(&mut visual, |visual| toast_count(visual) > 0);
@@ -359,14 +347,7 @@ async fn an_encrypted_directory_refuses_the_live_database_before_asking_to_confi
             && result.contains("is the database being exported"),
         "{result}"
     );
-    assert!(
-        !shown
-            .borrow()
-            .iter()
-            .any(|text| matches!(text, FeedbackText::Question { .. })),
-        "{:?}",
-        shown.borrow()
-    );
+    assert_eq!(last_question(&shown), "");
     assert_eq!(rendered(&mut visual, CONFIRM_ACCEPT_SELECTOR), None);
     assert_eq!(std::fs::read(&live).expect("the database reads"), before);
 }
@@ -400,7 +381,9 @@ async fn a_failure_after_settings_closed_is_a_sticky_toast_with_details(cx: &mut
 }
 
 #[gpui::test]
-async fn an_export_and_its_cancellation_leave_every_row_the_height_it_had(cx: &mut TestAppContext) {
+async fn an_export_and_its_cancellation_leave_every_row_its_height_and_the_button_its_place(
+    cx: &mut TestAppContext,
+) {
     let _data_dir = isolated_data_dir();
     let out = tempfile::tempdir().expect("a folder to save in");
     let destination = out.path().join("copy.sqlite");
@@ -408,6 +391,7 @@ async fn an_export_and_its_cancellation_leave_every_row_the_height_it_had(cx: &m
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
     open_data_security(&view, &mut visual);
     let idle = operation_row_bounds(&mut visual);
+    let export = bounds_of(&mut visual, EXPORT_DATABASE_SELECTOR);
 
     click(&mut visual, EXPORT_DATABASE_SELECTOR);
     answer_save_dialog_when_it_opens(&mut visual, Some(destination.clone()));
@@ -425,12 +409,19 @@ async fn an_export_and_its_cancellation_leave_every_row_the_height_it_had(cx: &m
         idle,
         "progress here, waiting above"
     );
+    let cancel = bounds_of(&mut visual, CANCEL_OPERATION_SELECTOR);
+    assert_eq!(cancel, export, "Cancel stands where Export stood");
 
     click(&mut visual, CANCEL_OPERATION_SELECTOR);
+    let cancelling = bounds_of(&mut visual, CANCEL_OPERATION_SELECTOR);
+    assert_eq!(cancelling, export, "Cancelling stands where Export stood");
     hold.release();
     assert_eq!(wait_for_export_result(&view, &mut visual), CANCELLED);
 
-    assert_eq!(operation_row_bounds(&mut visual), idle);
+    let rows = operation_row_bounds(&mut visual);
+    assert_eq!(rows, idle, "the rows after the cancellation");
+    let back = bounds_of(&mut visual, EXPORT_DATABASE_SELECTOR);
+    assert_eq!(back, export, "Export is back where it stood");
 }
 
 #[gpui::test]
@@ -464,27 +455,4 @@ async fn a_failed_export_keeps_the_row_height_and_gives_the_whole_reason_under_d
     );
     assert!(rendered(&mut visual, FEEDBACK_REPORT_SELECTOR).is_some());
     assert_report_text(&shown, "Export database", &[&result]);
-}
-
-#[gpui::test]
-async fn cancel_and_cancelling_stand_exactly_where_export_stood(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let out = tempfile::tempdir().expect("a folder to save in");
-    let destination = out.path().join("copy.sqlite");
-    let hold = ExportHold::new(&destination);
-    let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    open_data_security(&view, &mut visual);
-    let export = bounds_of(&mut visual, EXPORT_DATABASE_SELECTOR);
-
-    click(&mut visual, EXPORT_DATABASE_SELECTOR);
-    answer_save_dialog_when_it_opens(&mut visual, Some(destination.clone()));
-    wait_until(&mut visual, |_| hold.reached());
-    assert_eq!(bounds_of(&mut visual, CANCEL_OPERATION_SELECTOR), export);
-
-    click(&mut visual, CANCEL_OPERATION_SELECTOR);
-    assert_eq!(bounds_of(&mut visual, CANCEL_OPERATION_SELECTOR), export);
-    hold.release();
-    wait_for_export_result(&view, &mut visual);
-
-    assert_eq!(bounds_of(&mut visual, EXPORT_DATABASE_SELECTOR), export);
 }
