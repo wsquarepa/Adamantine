@@ -1,6 +1,6 @@
-//! Adamantine Chat's diagnostics infrastructure: tracing-subscriber setup, the diagnostics
-//! global state, log-file management, the `--timings` report, and the startup
-//! banner's sysinfo collection. [`init`] sets up `admc`'s; [`stderr::init`] the desktop app's.
+//! Adamantine Chat's diagnostics infrastructure: tracing-subscriber setup, log-file
+//! management, the `--timings` report, and the startup banner's sysinfo collection. [`init`]
+//! sets up `admc`'s; [`stderr::init`] the desktop app's.
 
 #![deny(clippy::print_stdout, clippy::print_stderr)]
 
@@ -16,7 +16,7 @@ use std::ffi::OsStr;
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use adamantine_core::crypto::create_file_restricted;
@@ -64,9 +64,6 @@ pub enum DiagnosticsError {
         source: std::io::Error,
     },
 
-    #[error("diagnostics already initialized")]
-    AlreadyInitialized,
-
     #[error("invalid filter directive: {directive}")]
     InvalidFilter {
         directive: String,
@@ -96,14 +93,11 @@ pub struct CleanupSummary {
     pub failed: usize,
 }
 
-pub struct DiagnosticsGuard;
-
-struct DiagnosticsState {
-    debug_file: Option<Mutex<File>>,
-    timing_layer_finalizer: Option<Box<dyn Fn() -> Result<(), DiagnosticsError> + Send + Sync>>,
+/// Writes the `--timings` report, if one was asked for, when dropped.
+pub struct DiagnosticsGuard {
+    /// What was timed, and the path of the debug log that the report names.
+    timings: Option<(Arc<Mutex<TimingCollector>>, PathBuf)>,
 }
-
-static DIAGNOSTICS: OnceLock<DiagnosticsState> = OnceLock::new();
 
 impl Drop for DiagnosticsGuard {
     #[expect(
@@ -111,17 +105,11 @@ impl Drop for DiagnosticsGuard {
         reason = "the subscriber is being torn down, so stderr is the only channel left"
     )]
     fn drop(&mut self) {
-        let Some(state) = DIAGNOSTICS.get() else {
+        let Some((collector, debug_path)) = &self.timings else {
             return;
         };
-        if let Some(file) = state.debug_file.as_ref()
-            && let Ok(mut file) = file.lock()
-        {
-            let _ = file.flush();
-        }
-        if let Some(finalize) = state.timing_layer_finalizer.as_ref()
-            && let Err(err) = finalize()
-        {
+        let mut collector = collector.lock().unwrap_or_else(|p| p.into_inner());
+        if let Err(err) = collector.write_report(debug_path) {
             eprintln!(
                 "Warning: failed to write timings report: {}",
                 error_chain(&err)
@@ -142,10 +130,6 @@ pub struct InitParams<'a> {
 }
 
 pub fn init(params: InitParams<'_>) -> Result<DiagnosticsGuard, DiagnosticsError> {
-    if DIAGNOSTICS.get().is_some() {
-        return Err(DiagnosticsError::AlreadyInitialized);
-    }
-
     let debug_opted_in = params.debug_override.is_some();
     let filter = resolve_filter(params.filter_flag, params.filter_env, debug_opted_in)?;
 
@@ -186,7 +170,7 @@ pub fn init(params: InitParams<'_>) -> Result<DiagnosticsGuard, DiagnosticsError
     };
 
     let start = Instant::now();
-    let (debug_path, debug_file, file_layer) = match log_file_result {
+    let (debug_path, file_layer) = match log_file_result {
         Some((path, mut file)) => {
             let banner_text = render(&BannerContext {
                 build: &params.build,
@@ -200,55 +184,31 @@ pub fn init(params: InitParams<'_>) -> Result<DiagnosticsGuard, DiagnosticsError
                     context: format!("failed to write banner to {}", path.display()),
                     source: e,
                 })?;
-            file.flush().map_err(|e| DiagnosticsError::Io {
-                context: "failed to flush banner".to_owned(),
-                source: e,
-            })?;
-            let layer = FileLayer::new(
-                start,
-                file.try_clone().map_err(|e| DiagnosticsError::Io {
-                    context: "failed to clone log file handle".to_owned(),
-                    source: e,
-                })?,
-            );
-            (Some(path), Some(file), Some(layer))
+            (path, Some(FileLayer::new(start, file)))
         }
-        None => (None, None, None),
+        None => (PathBuf::new(), None),
     };
 
-    let (timing_layer, timing_finalizer) = match params.timings_path {
+    let (timing_layer, timings) = match params.timings_path {
         Some(path) => {
             let collector = Arc::new(Mutex::new(TimingCollector::new(
                 path.to_path_buf(),
                 params.run_mode,
             )));
             let layer = TimingLayer::new(Arc::clone(&collector));
-            let finalizer_path = debug_path.clone().unwrap_or_default();
-            let finalizer: Box<dyn Fn() -> Result<(), DiagnosticsError> + Send + Sync> =
-                Box::new(move || {
-                    let mut c = collector.lock().unwrap_or_else(|p| p.into_inner());
-                    c.write_report(&finalizer_path)
-                });
-            (Some(layer), Some(finalizer))
+            (Some(layer), Some((collector, debug_path)))
         }
         None => (None, None),
     };
 
     let env_filter = parse_filter(&filter.directive)?;
 
-    let state = DiagnosticsState {
-        debug_file: debug_file.map(Mutex::new),
-        timing_layer_finalizer: timing_finalizer,
-    };
-    DIAGNOSTICS
-        .set(state)
-        .map_err(|_| DiagnosticsError::AlreadyInitialized)?;
-
     tracing_subscriber::registry()
         .with(env_filter)
         .with(file_layer)
         .with(timing_layer)
-        .init();
+        .try_init()
+        .map_err(|error| DiagnosticsError::InstallSubscriber(Box::new(error)))?;
 
     tracing::info!(
         version = params.build.version,
@@ -257,7 +217,7 @@ pub fn init(params: InitParams<'_>) -> Result<DiagnosticsGuard, DiagnosticsError
         "run started"
     );
 
-    Ok(DiagnosticsGuard)
+    Ok(DiagnosticsGuard { timings })
 }
 
 pub fn cleanup_temp_logs() -> Result<CleanupSummary, DiagnosticsError> {

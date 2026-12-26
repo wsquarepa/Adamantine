@@ -84,10 +84,6 @@ const SANCTIONED_GLOBALS: &[(&str, &str)] = &[
         "the data-directory override and the config write lock serve the whole process",
     ),
     (
-        "crates/diagnostics/src/lib.rs",
-        "the tracing subscriber is installed once per process",
-    ),
-    (
         "crates/protocol/src/crypto_provider.rs",
         "rustls takes one default crypto provider per process",
     ),
