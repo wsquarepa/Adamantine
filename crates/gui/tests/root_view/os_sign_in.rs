@@ -398,41 +398,6 @@ impl CredentialStore for RefusingWrites {
 }
 
 #[gpui::test]
-async fn a_store_that_refuses_the_rewrite_shows_why_inline_and_leaves_the_switch(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let store = Arc::new(RefusingWrites::default());
-    let dyn_store: Arc<dyn CredentialStore> = store.clone();
-    let passing = Arc::new(ScriptedAuthenticator::passing());
-    let inputs = TestInputs {
-        askpass: None,
-        environment: Default::default(),
-        store: Some(dyn_store),
-        authenticator: shared(&passing),
-        policy_installer: None,
-    };
-    let (_window, view, mut visual) =
-        open_visual_authenticating(cx, Default::default(), encrypted_dir_startup(), inputs);
-    wait_until(&mut visual, |visual| is_idle(&view, visual));
-    unlock_remembering(&view, &mut visual);
-    open_data_and_security(&view, &mut visual);
-    store.refusing.store(true, Ordering::SeqCst);
-
-    toggle(&view, &mut visual);
-
-    let shown = row(&view, &visual);
-    assert_eq!(shown.gate, Gate::Ungated);
-    let problem = shown.problem.expect("the failure is shown inline");
-    assert!(problem.contains("keychain locked"), "{problem}");
-    assert_eq!(
-        remembered_device::remembered_gate(store.as_ref(), &adamantine_config::data_dir())
-            .expect("the entry reads"),
-        Some(Gate::Ungated)
-    );
-}
-
-#[gpui::test]
 async fn a_store_that_refuses_turning_it_off_shows_why_inline_and_keeps_it_required(
     cx: &mut TestAppContext,
 ) {

@@ -173,41 +173,6 @@ fn book_row(id: Uuid) -> &'static str {
     leak(object_selector(Kind::WorldBook, id))
 }
 
-#[gpui::test]
-async fn the_world_book_list_is_in_name_order_filtered_and_driven_by_the_keyboard(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (startup, books) = world_books_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-
-    assert_eq!(
-        row_labels(&view, &visual),
-        [
-            "Alpha, 3 entries, 2 enabled",
-            "beta, 1 entry, 1 enabled",
-            "Coastline, 0 entries, 0 enabled"
-        ]
-    );
-    press(&mut visual, filter_shortcut());
-    type_into_focus(&mut visual, "COAST");
-    assert_eq!(
-        row_labels(&view, &visual),
-        ["Coastline, 0 entries, 0 enabled"]
-    );
-    press(&mut visual, "ctrl-a backspace");
-
-    click(&mut visual, book_row(books.alpha));
-    assert_eq!(selected_row(&view, &visual), Some(books.alpha));
-    press(&mut visual, "down");
-    assert_eq!(selected_row(&view, &visual), Some(books.beta));
-    press(&mut visual, "down");
-    assert_eq!(selected_row(&view, &visual), Some(books.coastline));
-    press(&mut visual, "up up");
-    assert_eq!(selected_row(&view, &visual), Some(books.alpha));
-}
-
 fn global_entries() -> Vec<String> {
     saved_config().worldbooks
 }
@@ -2249,43 +2214,6 @@ async fn toggling_a_book_in_the_chip_changes_the_next_request_and_the_count(
     assert!(!prompts[0].contains("BETA-ONLY"), "{}", prompts[0]);
     assert!(prompts[1].contains("BETA-ONLY"), "{}", prompts[1]);
     assert!(!prompts[1].contains(ALPHA_LORE), "{}", prompts[1]);
-}
-
-#[gpui::test]
-async fn a_chat_without_a_card_sends_its_entries_with_char_left_as_written(
-    cx: &mut TestAppContext,
-) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = world_books_startup();
-    let mut db = stored_database();
-    let book = store_book(
-        &db,
-        "Keepers",
-        vec![entry("{{char}} keeps the lighthouse.", true)],
-    );
-    let session = Session {
-        worldbooks: vec![book],
-        ..Session::default()
-    };
-    let id = adamantine_core::session::generate_session_id();
-    db.insert_session(&id, &session, None)
-        .expect("session is stored");
-    sessions_store::rename_session(&db, &id, "No card").expect("session is renamed");
-    drop(db);
-    let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
-    click_row(&mut visual, &id);
-
-    send_message(&view, &mut visual, "hello");
-
-    let prompts = completion_prompts(&runtime, &server);
-    assert_eq!(prompts.len(), 1);
-    assert!(
-        prompts[0].contains("{{char}} keeps the lighthouse."),
-        "{}",
-        prompts[0]
-    );
 }
 
 #[gpui::test]

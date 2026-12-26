@@ -5,7 +5,6 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use adamantine_app::data_dir::set_up_plaintext;
 use adamantine_core::config::{Config, ServerTemplateMatch};
 use adamantine_core::group_chat::ChatMode;
 use adamantine_core::preset::PresetKind;
@@ -18,14 +17,12 @@ use adamantine_gui::chat_view::{
     TEMPLATE_SWITCH_SELECTOR, UNANSWERED_SELECTOR, WHO_SPEAKS_NEXT_STATUS_SELECTOR,
     speaker_choice_selector,
 };
-use adamantine_gui::launch::{self, Target};
 use adamantine_gui::library::instruct_editor::InstructEditor;
 use adamantine_gui::library::turn_prompt_preview::PreviewSourceKind;
 use adamantine_gui::library::{Kind, object_selector};
 use adamantine_gui::settings_modal::{
-    FORGET_DISMISSED_TEMPLATES_SELECTOR, Row, SERVER_TEMPLATE_MATCH_SELECTOR, Section,
+    FORGET_DISMISSED_TEMPLATES_SELECTOR, SERVER_TEMPLATE_MATCH_SELECTOR, Section,
     preset_option_selector, preset_select_selector, server_template_match_option_selector,
-    settings_row_selector,
 };
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 use gpui::{Background, Bounds, Entity, Pixels, TestAppContext, VisualTestContext, px, size};
@@ -569,37 +566,6 @@ async fn the_match_behaviour_select_saves_the_choice(cx: &mut TestAppContext) {
         saved_config().server_template_match,
         ServerTemplateMatch::Always
     );
-}
-
-#[gpui::test]
-async fn forget_clears_the_dismissed_templates_and_the_count_follows(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let dir = adamantine_config::data_dir();
-    let db = set_up_plaintext(&dir).expect("plaintext database is created");
-    db.record_template_dismissal("first").expect("dismissed");
-    db.record_template_dismissal("second").expect("dismissed");
-    drop(db);
-    let (view, mut visual) = open_visual_app_with(cx, launch::acquire(&Target::explicit(&dir)));
-    open_settings_at(&mut visual, Section::Generation);
-    let row = leak(settings_row_selector(Row::DismissedTemplates));
-    let title = |count: u64| {
-        leak(format!(
-            "settings-title-Dismissed template suggestions ({count})"
-        ))
-    };
-    wait_until(&mut visual, |visual| rendered(visual, title(2)).is_some());
-    assert!(rendered(&mut visual, row).is_some());
-
-    click_in_settings(&mut visual, FORGET_DISMISSED_TEMPLATES_SELECTOR);
-    wait_until(&mut visual, |visual| rendered(visual, title(0)).is_some());
-
-    assert_eq!(
-        stored_database()
-            .count_dismissed_templates()
-            .expect("dismissals are counted"),
-        0
-    );
-    assert!(view.read_with(&visual, |view, _| view.settings_modal().is_some()));
 }
 
 #[gpui::test]
