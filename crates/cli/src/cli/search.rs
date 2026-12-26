@@ -13,6 +13,7 @@ use time::format_description::well_known::Rfc3339;
 use zeroize::Zeroizing;
 
 use crate::cli::Args;
+use crate::exit::ExitError;
 use crate::validation::UnlockSources;
 
 pub(crate) fn dispatch(
@@ -28,12 +29,12 @@ pub(crate) fn dispatch(
     let db = crate::data_dir::open_read_only(args, passkey, sources)?;
     let compiled = match search_query::compile(query, &db) {
         Ok(c) => c,
-        Err(CompileError::Query(err)) => refuse_query(&err),
+        Err(CompileError::Query(err)) => return Err(refuse_query(&err)),
         Err(err) => return Err(err).context("search execution failed"),
     };
     let hits = match search::search(&db, &compiled, limit) {
         Ok(hits) => hits,
-        Err(err @ SearchError::InvalidMatch(_)) => refuse_query(&err),
+        Err(err @ SearchError::InvalidMatch(_)) => return Err(refuse_query(&err)),
         Err(err) => return Err(err).context("search execution failed"),
     };
 
@@ -45,10 +46,8 @@ pub(crate) fn dispatch(
     Ok(())
 }
 
-/// Prints why the query cannot be searched and ends the process as an invalid request.
-fn refuse_query(error: &dyn Error) -> ! {
-    eprintln!("{}", error_chain(error));
-    std::process::exit(crate::exit::INVALID_REQUEST)
+fn refuse_query(error: &dyn Error) -> anyhow::Error {
+    ExitError::InvalidRequest(error_chain(error)).into()
 }
 
 #[expect(

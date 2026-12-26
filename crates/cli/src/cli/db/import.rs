@@ -14,7 +14,7 @@ use adamantine_core::crypto::KeySet;
 use anyhow::{Context, Result};
 
 use crate::data_dir::{head_with_the_way_back, warn_full_backup_lost};
-use crate::exit;
+use crate::exit::ExitError;
 use crate::interactive::{DefaultAnswer, ask};
 use crate::recover::require_listed_backups;
 
@@ -32,11 +32,11 @@ pub fn run(data_dir: &Path, keys: Option<&KeySet>, yes: bool, path: &Path) -> Re
     };
     match database_replace::check_replacement(data_dir, keys, path) {
         Err(DatabaseReplaceError::SchemaMismatch { found, expected }) => {
-            eprintln!(
+            return Err(ExitError::SchemaMismatch(format!(
                 "plaintext schema version {found} does not match \
                  binary schema version {expected}; aborting import to avoid corruption"
-            );
-            std::process::exit(exit::SCHEMA_MISMATCH);
+            ))
+            .into());
         }
         checked => checked.map_err(refused)?,
     }
@@ -51,7 +51,7 @@ pub fn run(data_dir: &Path, keys: Option<&KeySet>, yes: bool, path: &Path) -> Re
             path.display()
         );
         if !ask(&prompt, DefaultAnswer::No)? {
-            std::process::exit(exit::USER_DECLINED);
+            return Err(ExitError::Declined.into());
         }
     }
 

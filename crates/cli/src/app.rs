@@ -23,6 +23,7 @@ use adamantine_storage::db::Database;
 use crate::cli;
 use crate::data_dir::{open_database, require_not_lost, warn_full_backup_lost};
 use crate::edit;
+use crate::exit::ExitError;
 use crate::import;
 use crate::legacy_migration;
 use crate::os_reauth;
@@ -358,8 +359,7 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
     let save_mode = match send_one_shot(request, &mut db, &mut stdout, &mut io::stderr()).await {
         Ok(mode) => mode,
         Err(OneShotError::Cast(error)) if error.is_refusal() => {
-            eprintln!("error: {}", error_chain(&error));
-            std::process::exit(crate::exit::INVALID_REQUEST);
+            return Err(refuse_request(&error));
         }
         Err(
             error @ (OneShotError::RoleLocked { .. }
@@ -369,8 +369,7 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
             | OneShotError::SpeakerOutsideGroup { .. }
             | OneShotError::SpeakerNotInCast { .. }),
         ) => {
-            eprintln!("error: {}", error_chain(&error));
-            std::process::exit(crate::exit::INVALID_REQUEST);
+            return Err(refuse_request(&error));
         }
         Err(error) => return Err(error.into()),
     };
@@ -387,6 +386,10 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
         try_backup(&data_dir, keys.as_ref(), &cfg.backup);
     }
     Ok(())
+}
+
+fn refuse_request(error: &dyn std::error::Error) -> anyhow::Error {
+    ExitError::InvalidRequest(format!("error: {}", error_chain(error))).into()
 }
 
 /// The message `-m` gives, and the bytes piped to stdin when there are any to attach. `-m -`

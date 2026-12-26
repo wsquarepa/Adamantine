@@ -17,6 +17,7 @@ use adamantine_core::system_prompt::ASSISTANT_SYSTEM_PROMPT_ID;
 #[cfg(unix)]
 use adamantine_core::system_prompt::ROLEPLAY_SYSTEM_PROMPT_ID;
 use adamantine_storage::db::Database;
+use adamantine_storage::db::migrations::rewind::stamp_newer_schema;
 #[cfg(unix)]
 use adamantine_storage::db::migrations::rewind::stamp_older_schema;
 use clap::Parser;
@@ -507,6 +508,45 @@ fn search_match_expression_the_index_rejects_exits_two() {
             "{query:?} stderr: {stderr}"
         );
     }
+}
+
+#[test]
+fn a_command_that_ends_with_an_exit_code_of_its_own_writes_its_timings_report() {
+    let dir = common::seed_search_db(&[("alpha", "user", "hello")]);
+    let work = common::temp_dir();
+    let path = |name: &str| work.path().join(name).to_str().unwrap().to_owned();
+    let (copy, newer, taken) = (path("copy.db"), path("newer.db"), path("taken.db"));
+    for database in [&copy, &newer, &taken] {
+        std::fs::copy(dir.path().join("data.db"), database).unwrap();
+    }
+    stamp_newer_schema(&rusqlite::Connection::open(&newer).unwrap()).unwrap();
+    let commands: [(&[&str], i32); 6] = [
+        (&["search", "role:bogus x"], 2),
+        (&["search", "m:((("], 2),
+        (&["db", "import", &newer], 3),
+        (&["db", "import", &copy], 2),
+        (&["db", "dump", &taken], 2),
+        (&["-m", "hi", "--speaker", "Bob"], 2),
+    ];
+
+    let missing: Vec<_> = commands
+        .into_iter()
+        .filter(|(command, code)| {
+            let report = work.path().join("timings.log");
+            let output = std::process::Command::new(common::client_bin())
+                .arg("-d")
+                .arg(dir.path())
+                .args(["--no-encrypt", "--debug", &path("debug.log"), "--timings"])
+                .arg(&report)
+                .args(*command)
+                .stdin(std::process::Stdio::null())
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(*code), "{output:?}");
+            std::fs::remove_file(&report).is_err()
+        })
+        .collect();
+    assert!(missing.is_empty(), "no report: {missing:?}");
 }
 
 #[test]

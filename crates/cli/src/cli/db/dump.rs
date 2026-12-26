@@ -7,7 +7,7 @@ use anyhow::Result;
 
 use super::DbContext;
 use crate::data_dir::head_with_the_way_back;
-use crate::exit;
+use crate::exit::ExitError;
 use crate::interactive::{DefaultAnswer, ask};
 
 pub fn run(ctx: &DbContext, yes: bool, path: &Path) -> Result<()> {
@@ -15,7 +15,7 @@ pub fn run(ctx: &DbContext, yes: bool, path: &Path) -> Result<()> {
     if path.exists() && !yes {
         let prompt = format!("Overwrite {}?", path.display());
         if !ask(&prompt, DefaultAnswer::No)? {
-            std::process::exit(exit::USER_DECLINED);
+            return Err(ExitError::Declined.into());
         }
     }
 
