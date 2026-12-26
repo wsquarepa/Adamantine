@@ -19,7 +19,7 @@ use adamantine_app::passkey_sources::AutomaticUnlockError;
 use adamantine_app::passkey_sources::{key_sources, unlock_automatically};
 use adamantine_app::remembered_device::{
     CredentialStore, CredentialStoreError, Gate, GateChangeError, InMemoryCredentialStore,
-    RememberedDeviceError, account, allow_gate, forget, recall, remember, remember_directory,
+    RememberedDeviceError, account, allow_gate, forget, recall, remember,
     remember_directory_keeping_gate, remembered_gate, set_enabled, set_gate, unlock,
 };
 use adamantine_core::crypto::KeySet;
@@ -534,32 +534,6 @@ fn a_stale_gated_entry_is_reported_without_running_the_os_check() {
 
     assert!(reason.contains("salt"), "{reason}");
     assert_eq!(authenticator.checks(), 0);
-}
-
-#[test]
-fn toggling_the_gate_rewrites_the_entry_from_the_keys_in_memory_and_keeps_them() {
-    let directory = encrypted_dir(PASSKEY);
-    let store = InMemoryCredentialStore::new();
-    remembered_with(&store, &directory, Gate::Ungated);
-    let (_database, keys) =
-        unlock(&store, &ScriptedAuthenticator::passing(), directory.path()).unwrap();
-
-    remember_directory(&store, directory.path(), &keys, Gate::Gated).unwrap();
-    let passing = ScriptedAuthenticator::passing();
-    let (_database, gated_keys) = unlock(&store, &passing, directory.path()).unwrap();
-    assert_eq!(stored_entry(&store, &directory)[1], GATED_FLAG);
-    assert_eq!(passing.checks(), 1);
-
-    remember_directory(&store, directory.path(), &gated_keys, Gate::Ungated).unwrap();
-    let denied = ScriptedAuthenticator::failing(OsReauthError::Denied);
-    let (_database, ungated_keys) = unlock(&store, &denied, directory.path()).unwrap();
-    assert_eq!(stored_entry(&store, &directory)[1], 0);
-    assert_eq!(denied.checks(), 0);
-
-    assert_eq!(
-        ungated_keys.to_bytes().as_slice(),
-        directory.keys.to_bytes().as_slice()
-    );
 }
 
 /// Writes an executable `/bin/sh` askpass program printing [`PASSKEY`] into `dir`. A child

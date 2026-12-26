@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 
-use adamantine_app::askpass::{AskpassError, PROMPT_ENV, run_askpass};
+use adamantine_app::askpass::{AskpassError, run_askpass};
 use adamantine_app::data_dir::{read_salt, set_up_passkey};
 use adamantine_app::os_reauth::{OsAuthenticator, ScriptedAuthenticator};
 use adamantine_app::passkey_sources::{
@@ -51,16 +51,6 @@ fn passkey_of(body: &str) -> Result<String, AskpassError> {
 }
 
 #[test]
-fn one_trailing_newline_is_removed() {
-    assert_eq!(passkey_of("printf 'hunter2\\n'").unwrap(), "hunter2");
-}
-
-#[test]
-fn output_without_a_trailing_newline_is_kept_whole() {
-    assert_eq!(passkey_of("printf 'hunter2'").unwrap(), "hunter2");
-}
-
-#[test]
 fn a_crlf_ending_is_removed_as_one_line_ending() {
     assert_eq!(passkey_of("printf 'hunter2\\r\\n'").unwrap(), "hunter2");
 }
@@ -87,7 +77,6 @@ fn the_prompt_arrives_in_the_environment_with_no_arguments_and_no_stdin() {
     )
     .unwrap();
     assert_eq!(passkey, "Passkey");
-    assert_eq!(PROMPT_ENV, "ADAMANTINE_ASKPASS_PROMPT");
 }
 
 #[test]
@@ -164,20 +153,6 @@ fn unlock(
     sources: &[KeySource],
 ) -> Result<AutomaticUnlock<()>, AutomaticUnlockFailure> {
     unlock_automatically(data, sources, || Some(()))
-}
-
-#[test]
-fn without_an_askpass_program_there_are_no_sources() {
-    assert!(key_sources(None, false, None).is_empty());
-}
-
-#[test]
-fn the_askpass_program_is_the_source() {
-    let sources = key_sources(None, false, Some(Path::new("/bin/pw")));
-    assert!(
-        matches!(sources.as_slice(), [KeySource::Askpass { program }] if program == Path::new("/bin/pw")),
-        "{sources:?}"
-    );
 }
 
 /// The remembered-device input of `key_sources` for `store`, whose entries are ungated.

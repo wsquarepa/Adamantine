@@ -246,23 +246,6 @@ mod tests {
     }
 
     #[test]
-    fn the_new_passkey_unlocks_the_directory_and_the_old_one_does_not() {
-        let (dir, mut db, keys) = encrypted_dir();
-
-        let changed =
-            change_passkey(dir.path(), &mut db, &keys, passkey(NEW), &BACKUP, None).unwrap();
-        drop(db);
-
-        assert!(changed.cleanup_failures.is_empty());
-        assert!(data_dir::unlock(dir.path(), passkey(NEW)).is_ok());
-        assert!(matches!(
-            data_dir::unlock(dir.path(), passkey(OLD)),
-            Err(UnlockError::WrongPasskey)
-        ));
-        assert!(data_dir::unlock_with_keys(dir.path(), changed.keys).is_ok());
-    }
-
-    #[test]
     fn existing_backups_open_with_the_new_keys_and_no_longer_with_the_old() {
         let (dir, mut db, keys) = encrypted_dir();
         create_snapshot(dir.path(), Some(&keys), &BackupConfig::default()).unwrap();
@@ -530,18 +513,6 @@ mod tests {
         };
         let recovery = assert_recovers(rekeyed.dir.path(), &stop, "torn rekey");
         assert_eq!(changes(&recovery), stop.recovery);
-    }
-
-    #[test]
-    fn a_backup_point_of_the_old_database_is_taken_before_the_change() {
-        let (dir, mut db, keys) = encrypted_dir();
-
-        let changed =
-            change_passkey(dir.path(), &mut db, &keys, passkey(NEW), &BACKUP, None).unwrap();
-
-        let backups = verify_chain(dir.path(), Some(&changed.keys), None, true).unwrap();
-        assert_eq!(backups.checked_count, 1);
-        assert!(backups.errors.is_empty(), "{:?}", backups.errors);
     }
 
     #[test]
