@@ -599,13 +599,6 @@ fn completion_tokens(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::{Arc, Mutex};
-
-    use tracing::field::{Field, Visit};
-    use tracing::{Event, Subscriber};
-    use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
-    use tracing_subscriber::registry;
-
     use super::*;
     use crate::error::user_text;
     use wiremock::matchers::{method, path};
@@ -892,32 +885,6 @@ mod tests {
         }
     }
 
-    /// Every event's fields, as they would be written to a log.
-    #[derive(Clone, Default)]
-    struct CapturedLog(Arc<Mutex<String>>);
-
-    impl CapturedLog {
-        fn text(&self) -> String {
-            self.0.lock().unwrap().clone()
-        }
-    }
-
-    impl<S: Subscriber> Layer<S> for CapturedLog {
-        fn on_event(&self, event: &Event<'_>, _: Context<'_, S>) {
-            let mut text = self.0.lock().unwrap();
-            event.record(&mut FieldText(&mut text));
-            text.push('\n');
-        }
-    }
-
-    struct FieldText<'a>(&'a mut String);
-
-    impl Visit for FieldText<'_> {
-        fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
-            self.0.push_str(&format!("{}={value:?} ", field.name()));
-        }
-    }
-
     #[tokio::test]
     async fn a_failed_request_logs_its_status_but_not_a_body_echoing_the_prompt() {
         const PROMPT: &str = "the user's private chat text";
@@ -931,8 +898,12 @@ mod tests {
             .await;
         let client = ApiClient::new(&format!("{}/v1", server.uri()), false, Auth::None);
         let sampling = SamplingParams::default();
-        let log = CapturedLog::default();
-        let _guard = tracing::subscriber::set_default(registry().with(log.clone()));
+        let log = tempfile::NamedTempFile::new().unwrap();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_writer(std::sync::Mutex::new(log.reopen().unwrap()))
+            .finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
 
         let streamed = streamed(&client, PROMPT).await.unwrap_err();
         client.complete(PROMPT, &[], &sampling).await.unwrap_err();
@@ -941,7 +912,7 @@ mod tests {
             .await
             .unwrap_err();
 
-        let logged = log.text();
+        let logged = std::fs::read_to_string(log.path()).unwrap();
         assert!(logged.contains("client.stream"), "{logged}");
         assert!(logged.contains("summarize.run"), "{logged}");
         assert!(logged.contains("API returned 500"), "{logged}");
