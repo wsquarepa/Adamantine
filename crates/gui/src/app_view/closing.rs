@@ -4,8 +4,9 @@ use std::path::Path;
 use std::rc::Rc;
 
 use adamantine_app::data_operation::{DataOperation, DataOperationGuard};
-use adamantine_app::session_backup::{self, SessionBackup};
+use adamantine_app::session_backup;
 use adamantine_app::settings::SettingChange;
+use adamantine_backup::snapshot::Snapshot;
 use adamantine_core::author_note::AuthorNote;
 use adamantine_core::text::error_chain;
 use gpui::{App, Context, Div, ParentElement as _, Styled as _, Window, div};
@@ -811,7 +812,7 @@ impl AppView {
 
     fn finish_close_backup(
         &mut self,
-        outcome: anyhow::Result<SessionBackup>,
+        outcome: anyhow::Result<Option<Snapshot>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -833,7 +834,7 @@ fn listed(items: &[String]) -> String {
     }
 }
 
-fn log_close_backup(data_dir: &Path, outcome: &anyhow::Result<SessionBackup>) {
+fn log_close_backup(data_dir: &Path, outcome: &anyhow::Result<Option<Snapshot>>) {
     match outcome {
         Ok(backup) => {
             tracing::info!(data_dir = %data_dir.display(), outcome = ?backup, "app_view.close_backup");

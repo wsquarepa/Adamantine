@@ -11,10 +11,11 @@ use adamantine_app::data_dir_validation::{
 };
 use adamantine_app::presets::PresetLibrary;
 use adamantine_app::remembered_device::OsCredentialStore;
-use adamantine_app::session_backup::{SessionBackup, snapshot_session};
+use adamantine_app::session_backup::snapshot_session;
 use adamantine_app::settings::{Environment, resolve_connection};
 use adamantine_app::writer_lock::WriterLock;
 use adamantine_backup::index::backup_file_ids;
+use adamantine_backup::snapshot::{Snapshot, Taken};
 use adamantine_core::session;
 use adamantine_core::text::error_chain;
 use adamantine_diagnostics as diagnostics;
@@ -628,9 +629,9 @@ fn try_backup(
     config: &adamantine_core::config::BackupConfig,
 ) {
     match snapshot_session(data_dir, keys, config) {
-        Ok(SessionBackup::Taken {
+        Ok(Some(Snapshot::Taken(Taken {
             base_unreadable: true,
-        }) => warn_full_backup_lost(data_dir),
+        }))) => warn_full_backup_lost(data_dir),
         Ok(_) => {}
         Err(err) => eprintln!("Warning: backup failed: {}", error_chain(&err)),
     }
