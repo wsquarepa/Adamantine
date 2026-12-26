@@ -3,7 +3,7 @@
 use std::ops::{Range, RangeInclusive};
 use std::sync::LazyLock;
 
-use adamantine_core::markdown;
+use adamantine_core::markdown::{self, source_of};
 use gpui::{App, Context, Entity, Window};
 use gpui_component::text::{
     InlineElement, InlineRenderContext, MarkdownExtensions, MarkdownNode, MarkdownParseContext,
@@ -68,15 +68,31 @@ const NATIVE_HTML_BLOCK_ELEMENTS: &[&str] = &[
     "ul",
 ];
 
-/// The inline elements gpui-base 1.1 draws as formatting when their tags pair up.
-const TOOLKIT_INLINE_MARKS: &[&str] =
-    &["b", "del", "em", "i", "mark", "s", "strike", "strong", "u"];
+/// The inline elements gpui-base 1.1 draws as formatting when their tags pair up, besides an `a`
+/// with a target.
+const TOOLKIT_INLINE_MARKS: &[&str] = &[
+    "b", "code", "del", "em", "i", "ins", "kbd", "mark", "q", "s", "samp", "strike", "strong",
+    "sub", "sup", "tt", "u", "var",
+];
 
-/// An inline tag as gpui-base 1.1 reads it to pair formatting marks: whether it closes, and its
-/// name, lowercased.
-struct ToolkitTag {
+/// An inline tag that may be one of a pair of formatting marks.
+struct ToolkitTag<'a> {
     closing: bool,
+    /// Its name, lowercased.
     name: String,
+    /// What follows its name.
+    attributes: &'a str,
+}
+
+impl ToolkitTag<'_> {
+    /// Whether gpui-base 1.1 draws what is between this tag and its closing one as formatting.
+    fn opens_formatting(&self) -> bool {
+        !self.closing && (TOOLKIT_INLINE_MARKS.contains(&self.name.as_str()) || self.opens_link())
+    }
+
+    fn opens_link(&self) -> bool {
+        !self.closing && self.name == "a" && has_link_target(self.attributes)
+    }
 }
 
 static EXTENSIONS: LazyLock<MarkdownExtensions> = LazyLock::new(|| {
@@ -207,7 +223,7 @@ fn collect_tab_stops(
 ) {
     let count = match node {
         Node::Link(_) | Node::LinkReference(_) => {
-            let least = least_pieces(node);
+            let least = least_pieces(children_of(node));
             let most = if in_pieces == Some(true) {
                 usize::MAX
             } else {
@@ -234,20 +250,33 @@ fn collect_tab_stops(
                 }
                 _ => in_pieces,
             };
-            for child in node.children().into_iter().flatten() {
-                collect_tab_stops(markdown, child, in_pieces, stops);
+            let children = children_of(node);
+            let mut index = 0;
+            while let Some(child) = children.get(index) {
+                if let Some(close) = link_close(children, index) {
+                    stops.push(TabStops {
+                        source: source_of(child)
+                            .zip(source_of(&children[close]))
+                            .map(|(open, close)| open.start..close.end),
+                        count: least_pieces(&children[index + 1..close])..=usize::MAX,
+                    });
+                    index = close;
+                } else {
+                    collect_tab_stops(markdown, child, in_pieces, stops);
+                }
+                index += 1;
             }
             None
         }
     };
-    stops.extend(count.map(|count| {
-        TabStops {
-            source: node
-                .position()
-                .map(|position| position.start.offset..position.end.offset),
-            count,
-        }
+    stops.extend(count.map(|count| TabStops {
+        source: source_of(node),
+        count,
     }));
+}
+
+fn children_of(node: &Node) -> &[Node] {
+    node.children().map_or(&[], Vec::as_slice)
 }
 
 /// Whether a text that holds `node` is drawn in pieces.
@@ -267,9 +296,9 @@ fn holds(node: &Node, is_it: &dyn Fn(&Node) -> bool) -> bool {
     is_it(node) || (node.children().into_iter().flatten()).any(|child| holds(child, is_it))
 }
 
-/// How many pieces the text of `link` is drawn in at least, which is when none of its lines is
-/// wrapped.
-fn least_pieces(link: &Node) -> usize {
+/// How many pieces the text of a link, `text`, is drawn in at least, which is when none of its
+/// lines is wrapped.
+fn least_pieces(text: &[Node]) -> usize {
     /// Counts on from `pieces`. `in_code` tells of the last one, unless it has ended.
     fn count(node: &Node, pieces: &mut usize, in_code: &mut Option<bool>) {
         let (text, is_code) = match node {
@@ -292,7 +321,10 @@ fn least_pieces(link: &Node) -> usize {
         }
     }
     let mut pieces = 0;
-    count(link, &mut pieces, &mut None);
+    let mut in_code = None;
+    for node in text {
+        count(node, &mut pieces, &mut in_code);
+    }
     pieces
 }
 
@@ -384,7 +416,7 @@ fn collect_inline_html(node: &Node, spans: &mut Vec<Range<usize>>) {
                 spans.push(position.start.offset..position.end.offset);
             }
         }
-        _ => collect_sibling_html(node.children().map_or(&[], Vec::as_slice), spans),
+        _ => collect_sibling_html(children_of(node), spans),
     }
 }
 
@@ -408,10 +440,7 @@ fn collect_sibling_html(siblings: &[Node], spans: &mut Vec<Range<usize>>) {
 /// paired as gpui-base 1.1 pairs it: the first closing tag of the same name not taken by a
 /// nested one. `None` when `open` opens no formatting mark or nothing closes it.
 fn paired_mark_close(siblings: &[Node], open: usize) -> Option<usize> {
-    let opening = toolkit_tag(&siblings[open]).filter(|tag| !tag.closing)?;
-    if !TOOLKIT_INLINE_MARKS.contains(&opening.name.as_str()) {
-        return None;
-    }
+    let opening = toolkit_tag(&siblings[open]).filter(ToolkitTag::opens_formatting)?;
     let mut depth = 0usize;
     for (index, sibling) in siblings.iter().enumerate().skip(open + 1) {
         match toolkit_tag(sibling) {
@@ -426,26 +455,62 @@ fn paired_mark_close(siblings: &[Node], open: usize) -> Option<usize> {
     None
 }
 
-/// Reads `node` as gpui-base 1.1's `inline_html_tag` does. `None` for a node that is not an
+/// The position of the tag among `siblings` that closes the link opened by the `a` tag at `open`.
+/// `None` when no link is.
+fn link_close(siblings: &[Node], open: usize) -> Option<usize> {
+    toolkit_tag(&siblings[open]).filter(ToolkitTag::opens_link)?;
+    paired_mark_close(siblings, open)
+}
+
+/// Reads `node` as gpui-base 1.1's `inline_html_tag` does, but for a name with a hyphen, which that
+/// cuts at the hyphen: an element like `<code-x>` is no `code`. `None` for a node that is not an
 /// inline tag, a self-closing tag, or a tag without a name.
-fn toolkit_tag(node: &Node) -> Option<ToolkitTag> {
+fn toolkit_tag(node: &Node) -> Option<ToolkitTag<'_>> {
     let Node::Html(html) = node else {
         return None;
     };
+    let name = element_name(&html.value)?;
     let inner = html.value.trim().strip_prefix('<')?.strip_suffix('>')?;
     if inner.ends_with('/') {
         return None;
     }
-    let (closing, rest) = match inner.strip_prefix('/') {
-        Some(rest) => (true, rest),
-        None => (false, inner),
-    };
-    let name: String = rest
-        .chars()
-        .take_while(char::is_ascii_alphanumeric)
-        .collect::<String>()
-        .to_ascii_lowercase();
-    (!name.is_empty()).then_some(ToolkitTag { closing, name })
+    let closing = inner.starts_with('/');
+    Some(ToolkitTag {
+        closing,
+        name: name.to_ascii_lowercase(),
+        attributes: &inner[usize::from(closing) + name.len()..],
+    })
+}
+
+/// Whether `attributes`, those of an inline tag, give a link a target as gpui-base 1.1's
+/// `inline_html_attr` reads them: their first `href` counts, in any case, and has to have a value.
+fn has_link_target(attributes: &str) -> bool {
+    let mut rest = attributes.trim_start();
+    while !rest.is_empty() {
+        let name_end = rest
+            .find(|ch: char| ch.is_whitespace() || ch == '=')
+            .unwrap_or(rest.len());
+        let (name, after_name) = rest.split_at(name_end);
+        let (value, after) = match after_name.trim_start().strip_prefix('=') {
+            Some(value) => attribute_value(value.trim_start()),
+            None => ("", after_name),
+        };
+        if name.eq_ignore_ascii_case("href") {
+            return !value.is_empty();
+        }
+        rest = after.trim_start();
+    }
+    false
+}
+
+/// The attribute value that `text` starts with, quoted or not, and what follows it.
+fn attribute_value(text: &str) -> (&str, &str) {
+    for quote in ['"', '\''] {
+        if let Some(quoted) = text.strip_prefix(quote) {
+            return quoted.split_once(quote).unwrap_or((quoted, ""));
+        }
+    }
+    text.split_at(text.find(char::is_whitespace).unwrap_or(text.len()))
 }
 
 /// Whether an inline `html` tag is shown as written. The toolkit draws a break or an image,
@@ -617,6 +682,13 @@ mod tests {
             (
                 "[![a](p)](u) [![a](p) b](u)",
                 vec![(Some("[![a](p) b](u)"), 1..=MANY)],
+            ),
+            (
+                "a <a href=\"u\">b</a> <a>c</a> [d](v)",
+                vec![
+                    (Some("<a href=\"u\">b</a>"), 1..=MANY),
+                    (Some("[d](v)"), 1..=MANY),
+                ],
             ),
             ("```\na\n```\n\n    b", vec![(Some("```\na\n```"), 1..=1)]),
             ("<div><a href=\"u\">a</a></div>", vec![(None, 0..=MANY)]),

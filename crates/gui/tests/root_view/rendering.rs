@@ -89,6 +89,44 @@ async fn a_reply_is_rendered_as_markdown(cx: &mut TestAppContext) {
     );
 }
 
+#[gpui::test]
+async fn inline_tags_the_toolkit_draws_are_formatting_and_all_others_are_text(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
+    let cases = [
+        ("a <b>bold</b> word", "a bold word"),
+        ("H<sub>2</sub>O", "H2O"),
+        ("x<sup>2</sup>", "x2"),
+        ("press <kbd>Ctrl</kbd> now", "press Ctrl now"),
+        ("run <code>ls</code> now", "run ls now"),
+        ("run <samp>ls</samp> now", "run ls now"),
+        ("run <tt>ls</tt> now", "run ls now"),
+        ("an <ins>added</ins> word", "an added word"),
+        ("let <var>x</var> be", "let x be"),
+        ("a <q>said</q> word", "a \u{201C}said\u{201D} word"),
+        (
+            "see <a title='a b' HREF = \"https://example.com\">link</a> now",
+            "see link now",
+        ),
+        ("see <a>link</a> now", "see <a>link</a> now"),
+        (
+            "see <a href=\"\" title='href=\"x\"'>link</a> now",
+            "see <a href=\"\" title='href=\"x\"'>link</a> now",
+        ),
+        ("a <small>b</small> c", "a <small>b</small> c"),
+        ("a <code-x>b</code-x> c", "a <code-x>b</code-x> c"),
+    ];
+    let messages = cases.map(|(written, _)| (Role::Assistant, written));
+    let (view, visual, _) = open_chat(cx, "http://127.0.0.1:9/v1", &messages);
+    visual.run_until_parked();
+
+    for (index, (written, expected)) in cases.into_iter().enumerate() {
+        let shown = rendered_text(&view, &visual, index).expect("the reply is rendered");
+        assert_eq!(shown.trim_end(), expected, "{written}");
+    }
+}
+
 /// A tag kept as written wraps like the same characters written as text, where the toolkit
 /// would shrink a kept tag to the width of a narrow column.
 #[gpui::test]
@@ -1166,9 +1204,13 @@ async fn a_click_opens_a_web_link_and_never_a_file_link(cx: &mut TestAppContext)
         Config::default(),
         &[
             (Role::User, "[local](file:///etc/passwd)"),
-            (Role::Assistant, "[script](javascript:alert(1))"),
+            (
+                Role::Assistant,
+                "<a href=\"javascript:alert(1)\">script</a>",
+            ),
             (Role::User, "[share](smb://host/share)"),
             (Role::Assistant, "[site](https://example.com/page)"),
+            (Role::User, "<a href=\"https://example.com/tag\">site</a>"),
         ],
     );
     visual.run_until_parked();
@@ -1179,12 +1221,13 @@ async fn a_click_opens_a_web_link_and_never_a_file_link(cx: &mut TestAppContext)
         assert_eq!(visual.opened_url(), None, "message {refused}");
     }
 
-    click_start_of_message(&mut visual, 3);
-
-    assert_eq!(
-        visual.opened_url().as_deref(),
-        Some("https://example.com/page")
-    );
+    for (opened, url) in [
+        (3, "https://example.com/page"),
+        (4, "https://example.com/tag"),
+    ] {
+        click_start_of_message(&mut visual, opened);
+        assert_eq!(visual.opened_url().as_deref(), Some(url));
+    }
 }
 
 /// Every link is a Tab stop, so the key must open no more than a click does.
@@ -1304,8 +1347,20 @@ fn open_reply_of(cx: &mut TestAppContext, blocks: &[&str]) -> VisualTestContext 
 
 #[gpui::test]
 async fn tab_shows_each_part_of_a_link_with_code_in_its_text(cx: &mut TestAppContext) {
+    assert_tab_shows_each_part_of(cx, "[see `x` now](https://example.com/2)");
+}
+
+#[gpui::test]
+async fn tab_shows_each_part_of_a_link_written_as_a_tag(cx: &mut TestAppContext) {
+    assert_tab_shows_each_part_of(
+        cx,
+        "<a href=\"https://example.com/2\">see <kbd>x</kbd> now</a>",
+    );
+}
+
+/// Asserts that Tab shows the parts "see ", "x" and " now" that `link` is drawn in.
+fn assert_tab_shows_each_part_of(cx: &mut TestAppContext, link: &str) {
     let _data_dir = isolated_data_dir();
-    let link = "[see `x` now](https://example.com/2)";
     let mut visual = open_reply_of(cx, &["[site](https://example.com/1)", link]);
     let list = bounds_of(&mut visual, MESSAGE_LIST_SELECTOR);
     press_until_focused(&mut visual, "tab", "site");
