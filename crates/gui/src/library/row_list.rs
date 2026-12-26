@@ -76,7 +76,7 @@ impl Library {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.browser.renaming(id).is_some() || !self.browser.select_clicked(id, cx) {
+        if self.browser.renaming(id).is_some() || !self.browser.select_id(id, cx) {
             return;
         }
         self.browser.drop_rename();
@@ -96,7 +96,7 @@ impl Library {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.browser.select_clicked(&id, cx) {
+        if !self.browser.select_id(&id, cx) {
             return;
         }
         self.browser.settle(cx);

@@ -305,6 +305,35 @@ async fn renaming_a_preset_to_a_taken_name_is_refused_in_its_row(cx: &mut TestAp
 }
 
 #[gpui::test]
+async fn a_row_given_a_name_the_filter_drops_gives_its_place_to_the_next(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (startup, _, _) = startup_with_preset();
+    let db = stored_database();
+    let [_, second, third, fourth] =
+        ["Warm 1", "Warm 2", "Warm 3", "Warm 4"].map(|name| store_preset(&db, name, 0.5));
+    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    show_presets(&mut visual);
+    type_into(&mut visual, LIBRARY_FILTER_SELECTOR, "warm");
+    let place = bounds_of(&mut visual, preset_row(second));
+
+    click(&mut visual, preset_row(second));
+    press(&mut visual, "f2");
+    type_anew(&mut visual, "Renamed");
+    activate_focused(&mut visual);
+
+    assert_eq!(row_labels(&view, &visual), ["Warm 1", "Warm 3", "Warm 4"]);
+    assert_eq!(selected_row(&view, &visual), Some(third), "after a rename");
+    assert_eq!(bounds_of(&mut visual, preset_row(third)), place);
+
+    click(&mut visual, action(Kind::SamplingPreset, Act::Edit));
+    type_anew(&mut visual, "Edited");
+    save(&mut visual);
+
+    assert_eq!(row_labels(&view, &visual), ["Warm 1", "Warm 4"]);
+    assert_eq!(selected_row(&view, &visual), Some(fourth), "after a save");
+}
+
+#[gpui::test]
 async fn every_way_out_of_a_changed_draft_asks_first(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _, creative) = open_preset_library(cx, WIDE_WINDOW);

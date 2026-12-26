@@ -288,7 +288,7 @@ impl Library {
                 // The row's own click would otherwise follow, which in the narrow layout leaves
                 // the list for the details.
                 cx.stop_propagation();
-                if library.browser.select_clicked(&RowId::Object(id), cx) {
+                if library.browser.select_id(&RowId::Object(id), cx) {
                     window.focus(library.browser.row_focus(), cx);
                     library.toggle_regex_rule(cx);
                 }

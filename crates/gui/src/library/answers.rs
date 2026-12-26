@@ -76,7 +76,7 @@ impl Library {
             self.select_card(card, cx);
         } else if self.browser.get(&row).is_some() {
             self.keeping_rule_focus(window, cx, |library, cx| {
-                library.browser.select_id(&row, cx)
+                library.browser.select_id(&row, cx);
             });
             cx.notify();
         }
