@@ -2261,6 +2261,23 @@ fn chat_with_ada(data: &std::path::Path, persona: bool) -> anyhow::Result<String
     .map_err(Into::into)
 }
 
+#[tokio::test]
+async fn a_folder_with_the_name_of_a_stored_character_does_not_hide_it() -> anyhow::Result<()> {
+    let data = common::temp_dir();
+    chat_with_ada(data.path(), true)?;
+    let working_dir = common::temp_dir();
+    std::fs::create_dir(working_dir.path().join("ada"))?;
+    let mut command = plaintext_run(data.path());
+    command
+        .current_dir(working_dir.path())
+        .args(["-c", "ada", "-p", "charles"]);
+
+    let (stderr, _) = send_one_message(command).await;
+
+    assert!(stderr.contains("Session: "), "{stderr}");
+    Ok(())
+}
+
 /// Runs `admc --continue <id> -m hello` with `flags` and returns its output, which fails before
 /// any request is made.
 fn continue_with_flags(

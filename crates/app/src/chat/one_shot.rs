@@ -792,8 +792,8 @@ fn apply_characters(
 }
 
 /// The card `name` gives: the card file at that path, which is imported, or else the live card
-/// whose name matches it in any case. Errors with [`OneShotError::CharacterNotFound`] when neither
-/// exists.
+/// whose name matches it in any case, also when the path is a folder. Errors with
+/// [`OneShotError::CharacterNotFound`] when neither exists.
 fn resolve_character(
     name: &str,
     db: &Database,
@@ -805,6 +805,7 @@ fn resolve_character(
             path: name.to_owned(),
             source,
         })?
+        && !path.is_dir()
     {
         return Ok(import_character(db, path)?);
     }
