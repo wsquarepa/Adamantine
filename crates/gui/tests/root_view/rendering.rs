@@ -45,10 +45,10 @@ async fn a_reply_is_rendered_as_markdown(cx: &mut TestAppContext) {
     let runtime = Runtime::new().expect("test runtime starts");
     let server = chat_server(&runtime);
     let _data_dir = isolated_data_dir();
-    let (view, visual, _) = open_chat_showing(
+    let (view, visual, _) = open_chat_configured(
         cx,
-        &server,
         Config::default(),
+        &mock_backend_url(&server),
         &[
             (Role::User, "some **bold** words"),
             (Role::Assistant, MARKDOWN_REPLY),
@@ -123,7 +123,8 @@ fn a_block_nested_too_deep_for_the_stack_is_text_and_the_others_stay_formatted(
     let reply = format!("*before*\n\n{}\n\n*after*", deep.join("\n\n"));
     let messages = [(Role::Assistant, reply.as_str())];
 
-    let (view, visual, _) = open_chat_showing(cx, &server, Config::default(), &messages);
+    let (view, visual, _) =
+        open_chat_configured(cx, Config::default(), &mock_backend_url(&server), &messages);
     visual.run_until_parked();
 
     let shown = rendered_text(&view, &visual, 0).expect("the reply is rendered");
@@ -354,10 +355,10 @@ async fn a_user_messages_display_rule_badge_follows_its_mirrored_header(cx: &mut
     let runtime = Runtime::new().expect("test runtime starts");
     let server = chat_server(&runtime);
     let _data_dir = isolated_data_dir();
-    let (_view, mut visual, _) = open_chat_showing_with_rules(
+    let (_view, mut visual, _) = open_chat_configured_with_rules(
         cx,
-        &server,
         Config::default(),
+        &mock_backend_url(&server),
         &[(Role::User, "Which colour?"), (Role::Assistant, "Red")],
         &[display_rule("colour", "color", RuleTarget::User)],
     );
@@ -384,10 +385,10 @@ async fn the_display_rule_badge_names_the_rules_and_toggles_raw_text(cx: &mut Te
     let runtime = Runtime::new().expect("test runtime starts");
     let server = chat_server(&runtime);
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_chat_showing_with_rules(
+    let (view, mut visual, _) = open_chat_configured_with_rules(
         cx,
-        &server,
         Config::default(),
+        &mock_backend_url(&server),
         &[(Role::User, "Show me"), (Role::Assistant, "# Colour chart")],
         &[
             RegexRule {
@@ -449,10 +450,10 @@ async fn the_raw_toggle_shows_the_exact_stored_text_and_toggling_back_restores_t
     let runtime = Runtime::new().expect("test runtime starts");
     let server = chat_server(&runtime);
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_chat_showing_with_rules(
+    let (view, mut visual, _) = open_chat_configured_with_rules(
         cx,
-        &server,
         Config::default(),
+        &mock_backend_url(&server),
         &[(Role::User, "Show me"), (Role::Assistant, RAW_REPLY)],
         &[display_rule("Title", "Heading", RuleTarget::Assistant)],
     );
@@ -505,10 +506,10 @@ async fn the_raw_view_follows_the_message_to_its_new_row_when_the_branch_changes
     let server = start_mock_backend(&runtime);
     mount_replies(&runtime, &server, &["second *answer*"]);
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_chat_showing(
+    let (view, mut visual, _) = open_chat_configured(
         cx,
-        &server,
         Config::default(),
+        &mock_backend_url(&server),
         &[
             (Role::User, "Question"),
             (Role::Assistant, "first *answer*"),
@@ -546,10 +547,10 @@ async fn the_thought_toggle_sits_under_the_name_and_opens_onto_ruled_thinking(
     let runtime = Runtime::new().expect("test runtime starts");
     let server = chat_server(&runtime);
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_chat_showing(
+    let (view, mut visual, _) = open_chat_configured(
         cx,
-        &server,
         reasoning_config(),
+        &mock_backend_url(&server),
         &[(Role::User, "Why?"), (Role::Assistant, THINKING_REPLY)],
     );
     visual.run_until_parked();
@@ -689,10 +690,10 @@ async fn show_thinking_by_default_is_off_and_sets_whether_reasoning_starts_open(
     let runtime = Runtime::new().expect("test runtime starts");
     let server = chat_server(&runtime);
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_chat_showing(
+    let (view, mut visual, _) = open_chat_configured(
         cx,
-        &server,
         reasoning_config(),
+        &mock_backend_url(&server),
         &[
             (Role::User, "Why?"),
             (Role::Assistant, THINKING_REPLY),
@@ -827,10 +828,10 @@ async fn without_a_reasoning_preset_the_thinking_markers_stay_in_the_reply(
     let runtime = Runtime::new().expect("test runtime starts");
     let server = chat_server(&runtime);
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_chat_showing(
+    let (view, mut visual, _) = open_chat_configured(
         cx,
-        &server,
         Config::default(),
+        &mock_backend_url(&server),
         &[(Role::User, "Why?"), (Role::Assistant, THINKING_REPLY)],
     );
 
@@ -850,10 +851,10 @@ async fn reasoning_off_renders_thinking_tags_literally(cx: &mut TestAppContext) 
         reasoning_preset: Some(OFF_REASONING_PRESET_ID.to_string()),
         ..Config::default()
     };
-    let (view, visual, _) = open_chat_showing(
+    let (view, visual, _) = open_chat_configured(
         cx,
-        &server,
         config,
+        &mock_backend_url(&server),
         &[
             (Role::Assistant, "<think>a</think>b"),
             (
@@ -900,7 +901,7 @@ async fn reasoning_off_renders_multiline_thinking_tags_literally(cx: &mut TestAp
         (Role::Assistant, replies[3]),
         (Role::Assistant, "<b>\nnative HTML\n</b>"),
     ];
-    let (view, visual, _) = open_chat_showing(cx, &server, config, &messages);
+    let (view, visual, _) = open_chat_configured(cx, config, &mock_backend_url(&server), &messages);
     visual.run_until_parked();
 
     for (index, source) in replies.iter().enumerate() {
@@ -1013,10 +1014,10 @@ async fn single_line_breaks_stay_visible_and_code_blocks_are_left_as_written(
     let server = chat_server(&runtime);
     let _data_dir = isolated_data_dir();
     let stored = "first line\nsecond line\n\nnew paragraph\n```\ncode a\ncode b\n```";
-    let (view, visual, _) = open_chat_showing(
+    let (view, visual, _) = open_chat_configured(
         cx,
-        &server,
         Config::default(),
+        &mock_backend_url(&server),
         &[(Role::User, "one\ntwo"), (Role::Assistant, stored)],
     );
     visual.run_until_parked();
@@ -1112,10 +1113,10 @@ async fn a_click_opens_a_web_link_and_never_a_file_link(cx: &mut TestAppContext)
     let runtime = Runtime::new().expect("test runtime starts");
     let server = chat_server(&runtime);
     let _data_dir = isolated_data_dir();
-    let (_view, mut visual, _) = open_chat_showing(
+    let (_view, mut visual, _) = open_chat_configured(
         cx,
-        &server,
         Config::default(),
+        &mock_backend_url(&server),
         &[
             (Role::User, "[local](file:///etc/passwd)"),
             (
@@ -1150,10 +1151,10 @@ async fn the_keyboard_opens_a_web_link_and_never_a_file_link(cx: &mut TestAppCon
     let runtime = Runtime::new().expect("test runtime starts");
     let server = chat_server(&runtime);
     let _data_dir = isolated_data_dir();
-    let (_view, mut visual, _) = open_chat_showing(
+    let (_view, mut visual, _) = open_chat_configured(
         cx,
-        &server,
         Config::default(),
+        &mock_backend_url(&server),
         &[
             (Role::User, "Which site?"),
             (

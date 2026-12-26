@@ -303,7 +303,8 @@ async fn the_modifier_and_send_take_the_highlighted_command_as_enter_does(cx: &m
                 composer: adamantine_core::config::ComposerConfig { send_with_enter },
                 ..Config::default()
             };
-            let (view, mut visual, _) = open_chat_showing(cx, &server, config, &messages);
+            let (view, mut visual, _) =
+                open_chat_configured(cx, config, &mock_backend_url(&server), &messages);
             type_message(&mut visual, "/ret");
             assert!(drawer_open(&view, &visual));
             let hint = send_hint(&view, &visual);
