@@ -1040,12 +1040,11 @@ impl SettingsModal {
             self.tested = None;
             self.test = ConnectionTest::Idle;
         }
-        let saved = self.saved(cx).clone();
         self.show_chosen_persona(window, cx);
         self.show_chosen_theme(window, cx);
         self.show_presets_in_use(window, cx);
-        let match_mode = saved.server_template_match;
-        let width = saved.appearance.chat_width;
+        let match_mode = self.saved(cx).server_template_match;
+        let width = self.saved(cx).appearance.chat_width;
         show_choice(&self.auth_select, &auth_kind, window, cx);
         show_choice(&self.template_match_select, &match_mode, window, cx);
         show_choice(&self.chat_width_select, &width, window, cx);
@@ -1245,13 +1244,8 @@ impl SettingsModal {
                 entry.refusal = refusal.map(Refusal::of);
             }
         }
-        let tried_again = self
-            .not_started
-            .as_ref()
-            .is_some_and(|(row, _)| asked.iter().any(|name| row.reads(name)));
-        if tried_again {
-            self.not_started = None;
-        }
+        self.not_started
+            .take_if(|(row, _)| asked.iter().any(|name| row.reads(name)));
         cx.notify();
     }
 

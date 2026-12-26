@@ -193,17 +193,6 @@ impl Backups {
             .map(|_| INDEX_UNAVAILABLE_NOTE.to_owned())
     }
 
-    /// Why the backup index cannot open and the steps that fix it, while it cannot.
-    fn index_notice(&self) -> Option<SharedString> {
-        self.unavailable.as_ref().map(|unavailable| {
-            format!(
-                "{unavailable}\nTo fix it by hand:\n{}\nThen close and reopen Settings.",
-                unavailable.recovery_steps()
-            )
-            .into()
-        })
-    }
-
     /// The data operation that runs, if any.
     pub(super) fn running(&self) -> Option<DataOperation> {
         self.operations.running()
@@ -270,7 +259,13 @@ impl SettingsModal {
 
     /// Why the backup index cannot open and the steps that fix it, while it cannot.
     pub fn backup_index_notice(&self) -> Option<SharedString> {
-        self.backups.index_notice()
+        self.backups.unavailable.as_ref().map(|unavailable| {
+            format!(
+                "{unavailable}\nTo fix it by hand:\n{}\nThen close and reopen Settings.",
+                unavailable.recovery_steps()
+            )
+            .into()
+        })
     }
 
     /// [`Self::backup_index_notice`] as one line for beside `heading`, if the rows under it need
@@ -365,7 +360,7 @@ impl SettingsModal {
     }
 
     /// Opens the context menu of the point at `position` in the list at `at`, in window
-    /// coordinates, with the point's actions. A point with none opens no menu.
+    /// coordinates, with the point's actions.
     fn open_point_menu(
         &mut self,
         position: usize,
@@ -394,9 +389,6 @@ impl SettingsModal {
                 })
             })
             .collect();
-        if items.is_empty() {
-            return;
-        }
         self.backups.cursor = Some(position);
         window.focus(&self.backups.focus, cx);
         self.backups

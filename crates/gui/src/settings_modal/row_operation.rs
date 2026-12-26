@@ -92,9 +92,7 @@ impl SettingsModal {
     /// An operation of `row` is about to start: how the last one ended is cleared.
     pub(crate) fn begin_row(&mut self, row: Row, cx: &mut Context<Self>) {
         self.results.retain(|(shown, _)| *shown != row);
-        if self.not_started(row).is_some() {
-            self.not_started = None;
-        }
+        self.not_started.take_if(|(refused, _)| *refused == row);
         cx.notify();
     }
 
@@ -179,12 +177,8 @@ impl SettingsModal {
     /// What `row` says in place of its description while an operation runs: its progress, or
     /// what the data operation that runs instead makes it wait for.
     fn pending_status(&self, row: Row) -> Option<RowStatus> {
-        if let Some(operation) = self
-            .operation
-            .as_ref()
-            .filter(|operation| operation.row == row)
-        {
-            return Some(RowStatus::quiet(operation.progress_line()));
+        if self.runs_from(row) {
+            return self.operation_progress().map(RowStatus::quiet);
         }
         let running = self.backups.running();
         if row == Row::BackUpNow && running == Some(DataOperation::Backup) {
