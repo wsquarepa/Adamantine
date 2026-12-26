@@ -10,7 +10,7 @@ use adamantine_app::chat::{
 };
 use adamantine_app::file_summarizer::SummariesInFlight;
 use adamantine_app::presets::PresetLibrary;
-use adamantine_app::probes::{StartupEvent, spawn_backend_probe};
+use adamantine_app::probes::{StartupEvent, run_backend_probe};
 use adamantine_app::sessions_store::{NewChat, create_chat};
 use adamantine_app::settings::{ConnectionFlags, Environment, resolve_connection};
 use adamantine_core::author_note::AuthorNote;
@@ -174,8 +174,8 @@ async fn send_in_app(data: &Path, server: &MockServer, id: &str) -> anyhow::Resu
         ..ConnectionFlags::default()
     };
     let client = resolve_connection(&config, &Environment::default(), &flags).build_client();
-    let (probe, mut answers) = tokio::sync::mpsc::channel::<StartupEvent>(8);
-    spawn_backend_probe(client.clone(), probe);
+    let (probe, mut answers) = tokio::sync::mpsc::channel(8);
+    tokio::spawn(run_backend_probe(client.clone(), probe));
     let mut reports = ServerReports::default();
     while let Some(answer) = answers.recv().await {
         match answer {

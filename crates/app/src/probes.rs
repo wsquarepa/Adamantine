@@ -16,13 +16,12 @@ pub enum StartupEvent {
     TokenizerReloaded(TokenCounter),
 }
 
-async fn emit_backend_probe_events<E>(client: ApiClient, bg_tx: mpsc::Sender<E>)
-where
-    E: From<StartupEvent> + Send + 'static,
-{
+/// Runs the backend probe, emitting its results into the caller's bounded channel and awaiting
+/// its capacity.
+pub async fn run_backend_probe(client: ApiClient, bg_tx: mpsc::Sender<StartupEvent>) {
     let result = client.fetch_model_name().await;
     let models_ok = result.is_ok();
-    let _ = bg_tx.send(StartupEvent::ModelFetched(result).into()).await;
+    let _ = bg_tx.send(StartupEvent::ModelFetched(result)).await;
 
     if !models_ok {
         return;
@@ -30,12 +29,12 @@ where
 
     let token_counter = TokenCounter::new(client.clone()).await;
     let _ = bg_tx
-        .send(StartupEvent::TokenizerReloaded(token_counter).into())
+        .send(StartupEvent::TokenizerReloaded(token_counter))
         .await;
 
     if let Some(server_ctx) = client.fetch_server_context_size().await {
         let _ = bg_tx
-            .send(StartupEvent::ServerContextSize(server_ctx).into())
+            .send(StartupEvent::ServerContextSize(server_ctx))
             .await;
     }
 }
@@ -74,17 +73,6 @@ pub async fn test_connection(client: &ApiClient) -> ConnectionReport {
         reason: user_text(&error),
         kind,
     }
-}
-
-/// Runs the backend probe, emitting its results into the caller's bounded channel and awaiting
-/// its capacity. The channel item type can wrap `StartupEvent` through `From<StartupEvent>`.
-pub fn spawn_backend_probe<E>(client: ApiClient, bg_tx: mpsc::Sender<E>)
-where
-    E: From<StartupEvent> + Send + 'static,
-{
-    tokio::spawn(async move {
-        emit_backend_probe_events(client, bg_tx).await;
-    });
 }
 
 #[cfg(test)]

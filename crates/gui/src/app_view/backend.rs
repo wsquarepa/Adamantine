@@ -130,21 +130,8 @@ impl AppView {
     /// folds each event into the view as it arrives. The task ends once the probe finishes.
     fn probe_backend(&mut self, client: ApiClient, cx: &mut Context<Self>) -> Task<()> {
         let (events_tx, mut events_rx) = mpsc::channel(PROBE_EVENT_CAPACITY);
-        // The probe calls `tokio::spawn`, so it must be started from inside the runtime.
-        let launched = tokio_bridge::spawn(cx, async move {
-            probes::spawn_backend_probe(client, events_tx);
-        });
+        let running = tokio_bridge::spawn(cx, probes::run_backend_probe(client, events_tx));
         cx.spawn(async move |this, cx| {
-            if let Err(error) = launched.await {
-                tracing::error!(error = %error_chain(&error), "app_view.probe_launch");
-                let reason = error_chain(&error);
-                this.update(cx, |view, cx| {
-                    view.fail_model_probe(reason, cx);
-                    cx.notify();
-                })
-                .ok();
-                return;
-            }
             while let Some(event) = events_rx.recv().await {
                 if this
                     .update(cx, |view, cx| view.apply_startup_event(event, cx))
@@ -152,6 +139,15 @@ impl AppView {
                 {
                     return;
                 }
+            }
+            if let Err(error) = running.await {
+                tracing::error!(error = %error_chain(&error), "app_view.probe_launch");
+                let reason = error_chain(&error);
+                this.update(cx, |view, cx| {
+                    view.fail_model_probe(reason, cx);
+                    cx.notify();
+                })
+                .ok();
             }
         })
     }
