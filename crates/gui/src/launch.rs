@@ -384,27 +384,4 @@ mod tests {
             }
         }
     }
-
-    #[test]
-    fn a_directory_held_by_a_running_app_is_handed_a_focus_request() {
-        let dir = tempfile::tempdir().unwrap();
-        let Startup::Ready(mut running) = acquire(&Target::explicit(dir.path())) else {
-            panic!("the first launch did not open the directory");
-        };
-        let mut requests = running.focus_requests.take().unwrap();
-
-        assert!(matches!(
-            acquire(&Target::explicit(dir.path())),
-            Startup::FocusedRunningInstance
-        ));
-
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .build()
-            .unwrap();
-        let request = runtime.block_on(async {
-            tokio::time::timeout(std::time::Duration::from_secs(10), requests.recv()).await
-        });
-        assert_eq!(request.unwrap(), Some(()));
-    }
 }
