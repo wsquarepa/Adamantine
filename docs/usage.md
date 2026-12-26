@@ -285,6 +285,6 @@ The sidebar's search field and `admc search` take the same queries:
 | Session name | `session:feature redact` |
 | Raw FTS5 | `m:redact OR pii` |
 
-A filter needs a term or a phrase beside it.
+A filter needs a term, a phrase or a raw query beside it. Only filters can stand before `m:`, and everything after it is the raw query.
 
 A date such as `before:2026-01-15` means midnight UTC at the start of that day. A date and time with an offset, such as `before:2026-01-15T12:00:00+02:00`, means that instant. `before:` finds messages strictly earlier than its bound and `after:` those at or later.

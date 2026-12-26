@@ -19,6 +19,8 @@ pub struct CompiledQuery {
 #[derive(Debug, PartialEq, Eq)]
 pub enum QueryError {
     Empty,
+    /// A word or a phrase stands before `m:`.
+    WordsBeforeRaw,
     UnknownRole(String),
     UnknownSession(String),
     ParseDate(String),
@@ -28,6 +30,9 @@ impl std::fmt::Display for QueryError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Empty => f.write_str("no words to search for"),
+            Self::WordsBeforeRaw => {
+                f.write_str("only filters, such as role:user, can stand before m:")
+            }
             Self::UnknownRole(s) | Self::UnknownSession(s) | Self::ParseDate(s)
                 if s.contains('"') =>
             {
@@ -132,6 +137,9 @@ pub(crate) fn parse(raw: &str) -> Result<ParsedQuery, QueryError> {
     }
 
     let match_expr = if let Some(raw) = raw_match {
+        if !leftover.is_empty() {
+            return Err(QueryError::WordsBeforeRaw);
+        }
         if raw.is_empty() {
             return Err(QueryError::Empty);
         }
@@ -438,6 +446,13 @@ mod tests {
         let parsed = parse("role:user m:redact NEAR/3 pii").unwrap();
         assert_eq!(parsed.match_expr, "redact NEAR/3 pii");
         assert_eq!(parsed.role, Some(Role::User));
+    }
+
+    #[test]
+    fn raw_mode_refuses_a_word_or_a_phrase_before_it() {
+        for query in ["dragon m:cat OR dog", "role:user \"red dragon\" m:cat"] {
+            assert_eq!(match_expr_only(query), Err(QueryError::WordsBeforeRaw));
+        }
     }
 
     #[test]
