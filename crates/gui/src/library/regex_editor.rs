@@ -10,9 +10,9 @@ use gpui::{
     Window, div, prelude::*, px,
 };
 use gpui_component::checkbox::Checkbox;
-use gpui_component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_component::input::{InputEvent, Textarea, TextareaState};
 use gpui_component::switch::Switch;
-use gpui_component::{ActiveTheme as _, h_flex, v_flex};
+use gpui_component::{ActiveTheme as _, Sizable as _, h_flex, v_flex};
 use uuid::Uuid;
 
 use super::detail::marked;
@@ -119,7 +119,7 @@ pub struct RegexEditor {
     /// it changed.
     original: RegexDraft,
     head: DraftHead,
-    pattern: Entity<InputState>,
+    pattern: Entity<TextareaState>,
     replacement: Entity<TextareaState>,
     /// Only ever previewed on; never part of the draft.
     sample: Entity<TextareaState>,
@@ -145,7 +145,12 @@ impl RegexEditor {
         original.rule.name = original.rule.name.trim().to_owned();
         let rule = &original.rule;
         let head = DraftHead::new(&rule.name, NEW_RULE_TITLE, window, cx);
-        let pattern = cx.new(|cx| InputState::new(window, cx));
+        // Enter adds no line, which few patterns want, and Shift+Enter does.
+        let pattern = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(1, 6)
+                .submit_on_enter(true)
+        });
         pattern.update(cx, |pattern, cx| {
             pattern.set_value(rule.pattern.clone(), window, cx);
         });
@@ -338,7 +343,11 @@ impl RegexEditor {
                 div()
                     .debug_selector(|| REGEX_EDITOR_PATTERN_SELECTOR.to_owned())
                     .child(
-                        Input::new(&self.pattern)
+                        // As high as a single-line field while it holds one line.
+                        Textarea::new(&self.pattern)
+                            .small()
+                            .min_h_8()
+                            .p(px(2.))
                             .aria_label("Pattern")
                             .font_family(mono),
                     ),

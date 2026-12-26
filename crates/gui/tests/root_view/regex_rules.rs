@@ -1197,6 +1197,11 @@ async fn a_bad_pattern_and_any_result_leave_the_form_and_the_result_box_where_th
         type_in_field(&mut visual, REGEX_EDITOR_PATTERN_SELECTOR, "");
         type_in_field(&mut visual, REGEX_EDITOR_REPLACEMENT_SELECTOR, "");
         let before = places(&mut visual);
+        assert_eq!(
+            before[0].size,
+            bounds_of(&mut visual, EDITOR_NAME_SELECTOR).size,
+            "a pattern of one line is as high as a single-line field"
+        );
         assert!(rendered(&mut visual, "regex-editor-pattern-help").is_some());
 
         type_in_field(&mut visual, REGEX_EDITOR_PATTERN_SELECTOR, "(unclosed");
@@ -1375,6 +1380,35 @@ async fn leaving_a_changed_draft_asks_first_and_an_unchanged_one_does_not(cx: &m
         stored_names(),
         ["american-spelling", "broken", "shout", "kept"]
     );
+}
+
+#[gpui::test]
+async fn a_pattern_of_several_lines_is_kept_until_it_is_edited(cx: &mut TestAppContext) {
+    const PATTERN: &str = "(?x)\n# the British spelling\n\tcolour";
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual, ids) = open_regex_rules(
+        cx,
+        &[rule("spelling", PATTERN, "color", &[Scope::Display], true)],
+    );
+    click(&mut visual, rule_row(ids[0]));
+    press(&mut visual, "f2");
+    click(&mut visual, REGEX_EDITOR_PATTERN_SELECTOR);
+    press(&mut visual, "enter tab");
+    assert_eq!(
+        editor_value(&view, &visual, |editor, cx| editor.pattern(cx)),
+        PATTERN
+    );
+    click(&mut visual, EDITOR_CANCEL_SELECTOR);
+    assert!(!guard_open(&mut visual));
+    assert!(!editor_open(&view, &visual));
+
+    press(&mut visual, "f2");
+    type_in_field(&mut visual, EDITOR_NAME_SELECTOR, "American spelling");
+    press(&mut visual, SAVE_DRAFT_KEYS);
+
+    let stored = stored_rule(ids[0]);
+    assert_eq!(stored.name, "American spelling");
+    assert_eq!(stored.pattern, PATTERN);
 }
 
 fn open_chat_with_rules(
