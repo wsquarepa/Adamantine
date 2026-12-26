@@ -521,6 +521,11 @@ impl OsSignIn {
         !self.busy() && (self.lock.is_none() || gate == Gate::Ungated)
     }
 
+    /// Whether the device can be forgotten: not in the moment its entry is rewritten.
+    pub(crate) fn can_forget(&self) -> bool {
+        self.activity != OsSignInActivity::Rewriting
+    }
+
     /// What the lock offers about a missing polkit action.
     pub(crate) fn install(&self) -> PolkitInstall {
         self.lock
@@ -549,8 +554,10 @@ pub struct OsSignInLock {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OsSignInActivity {
     Idle,
-    /// The entry is being read or rewritten, or the check is running.
+    /// The entry is being read, or the check is running.
     Working,
+    /// The entry is being rewritten.
+    Rewriting,
     /// The polkit action is being installed, and the row shows its progress.
     Installing,
 }

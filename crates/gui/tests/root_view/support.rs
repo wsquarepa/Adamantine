@@ -1061,8 +1061,9 @@ impl LockedStore {
         (Arc::new(store), unlock)
     }
 
+    /// Whether it asked since the last call.
     pub(crate) fn has_asked(&self) -> bool {
-        self.asked.load(Ordering::SeqCst)
+        self.asked.swap(false, Ordering::SeqCst)
     }
 }
 

@@ -589,6 +589,51 @@ async fn approving_the_prompt_after_a_passkey_change_stores_nothing(cx: &mut Tes
 }
 
 #[gpui::test]
+async fn the_device_cannot_be_forgotten_while_its_entry_is_rewritten(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (store, unlock_keyring) = LockedStore::new();
+    let dyn_store: Arc<dyn CredentialStore> = store.clone();
+    let inputs = TestInputs {
+        askpass: None,
+        environment: Default::default(),
+        store: Some(dyn_store),
+        authenticator: Arc::new(ScriptedAuthenticator::passing()),
+        policy_installer: None,
+    };
+    let (_window, view, mut visual) =
+        open_visual_authenticating(cx, Default::default(), encrypted_dir_startup(), inputs);
+    wait_until(&mut visual, |visual| is_idle(&view, visual));
+    unlock_keyring.send(()).expect("the store is there");
+    unlock_remembering(&view, &mut visual);
+    assert!(store.has_asked());
+    open_data_and_security(&view, &mut visual);
+    scroll_settings_to(&mut visual, OS_SIGN_IN_SELECTOR);
+    let button = bounds_of(&mut visual, FORGET_DEVICE_SELECTOR);
+    let remembered = || {
+        store
+            .get(&remembered_account())
+            .expect("the store answers")
+            .is_some()
+    };
+
+    click(&mut visual, OS_SIGN_IN_SELECTOR);
+    wait_until(&mut visual, |_| store.has_asked());
+    click(&mut visual, FORGET_DEVICE_SELECTOR);
+    assert_eq!(bounds_of(&mut visual, FORGET_DEVICE_SELECTOR), button);
+    unlock_keyring.send(()).expect("the store waits");
+    wait_until(&mut visual, |visual| !row(&view, visual).busy());
+    let_dropped_work_end(&mut visual);
+
+    assert_eq!(row(&view, &visual).gate, Gate::Gated);
+    assert!(remembered(), "Forget was taken under the rewrite");
+    assert!(saved_config().unlock.remember_device);
+
+    click(&mut visual, FORGET_DEVICE_SELECTOR);
+    wait_until(&mut visual, |visual| toast_count(visual) == 1);
+    assert!(!remembered());
+}
+
+#[gpui::test]
 async fn an_unavailable_os_sign_in_still_shows_its_toast_after_remembering_again(
     cx: &mut TestAppContext,
 ) {

@@ -579,6 +579,7 @@ impl SettingsModal {
                     FORGET_DEVICE_SELECTOR,
                     Button::new(FORGET_DEVICE_SELECTOR)
                         .label("Forget this device")
+                        .disabled(!self.os_sign_in.can_forget())
                         .on_click(
                             cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::ForgetThisDevice)),
                         ),

@@ -170,8 +170,8 @@ impl AppView {
 
     /// Rewrites the remembered entry from the keys in memory so that it requires OS
     /// re-authentication or not; requiring it runs the check once first. Turning it off works
-    /// even while the check cannot run here. On failure the switch stays as it was and the row
-    /// says why.
+    /// even while the check cannot run here. The device can be forgotten until the rewrite starts,
+    /// which then stores nothing. On failure the switch stays as it was and the row says why.
     pub(super) fn require_os_sign_in(&mut self, gate: Gate, cx: &mut Context<Self>) {
         let Some(modal) = self.settings_modal() else {
             return;
@@ -196,11 +196,28 @@ impl AppView {
             },
             cx,
         );
-        let work = run_blocking(cx, move || {
-            remembered_device::set_gate(store.as_ref(), authenticator.as_ref(), &path, &keys, gate)
+        let check = run_blocking(cx, move || {
+            remembered_device::allow_gate(authenticator.as_ref(), gate)
         });
         self.os_sign_in_work = Some(cx.spawn(async move |this, cx| {
-            let row = match work.await {
+            let changed = async {
+                let allowed = check.await?;
+                let rewrite = this.update(cx, |view, cx| {
+                    view.show_os_sign_in(
+                        OsSignIn {
+                            activity: OsSignInActivity::Rewriting,
+                            problem: None,
+                            ..shown.clone()
+                        },
+                        cx,
+                    );
+                    run_blocking(cx, move || {
+                        remembered_device::set_gate(store.as_ref(), &path, &keys, allowed)
+                    })
+                })?;
+                rewrite.await
+            };
+            let row = match changed.await {
                 Ok(()) => OsSignIn {
                     gate,
                     problem: None,

@@ -17,7 +17,7 @@ use adamantine_app::os_reauth::{OsAuthenticator, OsReauthError, ScriptedAuthenti
 use adamantine_app::passkey_sources::{AutomaticUnlockError, key_sources, unlock_automatically};
 use adamantine_app::remembered_device::{
     CredentialStore, CredentialStoreError, Gate, GateChangeError, InMemoryCredentialStore,
-    RememberedDeviceError, account, forget, recall, remember, remember_directory,
+    RememberedDeviceError, account, allow_gate, forget, recall, remember, remember_directory,
     remember_directory_keeping_gate, remembered_gate, set_enabled, set_gate, unlock,
 };
 use adamantine_core::crypto::KeySet;
@@ -797,39 +797,23 @@ fn the_gate_of_a_remembered_entry_reads_without_the_os_check() {
 }
 
 #[test]
-fn turning_the_gate_on_runs_the_os_check_once_and_a_failed_check_leaves_it_off() {
+fn turning_the_gate_on_takes_one_passed_os_check() {
     let directory = encrypted_dir(PASSKEY);
     let store = InMemoryCredentialStore::new();
     remembered_with(&store, &directory, Gate::Ungated);
     let cancelled = ScriptedAuthenticator::failing(OsReauthError::Cancelled);
 
-    let refused = set_gate(
-        &store,
-        &cancelled,
-        directory.path(),
-        &directory.keys,
-        Gate::Gated,
-    );
+    let refused = allow_gate(&cancelled, Gate::Gated);
 
     assert!(
-        matches!(
-            refused,
-            Err(GateChangeError::Reauth(OsReauthError::Cancelled))
-        ),
+        matches!(refused, Err(OsReauthError::Cancelled)),
         "{refused:?}"
     );
     assert_eq!(cancelled.checks(), 1);
-    assert_eq!(stored_entry(&store, &directory)[1], 0);
 
     let passing = ScriptedAuthenticator::passing();
-    set_gate(
-        &store,
-        &passing,
-        directory.path(),
-        &directory.keys,
-        Gate::Gated,
-    )
-    .unwrap();
+    let allowed = allow_gate(&passing, Gate::Gated).unwrap();
+    set_gate(&store, directory.path(), &directory.keys, allowed).unwrap();
     assert_eq!(passing.checks(), 1);
     assert_eq!(stored_entry(&store, &directory)[1], GATED_FLAG);
 }
@@ -841,14 +825,8 @@ fn turning_the_gate_off_rewrites_the_entry_without_the_os_check() {
     remembered_with(&store, &directory, Gate::Gated);
     let denied = ScriptedAuthenticator::failing(OsReauthError::Denied);
 
-    set_gate(
-        &store,
-        &denied,
-        directory.path(),
-        &directory.keys,
-        Gate::Ungated,
-    )
-    .unwrap();
+    let allowed = allow_gate(&denied, Gate::Ungated).unwrap();
+    set_gate(&store, directory.path(), &directory.keys, allowed).unwrap();
 
     assert_eq!(denied.checks(), 0);
     assert_eq!(stored_entry(&store, &directory)[1], 0);
@@ -860,13 +838,8 @@ fn a_gate_change_the_store_refuses_is_reported_as_a_store_failure() {
     let store = InMemoryCredentialStore::unavailable("keychain locked");
     let passing = ScriptedAuthenticator::passing();
 
-    let refused = set_gate(
-        &store,
-        &passing,
-        directory.path(),
-        &directory.keys,
-        Gate::Gated,
-    );
+    let allowed = allow_gate(&passing, Gate::Gated).unwrap();
+    let refused = set_gate(&store, directory.path(), &directory.keys, allowed);
 
     assert!(
         matches!(
@@ -885,7 +858,8 @@ fn a_gate_change_of_a_forgotten_entry_stores_nothing() {
     let passing = ScriptedAuthenticator::passing();
 
     for gate in [Gate::Gated, Gate::Ungated] {
-        let refused = set_gate(&store, &passing, directory.path(), &directory.keys, gate);
+        let allowed = allow_gate(&passing, gate).unwrap();
+        let refused = set_gate(&store, directory.path(), &directory.keys, allowed);
 
         assert!(
             matches!(refused, Err(GateChangeError::NotRemembered)),
@@ -932,17 +906,10 @@ fn an_entry_forgotten_while_its_gate_is_written_stays_forgotten() {
         release: Mutex::new(released),
     };
 
+    let allowed = allow_gate(&ScriptedAuthenticator::passing(), Gate::Gated).unwrap();
+
     thread::scope(|scope| {
-        scope.spawn(|| {
-            set_gate(
-                &store,
-                &ScriptedAuthenticator::passing(),
-                directory.path(),
-                &directory.keys,
-                Gate::Gated,
-            )
-            .unwrap();
-        });
+        scope.spawn(|| set_gate(&store, directory.path(), &directory.keys, allowed).unwrap());
         is_writing.recv().unwrap();
         scope.spawn(|| forget(&store, directory.path()).unwrap());
         // Long enough for a deletion that does not wait to be over before the write.

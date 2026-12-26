@@ -395,9 +395,6 @@ pub fn remembered_gate(
 /// Why the gate of an entry was not changed. The message is shown to the user.
 #[derive(Debug, Error)]
 pub enum GateChangeError {
-    /// The OS check that turning the gate on runs did not pass.
-    #[error(transparent)]
-    Reauth(#[from] OsReauthError),
     /// The entry is gone: the device was forgotten or the passkey changed.
     #[error("There is no remembered entry for this directory.")]
     NotRemembered,
@@ -406,26 +403,38 @@ pub enum GateChangeError {
     Remember(#[from] RememberedDeviceError),
 }
 
-/// Rewrites the entry of the unlocked encrypted directory `path` from `keys` with `gate`.
-/// Turning the gate on runs `authenticator` once first, so the user proves the check works for
-/// them before it guards the next launch; turning it off runs no check. The entry can be deleted
-/// while the check waits for the user, so it is read after the check and never created. Blocks on
-/// the credential store and the authenticator, so call it off the UI thread.
+/// A gate that may be given to an entry: requiring OS re-authentication has passed the check.
+#[derive(Debug)]
+pub struct AllowedGate(Gate);
+
+/// Allows an entry's gate to be changed to `gate`. Turning it on runs `authenticator` once, so the
+/// user proves the check works for them before it guards the next launch; turning it off runs no
+/// check. Blocks on the authenticator, so call it off the UI thread.
 ///
-/// Errors with [`GateChangeError::Reauth`] when the check does not pass, leaving the entry as it
-/// was; with [`GateChangeError::NotRemembered`] when there is no entry, storing nothing; and with
+/// Errors as [`OsAuthenticator::authenticate`] does when the check does not pass.
+pub fn allow_gate(
+    authenticator: &dyn OsAuthenticator,
+    gate: Gate,
+) -> Result<AllowedGate, OsReauthError> {
+    if gate == Gate::Gated {
+        reauthenticate(authenticator)?;
+    }
+    Ok(AllowedGate(gate))
+}
+
+/// Rewrites the entry of the unlocked encrypted directory `path` from `keys` with `gate`. The
+/// entry can be deleted while [`allow_gate`] waits for the user, so it is read first and never
+/// created. Blocks on the credential store, so call it off the UI thread.
+///
+/// Errors with [`GateChangeError::NotRemembered`] when there is no entry, storing nothing, and with
 /// [`GateChangeError::Remember`] when the entry cannot be read or rewritten (see
 /// [`remembered_gate`] and [`remember_directory`]).
 pub fn set_gate(
     store: &dyn CredentialStore,
-    authenticator: &dyn OsAuthenticator,
     path: &Path,
     keys: &KeySet,
-    gate: Gate,
+    AllowedGate(gate): AllowedGate,
 ) -> Result<(), GateChangeError> {
-    if gate == Gate::Gated {
-        reauthenticate(authenticator)?;
-    }
     let _lock = change_lock();
     if remembered_gate(store, path)?.is_none() {
         return Err(GateChangeError::NotRemembered);
