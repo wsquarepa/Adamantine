@@ -447,31 +447,35 @@ pub struct Args {
     pub template: Option<String>,
 
     /// Sampling temperature
-    #[arg(long)]
+    #[arg(long, allow_negative_numbers = true)]
     pub temperature: Option<f64>,
 
     /// Top-K sampling
-    #[arg(long)]
+    #[arg(long, allow_negative_numbers = true)]
     pub top_k: Option<i64>,
 
     /// Top-P (nucleus) sampling
-    #[arg(long)]
+    #[arg(long, allow_negative_numbers = true)]
     pub top_p: Option<f64>,
 
     /// Min-P sampling
-    #[arg(long)]
+    #[arg(long, allow_negative_numbers = true)]
     pub min_p: Option<f64>,
 
     /// How many of the last tokens the repeat penalty looks at (0 turns it off)
-    #[arg(long, value_parser = clap::value_parser!(i64).range(REPEAT_WINDOWS))]
+    #[arg(
+        long,
+        allow_negative_numbers = true,
+        value_parser = clap::value_parser!(i64).range(REPEAT_WINDOWS)
+    )]
     pub repeat_last_n: Option<i64>,
 
     /// Repeat penalty strength, above 0 (1 turns it off)
-    #[arg(long, value_parser = parse_repeat_penalty)]
+    #[arg(long, allow_negative_numbers = true, value_parser = parse_repeat_penalty)]
     pub repeat_penalty: Option<f64>,
 
     /// Maximum tokens to generate (-1 for unlimited)
-    #[arg(long)]
+    #[arg(long, allow_negative_numbers = true)]
     pub max_tokens: Option<i64>,
 
     /// Character cards to use (repeatable for group chats; requires -p)

@@ -10,7 +10,7 @@ use adamantine_core::group_chat::CharacterAttachment;
 use adamantine_core::preset::InstructPreset;
 use adamantine_core::regex_rules::{RegexRule, Scope, Target};
 use adamantine_core::sampling::{
-    DEFAULT_SAMPLING_PRESET_ID, DEFAULT_SAMPLING_PRESET_NAME, SamplingParams,
+    DEFAULT_SAMPLING_PRESET_ID, DEFAULT_SAMPLING_PRESET_NAME, SamplingOverrides, SamplingParams,
 };
 use adamantine_core::session::{Message, Role, Session};
 use adamantine_core::system_prompt::ASSISTANT_SYSTEM_PROMPT_ID;
@@ -105,6 +105,44 @@ fn parse_sampling_overrides() {
     let overrides = args.sampling_overrides();
     assert_eq!(overrides.temperature, Some(0.5));
     assert_eq!(overrides.top_k, Some(10));
+}
+
+#[test]
+fn a_negative_sampling_value_needs_no_equals_sign() {
+    let args = Args::try_parse_from([
+        "admc",
+        "--temperature",
+        "-0.5",
+        "--top-k",
+        "-1",
+        "--top-p",
+        "-1",
+        "--min-p",
+        "-1",
+        "--max-tokens",
+        "-1",
+    ])
+    .unwrap();
+
+    assert_eq!(
+        args.sampling_overrides(),
+        SamplingOverrides {
+            temperature: Some(-0.5),
+            top_k: Some(-1),
+            top_p: Some(-1.0),
+            min_p: Some(-1.0),
+            max_tokens: Some(-1),
+            ..SamplingOverrides::default()
+        }
+    );
+    for flag in ["--repeat-last-n", "--repeat-penalty"] {
+        let refused = Args::try_parse_from(["admc", flag, "-1"]).err().unwrap();
+        assert_eq!(
+            refused.kind(),
+            clap::error::ErrorKind::ValueValidation,
+            "{flag}"
+        );
+    }
 }
 
 #[test]
