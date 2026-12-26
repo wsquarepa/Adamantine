@@ -334,18 +334,20 @@ fn parse_no_encrypt_without_data_errors() {
 }
 
 #[test]
-fn explicit_passkey_without_data_is_rejected() {
-    let output = std::process::Command::new(common::client_bin())
-        .args(["--passkey", "secret", "-m", "hi"])
-        .output()
-        .unwrap();
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(2), "{stderr}");
-    assert!(
-        stderr.contains("the following required arguments were not provided:\n  --data <DATA>"),
-        "{stderr}"
-    );
-    assert!(output.stdout.is_empty());
+fn a_passkey_or_a_persona_without_data_is_rejected() {
+    for flag in ["--passkey", "--persona"] {
+        let output = std::process::Command::new(common::client_bin())
+            .args([flag, "secret", "-m", "hi"])
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{flag}: {stderr}");
+        assert!(
+            stderr.contains("the following required arguments were not provided:\n  --data <DATA>"),
+            "{flag}: {stderr}"
+        );
+        assert!(output.stdout.is_empty(), "{flag}");
+    }
 }
 
 #[cfg(target_os = "linux")]

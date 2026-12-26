@@ -230,10 +230,10 @@ Check backups, Rebuild index and Export database show their progress and **Cance
 ```sh
 admc -m "Summarize this file" < document.txt
 echo "Translate to French: hello world" | admc -m -
-admc -c character_name -p persona_name -m "hello"
+admc -d ./project-data --no-encrypt -c character_name -p persona_name -m "hello"
 ```
 
-Without `--data`, nothing is saved. `-p` works on its own, and `-c` needs it. [CLI Reference](cli.md) lists every flag.
+Without `--data`, nothing is saved. `-p` needs `--data`, where the personas are stored, and `-c` needs `-p`. [CLI Reference](cli.md) lists every flag.
 
 ### Persistent scripted conversations
 

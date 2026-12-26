@@ -15,7 +15,7 @@ These go before a subcommand, as in `admc -d ./data recover list`, and override 
 | `-m`, `--message <TEXT>` | Send one message and exit; use `-` to read stdin |
 | `--continue <SESSION_ID>` | Continue a saved session by ID; requires `-m` and `-d` |
 | `-r`, `--system-prompt <TEXT>` | Override the system prompt for this run, including a card's system prompt |
-| `-p`, `--persona <NAME>` | Persona for a session with or without a character |
+| `-p`, `--persona <NAME>` | Persona for a session with or without a character; requires `-d` |
 | `-c`, `--character <NAME_OR_PATH>` | Character card name or file path; repeat for group chats; requires `-p` |
 | `--scenario <TEXT>` | Scenario of a new session; a group's is set only when it is created |
 | `--note <TEXT>` | Override the session author's note for this run. Blank text clears it for the run |

@@ -442,8 +442,8 @@ pub struct Args {
     #[arg(short = 'r', long)]
     pub system_prompt: Option<String>,
 
-    /// Persona to use
-    #[arg(short = 'p', long)]
+    /// Persona to use (requires -d)
+    #[arg(short = 'p', long, requires = "data")]
     pub persona: Option<String>,
 
     /// Author's note for this run (blank text clears the session note for this run)
@@ -642,6 +642,8 @@ mod tests {
     fn chat_mode_weighted_random_parses() {
         let args = Args::try_parse_from([
             "admc",
+            "-d",
+            "data",
             "-c",
             "alice",
             "-c",
