@@ -630,7 +630,6 @@ async fn the_send_with_enter_description_says_what_the_keys_do_now(cx: &mut Test
     assert!(rendered(&mut visual, on).is_none());
 }
 
-/// The headings of each section. A section whose rows are all one group names none.
 #[gpui::test]
 async fn a_search_keeps_only_the_headings_with_matches(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();

@@ -24,9 +24,9 @@ use crate::long_text::{LongTextField, LongTextSelectors};
 pub const PERSONA_EDITOR_SELECTOR: &str = "persona-editor";
 /// The editor's Change picture…, which changes the draft's picture.
 pub const PERSONA_EDITOR_PICTURE_SELECTOR: &str = "persona-editor-picture";
-pub const PERSONA_EDITOR_PICTURE_ERROR_SELECTOR: &str = "persona-editor-picture-error";
-pub const PERSONA_EDITOR_DESCRIPTION_SELECTOR: &str = "persona-editor-description";
 
+const PERSONA_EDITOR_PICTURE_ERROR_SELECTOR: &str = "persona-editor-picture-error";
+const PERSONA_EDITOR_DESCRIPTION_SELECTOR: &str = "persona-editor-description";
 const DESCRIPTION_EXPAND_SELECTOR: &str = "persona-editor-description-expand";
 const DESCRIPTION_SELECTORS: LongTextSelectors = LongTextSelectors::new(
     PERSONA_EDITOR_DESCRIPTION_SELECTOR,

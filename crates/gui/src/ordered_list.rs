@@ -444,6 +444,9 @@ mod tests {
         visual.simulate_keystrokes("alt-up");
 
         assert!(host.read_with(visual, |host, _| host.moves.is_empty()));
+
+        visual.simulate_keystrokes("alt-down");
+        assert_eq!(host.read_with(visual, |host, _| host.moves.len()), 1);
     }
 
     #[gpui::test]

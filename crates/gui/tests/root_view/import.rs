@@ -2521,7 +2521,7 @@ const REASONING_FILE: &str = include_str!("../../../cli/tests/fixtures/preset-re
 const SAMPLING_FILE: &str = include_str!("../../../cli/tests/fixtures/preset-sampling.json");
 
 #[gpui::test]
-async fn an_import_lists_the_new_item_in_the_open_library_list_of_each_preset_and_prompt_kind(
+async fn an_import_lists_the_new_item_in_the_open_library_list_of_its_kind(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
