@@ -220,7 +220,7 @@ pub fn derive_key_set(
     Ok(KeySet { db, backup })
 }
 
-// This domain separation is the 3.x backup format's KDF contract.
+// Part of the backup format: another text or salt mix makes every existing backup unreadable.
 fn derive_backup_key(
     passkey: &str,
     salt: &[u8; SALT_LEN],
