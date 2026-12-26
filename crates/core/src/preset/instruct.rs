@@ -196,7 +196,7 @@ impl InstructPreset {
         }
 
         let opens_a_reply = match mode {
-            RenderMode::Complete => !messages.is_empty(),
+            RenderMode::Complete => true,
             RenderMode::Continuation => messages
                 .last()
                 .is_some_and(|msg| msg.role != Role::Assistant),
@@ -413,14 +413,16 @@ mod tests {
     }
 
     #[test]
-    fn empty_message_list_with_system_prompt() {
-        let preset = built_in("ChatML");
-        let refs: Vec<&Message> = Vec::new();
-        let output = preset.render(&refs, Some("System"));
-        assert!(
-            output.contains("System"),
-            "system prompt should appear even with no messages"
-        );
+    fn with_no_messages_the_reply_is_opened_after_the_system_text() {
+        for (name, prompt) in [
+            (
+                "ChatML",
+                "<|im_start|>system\nSYSTEM-TEXT<|im_end|>\n<|im_start|>assistant\n",
+            ),
+            ("Mistral V3-Tekken", "[INST]SYSTEM-TEXT[/INST]"),
+        ] {
+            assert_eq!(built_in(name).render(&[], Some("SYSTEM-TEXT")), prompt);
+        }
     }
 
     #[test]
