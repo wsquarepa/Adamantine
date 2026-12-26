@@ -746,10 +746,13 @@ fn sql_runs_one_statement_with_or_without_its_semicolon_and_names_what_else_it_g
         ("SELECT 1 AS one; /* bye", Ok("one\n1\n")),
         ("SELECT 1 AS `a;b`", Ok("a;b\n1\n")),
         ("SELECT 1 AS [a;b]", Ok("a;b\n1\n")),
-        ("SELECT 1; SELECT 2;", Err("single statement")),
-        ("SELECT 1; SELECT * FROM missing", Err("single statement")),
-        (" ", Err("blank")),
-        (" ; -- nothing", Err("blank")),
+        ("SELECT 1; SELECT 2;", Err("single statement; use db shell")),
+        (
+            "SELECT 1; SELECT * FROM missing",
+            Err("single statement; use db shell"),
+        ),
+        (" ", Err("blank; db sql needs a statement")),
+        (" ; -- nothing", Err("blank; db sql needs a statement")),
     ] {
         let output = Command::new(client_bin())
             .arg("-d")

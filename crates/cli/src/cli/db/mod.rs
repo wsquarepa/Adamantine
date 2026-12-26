@@ -74,6 +74,9 @@ fn advise(error: anyhow::Error) -> anyhow::Error {
         Some(DbError::KeyLocked { .. }) => {
             "change the passkey in the desktop app, in Settings › Data & security"
         }
+        Some(DbError::QueryOnlyLocked) => "run the command with --write to enable writes",
+        Some(DbError::BlankSql) => "db sql needs a statement",
+        Some(DbError::SeveralStatements) => "use db shell or .read for multi-statement scripts",
         _ => return error,
     };
     anyhow!("{error}; {advice}")

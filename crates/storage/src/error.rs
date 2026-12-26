@@ -73,9 +73,7 @@ pub enum DbError {
 
     /// SQL tried to switch off the read-only mode of
     /// [`Database::lock_query_only`](crate::db::Database::lock_query_only).
-    #[error(
-        "PRAGMA query_only cannot be modified in read-only mode; run the command with --write to enable writes"
-    )]
+    #[error("PRAGMA query_only cannot be modified in read-only mode")]
     QueryOnlyLocked,
 
     /// SQL used a pragma that [`Database::lock_key`](crate::db::Database::lock_key) refuses.
@@ -86,11 +84,11 @@ pub enum DbError {
     KeyLocked { pragma: String },
 
     /// The SQL to run holds nothing but whitespace, comments and semicolons.
-    #[error("db sql needs a SQL statement; the one given is blank")]
+    #[error("the SQL is blank")]
     BlankSql,
 
     /// The SQL to run holds more than the one statement whose rows are asked for.
-    #[error("db sql accepts a single statement; use db shell or .read for multi-statement scripts")]
+    #[error("the SQL holds more than a single statement")]
     SeveralStatements,
 
     /// The requested session was not found.
