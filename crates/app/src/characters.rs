@@ -915,16 +915,15 @@ pub(crate) mod tests {
         ] {
             let before = open_session(&db, &id).expect("opens").characters;
 
-            let error =
-                replace_deleted_character(&mut db, &id, &cy).expect_err("nothing is replaced");
+            let result = replace_deleted_character(&mut db, &id, &cy);
 
             assert!(
                 matches!(
-                    &error,
-                    SessionStoreError::RoleLocked { id: locked, role: ChatRole::Character }
+                    &result,
+                    Err(SessionStoreError::RoleLocked { id: locked, role: ChatRole::Character })
                         if *locked == id
                 ),
-                "{case}: {error:?}"
+                "{case}: {result:?}"
             );
             let after = open_session(&db, &id).expect("opens").characters;
             assert_eq!(after, before, "{case}");
