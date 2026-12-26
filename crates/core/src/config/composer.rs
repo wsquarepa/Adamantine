@@ -18,12 +18,6 @@ impl Default for ComposerConfig {
     }
 }
 
-impl ComposerConfig {
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use crate::config::Config;

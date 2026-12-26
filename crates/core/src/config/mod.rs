@@ -16,9 +16,7 @@ pub use auth::{Auth, AuthKind};
 pub use composer::ComposerConfig;
 pub use messages::MessagesConfig;
 pub use overrides::CliOverrides;
-pub use sections::{
-    BackupConfig, FilesConfig, GroupChatConfig, MAX_SUMMARIZATION_CONTEXT_SIZE, SummarizationConfig,
-};
+pub use sections::{BackupConfig, FilesConfig, GroupChatConfig, SummarizationConfig};
 pub use server_template_match::ServerTemplateMatch;
 pub use unlock::UnlockConfig;
 pub use window::WindowConfig;
@@ -39,7 +37,7 @@ pub struct Config {
     pub instruct_preset: Option<String>,
     /// The UUID of the reasoning preset; unset means Off.
     pub reasoning_preset: Option<String>,
-    #[serde(skip_serializing_if = "ServerTemplateMatch::is_default")]
+    #[serde(skip_serializing_if = "is_default")]
     pub server_template_match: ServerTemplateMatch,
     /// The UUIDs of the global World books, which apply to every session.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -55,12 +53,16 @@ pub struct Config {
     pub group_chat: GroupChatConfig,
     pub appearance: AppearanceConfig,
     pub window: WindowConfig,
-    #[serde(skip_serializing_if = "UnlockConfig::is_default")]
+    #[serde(skip_serializing_if = "is_default")]
     pub unlock: UnlockConfig,
-    #[serde(skip_serializing_if = "ComposerConfig::is_default")]
+    #[serde(skip_serializing_if = "is_default")]
     pub composer: ComposerConfig,
-    #[serde(skip_serializing_if = "MessagesConfig::is_default")]
+    #[serde(skip_serializing_if = "is_default")]
     pub messages: MessagesConfig,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
 }
 
 /// Reads the UUID of a persona. Any other string reads as `None` with a warning in the log, so it

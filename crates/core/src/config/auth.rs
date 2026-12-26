@@ -14,14 +14,7 @@ pub enum AuthKind {
 
 impl fmt::Display for AuthKind {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let s = match self {
-            AuthKind::None => "None",
-            AuthKind::Basic => "Basic",
-            AuthKind::Bearer => "Bearer",
-            AuthKind::Header => "Header",
-            AuthKind::Query => "Query",
-        };
-        f.write_str(s)
+        write!(f, "{self:?}")
     }
 }
 

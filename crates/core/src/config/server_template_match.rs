@@ -19,10 +19,6 @@ pub enum ServerTemplateMatch {
 
 impl ServerTemplateMatch {
     pub const ALL: [Self; 3] = [Self::Ask, Self::Always, Self::Never];
-
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
 }
 
 #[cfg(test)]

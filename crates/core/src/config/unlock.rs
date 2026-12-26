@@ -12,12 +12,6 @@ pub struct UnlockConfig {
     pub remember_device: bool,
 }
 
-impl UnlockConfig {
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use crate::config::Config;

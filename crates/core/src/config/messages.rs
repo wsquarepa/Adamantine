@@ -10,12 +10,6 @@ pub struct MessagesConfig {
     pub show_thinking: bool,
 }
 
-impl MessagesConfig {
-    pub fn is_default(&self) -> bool {
-        *self == Self::default()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use crate::config::Config;

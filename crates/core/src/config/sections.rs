@@ -2,8 +2,6 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const MAX_SUMMARIZATION_CONTEXT_SIZE: usize = 131_072;
-
 /// Auto-summarization settings, nested under `[summarization]` in config.toml. They have no
 /// `Debug`, since the URL can hold a password.
 #[derive(Clone, Serialize, Deserialize)]
@@ -26,7 +24,7 @@ impl Default for SummarizationConfig {
         Self {
             enabled: true,
             api_url: None,
-            context_size: MAX_SUMMARIZATION_CONTEXT_SIZE,
+            context_size: 131_072,
             trigger_percent: 90,
             keep_last: 4,
             prompt: "Summarize the following conversation. Preserve key decisions, important details, character information, and narrative developments. Be concise but comprehensive.".to_owned(),
