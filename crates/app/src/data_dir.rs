@@ -669,7 +669,7 @@ pub fn derive_keys(path: &Path, passkey: Zeroizing<String>) -> Result<KeySet, Un
 /// The salt of the encrypted directory `path`, which binds a remembered device to it.
 pub fn read_salt(path: &Path) -> Result<[u8; SALT_LEN], DataDirError> {
     require_state(path, DataDirState::Encrypted)?;
-    Ok(crypto::load_or_create_salt(&path.join(SALT_FILE))?)
+    Ok(crypto::read_salt(&path.join(SALT_FILE))?)
 }
 
 /// Opens the encrypted database of `path` with keys that were derived earlier, so no Argon2 runs.

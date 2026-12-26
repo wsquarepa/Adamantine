@@ -16,7 +16,7 @@ use adamantine_core::text::error_chain;
 use adamantine_storage::db::Database;
 use anyhow::{Context, Result};
 
-use crate::validation::{self, UnlockSources};
+use crate::validation::{self, KeyUse, UnlockSources};
 
 /// What a run without a session can learn about the stored presets and regex rules.
 enum Lookup {
@@ -101,8 +101,7 @@ fn look_up(sources: UnlockSources<'_>, data_dir: &Path, remember_device: bool) -
     if !exists(&database)? {
         return Ok(Lookup::Unavailable);
     }
-    // A salt marks the directory as encrypted. Keys are only derived below it, so reading never
-    // creates one.
+    // A salt marks the directory as encrypted.
     if !exists(&data_dir.join(".salt"))? {
         return Ok(match read_with_key(&database, None)? {
             StoredRead::Presets(stored) => Lookup::Read(stored),
@@ -142,7 +141,11 @@ fn read_with_askpass(
     data_dir: &Path,
     database: &Path,
 ) -> Result<Lookup> {
-    let key = validation::derive_database_key(data_dir, sources.read_current_passkey(data_dir)?)?;
+    let key = validation::derive_database_key(
+        data_dir,
+        sources.read_current_passkey(data_dir)?,
+        KeyUse::ReadDatabase,
+    )?;
     let read = match read_with_key(database, Some(&key)) {
         Ok(read) => read,
         Err(error) => {

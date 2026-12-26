@@ -960,6 +960,49 @@ fn a_read_only_recover_command_creates_nothing_in_an_empty_or_a_mistyped_directo
     }
 }
 
+/// A new `.salt` would make every message about the backups blame the passkey instead of the loss.
+#[cfg(unix)]
+#[test]
+fn a_recover_command_whose_salt_disappears_while_the_passkey_is_asked_for_creates_no_other() {
+    let dir = encrypted_directory_with_a_backup(true);
+    std::fs::remove_file(dir.path().join("data.db")).unwrap();
+    let salt = dir.path().join(".salt");
+    let bytes = std::fs::read(&salt).unwrap();
+    let tools = common::temp_dir();
+    let askpass = common::askpass_script(
+        tools.path(),
+        &format!("rm '{}' && echo right", salt.display()),
+    );
+    let point = first_point(dir.path());
+
+    for arguments in [
+        &["list"][..],
+        &["verify"],
+        &["restore", &point, "--yes"],
+        &["rebuild-index"],
+    ] {
+        std::fs::write(&salt, &bytes).unwrap();
+
+        let output = Command::new(client_bin())
+            .arg("-d")
+            .arg(dir.path())
+            .arg("recover")
+            .args(arguments)
+            .env("ADAMANTINE_ASKPASS", &askpass)
+            .env_remove("ADAMANTINE_PASSKEY")
+            .output()
+            .unwrap();
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!salt.exists(), "{arguments:?}: {stderr}");
+        assert_eq!(output.status.code(), Some(1), "{arguments:?}: {stderr}");
+        assert!(
+            stderr.contains(&format!("failed to read salt file {}", salt.display())),
+            "{arguments:?}: {stderr}"
+        );
+    }
+}
+
 #[test]
 fn a_recover_command_that_writes_creates_no_salt() {
     let dir = common::temp_dir();

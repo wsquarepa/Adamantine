@@ -278,6 +278,15 @@ impl DerivedKey {
     }
 }
 
+/// Reads the 16-byte salt at `path`. Errors with [`CryptoError::ReadSaltFile`] when it is missing or
+/// cannot be read, and with [`CryptoError::InvalidSaltLength`] when it has another length.
+pub fn read_salt(path: &Path) -> Result<[u8; SALT_LEN], CryptoError> {
+    read_salt_file(path)?.ok_or_else(|| CryptoError::ReadSaltFile {
+        path: path.to_path_buf(),
+        source: std::io::ErrorKind::NotFound.into(),
+    })
+}
+
 /// Reads an existing 16-byte salt from `path`, or generates a cryptographically random one and writes it.
 ///
 /// Returns an error if the file exists but has the wrong length, if I/O fails, or
@@ -285,7 +294,8 @@ impl DerivedKey {
 /// encrypted database has lost its salt: silently minting a new one would render
 /// that database undecryptable). Never replaces a salt that another process
 /// created meanwhile: that is a [`CryptoError::WriteSaltFile`]. The directory of
-/// `path` must exist.
+/// `path` must exist. Only for a directory that may be set up now: everything else reads the salt
+/// with [`read_salt`].
 pub fn load_or_create_salt(path: &Path) -> Result<[u8; SALT_LEN], CryptoError> {
     if let Some(salt) = read_salt_file(path)? {
         return Ok(salt);

@@ -535,7 +535,7 @@ fn open_turn_database(
         None
     } else if let Some(passkey) = passkey {
         Some(ResolvedKeys {
-            keys: validation::derive_keys(&data_dir, passkey)?,
+            keys: validation::derive_keys(&data_dir, passkey, KeyUse::WriteDatabase)?,
             database: None,
         })
     } else {
@@ -575,13 +575,21 @@ fn resolve_recover_keys(
         return Ok(None);
     }
     if let Some(passkey) = passkey {
-        return Ok(Some(validation::derive_keys(data_dir, passkey)?));
+        return Ok(Some(validation::derive_keys(
+            data_dir,
+            passkey,
+            KeyUse::KeysOnly,
+        )?));
     }
     if let Some(keys) = validation::automatic_keys(sources, data_dir, KeyUse::KeysOnly)? {
         return Ok(Some(keys.keys));
     }
     let entered = sources.read_current_passkey(data_dir)?;
-    Ok(Some(validation::derive_keys(data_dir, entered)?))
+    Ok(Some(validation::derive_keys(
+        data_dir,
+        entered,
+        KeyUse::KeysOnly,
+    )?))
 }
 
 fn resolve_edit_db(

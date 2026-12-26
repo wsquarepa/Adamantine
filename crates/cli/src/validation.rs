@@ -331,10 +331,15 @@ fn consult_remembered(
     }
 }
 
-/// The keys of `passkey` in `data_dir`, whose `.salt` is created when it is missing. Errors with
+/// The keys of `passkey` in `data_dir`. A missing `.salt` is created for [`KeyUse::WriteDatabase`],
+/// which may set up the directory, and is an error for any other use. Errors with
 /// [`ExitError::InvalidRequest`] for an empty passkey, before anything is created.
-pub(crate) fn derive_keys(data_dir: &Path, passkey: Zeroizing<String>) -> Result<KeySet> {
-    let salt = salt_for(data_dir, &passkey)?;
+pub(crate) fn derive_keys(
+    data_dir: &Path,
+    passkey: Zeroizing<String>,
+    key_use: KeyUse,
+) -> Result<KeySet> {
+    let salt = salt_for(data_dir, &passkey, key_use)?;
     Ok(derive_key_set(passkey, &salt)?)
 }
 
@@ -342,17 +347,22 @@ pub(crate) fn derive_keys(data_dir: &Path, passkey: Zeroizing<String>) -> Result
 pub(crate) fn derive_database_key(
     data_dir: &Path,
     passkey: Zeroizing<String>,
+    key_use: KeyUse,
 ) -> Result<DerivedKey> {
-    let salt = salt_for(data_dir, &passkey)?;
+    let salt = salt_for(data_dir, &passkey, key_use)?;
     Ok(derive_key(&passkey, &salt)?)
 }
 
 /// Every passkey that keys are derived from passes here, whichever source it came from.
-fn salt_for(data_dir: &Path, passkey: &str) -> Result<[u8; SALT_LEN]> {
+fn salt_for(data_dir: &Path, passkey: &str, key_use: KeyUse) -> Result<[u8; SALT_LEN]> {
     if passkey.is_empty() {
         return Err(ExitError::refused("the passkey is empty").into());
     }
-    Ok(crypto::load_or_create_salt(&data_dir.join(".salt"))?)
+    let salt = data_dir.join(".salt");
+    Ok(match key_use {
+        KeyUse::WriteDatabase => crypto::load_or_create_salt(&salt)?,
+        KeyUse::ReadDatabase | KeyUse::KeysOnly => crypto::read_salt(&salt)?,
+    })
 }
 
 /// Resolves keys without a terminal prompt. Returns an open database when the remembered device
@@ -369,7 +379,7 @@ pub(crate) fn automatic_keys(
         return Ok(None);
     }
     let passkey = sources.read_current_passkey(data_dir)?;
-    derive_keys(data_dir, passkey).map(|keys| {
+    derive_keys(data_dir, passkey, key_use).map(|keys| {
         Some(ResolvedKeys {
             keys,
             database: None,
@@ -408,7 +418,7 @@ pub(crate) fn resolve_database_key(
     Ok(
         match find_key_source(sources, data_dir, passkey, key_use)? {
             KeySource::Passkey(passkey) => ResolvedDatabaseKey {
-                key: derive_database_key(data_dir, passkey)?,
+                key: derive_database_key(data_dir, passkey, key_use)?,
                 database: None,
             },
             KeySource::Remembered(resolved) => ResolvedDatabaseKey {
@@ -419,15 +429,16 @@ pub(crate) fn resolve_database_key(
     )
 }
 
-/// Resolves the database and backup keys without opening the database, from the first source
-/// [`find_key_source`] finds. Errors as it does, or when the keys cannot be derived.
+/// Resolves the database and backup keys of a command that writes the database, without opening it,
+/// from the first source [`find_key_source`] finds. Errors as it does, or when the keys cannot be
+/// derived.
 pub(crate) fn resolve_key_set(
     sources: UnlockSources<'_>,
     data_dir: &Path,
     passkey: Option<Zeroizing<String>>,
 ) -> Result<KeySet> {
     match find_key_source(sources, data_dir, passkey, KeyUse::KeysOnly)? {
-        KeySource::Passkey(passkey) => derive_keys(data_dir, passkey),
+        KeySource::Passkey(passkey) => derive_keys(data_dir, passkey, KeyUse::WriteDatabase),
         KeySource::Remembered(resolved) => Ok(resolved.keys),
     }
 }
@@ -518,8 +529,8 @@ mod tests {
     fn no_key_is_derived_and_no_salt_created_from_an_empty_passkey() {
         let dir = tempfile::tempdir().unwrap();
         let refused = [
-            derive_keys(dir.path(), Zeroizing::default()).map(drop),
-            derive_database_key(dir.path(), Zeroizing::default()).map(drop),
+            derive_keys(dir.path(), Zeroizing::default(), KeyUse::WriteDatabase).map(drop),
+            derive_database_key(dir.path(), Zeroizing::default(), KeyUse::WriteDatabase).map(drop),
         ];
 
         for refusal in refused {

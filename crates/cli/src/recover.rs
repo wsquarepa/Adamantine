@@ -415,8 +415,7 @@ impl Recovery<'_> {
     }
 
     /// The keys of an archived chain, from `passkey` or the one the user is asked for, or `None`
-    /// when there is nobody to ask, or no salt to derive them with, which deriving would replace
-    /// with a new one. Errors for an empty passkey.
+    /// when there is nobody to ask, or no salt to derive them with. Errors for an empty passkey.
     fn archived_keys(&self, passkey: Option<Zeroizing<String>>) -> Result<Option<KeySet>> {
         if !self.data_dir.join(".salt").exists() {
             return Ok(None);
@@ -431,7 +430,8 @@ impl Recovery<'_> {
             )?,
             None => return Ok(None),
         };
-        Ok(Some(validation::derive_keys(self.data_dir, passkey)?))
+        let keys = validation::derive_keys(self.data_dir, passkey, validation::KeyUse::KeysOnly)?;
+        Ok(Some(keys))
     }
 }
 
