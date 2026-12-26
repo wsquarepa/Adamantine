@@ -20,7 +20,6 @@ use adamantine_app::import::{
 use adamantine_backup::snapshot::Snapshot;
 use adamantine_core::character::CharacterError;
 use adamantine_core::files::basename;
-use adamantine_core::preset::PresetKind;
 use adamantine_core::text::{error_chain, sentence_case};
 use adamantine_storage::ObjectKind;
 use gpui::{
@@ -54,29 +53,6 @@ const COLLISION_CHOICES: [CollisionChoice; 3] = [
     CollisionChoice::Skip,
     CollisionChoice::Replace,
 ];
-
-fn kind_key(kind: ImportKind) -> &'static str {
-    match kind {
-        ImportKind::Object(ObjectKind::Character) => "character-card",
-        ImportKind::Object(ObjectKind::Worldbook) => "world-book",
-        ImportKind::Object(ObjectKind::Persona) => "persona",
-        ImportKind::Object(ObjectKind::SystemPrompt) => "system-prompt",
-        ImportKind::Theme => "theme",
-        ImportKind::Object(ObjectKind::Preset(PresetKind::Instruct)) => "instruct-preset",
-        ImportKind::Object(ObjectKind::Preset(PresetKind::Context)) => "context-preset",
-        ImportKind::Object(ObjectKind::Preset(PresetKind::Reasoning)) => "reasoning-preset",
-        ImportKind::Object(ObjectKind::SamplingPreset) => "sampling-preset",
-        ImportKind::Object(ObjectKind::Macro) => "macro",
-    }
-}
-
-fn collision_key(choice: CollisionChoice) -> &'static str {
-    match choice {
-        CollisionChoice::Rename => "rename",
-        CollisionChoice::Skip => "skip",
-        CollisionChoice::Replace => "replace",
-    }
-}
 
 fn collision_label(choice: CollisionChoice) -> &'static str {
     match choice {
@@ -115,7 +91,7 @@ pub fn kind_select_selector(file: usize) -> String {
 }
 
 pub fn kind_option_selector(file: usize, kind: ImportKind) -> String {
-    format!("import-kind-{file}-{}", kind_key(kind))
+    format!("import-kind-{file}-{kind}")
 }
 
 pub fn collision_select_selector(file: usize, item: usize) -> String {
@@ -123,7 +99,7 @@ pub fn collision_select_selector(file: usize, item: usize) -> String {
 }
 
 pub fn collision_option_selector(file: usize, item: usize, choice: CollisionChoice) -> String {
-    format!("import-collision-{file}-{item}-{}", collision_key(choice))
+    format!("import-collision-{file}-{item}-{}", collision_label(choice))
 }
 
 /// Where a row stands, as its row shows it.
@@ -680,9 +656,7 @@ impl ImportView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(file) = self.files.get_mut(index) else {
-            return;
-        };
+        let file = &mut self.files[index];
         if self.phase != Phase::Choosing || file.read_as == ReadAs::Chosen(kind) {
             return;
         }
@@ -693,9 +667,7 @@ impl ImportView {
 
     /// Reads the `index`th file off the foreground thread.
     fn read(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(file) = self.files.get_mut(index) else {
-            return;
-        };
+        let file = &mut self.files[index];
         let (path, read_as) = (file.path.clone(), file.read_as);
         let reading = tokio_bridge::spawn_blocking(cx, {
             let path = path.clone();
@@ -728,9 +700,7 @@ impl ImportView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(file) = self.files.get(index) else {
-            return;
-        };
+        let file = &self.files[index];
         let path = file.path.clone();
         let read = match read {
             Ok(read) => read.map_err(|error| Unreadable::of(&path, &error)),
@@ -776,12 +746,11 @@ impl ImportView {
             }
         };
         self.replace_rows(index, rows);
-        if let Some(file) = self.files.get_mut(index) {
-            file.reading = None;
-            if master_export {
-                file.kind_select = None;
-                file._kind_subscription = None;
-            }
+        let file = &mut self.files[index];
+        file.reading = None;
+        if master_export {
+            file.kind_select = None;
+            file._kind_subscription = None;
         }
         self.resolve(window, cx);
         cx.notify();
