@@ -243,7 +243,7 @@ fn run_statement(state: &ShellState, sql: &str) -> Result<()> {
     if !state.write_allowed && touches_query_only_pragma(sql) {
         anyhow::bail!(
             "PRAGMA query_only cannot be modified in read-only mode; \
-             use `.write on` to enable writes"
+             restart the shell with --write to enable writes"
         );
     }
     let started = std::time::Instant::now();

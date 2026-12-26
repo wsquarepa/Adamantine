@@ -1058,6 +1058,10 @@ fn shell_rejects_query_only_pragma_in_read_only_mode() {
         stderr.contains("query_only") && stderr.contains("read-only"),
         "expected query_only rejection message, got: {stderr}"
     );
+    assert!(
+        stderr.contains("--write") && !stderr.contains(".write on"),
+        "the shell must name the way that works: {stderr}"
+    );
 }
 
 #[test]
