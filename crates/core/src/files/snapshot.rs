@@ -60,34 +60,32 @@ pub(super) fn check_delimiter_collision(basename: &str, text: &str) -> Result<()
 /// structure, so a crafted system message that merely embeds matching
 /// `<<<FILE name>>>` / `<<<END name>>>` markers plus extra instructions
 /// outside the delimiters is not treated as a snapshot and remains
-/// fully visible in the UI. CRLF line endings are accepted because
-/// sessions can be imported from platforms that normalise to `\r\n`.
+/// fully visible in the UI.
 pub fn is_snapshot(content: &str) -> bool {
     let Some(basename) = snapshot_basename(content) else {
         return false;
     };
-    let normalized = content.replace("\r\n", "\n");
     let expected_preamble = format!(
         "The user has attached a file. Its name is \"{basename}\" and its contents follow between the <<<FILE {basename}>>> and <<<END {basename}>>> delimiters."
     );
-    if !normalized.starts_with(&expected_preamble) {
+    if !content.starts_with(&expected_preamble) {
         return false;
     }
     let start_anchor = format!("\n\n<<<FILE {basename}>>>\n");
     let end_anchor = format!("\n<<<END {basename}>>>");
-    let Some(start_idx) = normalized.find(&start_anchor) else {
+    let Some(start_idx) = content.find(&start_anchor) else {
         return false;
     };
     if start_idx != expected_preamble.len() {
         return false;
     }
-    let Some(end) = normalized.rfind(&end_anchor) else {
+    let Some(end) = content.rfind(&end_anchor) else {
         return false;
     };
     if end < start_idx + start_anchor.len() {
         return false;
     }
-    let after_end = &normalized[end + end_anchor.len()..];
+    let after_end = &content[end + end_anchor.len()..];
     after_end.chars().all(|c| c == '\n')
 }
 
@@ -126,7 +124,7 @@ fn declared_basename(content: &str) -> Option<&str> {
 ///   so the preamble's inline `<<<FILE name>>>` mention cannot be mistaken
 ///   for the opening delimiter.
 /// - End marker is matched with `rfind` (outermost occurrence) and must sit
-///   at end-of-content (possibly followed by trailing `\n` / `\r`), so an
+///   at end-of-content (possibly followed by trailing `\n`), so an
 ///   attacker-injected delimiter earlier in the body cannot truncate the
 ///   extraction.
 ///
@@ -150,7 +148,7 @@ pub fn snapshot_inner_text(content: &str) -> &str {
         return "";
     }
     let after_end = &content[end + end_anchor.len()..];
-    if !after_end.chars().all(|c| c == '\n' || c == '\r') {
+    if !after_end.chars().all(|c| c == '\n') {
         return "";
     }
 
@@ -280,10 +278,9 @@ mod tests {
     }
 
     #[test]
-    fn snapshot_basename_handles_crlf_body() {
-        let body = "The user has attached a file. Its name is \"x.md\" and its contents follow between the <<<FILE x.md>>> and <<<END x.md>>> delimiters.\r\n\r\n<<<FILE x.md>>>\r\nhello\r\nworld\r\n<<<END x.md>>>";
-        assert_eq!(snapshot_basename(body).as_deref(), Some("x.md"));
-        assert!(is_snapshot(body));
+    fn a_body_with_windows_line_endings_is_no_snapshot() {
+        let body = build_snapshot_body("x.md", "hello").replace('\n', "\r\n");
+        assert_eq!(snapshot_file(Role::System, &body), None);
     }
 
     #[test]
