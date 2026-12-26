@@ -743,6 +743,7 @@ fn sql_runs_one_statement_with_or_without_its_semicolon_and_names_what_else_it_g
     for (query, expected) in [
         ("SELECT 1 AS one", Ok("one\n1\n")),
         ("SELECT 1 AS one; -- bye;", Ok("one\n1\n")),
+        ("SELECT 1 AS one; /* bye", Ok("one\n1\n")),
         ("SELECT 1 AS `a;b`", Ok("a;b\n1\n")),
         ("SELECT 1 AS [a;b]", Ok("a;b\n1\n")),
         ("SELECT 1; SELECT 2;", Err("single statement")),
@@ -763,6 +764,33 @@ fn sql_runs_one_statement_with_or_without_its_semicolon_and_names_what_else_it_g
             Ok(rows) => assert_eq!(String::from_utf8_lossy(&output.stdout), rows),
             Err(reason) => assert!(stderr.contains(reason), "{query:?}: {stderr}"),
         }
+    }
+}
+
+/// SQLite carries out a `PRAGMA rekey` while it prepares it, before anything runs.
+#[test]
+fn a_refused_pragma_changes_no_key() {
+    let dir = common::temp_dir();
+    let key = common::test_key(dir.path());
+    let database = dir.path().join("data.db");
+    drop(Database::open(&database, Some(&key)).expect("create the database"));
+
+    for query in [
+        "SELECT 1; PRAGMA rekey = 'other'",
+        "PRAGMA rekey = 'other'; SELECT 1;",
+        "SELECT 1; EXPLAIN PRAGMA rekey = 'other'",
+    ] {
+        let output = Command::new(client_bin())
+            .env("ADAMANTINE_PASSKEY", "test-passkey")
+            .arg("-d")
+            .arg(dir.path())
+            .args(["db", "sql", "--write", query])
+            .output()
+            .expect("spawn client");
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("single statement"), "{query}: {stderr}");
+        Database::open(&database, Some(&key)).expect(query);
     }
 }
 

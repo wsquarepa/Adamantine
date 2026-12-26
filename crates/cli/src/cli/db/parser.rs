@@ -1,12 +1,17 @@
-//! Tells whether SQL typed line by line is finished.
+//! Tells from the text alone whether SQL is finished, and whether it is one statement.
 //!
-//! Where a statement ends is for SQLite to say, when it prepares the SQL. It cannot say whether the
-//! user has finished typing one: `rusqlite` offers no safe call of `sqlite3_complete`, and
-//! preparing SQL does not answer it, because a table that does not exist is reported before an end
-//! that is missing. So this module follows the rules of `sqlite3_complete`: a statement ends with
-//! its `;`, and a trigger with the `;` after the `END` that closes its body. It departs from
-//! them for a byte order mark before a token, which SQLite skips when it prepares the SQL and
-//! `sqlite3_complete` takes for part of a word.
+//! Where a statement ends is for SQLite to say, when it prepares the SQL to run it. Two questions
+//! come before that. Preparing SQL cannot tell whether the user has finished typing it, because a
+//! table that does not exist is reported before an end that is missing. Nor may SQL that is to be
+//! refused be prepared, because SQLite carries out some pragmas, `rekey` among them, while it
+//! prepares them.
+//!
+//! `rusqlite` offers no safe call of `sqlite3_complete`, so this module follows its rules: a
+//! statement ends with its `;`, and a trigger with the `;` after the `END` that closes its body. It
+//! departs from them for a byte order mark before a token, which SQLite skips when it prepares the
+//! SQL and `sqlite3_complete` takes for part of a word.
+
+use adamantine_storage::DbError;
 
 /// Where in the statements read so far the next token comes.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -79,6 +84,27 @@ pub fn is_finished(mut sql: &str) -> bool {
         sql = rest;
     }
     place == Place::BetweenStatements
+}
+
+/// Accepts `sql` when it holds one statement, with or without its end. Errors with
+/// [`DbError::BlankSql`] when it holds none, and with [`DbError::SeveralStatements`] when it holds
+/// more.
+pub fn single_statement(mut sql: &str) -> Result<(), DbError> {
+    let mut place = Place::BetweenStatements;
+    let mut statements = 0;
+    while let Some((token, rest)) = next_token(sql) {
+        let is_open_comment = token.starts_with("/*");
+        if place == Place::BetweenStatements && token != ";" && !is_open_comment {
+            statements += 1;
+        }
+        place = place.after(token);
+        sql = rest;
+    }
+    match statements {
+        0 => Err(DbError::BlankSql),
+        1 => Ok(()),
+        _ => Err(DbError::SeveralStatements),
+    }
 }
 
 #[cfg(test)]

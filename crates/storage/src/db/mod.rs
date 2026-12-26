@@ -463,8 +463,10 @@ impl Database {
     }
 
     /// Execute a single SQL statement, with or without its `;`.
-    /// Errors with [`DbError::BlankSql`] or [`DbError::SeveralStatements`], before anything runs,
-    /// when `sql` does not hold exactly one. Other errors propagate the underlying rusqlite error
+    /// Errors with [`DbError::BlankSql`] or [`DbError::SeveralStatements`] when `sql` does not hold
+    /// exactly one. Finding a second one means preparing it, and SQLite carries out some pragmas,
+    /// `rekey` among them, while it prepares them. A caller therefore refuses several statements
+    /// from a user before it calls this. Other errors propagate the underlying rusqlite error
     /// verbatim, including `attempt to write a readonly database` when called on a connection opened
     /// with `PRAGMA query_only = ON`.
     ///
