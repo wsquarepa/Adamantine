@@ -9,7 +9,7 @@ use adamantine_app::theme_store::{
     ThemeWatchError, ThemeWriteError, same_theme_name,
 };
 use adamantine_config::ConfigError;
-use adamantine_core::config::{Config, RESERVED_THEME_NAMES, ThemeChoice};
+use adamantine_core::config::{Config, ThemeChoice};
 use adamantine_core::text::error_chain;
 use anyhow::Context as _;
 use gpui::{App, Context, Entity, Window};
@@ -445,17 +445,9 @@ impl AppView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // A file that takes the name of a built-in is invalid, and no choice names it.
-        let choosable = name.filter(|name| {
-            !RESERVED_THEME_NAMES
-                .iter()
-                .any(|built_in| same_theme_name(built_in, name))
-        });
-        let resets = choosable.is_some_and(|name| {
-            self.theme_choice(cx)
-                .custom_name()
-                .is_some_and(|chosen| same_theme_name(chosen, name))
-        });
+        let resets = name
+            .zip(self.theme_choice(cx).custom_name())
+            .is_some_and(|(name, chosen)| same_theme_name(chosen, name));
         let file = path
             .file_name()
             .unwrap_or(path.as_os_str())
@@ -466,7 +458,7 @@ impl AppView {
         }
         body.push_str(" This cannot be undone.");
         let path = path.to_owned();
-        let choosable = choosable.map(str::to_owned);
+        let name = name.map(str::to_owned);
         let view = cx.weak_entity();
         confirm::destructive_reported(
             "Delete theme",
@@ -476,7 +468,7 @@ impl AppView {
             cx,
             move |reported, _, cx| {
                 view.update(cx, |view, cx| {
-                    view.finish_theme_deletion(path.clone(), choosable.clone(), reported, cx);
+                    view.finish_theme_deletion(path.clone(), name.clone(), reported, cx);
                 })
                 .ok();
             },

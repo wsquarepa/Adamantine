@@ -298,8 +298,7 @@ impl Library {
         appearance: &AppearanceConfig,
         cx: &mut Context<Self>,
     ) {
-        let built_ins = built_in_names(cx);
-        let [light, dark] = built_ins;
+        let [light, dark] = built_in_names(cx);
         let chosen = match &appearance.theme {
             ThemeChoice::Default => None,
             ThemeChoice::Light => Some(light),
@@ -327,12 +326,11 @@ impl Library {
                     name: error
                         .name()
                         .map_or_else(|| file_name(error.path()), str::to_owned),
-                    in_use: error.name().is_some_and(|name| {
-                        configured(name)
-                            && !built_ins
-                                .iter()
-                                .any(|built_in| same_theme_name(built_in, name))
-                    }),
+                    // A file that takes the name of a built-in is invalid, and no choice names it.
+                    in_use: error
+                        .name()
+                        .zip(appearance.theme.custom_name())
+                        .is_some_and(|(name, chosen)| same_theme_name(chosen, name)),
                     error,
                 }
             }))
