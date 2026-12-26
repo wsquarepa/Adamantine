@@ -36,6 +36,9 @@ tempfile.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 rustix = { workspace = true, features = ["event"] }
 
+[target.'cfg(windows)'.dependencies]
+winapi-util.workspace = true
+
 [dev-dependencies]
 adamantine-core = { workspace = true, features = ["test-support"] }
 adamantine-config = { workspace = true, features = ["test-support"] }

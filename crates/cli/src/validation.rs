@@ -200,16 +200,49 @@ pub(crate) fn read_passkey(
 }
 
 /// Shows `label` and reads a line from the terminal without showing it. `name` says in the error what
-/// could not be read. Ctrl+C ends the process as an interrupted one.
-///
-/// On Windows the console ends the process itself, so `rpassword` cannot put back the console mode it
-/// changed. Doing so needs `SetConsoleMode` in a handler of the event, which is unsafe code. A handler
-/// that only holds the event off does not do: the read goes on after Ctrl+C.
+/// could not be read. Ctrl+C ends the process as an interrupted one and leaves the terminal as it was.
+/// Panics on Windows outside a tokio runtime.
 fn prompt_at_terminal(label: &str, name: &str) -> Result<Zeroizing<String>> {
     eprint!("{label}");
-    Ok(Zeroizing::new(rpassword::read_password().with_context(
-        || format!("failed to read interactive {name}"),
-    )?))
+    read_hidden_line().with_context(|| format!("failed to read interactive {name}"))
+}
+
+#[cfg(not(windows))]
+fn read_hidden_line() -> io::Result<Zeroizing<String>> {
+    rpassword::read_password().map(Zeroizing::new)
+}
+
+/// At Ctrl+C the console ends a process that does not listen for it, before `rpassword` can put back
+/// the mode it gave the console. For one that listens, the read goes on. So the task that listens puts
+/// the mode back and ends the process itself.
+///
+/// Ctrl+Break is left to the console. It also ends the read, which then returns what was typed so far
+/// like a whole line, and only the end of the process keeps that from being used.
+#[cfg(windows)]
+fn read_hidden_line() -> io::Result<Zeroizing<String>> {
+    use winapi_util::console;
+
+    /// What the console itself ends a process with at Ctrl+C.
+    const STATUS_CONTROL_C_EXIT: u32 = 0xC000_013A;
+
+    let input = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .open("CONIN$")?;
+    let mode = console::mode(&input)?;
+    let mut ctrl_c = tokio::signal::windows::ctrl_c()?;
+    let interrupted = tokio::spawn(async move {
+        ctrl_c.recv().await;
+        let restored = console::set_mode(&input, mode);
+        eprintln!();
+        if let Err(error) = restored {
+            eprintln!("Warning: failed to restore the console mode: {error}");
+        }
+        std::process::exit(STATUS_CONTROL_C_EXIT.cast_signed());
+    });
+    let line = rpassword::read_password().map(Zeroizing::new);
+    interrupted.abort();
+    line
 }
 
 /// Asks twice at the terminal for the passkey that a new database is to have: a typo in it would lock

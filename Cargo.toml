@@ -99,6 +99,7 @@ unicode-properties = { version = "0.1", default-features = false, features = ["g
 url = "2"
 uuid = { version = "1.23.0", features = ["serde", "v4"] }
 widestring = "1"
+winapi-util = "0.1"
 windows = { version = "0.62", features = ["Security_Credentials_UI", "Win32_Foundation", "Win32_System_Console", "Win32_System_WinRT", "Win32_UI_WindowsAndMessaging"] }
 windows-future = "0.3"
 wiremock = "0.6"
