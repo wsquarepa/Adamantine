@@ -362,18 +362,6 @@ pub fn extract_png_card(png_bytes: &[u8]) -> Result<String, CharacterError> {
     String::from_utf8(decoded).map_err(CharacterError::CardUtf8)
 }
 
-/// Converts a display name to a lowercase URL-safe slug (e.g. "Hello World" -> "hello-world").
-pub fn slugify(name: &str) -> String {
-    name.to_lowercase()
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect::<String>()
-        .split('-')
-        .filter(|s| !s.is_empty())
-        .collect::<Vec<&str>>()
-        .join("-")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -432,15 +420,6 @@ mod tests {
         assert_eq!(card.name, "Alice");
         assert_eq!(card.description, "A curious adventurer");
         assert_eq!(card.personality, "Bold and inquisitive");
-    }
-
-    #[test]
-    fn slugify_rules() {
-        assert_eq!(slugify("Hello World"), "hello-world");
-        assert_eq!(slugify("foo--bar"), "foo-bar");
-        assert_eq!(slugify("  spaces  "), "spaces");
-        assert_eq!(slugify("CamelCase"), "camelcase");
-        assert_eq!(slugify("special!@#chars"), "special-chars");
     }
 
     #[test]

@@ -13,7 +13,6 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread;
 use std::time::Duration;
 
-use adamantine_core::character::slugify;
 use adamantine_core::crypto::sync_dir;
 use adamantine_core::text::error_chain;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
@@ -1016,10 +1015,16 @@ pub fn export(name: String, contents: Vec<u8>) -> ExportFile {
 /// and a `_` after a name Windows reserves for a device. The file name is never used to find a
 /// theme.
 fn theme_file_slug(name: &str) -> String {
-    match slugify(name) {
-        slug if slug.is_empty() => FALLBACK_STEM.to_owned(),
-        slug => not_a_windows_device(&slug),
+    let slug = name
+        .to_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join("-");
+    if slug.is_empty() {
+        return FALLBACK_STEM.to_owned();
     }
+    not_a_windows_device(&slug)
 }
 
 /// The `number`th file name a theme file named with `slug` tries: the slug, then the slug with
@@ -1260,8 +1265,13 @@ mod tests {
     }
 
     #[test]
-    fn a_theme_file_never_has_the_name_of_a_windows_device() {
+    fn a_theme_file_is_named_with_a_slug_that_is_no_windows_device() {
         for (name, file) in [
+            ("Hello World", "hello-world.json"),
+            ("foo--bar", "foo-bar.json"),
+            ("  spaces  ", "spaces.json"),
+            ("CamelCase", "camelcase.json"),
+            ("special!@#chars", "special-chars.json"),
             ("Con", "con_.json"),
             ("COM1!", "com1_.json"),
             ("Console", "console.json"),
