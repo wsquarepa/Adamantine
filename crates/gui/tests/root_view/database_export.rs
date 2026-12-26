@@ -28,10 +28,7 @@ const CANCELLED: &str = "The export was cancelled. No file was written.";
 /// row waits for any data operation.
 fn open_data_security(view: &Entity<AppView>, visual: &mut VisualTestContext) {
     open_settings_at(visual, Section::DataSecurity);
-    wait_until(visual, |visual| {
-        view.read_with(visual, |view, _| view.data_operations().running())
-            .is_none()
-    });
+    wait_until(visual, |visual| running_operation(view, visual).is_none());
 }
 
 fn export_result(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
@@ -105,10 +102,7 @@ async fn an_unencrypted_directory_exports_without_asking_and_says_the_path_in_it
     assert_eq!(toast_count(&mut visual), 0);
     assert_eq!(entries(out.path()), vec![destination.clone()]);
     assert_eq!(personas_in_plaintext_copy(&destination), personas);
-    assert_eq!(
-        view.read_with(&visual, |view, _| view.data_operations().running()),
-        None
-    );
+    assert_eq!(running_operation(&view, &visual), None);
 }
 
 #[gpui::test]
@@ -212,10 +206,7 @@ async fn cancel_after_the_copy_starts_leaves_neither_the_copy_nor_its_temporary_
     assert_eq!(wait_for_export_result(&view, &mut visual), CANCELLED);
     assert_eq!(entries(out.path()), Vec::<PathBuf>::new());
     assert_eq!(operation_progress(&view, &visual), None);
-    assert_eq!(
-        view.read_with(&visual, |view, _| view.data_operations().running()),
-        None
-    );
+    assert_eq!(running_operation(&view, &visual), None);
 }
 
 #[gpui::test]

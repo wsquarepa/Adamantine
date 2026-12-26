@@ -511,11 +511,7 @@ async fn a_close_waiting_for_its_backup_asks_about_a_draft_changed_meanwhile(
 ) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _, creative) = open_preset_library(cx, WIDE_WINDOW);
-    let rebuilding = view
-        .read_with(&visual, |view, _| {
-            view.data_operations().begin(DataOperation::RebuildIndex)
-        })
-        .expect("nothing else runs");
+    let rebuilding = hold_data_operation(&view, &visual, DataOperation::RebuildIndex);
     assert!(!visual.simulate_close(), "the close waits for the backup");
     visual.run_until_parked();
     edit_from_list(&mut visual, creative);
@@ -542,11 +538,7 @@ async fn a_draft_kept_on_closing_takes_back_the_discard_of_a_message(cx: &mut Te
     press_library_button(&mut visual);
     show_presets(&mut visual);
     edit_from_list(&mut visual, creative);
-    let rebuilding = view
-        .read_with(&visual, |view, _| {
-            view.data_operations().begin(DataOperation::RebuildIndex)
-        })
-        .expect("nothing else runs");
+    let rebuilding = hold_data_operation(&view, &visual, DataOperation::RebuildIndex);
     assert!(!visual.simulate_close());
     visual.run_until_parked();
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);

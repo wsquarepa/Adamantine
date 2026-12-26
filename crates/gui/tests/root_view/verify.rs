@@ -247,10 +247,7 @@ async fn verify_shows_its_progress_again_in_a_reopened_settings_and_cancel_stops
         2,
         "the deferred list is read at the end"
     );
-    assert_eq!(
-        view.read_with(&visual, |view, _| view.data_operations().running()),
-        None
-    );
+    assert_eq!(running_operation(&view, &visual), None);
 }
 
 #[cfg(unix)]
@@ -356,10 +353,7 @@ async fn closing_settings_leaves_verify_running_behind_a_gear_spinner_and_ends_i
     );
     press(&mut visual, "escape");
     assert_eq!(rendered(&mut visual, SETTINGS_SPINNER_SELECTOR), None);
-    assert_eq!(
-        view.read_with(&visual, |view, _| view.data_operations().running()),
-        None
-    );
+    assert_eq!(running_operation(&view, &visual), None);
 }
 
 #[cfg(unix)]
@@ -553,8 +547,7 @@ async fn a_report_of_several_lines_keeps_the_row_height_and_is_read_under_detail
     let (view, mut visual) = open_visual_app_with(cx, startup);
     open_settings_at(&mut visual, Section::DataSecurity);
     wait_until(&mut visual, |visual| {
-        view.read_with(visual, |view, _| view.data_operations().running())
-            .is_none()
+        running_operation(&view, visual).is_none()
     });
     let idle = operation_row_bounds(&mut visual);
 
@@ -591,8 +584,7 @@ async fn cancel_stands_exactly_where_verify_stood(cx: &mut TestAppContext) {
     let (view, mut visual) = open_visual_app_with(cx, startup);
     open_settings_at(&mut visual, Section::DataSecurity);
     wait_until(&mut visual, |visual| {
-        view.read_with(visual, |view, _| view.data_operations().running())
-            .is_none()
+        running_operation(&view, visual).is_none()
     });
     let verify = bounds_of(&mut visual, VERIFY_SELECTOR);
     let full_check = bounds_of(&mut visual, FULL_CHECK_SELECTOR);

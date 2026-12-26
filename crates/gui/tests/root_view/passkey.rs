@@ -230,7 +230,7 @@ async fn a_passkey_changed_in_settings_cannot_be_abandoned_midway_and_returns_to
     assert!(form.read_with(&visual, |form, _| form.is_busy()));
     assert!(rendered(&mut visual, PASSKEY_DIALOG_SELECTOR).is_some());
     assert_eq!(
-        view.read_with(&visual, |view, _| view.data_operations().running()),
+        running_operation(&view, &visual),
         Some(DataOperation::PasskeyChange)
     );
 
@@ -245,10 +245,7 @@ async fn a_passkey_changed_in_settings_cannot_be_abandoned_midway_and_returns_to
         assert!(view.database().is_some());
         assert!(view.keys().is_some());
     });
-    assert_eq!(
-        view.read_with(&visual, |view, _| view.data_operations().running()),
-        None
-    );
+    assert_eq!(running_operation(&view, &visual), None);
 }
 
 /// Unlocks an encrypted directory, types "Not sent" in the composer and hands the database to a
@@ -305,7 +302,7 @@ async fn a_passkey_change_after_which_no_key_opens_the_database_shows_the_fatal_
     fill_passkey_dialog(&mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
     click(&mut visual, CHANGE_PASSKEY_SELECTOR);
     wait_until(&mut visual, |visual| {
-        view.read_with(visual, |view, _| view.data_operations().running().is_none())
+        running_operation(&view, visual).is_none()
     });
 
     view.read_with(&visual, |view, cx| {
@@ -359,10 +356,7 @@ async fn an_interrupted_passkey_change_is_resolved_right_after_unlock(cx: &mut T
 
     assert_eq!(backup_index_bytes(), before_the_change);
     assert_eq!(*feedback.borrow(), []);
-    assert_eq!(
-        view.read_with(&visual, |view, _| view.data_operations().running()),
-        None
-    );
+    assert_eq!(running_operation(&view, &visual), None);
 }
 
 fn passkey_form(
@@ -615,10 +609,7 @@ async fn a_failed_backup_aborts_the_passkey_change_with_a_report_in_the_dialog(
         "{error}"
     );
     assert!(dialog_open(&mut visual), "the dialog stays open");
-    assert_eq!(
-        view.read_with(&visual, |view, _| view.data_operations().running()),
-        None
-    );
+    assert_eq!(running_operation(&view, &visual), None);
 }
 
 #[gpui::test]

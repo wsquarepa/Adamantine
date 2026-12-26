@@ -1831,11 +1831,7 @@ async fn a_note_is_stored_however_the_window_goes_while_another_operation_runs(
     for by_the_platform in [false, true] {
         let _data_dir = isolated_data_dir();
         let (view, mut visual, id, _) = open_with_prompts(cx);
-        let _rebuilding = view
-            .read_with(&visual, |view, _| {
-                view.data_operations().begin(DataOperation::RebuildIndex)
-            })
-            .expect("nothing else runs");
+        let _rebuilding = hold_data_operation(&view, &visual, DataOperation::RebuildIndex);
         click(&mut visual, PROMPT_CHIP_SELECTOR);
         write_note(&mut visual, NOTE_TEXT);
 

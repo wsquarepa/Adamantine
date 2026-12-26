@@ -205,11 +205,7 @@ async fn files_dropped_while_a_data_operation_runs_are_ignored(cx: &mut TestAppC
     let (view, mut visual) = open_visual_app_with(cx, startup);
     let (_files, paths) = files_on_disk(&[("grace.json", DROPPED_CARD)]);
     let position = somewhere_in_the_window(&mut visual);
-    let restore = view
-        .read_with(&visual, |view, _| {
-            view.data_operations().begin(DataOperation::Restore)
-        })
-        .expect("nothing else runs");
+    let restore = hold_data_operation(&view, &visual, DataOperation::Restore);
 
     drag_files_over(&mut visual, position, &paths);
     assert_eq!(rendered(&mut visual, IMPORT_DROP_OVERLAY_SELECTOR), None);
@@ -224,11 +220,7 @@ async fn files_dropped_while_a_data_operation_runs_are_ignored(cx: &mut TestAppC
 async fn an_import_button_held_off_by_a_data_operation_says_why(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    let _restore = view
-        .read_with(&visual, |view, _| {
-            view.data_operations().begin(DataOperation::Restore)
-        })
-        .expect("nothing else runs");
+    let _restore = hold_data_operation(&view, &visual, DataOperation::Restore);
     let reason: &'static str = leak(DataOperation::Restore.wait_note());
 
     open_wizard(&view, &mut visual);
@@ -1093,7 +1085,7 @@ async fn a_commit_that_ends_after_the_library_closed_is_a_toast_that_reopens_the
 
     click(&mut visual, IMPORT_COMMIT_SELECTOR);
     assert_eq!(
-        view.read_with(&visual, |view, _| view.data_operations().running()),
+        running_operation(&view, &visual),
         Some(DataOperation::ImportCommit)
     );
     press(&mut visual, "escape");
@@ -1266,7 +1258,7 @@ async fn a_toasts_details_leave_an_import_that_is_still_committing_in_place(
         .expect("the write lock is taken again");
     click(&mut visual, IMPORT_COMMIT_SELECTOR);
     assert_eq!(
-        view.read_with(&visual, |view, _| view.data_operations().running()),
+        running_operation(&view, &visual),
         Some(DataOperation::ImportCommit)
     );
 
@@ -1315,7 +1307,7 @@ async fn a_replace_aborted_after_the_library_closed_is_a_toast_whose_details_try
 
     click(&mut visual, IMPORT_COMMIT_SELECTOR);
     assert_eq!(
-        view.read_with(&visual, |view, _| view.data_operations().running()),
+        running_operation(&view, &visual),
         Some(DataOperation::ImportCommit)
     );
     click(&mut visual, LIBRARY_CLOSE_SELECTOR);
@@ -1399,7 +1391,7 @@ async fn an_import_is_chosen_and_committed_by_keyboard_alone(cx: &mut TestAppCon
     press(&mut visual, "tab tab");
     activate_focused(&mut visual);
     wait_until(&mut visual, |visual| {
-        view.read_with(visual, |view, _| view.data_operations().running().is_none())
+        running_operation(&view, visual).is_none()
             && import_status(&view, visual).as_deref() == Some("Imported 1 of 1")
     });
 

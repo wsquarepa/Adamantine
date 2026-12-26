@@ -108,10 +108,7 @@ async fn back_up_now_takes_a_point_with_automatic_backups_off_and_lists_it(
         backup_note(&view, &visual).as_deref(),
         Some("A backup point was taken.")
     );
-    assert_eq!(
-        view.read_with(&visual, |view, _| view.data_operations().running()),
-        None
-    );
+    assert_eq!(running_operation(&view, &visual), None);
 }
 
 #[gpui::test]
@@ -128,21 +125,14 @@ async fn back_up_now_with_an_unreadable_config_reports_it_and_ends_the_operation
     let note = backup_note(&view, &visual).expect("the failure is shown");
     assert!(note.contains("config.toml"), "{note}");
     assert!(!adamantine_config::data_dir().join("backups").exists());
-    assert_eq!(
-        view.read_with(&visual, |view, _| view.data_operations().running()),
-        None
-    );
+    assert_eq!(running_operation(&view, &visual), None);
 }
 
 #[gpui::test]
 async fn back_up_now_waits_while_another_data_operation_runs(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    let rebuilding = view
-        .read_with(&visual, |view, _| {
-            view.data_operations().begin(DataOperation::RebuildIndex)
-        })
-        .expect("nothing else runs");
+    let rebuilding = hold_data_operation(&view, &visual, DataOperation::RebuildIndex);
     open_settings_at(&mut visual, Section::DataSecurity);
 
     click(&mut visual, BACK_UP_NOW_SELECTOR);
@@ -174,11 +164,7 @@ async fn back_up_now_is_switched_off_while_another_data_operation_runs(cx: &mut 
         stops
     };
     let idle = stops_around_back_up_now(&mut visual);
-    let rebuilding = view
-        .read_with(&visual, |view, _| {
-            view.data_operations().begin(DataOperation::RebuildIndex)
-        })
-        .expect("nothing else runs");
+    let rebuilding = hold_data_operation(&view, &visual, DataOperation::RebuildIndex);
 
     // A switched-off button is not a Tab stop.
     assert_eq!(stops_around_back_up_now(&mut visual), idle - 1);
@@ -207,10 +193,7 @@ async fn back_up_now_says_it_is_taking_a_backup_while_it_runs(cx: &mut TestAppCo
 
 fn wait_for_listed_points(view: &Entity<AppView>, visual: &mut VisualTestContext, count: usize) {
     wait_until(visual, |visual| {
-        listed_point_count(view, visual) == Some(count)
-            && view
-                .read_with(visual, |view, _| view.data_operations().running())
-                .is_none()
+        listed_point_count(view, visual) == Some(count) && running_operation(view, visual).is_none()
     });
 }
 
@@ -362,17 +345,13 @@ async fn closing_while_a_data_operation_runs_waits_for_it_and_then_takes_the_bac
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
     let index = backup_index_path();
-    let rebuilding = view
-        .read_with(&visual, |view, _| {
-            view.data_operations().begin(DataOperation::RebuildIndex)
-        })
-        .expect("nothing else runs");
+    let rebuilding = hold_data_operation(&view, &visual, DataOperation::RebuildIndex);
 
     assert!(!visual.simulate_close(), "the window waits for the backup");
     visual.run_until_parked();
     assert!(!index.exists(), "no backup while the other operation runs");
     assert_eq!(
-        view.read_with(&visual, |view, _| view.data_operations().running()),
+        running_operation(&view, &visual),
         Some(DataOperation::RebuildIndex)
     );
 
@@ -385,11 +364,7 @@ async fn closing_while_a_data_operation_runs_waits_for_it_and_then_takes_the_bac
 async fn a_second_launch_while_close_waits_for_a_backup_is_offered_retry(cx: &mut TestAppContext) {
     let data_dir = isolated_data_dir();
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    let running = view
-        .read_with(&visual, |view, _| {
-            view.data_operations().begin(DataOperation::Backup)
-        })
-        .expect("the backup slot is free");
+    let running = hold_data_operation(&view, &visual, DataOperation::Backup);
 
     assert!(
         !visual.simulate_close(),
@@ -459,10 +434,7 @@ async fn the_hourly_backup_takes_a_point_only_when_the_database_changed(cx: &mut
     change_the_database(&view, &visual);
     advance_clock(&mut visual, AN_HOUR_AND_A_TICK);
     assert_eq!(indexed_points_newest_first().len(), 2);
-    assert_eq!(
-        view.read_with(&visual, |view, _| view.data_operations().running()),
-        None
-    );
+    assert_eq!(running_operation(&view, &visual), None);
 }
 
 #[gpui::test]
@@ -472,11 +444,7 @@ async fn a_due_hourly_backup_waits_out_a_data_operation_and_runs_on_the_next_tic
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
     let backups = adamantine_config::data_dir().join("backups");
-    let rebuilding = view
-        .read_with(&visual, |view, _| {
-            view.data_operations().begin(DataOperation::RebuildIndex)
-        })
-        .expect("nothing else runs");
+    let rebuilding = hold_data_operation(&view, &visual, DataOperation::RebuildIndex);
 
     advance_clock(&mut visual, AN_HOUR_AND_A_TICK);
     assert!(
@@ -535,10 +503,7 @@ async fn no_hourly_backup_begins_while_the_window_closes(cx: &mut TestAppContext
     visual.executor().advance_clock(Duration::from_secs(2 * 60));
     visual.run_until_parked();
 
-    assert_eq!(
-        view.read_with(&visual, |view, _| view.data_operations().running()),
-        None
-    );
+    assert_eq!(running_operation(&view, &visual), None);
     drop(held);
     wait_until(&mut visual, |_| cx.update(|cx| cx.windows().is_empty()));
 }
@@ -1445,8 +1410,7 @@ fn back_up_now_on_a_stranded_journal_moves_nothing(cx: &mut TestAppContext, wind
 
     click(&mut visual, BACK_UP_NOW_SELECTOR);
     wait_until(&mut visual, |visual| {
-        backup_index_notice(&view, visual).is_some()
-            && view.read_with(visual, |view, _| view.data_operations().running().is_none())
+        backup_index_notice(&view, visual).is_some() && running_operation(&view, visual).is_none()
     });
 
     assert_eq!(data_and_security_places(&mut visual), before);

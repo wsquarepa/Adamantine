@@ -417,11 +417,7 @@ async fn only_a_quit_without_the_platform_key_gives_up_the_closing_backup(cx: &m
         let mut visual = VisualTestContext::from_window(window.into(), cx);
         settle_stored_work(&mut visual);
         cx.update(|cx| set_app_menu(cx, window));
-        let running = view
-            .read_with(&visual, |view, _| {
-                view.data_operations().begin(DataOperation::RebuildIndex)
-            })
-            .expect("nothing else runs");
+        let running = hold_data_operation(&view, &visual, DataOperation::RebuildIndex);
         visual.simulate_modifiers_change(Modifiers::command());
 
         for _ in 0..2 {

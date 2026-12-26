@@ -16,7 +16,7 @@ use std::time::Duration;
 use adamantine_app::backup_points::back_up_now;
 use adamantine_app::chat::{Clock, system_clock};
 use adamantine_app::data_dir::{DEV_CHANNEL, read_salt, set_up_passkey, set_up_plaintext};
-use adamantine_app::data_operation::DataOperation;
+use adamantine_app::data_operation::{DataOperation, DataOperationGuard};
 use adamantine_app::display::DisplaySettings;
 use adamantine_app::import::CollisionChoice;
 use adamantine_app::os_reauth::policy_install::PolicyInstaller;
@@ -965,9 +965,7 @@ pub(crate) fn wait_for_the_closing_backup_to_begin(
     view: &Entity<AppView>,
     visual: &mut VisualTestContext,
 ) {
-    while view.read_with(visual, |view, _| view.data_operations().running())
-        != Some(DataOperation::Backup)
-    {
+    while running_operation(view, visual) != Some(DataOperation::Backup) {
         assert!(visual.executor().tick(), "the backup begins");
     }
 }
@@ -987,10 +985,7 @@ pub(crate) fn wait_for_the_closing_backup_to_end(
     view: &Entity<AppView>,
     visual: &mut VisualTestContext,
 ) {
-    wait_until(visual, |visual| {
-        view.read_with(visual, |view, _| view.data_operations().running())
-            .is_none()
-    });
+    wait_until(visual, |visual| running_operation(view, visual).is_none());
 }
 
 pub(crate) fn ask_to_delete(view: &Entity<AppView>, visual: &mut VisualTestContext, id: &str) {
@@ -3441,6 +3436,25 @@ pub(crate) fn choose_replace(visual: &mut VisualTestContext, file: usize, item: 
     });
 }
 
+/// The data operation the app is running.
+pub(crate) fn running_operation(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+) -> Option<DataOperation> {
+    view.read_with(visual, |view, _| view.data_operations().running())
+}
+
+/// Runs `operation`, as another part of the app would, until the returned guard is dropped.
+#[track_caller]
+pub(crate) fn hold_data_operation(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+    operation: DataOperation,
+) -> DataOperationGuard {
+    view.read_with(visual, |view, _| view.data_operations().begin(operation))
+        .expect("no other data operation runs")
+}
+
 pub(crate) fn input_blocked(view: &Entity<AppView>, visual: &VisualTestContext) -> bool {
     view.read_with(visual, |view, _| view.input_blocked())
 }
@@ -3451,10 +3465,7 @@ pub(crate) fn input_blocked(view: &Entity<AppView>, visual: &VisualTestContext) 
 pub(crate) fn wait_for_restore(view: &Entity<AppView>, visual: &mut VisualTestContext) {
     settle_stored_work(visual);
     wait_until(visual, |visual| {
-        !input_blocked(view, visual)
-            && view
-                .read_with(visual, |view, _| view.data_operations().running())
-                .is_none()
+        !input_blocked(view, visual) && running_operation(view, visual).is_none()
     });
     settle_stored_work(visual);
 }

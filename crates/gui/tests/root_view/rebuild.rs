@@ -89,10 +89,7 @@ async fn rebuild_index_reconstructs_a_lost_index_copies_the_old_one_aside_and_li
     wait_until(&mut visual, |visual| {
         listed_point_count(&view, visual) == Some(2)
     });
-    assert_eq!(
-        view.read_with(&visual, |view, _| view.data_operations().running()),
-        None
-    );
+    assert_eq!(running_operation(&view, &visual), None);
     assert_eq!(rendered(&mut visual, SETTINGS_SPINNER_SELECTOR), None);
 }
 
@@ -160,7 +157,7 @@ async fn a_smaller_rebuild_asks_first_and_cancel_keeps_the_old_index(cx: &mut Te
 
     assert_eq!(shown.borrow().last(), Some(&smaller_rebuild_question()));
     assert_eq!(
-        view.read_with(&visual, |view, _| view.data_operations().running()),
+        running_operation(&view, &visual),
         Some(DataOperation::RebuildIndex),
         "nothing changes the index while the question is open"
     );
@@ -185,10 +182,7 @@ async fn a_smaller_rebuild_asks_first_and_cancel_keeps_the_old_index(cx: &mut Te
         old_index_copies().is_empty(),
         "only a save copies the index aside"
     );
-    assert_eq!(
-        view.read_with(&visual, |view, _| view.data_operations().running()),
-        None
-    );
+    assert_eq!(running_operation(&view, &visual), None);
     wait_until(&mut visual, |visual| {
         listed_point_count(&view, visual) == Some(3)
     });
@@ -228,10 +222,7 @@ async fn a_smaller_rebuild_is_saved_once_confirmed(cx: &mut TestAppContext) {
     wait_until(&mut visual, |visual| {
         listed_point_count(&view, visual) == Some(2)
     });
-    assert_eq!(
-        view.read_with(&visual, |view, _| view.data_operations().running()),
-        None
-    );
+    assert_eq!(running_operation(&view, &visual), None);
 }
 
 #[cfg(unix)]
@@ -267,10 +258,7 @@ async fn cancelling_a_rebuild_saves_nothing(cx: &mut TestAppContext) {
         "only a save copies the index aside"
     );
     assert_eq!(operation_progress(&view, &visual), None);
-    assert_eq!(
-        view.read_with(&visual, |view, _| view.data_operations().running()),
-        None
-    );
+    assert_eq!(running_operation(&view, &visual), None);
 }
 
 #[cfg(unix)]
@@ -307,10 +295,7 @@ async fn closing_settings_leaves_a_rebuild_running_behind_a_gear_spinner_and_end
         ],
     );
     assert_eq!(rendered(&mut visual, SETTINGS_SPINNER_SELECTOR), None);
-    assert_eq!(
-        view.read_with(&visual, |view, _| view.data_operations().running()),
-        None
-    );
+    assert_eq!(running_operation(&view, &visual), None);
 }
 
 #[cfg(unix)]

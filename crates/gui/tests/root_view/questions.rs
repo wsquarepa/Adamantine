@@ -407,10 +407,7 @@ async fn the_questions_of_an_encrypted_directory_take_the_same_keys(cx: &mut Tes
             {
                 let view = view.clone();
                 move |visual| {
-                    wait_until(visual, |visual| {
-                        view.read_with(visual, |view, _| view.data_operations().running())
-                            .is_none()
-                    });
+                    wait_until(visual, |visual| running_operation(&view, visual).is_none());
                     click(visual, EXPORT_DATABASE_SELECTOR);
                     answer_save_dialog(visual, Some(copy.clone()));
                 }

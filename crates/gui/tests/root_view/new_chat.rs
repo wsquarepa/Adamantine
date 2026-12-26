@@ -1305,11 +1305,7 @@ async fn a_character_created_from_the_empty_wizard_is_listed_in_it(cx: &mut Test
 async fn while_an_import_is_held_off_the_empty_wizard_starts_on_create(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    let _restore = view
-        .read_with(&visual, |view, _| {
-            view.data_operations().begin(DataOperation::Restore)
-        })
-        .expect("nothing else runs");
+    let _restore = hold_data_operation(&view, &visual, DataOperation::Restore);
     open_wizard(&view, &mut visual);
 
     activate_focused(&mut visual);

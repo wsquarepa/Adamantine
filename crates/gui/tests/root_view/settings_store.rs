@@ -450,7 +450,7 @@ async fn no_read_of_the_backup_settings_holds_up_the_window(cx: &mut TestAppCont
         let (view, mut visual) = open_visual_app_with(cx, startup);
         let _files = work.prepare(&view, &mut visual);
         wait_until(&mut visual, |visual| {
-            view.read_with(visual, |view, _| view.data_operations().running().is_none())
+            running_operation(&view, visual).is_none()
         });
         let mut held = HeldFile::with_limit(adamantine_config::config_path(), CONFIG_HOLD_LIMIT);
 

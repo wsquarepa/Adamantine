@@ -351,7 +351,7 @@ async fn the_window_takes_no_input_while_a_restore_runs_and_a_close_waits_for_it
         "no connection is open while the database is replaced"
     );
     assert_eq!(
-        view.read_with(&visual, |view, _| view.data_operations().running()),
+        running_operation(&view, &visual),
         Some(DataOperation::Restore)
     );
     let collapsed = view.read_with(&visual, |view, cx| view.sidebar_collapsed(cx));
@@ -533,10 +533,7 @@ async fn restoring_an_archived_point_asks_for_its_passkey_and_keeps_the_current_
         0,
         "nothing is restored with a wrong passkey"
     );
-    assert_eq!(
-        view.read_with(&visual, |view, _| view.data_operations().running()),
-        None
-    );
+    assert_eq!(running_operation(&view, &visual), None);
 
     assert!(rendered(&mut visual, CONFIRM_ERROR_SELECTOR).is_some());
     let accept = bounds_of(&mut visual, CONFIRM_ACCEPT_SELECTOR);
@@ -613,11 +610,7 @@ async fn restore_is_refused_inline_while_another_data_operation_runs(cx: &mut Te
     let (view, mut visual) = open_visual_app_with(cx, startup);
     open_settings_at(&mut visual, Section::DataSecurity);
     show_listed_points(&view, &mut visual, 1);
-    let rebuilding = view
-        .read_with(&visual, |view, _| {
-            view.data_operations().begin(DataOperation::RebuildIndex)
-        })
-        .expect("nothing else runs");
+    let rebuilding = hold_data_operation(&view, &visual, DataOperation::RebuildIndex);
 
     let row = rendered(&mut visual, leak(backup_point_selector(&point))).expect("the row is drawn");
     right_click_at(&mut visual, row.center());
@@ -723,11 +716,7 @@ async fn a_restore_confirmed_after_another_operation_began_is_refused(cx: &mut T
     show_listed_points(&view, &mut visual, 1);
 
     click(&mut visual, leak(restore_selector(&point)));
-    let rebuilding = view
-        .read_with(&visual, |view, _| {
-            view.data_operations().begin(DataOperation::RebuildIndex)
-        })
-        .expect("nothing else runs");
+    let rebuilding = hold_data_operation(&view, &visual, DataOperation::RebuildIndex);
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
 
     assert_eq!(
@@ -1073,10 +1062,7 @@ async fn a_copy_of_another_schema_version_is_refused_inline_before_anything_happ
     let names: Vec<String> = stored_sessions().into_iter().map(|s| s.name).collect();
     assert_eq!(names, ["kept"]);
     assert!(view.read_with(&visual, |view, _| view.database().is_some()));
-    assert_eq!(
-        view.read_with(&visual, |view, _| view.data_operations().running()),
-        None
-    );
+    assert_eq!(running_operation(&view, &visual), None);
 }
 
 #[gpui::test]

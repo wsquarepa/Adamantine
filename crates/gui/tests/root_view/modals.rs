@@ -258,7 +258,7 @@ async fn settings_in_place_of_a_rebuilds_question_keeps_the_old_index(cx: &mut T
 
     click(&mut visual, REMEMBERED_DEVICE_SETTINGS_SELECTOR);
 
-    let running = view.read_with(&visual, |view, _| view.data_operations().running());
+    let running = running_operation(&view, &visual);
     assert_eq!(
         running, None,
         "nothing can begin while the rebuild holds its operation"
@@ -552,7 +552,7 @@ async fn a_modal_leaves_nothing_behind_however_it_goes(cx: &mut TestAppContext) 
             assert!(!dialog_open(&mut visual), "{left}");
             assert_eq!(open_modals(&view, &visual), [], "{left}");
             assert!(!views.iter().any(AnyWeakEntity::is_upgradable), "{left}");
-            let running = view.read_with(&visual, |view, _| view.data_operations().running());
+            let running = running_operation(&view, &visual);
             assert_eq!(running, None, "{left}");
             if by_key {
                 assert_eq!(

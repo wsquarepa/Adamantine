@@ -3196,11 +3196,7 @@ async fn text_typed_in_settings_is_saved_however_the_window_goes_while_another_o
     for by_the_platform in [false, true] {
         let _data_dir = isolated_data_dir();
         let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-        let _rebuilding = view
-            .read_with(&visual, |view, _| {
-                view.data_operations().begin(DataOperation::RebuildIndex)
-            })
-            .expect("nothing else runs");
+        let _rebuilding = hold_data_operation(&view, &visual, DataOperation::RebuildIndex);
         open_settings_at(&mut visual, Section::Connection);
         type_without_leaving(&mut visual, Field::ApiUrl.selector(), "http://left.test/v1");
 
