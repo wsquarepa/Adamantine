@@ -166,7 +166,10 @@ fn assert_keys(
         let ask = |visual: &mut VisualTestContext| {
             (question.ask)(visual);
             wait_until(visual, |visual| {
-                question_open(visual) && last_title(shown) == Some(title)
+                question_open(visual)
+                    && questions_asked(shown)
+                        .last()
+                        .is_some_and(|(asked, _)| *asked == title)
             });
         };
 
@@ -197,13 +200,6 @@ fn assert_keys(
         press(visual, "escape");
         back_to_the_chat(visual);
     }
-}
-
-fn last_title(shown: &RefCell<Vec<FeedbackText>>) -> Option<&'static str> {
-    shown.borrow().iter().rev().find_map(|text| match text {
-        FeedbackText::Question { title, .. } => Some(*title),
-        _ => None,
-    })
 }
 
 #[gpui::test]

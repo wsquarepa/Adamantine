@@ -26,13 +26,13 @@ use adamantine_gui::library::editor::EDITOR_NAME_SELECTOR;
 use adamantine_gui::library::{Kind, object_selector, rail_selector};
 #[cfg(unix)]
 use adamantine_gui::passkey_dialog::CHANGE_PASSKEY_SELECTOR;
+#[cfg(unix)]
+use adamantine_gui::settings_modal::OPEN_PASSKEY_DIALOG_SELECTOR;
 use adamantine_gui::settings_modal::{
     AUTH_SELECTOR, FORGET_DEVICE_SELECTOR, Field, Row, SUMMARY_API_URL_SELECTOR, Section,
     THEME_SELECT_EDIT_SELECTOR, THEME_SELECTOR, auth_mode_selector, preset_option_selector,
     preset_select_selector, section_selector, theme_option_selector,
 };
-#[cfg(unix)]
-use adamantine_gui::settings_modal::{OPEN_PASSKEY_DIALOG_SELECTOR, restore_selector};
 use adamantine_gui::sidebar::{LIBRARY_BUTTON_SELECTOR, row_selector};
 use adamantine_storage::db::Database;
 #[cfg(unix)]
@@ -471,25 +471,7 @@ fn shows_the_error_screen(view: &Entity<AppView>, visual: &VisualTestContext) ->
 #[gpui::test]
 async fn nothing_is_written_once_a_restore_has_lost_the_database(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let startup = plaintext_startup();
-    take_points(2);
-    let diff = indexed_points_newest_first().remove(0);
-    let mut held = HeldFile::new(point_file(1));
-    let (view, mut visual) = open_visual_app_with(cx, startup);
-    open_backup_points(&view, &mut visual, 2);
-    click(&mut visual, leak(restore_selector(&diff)));
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_until(&mut visual, |visual| {
-        input_blocked(&view, visual) && held.has_reader()
-    });
-    // The restore cannot keep its safety copy, so it stops, and the database it leaves in
-    // place no longer opens.
-    let dir = adamantine_config::data_dir();
-    std::fs::write(dir.join("pre_restore"), b"not a folder").expect("the folder is blocked");
-    for sidecar in ["data.db-wal", "data.db-shm"] {
-        std::fs::remove_file(dir.join(sidecar)).ok();
-    }
-    std::fs::write(dir.join("data.db"), b"not a database").expect("the database is damaged");
+    let (view, mut visual, mut held) = start_a_restore_that_loses_the_database(cx);
     held.release();
     wait_until(&mut visual, |visual| shows_the_error_screen(&view, visual));
     view.read_with(&visual, |view, cx| {

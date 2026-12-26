@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use adamantine_app::backup_points::{back_up_now, listed_when_label};
-use adamantine_app::data_dir::{read_salt, set_up_passkey};
+use adamantine_app::data_dir::set_up_passkey;
 use adamantine_app::data_operation::DataOperation;
 use adamantine_app::display::DisplaySettings;
 use adamantine_app::remembered_device::CredentialStore;
@@ -57,26 +57,9 @@ const RESTORE_QUESTION: &str = "Restore backup point";
 const RESTORED: &str = "The backup point is restored. The replaced data is kept as a safety copy.";
 
 /// The last question asked in a modal, as its title and body.
+#[track_caller]
 fn last_question(shown: &RefCell<Vec<FeedbackText>>) -> (&'static str, String) {
-    shown
-        .borrow()
-        .iter()
-        .rev()
-        .find_map(|text| match text {
-            FeedbackText::Question { title, body } => Some((*title, body.to_string())),
-            _ => None,
-        })
-        .expect("a question was asked")
-}
-
-fn questions_asked(shown: &RefCell<Vec<FeedbackText>>, title: &str) -> usize {
-    shown
-        .borrow()
-        .iter()
-        .filter(
-            |text| matches!(text, FeedbackText::Question { title: asked, .. } if *asked == title),
-        )
-        .count()
+    questions_asked(shown).pop().expect("a question was asked")
 }
 
 pub(crate) fn sidebar_session_ids(
@@ -204,7 +187,11 @@ async fn the_picked_backup_point_stays_picked_until_it_is_gone(cx: &mut TestAppC
     press(&mut visual, "shift-f10");
     choose_from_menu(&mut visual, 1);
     assert_eq!(asked.borrow().as_ref(), Some(&picked));
-    assert_eq!(questions_asked(&shown, RESTORE_QUESTION), 1);
+    let titles: Vec<_> = questions_asked(&shown)
+        .into_iter()
+        .map(|(title, _)| title)
+        .collect();
+    assert_eq!(titles, [RESTORE_QUESTION]);
     activate_focused(&mut visual);
 
     let index_path = backup_index_path();
@@ -273,10 +260,7 @@ async fn a_restore_by_keyboard_brings_the_point_back_and_keeps_the_open_session_
         sidebar_session_ids(&view, &visual),
         std::slice::from_ref(&kept)
     );
-    assert_eq!(
-        view.read_with(&visual, |view, _| view.open_session_id().map(str::to_owned)),
-        Some(kept)
-    );
+    assert_eq!(open_id(&view, &visual), Some(kept));
     assert_eq!(composer_text(&view, &visual), "an unsent thought");
     assert_eq!(safety_copies(), 1);
     assert!(view.read_with(&visual, |view, _| view.database().is_some()));
@@ -517,11 +501,7 @@ async fn restoring_an_archived_point_asks_for_its_passkey_and_keeps_the_current_
     assert_eq!(open_session_names(&view, &visual), ["From the old passkey"]);
     assert_eq!(safety_copies(), 1);
     let dir = adamantine_config::data_dir();
-    let current = adamantine_core::crypto::derive_key_set(
-        passkey(PASSKEY),
-        &read_salt(&dir).expect("the salt reads"),
-    )
-    .expect("the keys derive");
+    let current = derived_keys(PASSKEY);
     assert!(
         Database::open(&dir.join("data.db"), Some(current.db_key())).is_ok(),
         "the restored database is written under the current passkey"
@@ -688,25 +668,7 @@ async fn a_close_waiting_on_a_restore_that_loses_the_database_closes_without_a_b
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let startup = plaintext_startup();
-    take_points(2);
-    let diff = indexed_points_newest_first().remove(0);
-    let mut held = HeldFile::new(point_file(1));
-    let (view, mut visual) = open_visual_app_with(cx, startup);
-    open_backup_points(&view, &mut visual, 2);
-    click(&mut visual, leak(restore_selector(&diff)));
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_until(&mut visual, |visual| {
-        input_blocked(&view, visual) && held.has_reader()
-    });
-    // The restore cannot keep its safety copy, so it stops, and the database it leaves in
-    // place no longer opens.
-    let dir = adamantine_config::data_dir();
-    std::fs::write(dir.join("pre_restore"), b"not a folder").expect("the folder is blocked");
-    for sidecar in ["data.db-wal", "data.db-shm"] {
-        std::fs::remove_file(dir.join(sidecar)).ok();
-    }
-    std::fs::write(dir.join("data.db"), b"not a database").expect("the database is damaged");
+    let (_view, mut visual, mut held) = start_a_restore_that_loses_the_database(cx);
 
     assert!(!visual.simulate_close(), "the window waits for the restore");
     held.release();
@@ -849,10 +811,6 @@ const REPLACE_QUESTION: &str = "Replace database";
 const REPLACED: &str =
     "The database is replaced. A backup point of the data it replaced was taken first.";
 
-fn backup_index_exists() -> bool {
-    backup_index_path().exists()
-}
-
 #[gpui::test]
 async fn replacing_the_database_from_a_file_backs_up_first_and_reloads_under_the_current_passkey(
     cx: &mut TestAppContext,
@@ -890,7 +848,10 @@ async fn replacing_the_database_from_a_file_backs_up_first_and_reloads_under_the
         "Cancel has the focus"
     );
     assert_eq!(open_session_names(&view, &visual), ["Before"]);
-    assert!(!backup_index_exists(), "nothing is backed up on Cancel");
+    assert!(
+        !backup_index_path().exists(),
+        "nothing is backed up on Cancel"
+    );
 
     replace_database(&view, &mut visual, &copy);
 
@@ -899,10 +860,7 @@ async fn replacing_the_database_from_a_file_backs_up_first_and_reloads_under_the
         sidebar_session_ids(&view, &visual),
         std::slice::from_ref(&id)
     );
-    assert_eq!(
-        view.read_with(&visual, |view, _| view.open_session_id().map(str::to_owned)),
-        Some(id)
-    );
+    assert_eq!(open_id(&view, &visual), Some(id));
     assert_eq!(composer_text(&view, &visual), "an unsent thought");
     let replaced = Database::open(&dir.join("data.db"), Some(keys.db_key()))
         .expect("the replaced database opens under the current passkey");
@@ -998,8 +956,8 @@ async fn a_copy_of_another_schema_version_is_refused_inline_before_anything_happ
     let error = replace_result(&view, &visual).expect("the refusal is shown");
     let found = format!("schema version {}", CURRENT_VERSION + 1);
     assert!(error.contains(&found), "{error}");
-    assert_eq!(questions_asked(&shown, REPLACE_QUESTION), 0);
-    assert!(!backup_index_exists(), "no backup is taken");
+    assert_eq!(questions_asked(&shown), []);
+    assert!(!backup_index_path().exists(), "no backup is taken");
     let names: Vec<String> = stored_sessions().into_iter().map(|s| s.name).collect();
     assert_eq!(names, ["kept"]);
     assert!(view.read_with(&visual, |view, _| view.database().is_some()));
@@ -1040,7 +998,7 @@ async fn a_backup_index_of_another_version_is_named_by_every_row_and_stops_a_rep
             replace_result(&view, visual).is_some()
                 || rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
         });
-        assert_eq!(questions_asked(&shown, REPLACE_QUESTION), 0);
+        assert_eq!(questions_asked(&shown), []);
         assert_eq!(
             replace_result(&view, &visual),
             Some(format!(

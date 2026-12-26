@@ -458,6 +458,18 @@ pub(crate) fn assert_toast_mentions(shown: &RefCell<Vec<FeedbackText>>, fragment
     }
 }
 
+/// Every question asked in a modal, as its title and body, in the order asked.
+pub(crate) fn questions_asked(shown: &RefCell<Vec<FeedbackText>>) -> Vec<(&'static str, String)> {
+    shown
+        .borrow()
+        .iter()
+        .filter_map(|text| match text {
+            FeedbackText::Question { title, body } => Some((*title, body.to_string())),
+            _ => None,
+        })
+        .collect()
+}
+
 /// The body of the question asked last, or an empty text when a report followed it.
 pub(crate) fn last_question(shown: &RefCell<Vec<FeedbackText>>) -> String {
     match shown.borrow().last() {
@@ -1299,6 +1311,34 @@ pub(crate) fn wait_until_remembered(view: &Entity<AppView>, visual: &mut VisualT
         !view.read_with(visual, |view, _| view.is_remembering())
     });
     settle_stored_work(visual);
+}
+
+/// Restores the older of two points and holds the restore as it reads it. The restore then cannot
+/// keep its safety copy, so it stops, and the database it leaves in place no longer opens.
+/// Releasing the returned file lets it go on.
+#[cfg(unix)]
+#[track_caller]
+pub(crate) fn start_a_restore_that_loses_the_database(
+    cx: &mut TestAppContext,
+) -> (Entity<AppView>, VisualTestContext, HeldFile) {
+    let startup = plaintext_startup();
+    take_points(2);
+    let diff = indexed_points_newest_first().remove(0);
+    let held = HeldFile::new(point_file(1));
+    let (view, mut visual) = open_visual_app_with(cx, startup);
+    open_backup_points(&view, &mut visual, 2);
+    click(&mut visual, leak(restore_selector(&diff)));
+    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
+    wait_until(&mut visual, |visual| {
+        input_blocked(&view, visual) && held.has_reader()
+    });
+    let dir = adamantine_config::data_dir();
+    std::fs::write(dir.join("pre_restore"), b"not a folder").expect("the folder is blocked");
+    for sidecar in ["data.db-wal", "data.db-shm"] {
+        std::fs::remove_file(dir.join(sidecar)).ok();
+    }
+    std::fs::write(dir.join("data.db"), b"not a database").expect("the database is damaged");
+    (view, visual, held)
 }
 
 /// The ids of the backup points `index.json` holds, newest first.

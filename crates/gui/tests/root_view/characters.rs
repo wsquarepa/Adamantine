@@ -1,13 +1,11 @@
 //! Characters and personas in the Library: the editor, how it opens, what it refuses and what
 //! it stores, and deleting them with what that leaves in the chats that used them.
 
-use std::cell::RefCell;
-
 use adamantine_core::author_note::AuthorNote;
 use adamantine_core::character::{CharacterCard, CharacterId};
 use adamantine_core::config::Config;
 use adamantine_core::session::Role;
-use adamantine_gui::app_view::{AppView, FeedbackText};
+use adamantine_gui::app_view::AppView;
 use adamantine_gui::chat_view::{CHOOSE_CHARACTER_SELECTOR, DOCKED_BANNER_SELECTOR};
 use adamantine_gui::composer_chips::{
     CHARACTER_NEW_SELECTOR, CHIP_MENU_SELECTOR, character_edit_selector, character_option_selector,
@@ -793,17 +791,6 @@ async fn a_duplicate_opens_as_an_unsaved_copy_of_every_field_and_the_picture(
     assert_eq!(stored_names().len(), 3);
 }
 
-fn questions(shown: &RefCell<Vec<FeedbackText>>) -> Vec<(&'static str, String)> {
-    shown
-        .borrow()
-        .iter()
-        .filter_map(|text| match text {
-            FeedbackText::Question { title, body } => Some((*title, body.to_string())),
-            _ => None,
-        })
-        .collect()
-}
-
 #[gpui::test]
 async fn deleting_a_character_asks_with_its_chats_and_enter_answers_cancel(
     cx: &mut TestAppContext,
@@ -822,7 +809,7 @@ async fn deleting_a_character_asks_with_its_chats_and_enter_answers_cancel(
 
     press(&mut visual, "delete");
 
-    assert_eq!(questions(&shown), std::slice::from_ref(&question));
+    assert_eq!(questions_asked(&shown), std::slice::from_ref(&question));
     assert!(rendered(&mut visual, CONFIRM_ACCEPT_SELECTOR).is_some());
     activate_focused(&mut visual);
     assert_eq!(rendered(&mut visual, CONFIRM_ACCEPT_SELECTOR), None);
@@ -835,11 +822,14 @@ async fn deleting_a_character_asks_with_its_chats_and_enter_answers_cancel(
     right_click(&mut visual, ada_card());
     press(&mut visual, "down down down");
     activate_focused(&mut visual);
-    assert_eq!(questions(&shown), [question.clone(), question.clone()]);
+    assert_eq!(
+        questions_asked(&shown),
+        [question.clone(), question.clone()]
+    );
     press(&mut visual, "escape");
 
     click(&mut visual, action(Kind::Character, Act::Delete));
-    assert_eq!(questions(&shown).len(), 3);
+    assert_eq!(questions_asked(&shown).len(), 3);
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
 
     assert_eq!(rendered(&mut visual, CONFIRM_ACCEPT_SELECTOR), None);
@@ -922,7 +912,7 @@ async fn the_delete_persona_question_names_the_default_persona(cx: &mut TestAppC
     press(&mut visual, "delete");
 
     assert_eq!(
-        questions(&shown),
+        questions_asked(&shown),
         [(
             "Delete persona",
             "Delete the persona \"Charles\" and its picture? 1 session uses it and keeps the name. \
