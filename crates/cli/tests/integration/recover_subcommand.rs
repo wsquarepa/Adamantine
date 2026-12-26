@@ -709,18 +709,8 @@ fn recover_no_subcommand_non_tty_prints_help() {
 
     let output = recover(data_dir, &["--no-encrypt"], &[]);
     assert_success(&output);
-    let combined = format!(
-        "{}{}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert!(
-        combined.contains("list")
-            || combined.contains("verify")
-            || combined.contains("restore")
-            || combined.contains("Usage"),
-        "expected help output, got: {combined}"
-    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("rebuild-index"), "stdout: {stdout}");
 }
 
 #[test]

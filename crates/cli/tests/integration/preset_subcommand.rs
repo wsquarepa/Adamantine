@@ -260,13 +260,7 @@ fn rename_changes_only_the_name_and_refuses_what_the_app_refuses() {
         succeeds(preset(dir.path(), "duplicate", &kind, &[kind.kept]));
         let before = nameless(shown(dir.path(), &kind, &copy));
 
-        let padded = if kind.name == "sampling" {
-            "Mine"
-        } else {
-            "  Mine  "
-        };
-
-        let said = succeeds(preset(dir.path(), "rename", &kind, &[&copy, padded]));
+        let said = succeeds(preset(dir.path(), "rename", &kind, &[&copy, "  Mine  "]));
 
         assert_eq!(
             said,

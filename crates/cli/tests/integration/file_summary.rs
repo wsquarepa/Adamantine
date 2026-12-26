@@ -310,15 +310,10 @@ async fn a_failing_summary_request_warns_and_the_send_still_succeeds() {
         run.stderr
     );
     assert!(
-        run.stderr
-            .contains("Warning: could not condense the session"),
-        "{}",
-        run.stderr
-    );
-    let words = ["The server failed", "The server answered with HTTP status"];
-    assert!(
-        words.iter().any(|words| run.stderr.contains(words))
-            && !run.stderr.contains("the summary request to"),
+        run.stderr.contains(
+            "Warning: could not condense the session; sending with the oldest messages left out: \
+             The server failed: summary broke."
+        ),
         "{}",
         run.stderr
     );
