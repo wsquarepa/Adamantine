@@ -104,7 +104,7 @@ pub struct ExportMeta<'a> {
     pub cast: &'a [String],
     pub persona: Option<&'a str>,
     pub model: Option<&'a str>,
-    pub template: Option<&'a str>,
+    pub template: &'a str,
     /// The names of the World books that apply to the session, resolved from their UUIDs when
     /// the export is made, so a renamed book shows its current name. Empty omits the field.
     pub worldbooks: &'a [String],
@@ -193,9 +193,7 @@ fn export_fields(meta: &ExportMeta, messages: &[ExportMessage]) -> Vec<(&'static
     if let Some(model) = meta.model {
         fields.push(("Model", model.to_owned()));
     }
-    if let Some(template) = meta.template {
-        fields.push(("Template", template.to_owned()));
-    }
+    fields.push(("Template", meta.template.to_owned()));
     match (meta.cast, meta.character) {
         ([], Some(character)) => fields.push(("Character", character.to_owned())),
         ([], None) => {}
@@ -1030,7 +1028,7 @@ mod tests {
             cast: &[],
             persona: Some(persona),
             model: None,
-            template: None,
+            template: "chatml",
             worldbooks: &[],
             exported_at: "2026-05-05T12:00:00Z",
         }
@@ -1042,7 +1040,7 @@ mod tests {
             cast: &[],
             persona: None,
             model: None,
-            template: None,
+            template: "chatml",
             worldbooks: &[],
             exported_at: "2026-05-05T12:00:00Z",
         }
@@ -1109,7 +1107,7 @@ mod tests {
             cast: &[],
             persona: Some("Bob"),
             model: Some("gpt-test"),
-            template: Some("chatml"),
+            template: "chatml",
             worldbooks: &worldbooks,
             exported_at: "2026-05-05T12:00:00Z",
         };
@@ -1125,7 +1123,6 @@ mod tests {
         let meta = meta_with("Alice", "Bob");
         let result = render_markdown(&described(meta, &msgs, None));
         assert!(!result.contains("- **Model:**"));
-        assert!(!result.contains("- **Template:**"));
         assert!(!result.contains("- **Worldbooks:**"));
     }
 
@@ -1175,7 +1172,7 @@ mod tests {
             cast: &[],
             persona: Some("Bob"),
             model: Some("gpt-test"),
-            template: Some("chatml"),
+            template: "chatml",
             worldbooks: &worldbooks,
             exported_at: "2026-05-05T12:00:00Z",
         };

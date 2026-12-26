@@ -137,7 +137,7 @@ pub fn export_conversation(
             cast: &cast,
             persona: authors.live_persona_name(),
             model: loaded_model.filter(|model| !model.is_empty()),
-            template: Some(&presets.instruct(config).preset.name),
+            template: &presets.instruct(config).preset.name,
             worldbooks: &worldbooks,
             exported_at: &exported_at,
         },
