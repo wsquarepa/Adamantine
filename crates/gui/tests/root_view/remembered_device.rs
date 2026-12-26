@@ -407,44 +407,50 @@ async fn forgetting_this_device_deletes_the_entry_and_the_next_launch_asks_for_t
 async fn a_device_forgotten_while_the_keyring_waits_for_the_user_stays_forgotten(
     cx: &mut TestAppContext,
 ) {
-    let feedback = capture_feedback(cx);
-    let _data_dir = isolated_data_dir();
-    let (store, unlock_keyring) = LockedStore::new();
-    let (window, view) = open_app_configured(
-        cx,
-        Config::default(),
-        encrypted_dir_startup(),
-        dev_update_check(),
-        None,
-        Environment::default(),
-        Some(store.clone()),
-    );
-    let mut visual = VisualTestContext::from_window(window.into(), cx);
-    visual.run_until_parked();
-    click(&mut visual, REMEMBER_SELECTOR);
-    visual.simulate_input(PASSKEY);
-    visual.simulate_keystrokes("enter");
-    wait_until(&mut visual, |_| store.has_asked());
-    wait_for_layout(&view, &mut visual);
+    for is_unlocked in [true, false] {
+        let feedback = capture_feedback(cx);
+        let _data_dir = isolated_data_dir();
+        let (store, unlock_keyring) = LockedStore::new();
+        let (window, view) = open_app_configured(
+            cx,
+            Config::default(),
+            encrypted_dir_startup(),
+            dev_update_check(),
+            None,
+            Environment::default(),
+            Some(store.clone()),
+        );
+        let mut visual = VisualTestContext::from_window(window.into(), cx);
+        visual.run_until_parked();
+        click(&mut visual, REMEMBER_SELECTOR);
+        visual.simulate_input(PASSKEY);
+        visual.simulate_keystrokes("enter");
+        wait_until(&mut visual, |_| store.has_asked());
+        wait_for_layout(&view, &mut visual);
 
-    visual.dispatch_action(ForgetThisDevice);
-    visual.run_until_parked();
-    unlock_keyring.send(()).expect("the store is waiting");
+        visual.dispatch_action(ForgetThisDevice);
+        visual.run_until_parked();
+        if is_unlocked {
+            unlock_keyring.send(()).expect("the store is waiting");
+        }
+        drop(unlock_keyring);
 
-    let asked_no_more = || Arc::strong_count(&store) == 2;
-    wait_until(&mut visual, |visual| {
-        asked_no_more() && toast_count(visual) == 1
-    });
-    settle_stored_work(&mut visual);
-    assert_toast_text(
-        &feedback,
-        "This device is forgotten. The passkey is needed to unlock next time.",
-    );
-    assert_eq!(
-        store.get(&remembered_account()).expect("the store answers"),
-        None
-    );
-    assert!(!saved_config().unlock.remember_device);
+        let asked_no_more = || Arc::strong_count(&store) == 2;
+        wait_until(&mut visual, |visual| {
+            asked_no_more() && toast_count(visual) > 0
+        });
+        settle_stored_work(&mut visual);
+        assert_eq!(toast_count(&mut visual), 1, "unlocked: {is_unlocked}");
+        assert_toast_text(
+            &feedback,
+            "This device is forgotten. The passkey is needed to unlock next time.",
+        );
+        assert_eq!(
+            store.get(&remembered_account()).expect("the store answers"),
+            None
+        );
+        assert!(!saved_config().unlock.remember_device);
+    }
 }
 
 #[gpui::test]

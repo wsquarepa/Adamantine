@@ -166,15 +166,22 @@ impl AppView {
             let wanted = wanted.clone();
             move || {
                 remembered_device::remember_directory_keeping_gate(store.as_ref(), &path, &keys)?;
-                if wanted.strong_count() == 0 {
-                    remembered_device::forget(store.as_ref(), &path)?;
-                }
-                Ok::<_, RememberedDeviceError>(())
+                let withdrawn = wanted.strong_count() == 0;
+                Ok::<_, RememberedDeviceError>(
+                    withdrawn.then(|| remembered_device::forget(store.as_ref(), &path)),
+                )
             }
         });
         cx.spawn_in(window, async move |this, cx| {
             let stored = work.await;
             this.update_in(cx, |view, window, cx| {
+                if wanted.strong_count() == 0 {
+                    if let Ok(Some(Err(error))) = stored {
+                        ForgetProblem::could_not_forget(still_stored_report(&error))
+                            .show(window, cx);
+                    }
+                    return;
+                }
                 if let Err(error) = stored {
                     let report = error_chain(error.as_ref());
                     feedback::failure(COULD_NOT_REMEMBER, report, window, cx);
@@ -185,9 +192,6 @@ impl AppView {
                         )
                         .show(window, cx);
                     }
-                    return;
-                }
-                if wanted.strong_count() == 0 {
                     return;
                 }
                 let in_use = view

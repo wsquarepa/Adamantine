@@ -1040,7 +1040,7 @@ pub(crate) fn in_memory_store() -> Arc<InMemoryCredentialStore> {
 }
 
 /// A credential store that stores nothing until the user has answered its prompt, as a locked
-/// keyring does.
+/// keyring does. Dropping the sender dismisses the prompt.
 #[derive(Debug)]
 pub(crate) struct LockedStore {
     entries: InMemoryCredentialStore,
@@ -1075,8 +1075,10 @@ impl CredentialStore for LockedStore {
 
     fn set(&self, account: &str, secret: &[u8]) -> Result<(), CredentialStoreError> {
         self.asked.store(true, Ordering::SeqCst);
-        // A dropped sender answers too, so a failing test does not leave the thread waiting.
-        let _answered = self.answer.lock().expect("one prompt at a time").recv();
+        let answer = self.answer.lock().expect("one prompt at a time").recv();
+        answer.map_err(|_| CredentialStoreError {
+            message: "the prompt was dismissed".to_owned(),
+        })?;
         self.entries.set(account, secret)
     }
 
