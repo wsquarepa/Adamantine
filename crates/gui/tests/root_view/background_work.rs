@@ -281,7 +281,7 @@ async fn a_close_that_waits_for_a_write_waits_for_a_restore_begun_meanwhile(
     wait_for_the_closing_backup_to_begin(&view, &mut visual);
     let held = hold_write_lock();
     Write::Fork.ask(&mut visual);
-    wait_for_the_closing_backup_to_end(&view, &mut visual);
+    wait_for_data_operations_to_end(&view, &mut visual);
 
     ask_to_restore(&view, &mut visual, &point);
     click_unsettled(&mut visual, CONFIRM_ACCEPT_SELECTOR);

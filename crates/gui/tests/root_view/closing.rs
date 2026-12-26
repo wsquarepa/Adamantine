@@ -65,7 +65,7 @@ impl Running {
             Self::Backup => {}
             Self::Operation(operation) => drop(operation),
         }
-        wait_for_the_closing_backup_to_end(view, visual);
+        wait_for_data_operations_to_end(view, visual);
         settle_stored_work(visual);
     }
 }
@@ -292,7 +292,7 @@ impl App {
             if self.visual.windows().is_empty() {
                 return Some(pressed);
             }
-            wait_for_the_closing_backup_to_end(&self.view, &mut self.visual);
+            wait_for_data_operations_to_end(&self.view, &mut self.visual);
             settle_stored_work(&mut self.visual);
             if self.visual.windows().is_empty() {
                 return Some(pressed);

@@ -489,7 +489,7 @@ async fn no_hourly_backup_begins_while_the_window_closes(cx: &mut TestAppContext
     assert!(!visual.simulate_close(), "the window waits for the backup");
     wait_for_the_closing_backup_to_begin(&view, &mut visual);
     let held = view.update(&mut visual, |view, cx| view.hold_writes(cx));
-    wait_for_the_closing_backup_to_end(&view, &mut visual);
+    wait_for_data_operations_to_end(&view, &mut visual);
 
     visual.executor().advance_clock(Duration::from_secs(2 * 60));
     visual.run_until_parked();
@@ -1188,7 +1188,7 @@ async fn a_window_kept_open_after_its_closing_backup_failed_stays_open(cx: &mut 
 
     assert!(!visual.simulate_close(), "the window waits for the answer");
     visual.simulate_keystrokes("escape");
-    wait_for_the_closing_backup_to_end(&view, &mut visual);
+    wait_for_data_operations_to_end(&view, &mut visual);
 
     assert_eq!(cx.update(|cx| cx.windows().len()), 1);
     assert!(close_waits(&mut visual));

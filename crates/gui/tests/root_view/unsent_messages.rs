@@ -174,7 +174,7 @@ fn let_a_close_end(
 ) {
     store_what_waits(held, visual);
     if !visual.windows().is_empty() {
-        wait_for_the_closing_backup_to_end(view, visual);
+        wait_for_data_operations_to_end(view, visual);
     }
 }
 
@@ -251,7 +251,7 @@ async fn cancelling_the_question_asked_after_a_discard_takes_the_discard_back(
         assert_eq!(composer_text(&view, &visual), left);
         feedback.borrow_mut().clear();
         visual.simulate_close();
-        wait_for_the_closing_backup_to_end(&view, &mut visual);
+        wait_for_data_operations_to_end(&view, &mut visual);
 
         assert!(
             last_question(&feedback).starts_with("The message in"),

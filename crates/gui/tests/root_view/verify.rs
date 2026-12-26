@@ -506,9 +506,7 @@ async fn a_report_of_several_lines_keeps_the_row_height_and_is_read_under_detail
     std::fs::write(point_file(1), b"damaged").expect("the file is damaged");
     let (view, mut visual) = open_visual_app_with(cx, startup);
     open_settings_at(&mut visual, Section::DataSecurity);
-    wait_until(&mut visual, |visual| {
-        running_operation(&view, visual).is_none()
-    });
+    wait_for_data_operations_to_end(&view, &mut visual);
     let idle = operation_row_bounds(&mut visual);
 
     click(&mut visual, VERIFY_SELECTOR);
@@ -543,9 +541,7 @@ async fn cancel_stands_exactly_where_verify_stood(cx: &mut TestAppContext) {
     let mut held = HeldFile::new(point_file(0));
     let (view, mut visual) = open_visual_app_with(cx, startup);
     open_settings_at(&mut visual, Section::DataSecurity);
-    wait_until(&mut visual, |visual| {
-        running_operation(&view, visual).is_none()
-    });
+    wait_for_data_operations_to_end(&view, &mut visual);
     let verify = bounds_of(&mut visual, VERIFY_SELECTOR);
     let full_check = bounds_of(&mut visual, FULL_CHECK_SELECTOR);
 

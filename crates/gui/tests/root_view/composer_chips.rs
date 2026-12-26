@@ -1783,7 +1783,7 @@ async fn a_close_asked_for_again_while_the_note_is_stored_closes_at_once(cx: &mu
     wait_for_the_closing_backup_to_begin(&view, &mut visual);
     let held = hold_write_lock();
     press_without_running_tasks(&mut visual, "!");
-    wait_for_the_closing_backup_to_end(&view, &mut visual);
+    wait_for_data_operations_to_end(&view, &mut visual);
 
     assert!(visual.simulate_close(), "asking again closes at once");
 

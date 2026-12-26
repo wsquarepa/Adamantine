@@ -396,7 +396,7 @@ async fn the_questions_of_an_encrypted_directory_take_the_same_keys(cx: &mut Tes
             {
                 let view = view.clone();
                 move |visual| {
-                    wait_until(visual, |visual| running_operation(&view, visual).is_none());
+                    wait_for_data_operations_to_end(&view, visual);
                     click(visual, EXPORT_DATABASE_SELECTOR);
                     answer_save_dialog(visual, Some(copy.clone()));
                 }

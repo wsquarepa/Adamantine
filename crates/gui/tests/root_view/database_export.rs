@@ -28,7 +28,7 @@ const CANCELLED: &str = "The export was cancelled. No file was written.";
 /// row waits for any data operation.
 fn open_data_security(view: &Entity<AppView>, visual: &mut VisualTestContext) {
     open_settings_at(visual, Section::DataSecurity);
-    wait_until(visual, |visual| running_operation(view, visual).is_none());
+    wait_for_data_operations_to_end(view, visual);
 }
 
 fn export_result(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {

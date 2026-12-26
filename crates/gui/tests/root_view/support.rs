@@ -1004,9 +1004,9 @@ pub(crate) fn turn_backups_off_in_the_config_file() {
     .expect("the config is written");
 }
 
-/// Lets the app run until the closing backup is over, with the window kept open by a write.
+/// Lets the app run until no data operation is running.
 #[track_caller]
-pub(crate) fn wait_for_the_closing_backup_to_end(
+pub(crate) fn wait_for_data_operations_to_end(
     view: &Entity<AppView>,
     visual: &mut VisualTestContext,
 ) {

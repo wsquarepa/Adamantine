@@ -551,7 +551,7 @@ async fn a_draft_kept_on_closing_takes_back_the_discard_of_a_message(cx: &mut Te
     feedback.borrow_mut().clear();
 
     visual.simulate_close();
-    wait_for_the_closing_backup_to_end(&view, &mut visual);
+    wait_for_data_operations_to_end(&view, &mut visual);
 
     assert!(last_question(&feedback).starts_with("The message in"));
     assert_eq!(cx.update(|cx| cx.windows().len()), 1);
@@ -593,7 +593,7 @@ async fn a_message_is_asked_about_by_a_second_close_while_a_draft_is_saved(
             stored_preset(creative).params.temperature == 0.1
         });
         if !discards {
-            wait_for_the_closing_backup_to_end(&view, &mut visual);
+            wait_for_data_operations_to_end(&view, &mut visual);
             assert_eq!(cx.update(|cx| cx.windows().len()), 1);
             assert_eq!(last_question(&feedback), "");
             visual.update(|window, _| window.remove_window());

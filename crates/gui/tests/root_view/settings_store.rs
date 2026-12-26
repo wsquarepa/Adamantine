@@ -444,9 +444,7 @@ async fn no_read_of_the_backup_settings_holds_up_the_window(cx: &mut TestAppCont
         adamantine_config::save(&Config::default()).expect("the config is saved");
         let (view, mut visual) = open_visual_app_with(cx, startup);
         let _files = work.prepare(&view, &mut visual);
-        wait_until(&mut visual, |visual| {
-            running_operation(&view, visual).is_none()
-        });
+        wait_for_data_operations_to_end(&view, &mut visual);
         let mut held = HeldFile::with_limit(adamantine_config::config_path(), CONFIG_HOLD_LIMIT);
 
         let asked = Instant::now();

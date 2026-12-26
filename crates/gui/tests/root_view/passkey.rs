@@ -297,9 +297,7 @@ async fn a_passkey_change_after_which_no_key_opens_the_database_shows_the_fatal_
 
     fill_passkey_dialog(&mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
     click(&mut visual, CHANGE_PASSKEY_SELECTOR);
-    wait_until(&mut visual, |visual| {
-        running_operation(&view, visual).is_none()
-    });
+    wait_for_data_operations_to_end(&view, &mut visual);
 
     view.read_with(&visual, |view, cx| {
         let Screen::Error(screen) = view.screen() else {
