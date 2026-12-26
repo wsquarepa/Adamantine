@@ -15,6 +15,7 @@ use uuid::Uuid;
 use crate::error::{DbError, Result, query_error};
 use adamantine_core::author_note::{AuthorNote, DEFAULT_DEPTH};
 use adamantine_core::crypto::{DerivedKey, chmod_0600, with_suffix};
+use adamantine_core::redact::JsonError;
 use adamantine_core::text::error_chain;
 
 mod characters;
@@ -120,6 +121,11 @@ fn read_optional_uuid(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<Uu
         rusqlite::types::ValueRef::Null => Ok(None),
         _ => read_uuid(row, index).map(Some),
     }
+}
+
+/// Why the JSON stored as text in column `index` cannot be read.
+fn json_column_error(index: usize, source: serde_json::Error) -> rusqlite::Error {
+    rusqlite::Error::FromSqlConversionFailure(index, Type::Text, Box::new(JsonError::from(source)))
 }
 
 /// The UUID in column `index` of a row listed for the session `session_id`, if it has one. One

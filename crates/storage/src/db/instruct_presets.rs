@@ -1,21 +1,16 @@
 use adamantine_core::preset::{InstructPreset, NamedPreset as _, StopSequence};
 use rusqlite::Row;
-use rusqlite::types::{Type, Value};
+use rusqlite::types::Value;
 use uuid::Uuid;
 
+use super::json_column_error;
 use super::presets::PresetRow;
 use crate::error::{DbError, ObjectKind, Result};
 
 /// `stop_sequence` holds the JSON form of one string or a list of them.
 fn read_stop_sequence(row: &Row<'_>, index: usize) -> rusqlite::Result<StopSequence> {
     let json: String = row.get(index)?;
-    serde_json::from_str(&json).map_err(|source| {
-        rusqlite::Error::FromSqlConversionFailure(
-            index,
-            Type::Text,
-            Box::new(adamantine_core::redact::JsonError::from(source)),
-        )
-    })
+    serde_json::from_str(&json).map_err(|source| json_column_error(index, source))
 }
 
 impl PresetRow for InstructPreset {

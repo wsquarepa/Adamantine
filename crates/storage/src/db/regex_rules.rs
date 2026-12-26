@@ -3,20 +3,15 @@
 //! Positions are distinct but need not be contiguous: a delete leaves a gap, and every write that
 //! places a rule among the others rewrites all positions from 0 in one transaction.
 
-use adamantine_core::redact::JsonError;
 use adamantine_core::regex_rules::{RegexRule, StoredRegexRule};
-use rusqlite::{Connection, Row, TransactionBehavior, params, types::Type};
+use rusqlite::{Connection, Row, TransactionBehavior, params};
 use uuid::Uuid;
 
-use super::{Database, read_rows, read_uuid};
+use super::{Database, json_column_error, read_rows, read_uuid};
 use crate::error::{DbError, Result, query_error};
 
 const SELECT_RULE: &str = "SELECT id, name, pattern, replacement, scopes, targets, enabled
                            FROM regex_rules";
-
-fn json_column_error(index: usize, source: serde_json::Error) -> rusqlite::Error {
-    rusqlite::Error::FromSqlConversionFailure(index, Type::Text, Box::new(JsonError::from(source)))
-}
 
 /// `scopes` and `targets` hold the JSON array of their names.
 fn read_rule(row: &Row<'_>) -> rusqlite::Result<StoredRegexRule> {
