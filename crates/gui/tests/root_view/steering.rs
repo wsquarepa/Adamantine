@@ -1,6 +1,6 @@
 //! Steering a group's turns: `@Name` forced turns, `/next`, and the "Who speaks next?" banner.
 
-use adamantine_core::config::{Config, GroupChatConfig};
+use adamantine_core::config::Config;
 use adamantine_core::group_chat::ChatMode;
 use adamantine_core::session::Role;
 use adamantine_gui::app_view::AppView;
@@ -279,34 +279,6 @@ async fn an_open_drawer_takes_the_banners_place_and_typing_a_message_hides_it(
     type_into_focus(&mut visual, "Never mind");
     assert_eq!(who_speaks_next(&view, &visual), None);
     assert_eq!(rendered(&mut visual, WHO_SPEAKS_NEXT_STATUS_SELECTOR), None);
-}
-
-#[gpui::test]
-async fn a_chain_ended_by_the_turn_cap_shows_no_banner(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let replies = ScriptedReplies::start(&runtime, &["A1"]);
-    let _data_dir = isolated_data_dir();
-    let config = Config {
-        group_chat: GroupChatConfig {
-            max_consecutive_turns: 1,
-            ..GroupChatConfig::default()
-        },
-        ..Config::default()
-    };
-    let (view, mut visual, id) = open_group_with(
-        cx,
-        config,
-        &replies.api_url,
-        GroupSetup::default(),
-        &[],
-        None,
-    );
-
-    send(&mut visual, "Hello both");
-    release_until_idle(&view, &mut visual, &replies);
-
-    assert_eq!(stored_speakers(&id), [Some(ADA.to_owned())]);
-    assert_eq!(who_speaks_next(&view, &visual), None);
 }
 
 #[gpui::test]

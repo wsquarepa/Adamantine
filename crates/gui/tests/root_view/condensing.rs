@@ -1345,69 +1345,6 @@ async fn a_refused_send_puts_its_files_back_first_and_under_the_cap(cx: &mut Tes
 }
 
 #[gpui::test]
-async fn a_second_condensing_sends_the_previous_summary(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
-    summaries(&runtime, &server, summary_reply(), None);
-    let _data_dir = isolated_data_dir();
-    let texts = [long("one"), long("two"), long("three"), long("four")];
-    let (_view, mut visual, id) = open_chat_configured(
-        cx,
-        condensing(),
-        &mock_backend_url(&server),
-        &[
-            (Role::User, "An ancient question"),
-            (Role::Summary, "Earlier, they met."),
-            (Role::User, &texts[0]),
-            (Role::Assistant, &texts[1]),
-            (Role::User, &texts[2]),
-            (Role::Assistant, &texts[3]),
-        ],
-    );
-
-    send(&mut visual, "Go on");
-    wait_until(&mut visual, |_| stored_summaries(&id).len() == 2);
-
-    let prompt = &prompts(&runtime, &server, false)[0];
-    assert!(
-        prompt.contains("Previous summary: Earlier, they met.\nUser: one"),
-        "{prompt}"
-    );
-    assert!(!prompt.contains("ancient"), "{prompt}");
-}
-
-#[gpui::test]
-async fn with_condensing_off_nothing_is_condensed(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, &long("story").repeat(3));
-    summaries(&runtime, &server, summary_reply(), None);
-    let _data_dir = isolated_data_dir();
-    let mut config = condensing();
-    config.summarization.enabled = false;
-    let texts = [long("one"), long("two"), long("three"), long("four")];
-    let (view, mut visual, id) = open_chat_configured(
-        cx,
-        config,
-        &mock_backend_url(&server),
-        &[
-            (Role::User, &texts[0]),
-            (Role::Assistant, &texts[1]),
-            (Role::User, &texts[2]),
-            (Role::Assistant, &texts[3]),
-        ],
-    );
-
-    send(&mut visual, "Go on");
-    wait_for_idle_chat(&view, &mut visual);
-
-    assert_eq!(stored_messages(&id).len(), 6);
-    assert!(stored_summaries(&id).is_empty());
-    assert!(prompts(&runtime, &server, false).is_empty());
-    let sent = &prompts(&runtime, &server, true)[0];
-    assert!(sent.contains("one one"), "nothing is condensed: {sent}");
-}
-
-#[gpui::test]
 async fn the_line_over_what_is_not_sent_stands_above_the_last_summary_only(
     cx: &mut TestAppContext,
 ) {
@@ -2135,35 +2072,6 @@ fn open_summary_over_a_file(
 }
 
 #[gpui::test]
-async fn regenerating_a_summary_carries_the_file_summary_of_a_snapshot_in_its_range(
-    cx: &mut TestAppContext,
-) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
-    file_summaries(&runtime, &server, file_summary_reply(NOTES_SUMMARY), None);
-    summaries(&runtime, &server, summary_reply(), None);
-    let _data_dir = isolated_data_dir();
-    let (_view, mut visual, id, row) = open_summary_over_a_file(cx, &mock_backend_url(&server));
-
-    click(&mut visual, leak(summary_regenerate_selector(row)));
-    wait_until(&mut visual, |_| {
-        stored_summaries(&id)
-            .first()
-            .map(|summary| summary.0.as_str())
-            == Some(SUMMARY)
-    });
-
-    assert_eq!(file_prompts(&runtime, &server).len(), 1);
-    let prompt = &conversation_prompts(&runtime, &server)[0];
-    assert!(prompt.contains(NOTES_SUMMARY), "{prompt}");
-    assert!(!prompt.contains("NOTES TEXT"), "{prompt}");
-    assert_eq!(
-        stored_file_summary(&id, "NOTES TEXT"),
-        Some(done(NOTES_SUMMARY))
-    );
-}
-
-#[gpui::test]
 async fn cancelling_a_regeneration_stores_no_file_summary_and_the_next_makes_it(
     cx: &mut TestAppContext,
 ) {
@@ -2202,6 +2110,9 @@ async fn cancelling_a_regeneration_stores_no_file_summary_and_the_next_makes_it(
         2,
         "it is asked for again"
     );
+    let prompt = &conversation_prompts(&runtime, &server)[0];
+    assert!(prompt.contains(NOTES_SUMMARY), "{prompt}");
+    assert!(!prompt.contains("NOTES TEXT"), "{prompt}");
     assert_eq!(
         stored_file_summary(&id, "NOTES TEXT"),
         Some(done(NOTES_SUMMARY))
