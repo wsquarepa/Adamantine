@@ -131,6 +131,37 @@ async fn a_safety_copy_that_keeps_the_old_passkey_is_named_before_and_after_the_
     assert!(copy.exists());
 }
 
+#[gpui::test]
+async fn a_copy_of_the_index_that_cannot_be_moved_is_named_after_the_change(
+    cx: &mut TestAppContext,
+) {
+    let feedback = capture_feedback(cx);
+    let data_dir = isolated_data_dir();
+    let startup = encrypted_dir_startup();
+    let old = derived_keys(PASSKEY);
+    back_up_now(data_dir.path(), Some(&old), &BackupConfig::default()).expect("a point is taken");
+    let copy = data_dir
+        .path()
+        .join("backups/index.json.20260421T050000.000Z.bak");
+    std::fs::write(&copy, "damaged").expect("the copy is written");
+    let (view, mut visual) = open_visual_app_with(cx, startup);
+    unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
+
+    fill_passkey_dialog(&mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
+    submit_passkey_dialog(&view, &mut visual);
+
+    assert_toast_mentions(
+        &feedback,
+        &[
+            "The passkey is changed.",
+            "could not be moved to the new passkey, so the old one may still open backups with it.",
+            "Delete it when you no longer need it:",
+            &copy.display().to_string(),
+        ],
+    );
+    assert!(copy.exists());
+}
+
 /// An empty credential store whose deletions wait to be released, as a locked keyring does for the
 /// user.
 #[derive(Debug)]

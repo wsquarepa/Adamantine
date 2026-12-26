@@ -189,8 +189,9 @@ pub fn prepare_rekey(data_dir: &Path, old_keys: &KeySet, new_keys: &KeySet) -> R
 ///
 /// The copies of earlier indexes (see [`crate::index::index_copy_filename`]) get the wraps of the
 /// index too, so that none of them opens those chains with the other passkey. A copy keeps the wrap
-/// of a chain that the index does not have under `keys`, which may be the only one, and a copy that
-/// is no index of this version stays as it is.
+/// of a chain that the index does not have under `keys`, which may be the only one. A copy that is
+/// no index of this version stays as it is: the paths of those are returned, as the other passkey
+/// may open the keys in them.
 ///
 /// Which way to settle rests on which passkey opens the database, so `keys` are tried on it first.
 /// Without a database file, either passkey the journal names will do.
@@ -204,11 +205,11 @@ pub fn prepare_rekey(data_dir: &Path, old_keys: &KeySet, new_keys: &KeySet) -> R
 /// [`BackupError::RekeyJournalUnresolvable`] when they do but the journal names another two
 /// passkeys, and with [`BackupError::IndexCopyRead`] when a copy of an earlier index cannot be read.
 /// Each of them, and a failure to read or write another file, leaves the journal in place.
-pub fn settle_rekey(data_dir: &Path, keys: Option<&KeySet>) -> Result<()> {
+pub fn settle_rekey(data_dir: &Path, keys: Option<&KeySet>) -> Result<Vec<PathBuf>> {
     let backups_dir = data_dir.join("backups");
     refuse_other_version(&backups_dir.join("index.json"))?;
     let Some(journal) = read_journal(&backups_dir)? else {
-        return Ok(());
+        return Ok(Vec::new());
     };
     let keys = keys.ok_or(BackupError::RekeyJournalNoKek)?;
     let database = data_dir.join("data.db");
@@ -229,13 +230,14 @@ pub fn settle_rekey(data_dir: &Path, keys: Option<&KeySet>) -> Result<()> {
     }
     restore_headers(&backups_dir, kek)?;
     adopt_headers(&backups_dir, kek, &current)?;
-    adopt_into_copies(&backups_dir, &current)?;
+    let left = adopt_into_copies(&backups_dir, &current)?;
     sync(&backups_dir)?;
     remove(
         &journal_path(&backups_dir),
         "a file of the backups could not be removed",
         "journal removed",
-    )
+    )?;
+    Ok(left)
 }
 
 /// Whether `keys` open the database at `path`, or there is none (see [`holds_database`]). Only the
@@ -317,9 +319,10 @@ fn adopt_headers(backups_dir: &Path, kek: &[u8; 32], current: &str) -> Result<()
 }
 
 /// Gives the copies of earlier indexes the wraps that the index has under the key of the fingerprint
-/// `current`.
-fn adopt_into_copies(backups_dir: &Path, current: &str) -> Result<()> {
+/// `current`. Returns the copies it leaves as they are, because they are no index of this version.
+fn adopt_into_copies(backups_dir: &Path, current: &str) -> Result<Vec<PathBuf>> {
     let index = load_index(&backups_dir.join("index.json"))?;
+    let mut left = Vec::new();
     for path in index_copies(backups_dir)? {
         let mut copy = match load_index(&path) {
             Ok(copy) => copy,
@@ -328,6 +331,7 @@ fn adopt_into_copies(backups_dir: &Path, current: &str) -> Result<()> {
             }
             Err(error) => {
                 tracing::warn!(error = %error_chain(&error), "backup.rekey.index_copy_left");
+                left.push(path);
                 continue;
             }
         };
@@ -347,7 +351,7 @@ fn adopt_into_copies(backups_dir: &Path, current: &str) -> Result<()> {
             kill_point::reached("index copy");
         }
     }
-    Ok(())
+    Ok(left)
 }
 
 /// Puts the chain keys that `kek` opens from the index back into the headers. The payloads never

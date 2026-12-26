@@ -35,6 +35,8 @@
 //!
 //! The safety copies that restores left keep the passkey they have. They are named beside the new
 //! keys ([`PasskeyChange::safety_files`]) and not deleted, as they are kept until the next restore.
+//! The copies of earlier indexes that step 5 leaves, because they are no index of this version, are
+//! named too ([`PasskeyChange::unmoved_index_copies`]).
 //!
 //! Failures after step 4 are returned as [`CleanupFailure`]s beside the new keys, because the
 //! passkey has changed by then and the caller needs the new key set to keep working.
@@ -118,6 +120,10 @@ pub struct PasskeyChange {
     /// opens with the passkey it had when it was made, which can be an earlier one than the old one,
     /// or with none.
     pub safety_files: Vec<PathBuf>,
+    /// The copies of earlier indexes that are damaged or of another version, which the change leaves
+    /// as they are. The old passkey may open the keys in them, and those keys the backups. Empty when
+    /// the backups could not be moved ([`CleanupFailure::BackupsUnsettled`]).
+    pub unmoved_index_copies: Vec<PathBuf>,
     pub cleanup_failures: Vec<CleanupFailure>,
 }
 
@@ -193,9 +199,10 @@ pub fn change_passkey(
     kill_point::reached("database");
 
     let mut cleanup_failures = Vec::new();
-    if let Err(error) = settle_rekey(path, Some(&new_keys)) {
+    let unmoved_index_copies = settle_rekey(path, Some(&new_keys)).unwrap_or_else(|error| {
         cleanup_failures.push(CleanupFailure::BackupsUnsettled(error));
-    }
+        Vec::new()
+    });
     let safety_files = safety_files(path).unwrap_or_else(|error| {
         cleanup_failures.push(CleanupFailure::SafetyCopiesUnknown(error));
         Vec::new()
@@ -204,6 +211,7 @@ pub fn change_passkey(
         keys: new_keys,
         backup,
         safety_files,
+        unmoved_index_copies,
         cleanup_failures,
     })
 }
@@ -549,6 +557,7 @@ mod tests {
         assert!(wrap_opens_with(listed, &changed.keys) && !wrap_opens_with(listed, &old));
         assert!(wrap_opens_with(elsewhere, &old), "its only key is kept");
         assert_eq!(std::fs::read(&damaged).unwrap(), b"damaged");
+        assert_eq!(changed.unmoved_index_copies, [damaged]);
     }
 
     fn changes(states: &[State]) -> Vec<&'static str> {

@@ -10,7 +10,9 @@ use gpui::{App, AppContext as _, Context, Entity, Window};
 use super::feedback::TAKEN_IN_FULL;
 use super::work::Read;
 use super::{AppView, feedback};
-use crate::passkey_dialog::{PasskeyDialog, PasskeyDialogEvent, unchanged_safety_copies};
+use crate::passkey_dialog::{
+    PasskeyDialog, PasskeyDialogEvent, unchanged_safety_copies, unmoved_index_copies,
+};
 use crate::settings_modal::INDEX_UNAVAILABLE_NOTE;
 
 const PASSKEY_WHILE_GENERATING_NOTE: &str =
@@ -238,7 +240,8 @@ impl AppView {
     }
 
     /// Leaves the form and says that the passkey is changed, which problems its cleanup had, whether
-    /// the backup before it found the last full one lost, and which safety copies it left as they are.
+    /// the backup before it found the last full one lost, and which safety copies and copies of
+    /// earlier indexes it left as they are.
     fn passkey_changed(
         &mut self,
         changed: &PasskeyChange,
@@ -253,6 +256,7 @@ impl AppView {
             .then(|| TAKEN_IN_FULL.to_owned())
             .into_iter()
             .chain(unchanged_safety_copies(&changed.safety_files))
+            .chain(unmoved_index_copies(&changed.unmoved_index_copies))
             .collect();
         let problems: Vec<String> = changed
             .cleanup_failures

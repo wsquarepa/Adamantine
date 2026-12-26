@@ -412,7 +412,7 @@ pub fn rebuild_index_stepwise<B>(
     // current passkey opens, so the change is settled before that index is replaced. An index
     // that cannot be read has no such copy, and is what a rebuild is for.
     let old_index = match crate::rekey::settle_rekey(data_dir, keys)
-        .and_then(|()| load_index(&backups_dir.join("index.json")))
+        .and_then(|_| load_index(&backups_dir.join("index.json")))
     {
         Ok(old_index) => old_index,
         Err(error) if error.is_unreadable_index() => {

@@ -32,14 +32,32 @@ const WARNING: &str = "Changing the passkey re-encrypts your sessions and backup
 /// What a passkey change leaves as it is: the `safety_files` that restores left. `None` when there are
 /// none.
 pub(crate) fn unchanged_safety_copies(safety_files: &[PathBuf]) -> Option<String> {
-    let paths: Vec<_> = safety_files
+    to_delete(
+        "The data that a restore replaced is not changed and opens with the passkey it had then, or \
+         with none.",
+        safety_files,
+    )
+}
+
+/// What to know about the `copies` of earlier backup indexes that a passkey change could not move.
+/// `None` when there are none.
+pub(crate) fn unmoved_index_copies(copies: &[PathBuf]) -> Option<String> {
+    to_delete(
+        "A copy of an earlier backup index could not be moved to the new passkey, so the old one may \
+         still open backups with it.",
+        copies,
+    )
+}
+
+/// `said` of `files`, with the advice to delete them, or `None` for no files.
+fn to_delete(said: &str, files: &[PathBuf]) -> Option<String> {
+    let paths: Vec<_> = files
         .iter()
         .map(|path| path.display().to_string())
         .collect();
     (!paths.is_empty()).then(|| {
         format!(
-            "The data that a restore replaced is not changed and opens with the passkey it had then, \
-             or with none. Delete it when you no longer need it: {}",
+            "{said} Delete it when you no longer need it: {}",
             paths.join(", ")
         )
     })
