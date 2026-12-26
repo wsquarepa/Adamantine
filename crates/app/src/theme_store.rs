@@ -510,11 +510,9 @@ impl ThemeStore {
             // A file that no longer holds a theme set of one theme has nothing to keep, so the
             // whole draft takes its place, in the same file.
             Err(_) => {
-                let mut theme = draft;
-                edit.apply(&mut theme);
                 let mut set = Map::new();
                 set.insert(NAME_KEY.to_owned(), Value::String(edit.name.clone()));
-                (set, theme, false)
+                (set, draft, false)
             }
         };
         if renamed || broken {
