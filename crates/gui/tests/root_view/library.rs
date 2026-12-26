@@ -347,9 +347,7 @@ async fn library_toolbar_names_the_kind_in_its_filter_and_offers_import_where_th
 #[gpui::test]
 async fn an_empty_library_kind_shows_its_message_and_keeps_toolbar_new(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (_window, _view, mut visual) = open_library(cx, many_characters_startup(1), WIDE_WINDOW);
-
-    click(&mut visual, leak(rail_selector(Kind::Persona)));
+    let (_view, mut visual) = open_library_on(cx, many_characters_startup(1), Kind::Persona);
 
     assert!(rendered(&mut visual, LIBRARY_EMPTY_SELECTOR).is_some());
     assert!(rendered(&mut visual, LIBRARY_NEW_SELECTOR).is_some());
@@ -1743,9 +1741,7 @@ async fn system_prompt_list_filters_and_delete_relinks_plain_and_group_sessions(
         db.set_session_system_prompt(session, id).unwrap();
     }
     drop(db);
-    let (_window, view, mut visual) = open_library(cx, acquire_startup(), WIDE_WINDOW);
-
-    click(&mut visual, leak(rail_selector(Kind::SystemPrompt)));
+    let (view, mut visual) = open_library_on(cx, acquire_startup(), Kind::SystemPrompt);
     wait_until(&mut visual, |visual| {
         rail_labels(&view, visual)[3] == "System prompts, 4"
     });
@@ -2021,9 +2017,7 @@ async fn renaming_a_macro_onto_another_macros_name_in_any_case_is_refused_at_the
             })
             .unwrap();
     }
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-
-    click(&mut visual, leak(rail_selector(Kind::Macro)));
+    let (_view, mut visual) = open_library_on(cx, startup, Kind::Macro);
     click(&mut visual, macro_row("greet"));
     press(&mut visual, "f2");
     assert!(rendered(&mut visual, EDITOR_NAME_SELECTOR).is_some());
@@ -2114,9 +2108,7 @@ async fn macro_duplicate_opens_an_unsaved_copy_under_the_first_free_name(cx: &mu
     })
     .unwrap();
     drop(db);
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-
-    click(&mut visual, leak(rail_selector(Kind::Macro)));
+    let (view, mut visual) = open_library_on(cx, startup, Kind::Macro);
     click(&mut visual, macro_row("greet"));
     press(&mut visual, DUPLICATE_ITEM_KEYS);
     assert_eq!(

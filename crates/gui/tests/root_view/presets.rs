@@ -693,7 +693,7 @@ async fn deleting_a_preset_in_use_names_the_sessions_that_move_to_default(cx: &m
     let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
     let (startup, first, creative) = startup_with_preset();
-    let (_window, view, mut visual) = {
+    let (view, mut visual) = {
         let mut db = stored_database();
         let second = adamantine_core::session::generate_session_id();
         db.insert_session(&second, &adamantine_core::session::Session::default(), None)
@@ -703,9 +703,8 @@ async fn deleting_a_preset_in_use_names_the_sessions_that_move_to_default(cx: &m
                 .expect("the session is linked");
         }
         drop(db);
-        open_library(cx, startup, WIDE_WINDOW)
+        open_library_on(cx, startup, Kind::SamplingPreset)
     };
-    show_presets(&mut visual);
     click(&mut visual, preset_row(creative));
 
     press(&mut visual, "delete");
