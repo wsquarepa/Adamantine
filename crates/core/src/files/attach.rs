@@ -125,8 +125,13 @@ mod tests {
 
     /// A one-page PDF whose page draws `content`, a content stream.
     fn pdf(content: &str) -> Vec<u8> {
+        pdf_with_catalog_entry("", content)
+    }
+
+    /// The PDF of [`pdf`] with `entry` in its catalog dictionary.
+    fn pdf_with_catalog_entry(entry: &str, content: &str) -> Vec<u8> {
         let objects = [
-            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            format!("<< /Type /Catalog /Pages 2 0 R {entry} >>"),
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R \
              /Resources << /Font << /F1 5 0 R >> >> >>"
@@ -253,6 +258,16 @@ mod tests {
         let path = file(&dir, "broken.pdf", b"%PDF-1.4\nnot really a pdf\n%%EOF\n");
 
         assert_eq!(refusal(&path), "broken.pdf is not text or a PDF");
+    }
+
+    #[test]
+    fn a_pdf_with_deeply_nested_objects_is_refused_without_a_stack_overflow() {
+        const LEVELS: usize = 100_000;
+        let dir = TempDir::new().unwrap();
+        let nested = format!("/X {}{}", "[".repeat(LEVELS), "]".repeat(LEVELS));
+        let path = file(&dir, "nested.pdf", &pdf_with_catalog_entry(&nested, ""));
+
+        assert!(extract_file(&path, usize::MAX).is_err());
     }
 
     #[test]
