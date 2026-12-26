@@ -32,22 +32,6 @@ const LONGEST_AGE_DAYS: i64 = 7;
 /// Who a preview names as the speaker of a group reply whose card cannot be read.
 const UNREADABLE_SPEAKER: &str = "Assistant";
 
-/// A role a chat fixes when it is created.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChatRole {
-    Character,
-    Persona,
-}
-
-impl std::fmt::Display for ChatRole {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(match self {
-            Self::Character => "character",
-            Self::Persona => "persona",
-        })
-    }
-}
-
 #[derive(Debug, Error)]
 pub enum SessionStoreError {
     #[error("a session name cannot be empty")]
@@ -64,7 +48,7 @@ pub enum SessionStoreError {
         "the {role} of session {id} is chosen when the session is created and still exists, so it \
          cannot be changed; start a new session to use another {role}"
     )]
-    RoleLocked { id: String, role: ChatRole },
+    RoleLocked { id: String, role: ObjectKind },
     #[error(transparent)]
     Cast(#[from] CastError),
     #[error("the session's data could not be read or saved")]

@@ -18,7 +18,7 @@ use crate::import::{
     read_file,
 };
 pub use crate::pictures::{PictureError, encode_picture, picture_dimensions, picture_thumbnail};
-use crate::sessions_store::{ChatRole, SessionStoreError, open_session};
+use crate::sessions_store::{SessionStoreError, open_session};
 
 #[derive(Debug, thiserror::Error)]
 pub enum CharacterImportError {
@@ -553,7 +553,7 @@ pub fn replace_deleted_character(
     if deleted_character(&session, db)?.is_none() {
         return Err(SessionStoreError::RoleLocked {
             id: session_id.to_owned(),
-            role: ChatRole::Character,
+            role: ObjectKind::Character,
         });
     }
     require_character(db, id)?;
@@ -825,7 +825,7 @@ pub(crate) mod tests {
             assert!(
                 matches!(
                     &result,
-                    Err(SessionStoreError::RoleLocked { id: locked, role: ChatRole::Character })
+                    Err(SessionStoreError::RoleLocked { id: locked, role: ObjectKind::Character })
                         if *locked == id
                 ),
                 "{case}: {result:?}"

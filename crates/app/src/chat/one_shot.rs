@@ -15,9 +15,9 @@ use adamantine_core::session::{NodeId, Session, generate_session_id};
 use adamantine_core::text::folded_name;
 use adamantine_protocol::error::user_text;
 use adamantine_protocol::tokenizer::TokenCounter;
-use adamantine_storage::DbError;
 use adamantine_storage::db::Database;
 use adamantine_storage::error::optional;
+use adamantine_storage::{DbError, ObjectKind};
 use thiserror::Error;
 
 use crate::attachments::{
@@ -39,7 +39,6 @@ use crate::group_cast::{CastError, validate_cast};
 use crate::presets::{PresetLibrary, UnknownInstructPreset};
 use crate::prompt::global_worldbook_ids;
 use crate::regex_rules;
-use crate::sessions_store::ChatRole;
 use crate::settings::Connection;
 
 /// Whether a turn is stored, and as which session.
@@ -109,7 +108,7 @@ pub enum OneShotError {
     )]
     RoleLocked {
         id: String,
-        role: ChatRole,
+        role: ObjectKind,
         kept: String,
         requested: String,
     },
@@ -622,7 +621,7 @@ fn keep_continued_roles(
         if folded_names(&kept) != requested {
             return Err(OneShotError::RoleLocked {
                 id: id.to_owned(),
-                role: ChatRole::Character,
+                role: ObjectKind::Character,
                 kept: quoted_or_none(&kept),
                 requested: quoted_or_none(&overrides.characters),
             });
@@ -648,7 +647,7 @@ fn keep_continued_roles(
             let kept: Vec<_> = kept.into_iter().map(|(persona, _)| persona.name).collect();
             return Err(OneShotError::RoleLocked {
                 id: id.to_owned(),
-                role: ChatRole::Persona,
+                role: ObjectKind::Persona,
                 kept: quoted_or_none(&kept),
                 requested: quoted_or_none(std::slice::from_ref(name)),
             });
