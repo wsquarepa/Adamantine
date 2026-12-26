@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 
 use crate::text::error_chain;
 use chrono::{DateTime, Utc};
+use minijinja::syntax::SyntaxConfig;
 use minijinja::{Environment, ErrorKind, State, UndefinedBehavior, Value, context};
 use minijinja_contrib::pycompat::unknown_method_callback;
 use unicode_normalization::UnicodeNormalization;
@@ -101,7 +102,8 @@ const MAX_TEMPLATE_SOURCE_BYTES: usize = 256 * 1024;
 /// Uses `UndefinedBehavior::Lenient` so missing variables (`tools`, `documents`, etc.)
 /// render as empty rather than raising. The Python methods in [`call_python_method`] can be called
 /// on values, and [`raise_exception`] and [`strftime_now`] are there, as servers give both to
-/// templates.
+/// templates. The line break after a block and the indentation before it are dropped, as servers
+/// drop them.
 ///
 /// A template whose work and data need more than `RENDER_FUEL` is refused.
 /// Source size is rejected before parse when it exceeds `MAX_TEMPLATE_SOURCE_BYTES`.
@@ -118,6 +120,13 @@ fn render_jinja(template: &str) -> Result<String, RenderTemplateError> {
     env.set_unknown_method_callback(call_python_method);
     env.add_function("raise_exception", raise_exception);
     env.add_function("strftime_now", strftime_now);
+    env.set_syntax(
+        SyntaxConfig::builder()
+            .trim_blocks(true)
+            .lstrip_blocks(true)
+            .build()
+            .map_err(RenderTemplateError::Parse)?,
+    );
     let tmpl = env
         .template_from_str(template)
         .map_err(RenderTemplateError::Parse)?;
@@ -421,6 +430,27 @@ mod tests {
                 "{template}"
             );
         }
+    }
+
+    #[test]
+    fn a_template_laid_out_over_indented_lines_is_matched() {
+        let template = "\
+{% for m in messages %}
+    {% if m.content %}
+        {{- '<|im_start|>' + m.role + '\\n' + m.content + '<|im_end|>\\n' }}
+    {% endif %}
+{% endfor %}
+{% if add_generation_prompt %}
+    {{- '<|im_start|>assistant\\n' }}
+{% endif %}
+";
+        assert_eq!(
+            pick_best_match(template, &builtin_instruct_presets(), Uuid::nil()),
+            MatchOutcome::Confident {
+                preset: id_of("ChatML"),
+                name: "ChatML".to_owned(),
+            }
+        );
     }
 
     #[test]
