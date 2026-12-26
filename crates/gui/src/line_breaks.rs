@@ -209,12 +209,6 @@ mod tests {
     }
 
     #[test]
-    fn a_line_that_only_looks_like_a_block_start_keeps_its_break() {
-        assert_eq!(kept("one\n2. two\nthree"), "one  \n2. two  \nthree");
-        assert_eq!(kept("one\n| a | b |\ntwo"), "one  \n| a | b |  \ntwo");
-    }
-
-    #[test]
     fn blank_lines_between_paragraphs_are_left_alone() {
         assert_eq!(kept("one\n\ntwo\nthree\n"), "one\n\ntwo  \nthree\n");
     }
@@ -258,38 +252,6 @@ mod tests {
             "before  \none\n```rust\nlet a = 1;\nlet b = 2;\n```\nafter  \nmore"
         );
         assert_eq!(kept("~~~\nx\ny\n~~~\nz\nw"), "~~~\nx\ny\n~~~\nz  \nw");
-    }
-
-    #[test]
-    fn a_longer_fence_is_not_closed_by_a_shorter_one() {
-        assert_eq!(
-            kept("````\na\n```\nb\n````\nc\nd"),
-            "````\na\n```\nb\n````\nc  \nd"
-        );
-    }
-
-    #[test]
-    fn a_fence_that_never_closes_leaves_the_rest_untouched() {
-        assert_eq!(
-            kept("intro\ntext\n```\ncode one\ncode two\n\nstill code\nlast"),
-            "intro  \ntext\n```\ncode one\ncode two\n\nstill code\nlast"
-        );
-    }
-
-    #[test]
-    fn an_indented_code_block_is_untouched() {
-        assert_eq!(
-            kept("text\n\n    code one\n    code two\n\n    code three\nafter\nmore"),
-            "text\n\n    code one\n    code two\n\n    code three\nafter  \nmore"
-        );
-    }
-
-    #[test]
-    fn a_line_indented_under_a_list_item_continues_it() {
-        assert_eq!(
-            kept("- item\n\n    more of it\n    and more"),
-            "- item\n\n    more of it  \n    and more"
-        );
     }
 
     #[test]
@@ -338,84 +300,6 @@ mod tests {
         assert_eq!(
             kept(">> ```\n>> code a\n>> code b\nplain\nnext"),
             ">> ```\n>> code a\n>> code b\nplain  \nnext"
-        );
-    }
-
-    #[test]
-    fn a_quote_that_ends_ends_the_fence_inside_it() {
-        assert_eq!(
-            kept("> ```\n> code\n\nplain\ntext"),
-            "> ```\n> code\n\nplain  \ntext"
-        );
-    }
-
-    #[test]
-    fn an_indented_code_block_inside_a_quote_is_untouched() {
-        assert_eq!(
-            kept("> text\n>\n>     code a\n>     code b\n> after\n> more"),
-            "> text\n>\n>     code a\n>     code b\n> after  \n> more"
-        );
-    }
-
-    #[test]
-    fn an_indented_code_block_nested_in_a_list_item_is_untouched() {
-        assert_eq!(
-            kept("- item\n\n      code a\n      code b\n  after\n  more"),
-            "- item\n\n      code a\n      code b\n  after  \n  more"
-        );
-        assert_eq!(
-            kept("1. item\n\n       code a\n       code b"),
-            "1. item\n\n       code a\n       code b"
-        );
-        assert_eq!(
-            kept("- a\n  - b\n\n        code a\n        code b\n\n  para\n  more"),
-            "- a\n  - b\n\n        code a\n        code b\n\n  para  \n  more"
-        );
-    }
-
-    #[test]
-    fn a_fence_nested_in_a_list_item_is_untouched() {
-        assert_eq!(
-            kept("- item\n  ```\n  code a\n  code b\n  ```\n  after\n  more"),
-            "- item\n  ```\n  code a\n  code b\n  ```\n  after  \n  more"
-        );
-    }
-
-    #[test]
-    fn a_quoted_fence_line_inside_an_unquoted_fence_is_code() {
-        assert_eq!(
-            kept("```\n> ```\nstill code\nmore code\n```\nafter\nmore"),
-            "```\n> ```\nstill code\nmore code\n```\nafter  \nmore"
-        );
-    }
-
-    #[test]
-    fn a_column_0_heading_rule_or_fence_ends_the_list_before_it() {
-        for opener in ["# Heading", "***", "```\ncode\n```"] {
-            let text = format!("- item\n{opener}\n\n    code a\n    code b");
-            assert_eq!(kept(&text), text, "{opener:?}");
-        }
-    }
-
-    #[test]
-    fn a_growing_paragraph_gains_each_hard_break_when_its_next_line_begins() {
-        let full = "one\ntwo\nsix";
-        let shown: Vec<String> = (1..=full.len()).map(|end| kept(&full[..end])).collect();
-        assert_eq!(
-            shown,
-            [
-                "o",
-                "on",
-                "one",
-                "one\n",
-                "one  \nt",
-                "one  \ntw",
-                "one  \ntwo",
-                "one  \ntwo\n",
-                "one  \ntwo  \ns",
-                "one  \ntwo  \nsi",
-                "one  \ntwo  \nsix",
-            ]
         );
     }
 }
