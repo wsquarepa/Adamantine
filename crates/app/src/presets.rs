@@ -308,7 +308,7 @@ mod tests {
     fn a_choice_that_names_no_preset_falls_back_to_the_default_and_is_reported() {
         let library = PresetLibrary::builtin();
         let gone = Uuid::new_v4().to_string();
-        let config = chosen(&gone, "Gone", "Also gone");
+        let config = chosen("ChatML", &gone, "");
 
         assert_eq!(ids(&library, &config), DEFAULTS);
         let reported: Vec<_> = library
@@ -319,9 +319,13 @@ mod tests {
         assert_eq!(
             reported,
             [
-                ("instruct_preset", gone, "Mistral V3-Tekken".to_owned()),
-                ("template_preset", "Gone".to_owned(), "Default".to_owned()),
-                ("reasoning_preset", "Also gone".to_owned(), "Off".to_owned()),
+                (
+                    "instruct_preset",
+                    "ChatML".to_owned(),
+                    "Mistral V3-Tekken".to_owned()
+                ),
+                ("template_preset", gone, "Default".to_owned()),
+                ("reasoning_preset", String::new(), "Off".to_owned()),
             ]
         );
     }
@@ -372,6 +376,12 @@ mod tests {
             .map(|option| option.name)
             .collect();
         assert_eq!(names, ["DeepSeek", "Off"]);
+        let unresolved: Vec<_> = library
+            .unresolved_choices(&config)
+            .into_iter()
+            .map(|choice| choice.setting)
+            .collect();
+        assert_eq!(unresolved, ["template_preset"]);
     }
 
     #[test]

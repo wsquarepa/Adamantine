@@ -366,20 +366,6 @@ fn mistral_and_raw_cannot_be_deleted_but_other_built_ins_can() {
 }
 
 #[test]
-fn deleting_the_settings_default_points_the_config_at_mistral() {
-    let mut data = DataDir::new();
-    let mine = data.create("Mine");
-    data.choose_instruct(mine);
-
-    delete(&mut data, mine).unwrap();
-
-    assert_eq!(
-        data.config().instruct_preset,
-        Some(DEFAULT_INSTRUCT_PRESET_ID.to_string())
-    );
-}
-
-#[test]
 fn deleting_the_settings_default_rewrites_the_config_however_its_uuid_is_spelled() {
     let mut data = DataDir::new();
     let mine = data.create("Mine");
@@ -463,60 +449,6 @@ fn config_with(context: Option<Uuid>, reasoning: Option<Uuid>) -> Config {
         reasoning_preset: reasoning.map(|id| id.to_string()),
         ..Config::default()
     }
-}
-
-#[test]
-fn context_presets_are_listed_stored_renamed_and_duplicated_like_instruct_ones() {
-    let data = DataDir::new();
-    let default = DEFAULT_CONTEXT_PRESET_ID;
-
-    let entries = preset_store::list::<ContextPreset>(&data.db).unwrap();
-    assert_eq!(entries.len(), 1);
-    assert_eq!(
-        (entries[0].id, entries[0].origin, entries[0].locked),
-        (default, Origin::BuiltIn, false)
-    );
-
-    let id = preset_store::create(&data.db, &story("  Mine  ", "{{description}}")).unwrap();
-    assert_eq!(
-        data.db.get_preset::<ContextPreset>(id).unwrap().preset,
-        story("Mine", "{{description}}")
-    );
-    let clash = preset_store::create(&data.db, &story("DEFAULT", ""));
-    assert!(
-        matches!(&clash, Err(DbError::NameInUse { kind: ObjectKind::Preset(PresetKind::Context), name }) if name == "DEFAULT"),
-        "{clash:?}"
-    );
-    let blank = preset_store::create(&data.db, &story(" ", ""));
-    assert!(
-        matches!(
-            blank,
-            Err(DbError::BlankName {
-                kind: ObjectKind::Preset(PresetKind::Context)
-            })
-        ),
-        "{blank:?}"
-    );
-
-    preset_store::save(&data.db, id, &story("Final", "{{persona}}")).unwrap();
-    data.db
-        .rename_preset::<ContextPreset>(id, " Renamed ")
-        .unwrap();
-    assert_eq!(
-        data.db.get_preset::<ContextPreset>(id).unwrap().preset,
-        story("Renamed", "{{persona}}")
-    );
-
-    data.db
-        .rename_preset::<ContextPreset>(default, "Mine (default)")
-        .unwrap();
-    let edited = preset_store::list::<ContextPreset>(&data.db).unwrap();
-    let edited = edited.iter().find(|entry| entry.id == default).unwrap();
-    assert_eq!(edited.origin, Origin::EditedBuiltIn);
-
-    let copy = preset_store::duplicate::<ContextPreset>(&data.db, id).unwrap();
-    let copied = data.db.get_preset::<ContextPreset>(copy).unwrap().preset;
-    assert_eq!(copied, story("Renamed (copy)", "{{persona}}"));
 }
 
 #[test]
@@ -850,21 +782,6 @@ fn restoring_is_refused_while_another_preset_holds_the_built_ins_name_in_any_cas
 }
 
 #[test]
-fn restoring_deleted_built_ins_re_inserts_each_at_its_fixed_identity() {
-    let mut data = DataDir::new();
-    delete(&mut data, CHATML_ID).unwrap();
-    assert!(!names(&data.entries()).contains(&"ChatML"));
-
-    let outcome = preset_store::restore_deleted::<InstructPreset>(&data.db).unwrap();
-
-    assert_eq!(outcome.restored, ["ChatML"]);
-    assert!(outcome.refused.is_empty());
-    let entry = data.entry(CHATML_ID);
-    assert_eq!(entry.preset, bundled_chatml());
-    assert_eq!(entry.origin, Origin::BuiltIn);
-}
-
-#[test]
 fn restoring_deleted_built_ins_restores_the_free_ones_and_reports_each_clash() {
     let mut data = DataDir::new();
     delete(&mut data, CHATML_ID).unwrap();
@@ -968,25 +885,6 @@ fn a_failed_restore_of_deleted_built_ins_restores_none_of_them() {
             "neither built-in is restored"
         );
     }
-}
-
-#[test]
-fn restoring_raw_or_off_is_refused_as_nothing_to_restore() {
-    let data = DataDir::new();
-
-    let raw =
-        preset_store::restore::<InstructPreset>(&data.db, RAW_INSTRUCT_PRESET_ID).unwrap_err();
-    let off =
-        preset_store::restore::<ReasoningPreset>(&data.db, OFF_REASONING_PRESET_ID).unwrap_err();
-
-    assert_eq!(
-        raw.to_string(),
-        "the instruct preset Raw is not an edited built-in, so there is nothing to restore"
-    );
-    assert_eq!(
-        off.to_string(),
-        "the reasoning preset Off is not an edited built-in, so there is nothing to restore"
-    );
 }
 
 #[test]

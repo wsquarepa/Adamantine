@@ -6,18 +6,12 @@
 use std::collections::BTreeMap;
 
 use adamantine_app::display::DisplaySettings;
-use adamantine_app::presets::PresetLibrary;
 use adamantine_app::sessions_store::{
     SessionStoreError, create_session, fork_session, list_sessions, open_session, rename_session,
 };
 use adamantine_core::character::CharacterCard;
 use adamantine_core::character::CharacterId;
-use adamantine_core::config::Config;
 use adamantine_core::files::build_snapshot_body;
-use adamantine_core::preset::{
-    DEEPSEEK_REASONING_PRESET_ID, DEFAULT_CONTEXT_PRESET_ID, DEFAULT_INSTRUCT_PRESET_ID,
-    NamedPreset, OFF_REASONING_PRESET_ID, Stored, builtin_instruct_presets,
-};
 use adamantine_core::session::{Message, Role, Session};
 use adamantine_storage::DbError;
 use adamantine_storage::db::Database;
@@ -264,57 +258,4 @@ fn forking_from_something_that_is_not_stored_names_it_and_stores_nothing() {
         "{message:?}"
     );
     assert_eq!(list_sessions(&db, &plain()).unwrap().len(), 1);
-}
-
-fn id_named<T: NamedPreset>(rows: &[Stored<T>], name: &str) -> uuid::Uuid {
-    rows.iter()
-        .find(|row| row.preset.name() == name)
-        .unwrap_or_else(|| panic!("no preset named {name}"))
-        .id
-}
-
-#[test]
-fn a_configured_preset_resolves_only_by_uuid_and_any_other_value_falls_back_to_the_default() {
-    let (_dir, db) = database();
-    let library = PresetLibrary::load(&db).unwrap();
-    let chatml = id_named(&builtin_instruct_presets(), "ChatML");
-    let by_uuid = Config {
-        instruct_preset: Some(chatml.to_string()),
-        reasoning_preset: Some(DEEPSEEK_REASONING_PRESET_ID.to_string()),
-        ..Config::default()
-    };
-    let by_name = Config {
-        instruct_preset: Some("ChatML".to_owned()),
-        template_preset: Some("default".to_owned()),
-        reasoning_preset: Some(String::new()),
-        ..Config::default()
-    };
-
-    assert_eq!(library.instruct(&by_uuid).id, chatml);
-    assert_eq!(library.reasoning(&by_uuid).id, DEEPSEEK_REASONING_PRESET_ID);
-    assert_eq!(library.unresolved_choices(&by_uuid), []);
-    assert_eq!(library.instruct(&by_name).id, DEFAULT_INSTRUCT_PRESET_ID);
-    assert_eq!(library.context(&by_name).id, DEFAULT_CONTEXT_PRESET_ID);
-    assert_eq!(library.reasoning(&by_name).id, OFF_REASONING_PRESET_ID);
-    let unresolved: Vec<_> = library
-        .unresolved_choices(&by_name)
-        .into_iter()
-        .map(|choice| (choice.setting, choice.value, choice.used))
-        .collect();
-    assert_eq!(
-        unresolved,
-        [
-            (
-                "instruct_preset",
-                "ChatML".to_owned(),
-                "Mistral V3-Tekken".to_owned()
-            ),
-            (
-                "template_preset",
-                "default".to_owned(),
-                "Default".to_owned()
-            ),
-            ("reasoning_preset", String::new(), "Off".to_owned()),
-        ]
-    );
 }
