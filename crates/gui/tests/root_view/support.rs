@@ -30,7 +30,7 @@ use adamantine_app::sampling_presets;
 use adamantine_app::sessions_store::{self, NewChat, SessionSummary};
 use adamantine_app::settings::{Environment, NumberSetting, SettingChange};
 use adamantine_app::update_check::UpdateCheck;
-use adamantine_backup::index::{BackupType, SCHEMA_VERSION, load_index};
+use adamantine_backup::index::{BackupIndex, BackupType, SCHEMA_VERSION, load_index};
 use adamantine_core::character::CharacterId;
 use adamantine_core::commands;
 use adamantine_core::config::{
@@ -1140,13 +1140,7 @@ pub(crate) fn wait_until_remembered(visual: &mut VisualTestContext) {
 
 /// The ids of the backup points `index.json` holds, newest first.
 pub(crate) fn indexed_points_newest_first() -> Vec<String> {
-    let index = adamantine_backup::index::load_index(
-        &adamantine_config::data_dir()
-            .join("backups")
-            .join("index.json"),
-    )
-    .expect("the backup index reads");
-    index
+    backup_index()
         .entries
         .into_iter()
         .rev()
@@ -1276,13 +1270,7 @@ pub(crate) fn type_without_leaving(
 
 /// The types of the points in the backup index, newest first.
 pub(crate) fn indexed_point_types_newest_first() -> Vec<BackupType> {
-    let index = adamantine_backup::index::load_index(
-        &adamantine_config::data_dir()
-            .join("backups")
-            .join("index.json"),
-    )
-    .expect("the backup index reads");
-    index
+    backup_index()
         .entries
         .into_iter()
         .rev()
@@ -1342,9 +1330,7 @@ pub(crate) fn operation_progress(
 /// The path of the file of the backup point at `position` in `index.json`.
 pub(crate) fn point_file(position: usize) -> PathBuf {
     let backups = adamantine_config::data_dir().join("backups");
-    let index = adamantine_backup::index::load_index(&backups.join("index.json"))
-        .expect("the backup index reads");
-    backups.join(&index.entries[position].filename)
+    backups.join(&backup_index().entries[position].filename)
 }
 
 /// How long a held read waits for [`HeldFile::release`] before it is let go regardless, long
@@ -1447,6 +1433,11 @@ pub(crate) fn backup_index_path() -> PathBuf {
         .join("index.json")
 }
 
+#[track_caller]
+fn backup_index() -> BackupIndex {
+    load_index(&backup_index_path()).expect("the backup index reads")
+}
+
 pub(crate) fn backup_index_bytes() -> Vec<u8> {
     std::fs::read(backup_index_path()).expect("the backup index reads")
 }
@@ -1476,7 +1467,7 @@ pub(crate) fn take_points(count: usize) {
 
 pub(crate) fn damage_the_newest_point() {
     let backups = adamantine_config::data_dir().join("backups");
-    let index = load_index(&backups.join("index.json")).expect("the index reads");
+    let index = backup_index();
     let newest = index.entries.last().expect("a point is taken");
     std::fs::write(backups.join(&newest.filename), "damaged").expect("the point is damaged");
 }

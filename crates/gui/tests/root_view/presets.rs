@@ -506,9 +506,7 @@ async fn closing_the_window_over_a_changed_draft_asks_before_it_closes(cx: &mut 
 
     assert!(!visual.simulate_close());
     visual.run_until_parked();
-    let backups = adamantine_config::data_dir()
-        .join("backups")
-        .join("index.json");
+    let backups = backup_index_path();
     assert!(!backups.exists(), "nothing has closed yet");
     click(&mut visual, UNSAVED_SAVE_SELECTOR);
 
@@ -532,9 +530,7 @@ async fn a_close_waiting_for_its_backup_asks_about_a_draft_changed_meanwhile(
     edit_from_list(&mut visual, creative);
     set_parameter(&mut visual, Parameter::Temperature, "0.1");
 
-    let backups = adamantine_config::data_dir()
-        .join("backups")
-        .join("index.json");
+    let backups = backup_index_path();
     drop(rebuilding);
     wait_until(&mut visual, |_| backups.exists());
     visual.run_until_parked();

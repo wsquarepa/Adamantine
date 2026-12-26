@@ -362,9 +362,7 @@ async fn closing_while_a_data_operation_runs_waits_for_it_and_then_takes_the_bac
 ) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    let index = adamantine_config::data_dir()
-        .join("backups")
-        .join("index.json");
+    let index = backup_index_path();
     let rebuilding = view
         .read_with(&visual, |view, _| {
             view.data_operations().begin(DataOperation::RebuildIndex)
@@ -1180,7 +1178,7 @@ async fn closing_the_window_after_a_chat_takes_a_backup_that_verifies_with_the_k
         .read_with(&visual, |view, _| view.keys().cloned())
         .expect("the directory is unlocked");
     let data_dir = adamantine_config::data_dir();
-    let index = data_dir.join("backups").join("index.json");
+    let index = backup_index_path();
     assert!(!index.exists(), "no backup is taken while the chat is open");
 
     let closed_at_once = visual.simulate_close();

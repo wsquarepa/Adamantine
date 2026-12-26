@@ -387,9 +387,7 @@ async fn the_menus_quit_asks_about_a_draft_then_backs_up_and_closes_the_window(
     cx.update(|cx| cx.dispatch_action(quit.as_ref()));
     visual.run_until_parked();
     assert!(guard_open(&mut visual));
-    let backups = adamantine_config::data_dir()
-        .join("backups")
-        .join("index.json");
+    let backups = backup_index_path();
     assert!(!backups.exists(), "nothing has closed yet");
     click(&mut visual, UNSAVED_DISCARD_SELECTOR);
 
@@ -671,9 +669,7 @@ async fn the_close_control_closes_through_the_close_guard(cx: &mut TestAppContex
     draw_again(&mut visual);
     let sidebar = bounds_of(&mut visual, SIDEBAR_SELECTOR);
     let chat = bounds_of(&mut visual, CHAT_SELECTOR);
-    let backups = adamantine_config::data_dir()
-        .join("backups")
-        .join("index.json");
+    let backups = backup_index_path();
     assert!(!backups.exists());
 
     let control = point(chat.right() - px(17.), sidebar.top() - px(17.));

@@ -209,7 +209,7 @@ async fn the_picked_backup_point_stays_picked_until_it_is_gone(cx: &mut TestAppC
     assert_eq!(questions_asked(&shown, RESTORE_QUESTION), 1);
     activate_focused(&mut visual);
 
-    let index_path = adamantine_config::data_dir().join("backups/index.json");
+    let index_path = backup_index_path();
     let mut index = load_index(&index_path).expect("the index reads");
     index.entries.retain(|entry| entry.id != picked);
     save_index(&index_path, &index).expect("the index is saved");
