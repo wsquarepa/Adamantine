@@ -2306,6 +2306,7 @@ pub(crate) fn press_unsettled(visual: &mut VisualTestContext, keystrokes: &str) 
 }
 
 /// [`click`] that leaves the work it starts in flight.
+#[track_caller]
 pub(crate) fn click_unsettled(visual: &mut VisualTestContext, selector: &'static str) {
     let place = bounds_of(visual, selector).center();
     visual.simulate_click(place, Modifiers::none());
