@@ -22,7 +22,7 @@ use adamantine_app::remembered_device::{
 };
 use adamantine_core::crypto::KeySet;
 use adamantine_core::text::error_chain;
-use adamantine_storage::db::migrations::rewind::stamp_newer_schema;
+use adamantine_storage::db::migrations::stamp::stamp_newer_schema;
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 use tracing_subscriber::layer::{Context, Layer, SubscriberExt as _};

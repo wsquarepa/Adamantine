@@ -403,7 +403,7 @@ mod tests {
     use adamantine_app::data_dir::set_up_passkey;
     use adamantine_app::os_reauth::{OsReauthError, ScriptedAuthenticator};
     use adamantine_app::remembered_device::{Gate, InMemoryCredentialStore};
-    use adamantine_storage::db::migrations::rewind::stamp_newer_schema;
+    use adamantine_storage::db::migrations::stamp::stamp_newer_schema;
 
     use super::*;
 

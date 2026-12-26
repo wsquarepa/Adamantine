@@ -416,12 +416,6 @@ impl Database {
         Self::open_in_memory().unwrap()
     }
 
-    /// Wraps `conn` as it is, for tests that built the schema themselves.
-    #[cfg(test)]
-    pub(crate) fn from_connection(conn: Connection) -> Self {
-        Self::new(conn, Path::new(""))
-    }
-
     /// What this database was opened from: its file, or the URI of one in memory.
     pub fn path(&self) -> &Path {
         &self.path

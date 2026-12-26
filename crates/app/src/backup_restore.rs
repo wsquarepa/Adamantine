@@ -73,7 +73,7 @@ mod tests {
     use adamantine_core::config::BackupConfig;
     use adamantine_core::sampling::SamplingParams;
     use adamantine_storage::db::Database;
-    use adamantine_storage::db::migrations::rewind::{stamp_newer_schema, stamp_older_schema};
+    use adamantine_storage::db::migrations::stamp::{stamp_newer_schema, stamp_older_schema};
     use rusqlite::Connection;
     use tempfile::TempDir;
     use uuid::Uuid;

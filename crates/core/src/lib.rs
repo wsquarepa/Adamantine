@@ -39,7 +39,6 @@ pub mod config;
 pub mod crypto;
 pub mod export;
 pub mod files;
-pub mod identity;
 
 // Shared text helpers
 pub mod markdown;

@@ -1,29 +1,8 @@
 //! World info / lorebook types with keyword-triggered entry activation.
 
-use std::collections::HashSet;
-
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 
-use crate::character::slugify;
-use crate::identity::migrated_id;
 use crate::redact::JsonError;
-
-/// The kind World books are migrated under: a 3.x book stored under slug `s` was given
-/// [`migrated_id`]`(WORLDBOOK_KIND, s)`, the slug taken verbatim. Stored slugs were the 3.x primary
-/// key, so the UUIDs are distinct.
-pub const WORLDBOOK_KIND: &str = "worldbook";
-
-/// The migrated World book among `stored` that the 3.x name `legacy_name` names: the book whose
-/// stored slug is the name itself, else the one whose stored slug is the name's 3.x slug. 3.x
-/// stored a book's slug or its name wherever it referred to it, and its file-to-database tool
-/// stored raw file stems as slugs, so the exact match is tried first.
-pub fn legacy_worldbook_id(legacy_name: &str, stored: &HashSet<Uuid>) -> Option<Uuid> {
-    [legacy_name.to_owned(), slugify(legacy_name)]
-        .iter()
-        .map(|slug| migrated_id(WORLDBOOK_KIND, slug))
-        .find(|id| stored.contains(id))
-}
 
 /// A named collection of lorebook entries with keyword-activated content injection.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -486,24 +465,6 @@ mod tests {
 
         assert_eq!(parsed.name, book.name);
         assert_eq!(parsed.entries, book.entries);
-    }
-
-    #[test]
-    fn a_3x_name_names_the_book_stored_under_it_before_the_book_stored_under_its_slug() {
-        // UUIDv5 of `worldbook:<slug>` in ADR-0018's namespace, computed outside this codebase.
-        let my_lore_exact = Uuid::parse_str("1bd04abd-6c33-5bd5-ad6d-505863e2c91b").unwrap();
-        let my_lore_slug = Uuid::parse_str("fd7dae52-4fb3-539a-b7fa-9b366a903f04").unwrap();
-        assert_eq!(migrated_id(WORLDBOOK_KIND, "My Lore"), my_lore_exact);
-        assert_eq!(migrated_id(WORLDBOOK_KIND, "my-lore"), my_lore_slug);
-
-        let both = HashSet::from([my_lore_exact, my_lore_slug]);
-        let slug_only = HashSet::from([my_lore_slug]);
-        assert_eq!(legacy_worldbook_id("My Lore", &both), Some(my_lore_exact));
-        assert_eq!(
-            legacy_worldbook_id("My Lore", &slug_only),
-            Some(my_lore_slug)
-        );
-        assert_eq!(legacy_worldbook_id("Other", &both), None);
     }
 
     fn make_entry(keys: Vec<&str>, content: &str) -> Entry {

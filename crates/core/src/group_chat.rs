@@ -45,9 +45,7 @@ pub struct CharacterAttachment {
     pub id: CharacterId,
     pub talkativeness: f32,
     /// Action value (HSR-style): time until this character's next turn. Lower = sooner.
-    /// Stored under the legacy column name `action_points` for back-compat; semantics
-    /// is action value, not action points. Migration v8 resets this column to zero on
-    /// upgrade, so any old AP-threshold values do not contaminate the new ordering.
+    /// The column is named `action_points` too, but holds action values, not action points.
     pub action_points: f32,
 }
 

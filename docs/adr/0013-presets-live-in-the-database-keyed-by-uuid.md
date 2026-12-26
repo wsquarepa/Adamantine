@@ -8,14 +8,7 @@ Built-in presets are seeded rows with fixed, well-known UUIDs, replacing the `in
 
 Every session links to a sampling preset through `sessions.sampling_preset_id`, NOT NULL, a foreign key, so the database enforces the link. An explicit default row was chosen over "null means default" so there is one resolution path. `admc` resolves a session's sampling through the link, and its command-line flags still override per run (D-11).
 
-## Migration
-
-Numbered migrations, shared by `admc` and run on the main connection (ADR-0002), do all of this, each step inside its migration's transaction:
-
-- creates the tables and seeds the built-ins;
-- backfills every session to Default sampling.
-
-Nothing outside the database is imported: files in a `presets/` directory and a `[sampling]` table in `config.toml` are ignored and left as they are.
+The migration that creates the database (ADR-0002) creates the tables and seeds the built-ins. Nothing outside the database is imported: files in a `presets/` directory and a `[sampling]` table in `config.toml` are ignored and left as they are.
 
 ## Consequences
 

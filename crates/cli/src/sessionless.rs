@@ -179,7 +179,7 @@ mod tests {
     use adamantine_app::remembered_device::{Gate, InMemoryCredentialStore};
     use adamantine_core::preset::InstructPreset;
     use adamantine_core::regex_rules::{RegexRule, Scope, Target};
-    use adamantine_storage::db::migrations::rewind::stamp_newer_schema;
+    use adamantine_storage::db::migrations::stamp::stamp_newer_schema;
     use zeroize::Zeroizing;
 
     use super::*;

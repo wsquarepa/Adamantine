@@ -218,7 +218,7 @@ A decrypted SQLite copy of the whole database, taken in one read transaction, fo
 _Avoid_: dump (except as the command name), backup
 
 **Migration**:
-A numbered schema upgrade step applied once, when a process that may write opens the database.
+A numbered schema step applied once, when a process that may write opens the database. The first creates the whole schema of a new database.
 
 **Override**:
 A setting forced from the command line or environment; Settings shows it read-only.

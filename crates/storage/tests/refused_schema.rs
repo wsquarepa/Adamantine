@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 use adamantine_core::crypto::{DerivedKey, SALT_LEN, derive_key};
 use adamantine_storage::db::export::{ExportCancel, export_database};
-use adamantine_storage::db::migrations::rewind::{stamp_newer_schema, stamp_older_schema};
+use adamantine_storage::db::migrations::stamp::{stamp_newer_schema, stamp_older_schema};
 use adamantine_storage::db::{CURRENT_VERSION, Database};
 use adamantine_storage::error::{DbError, Result};
 use rusqlite::{Connection, ErrorCode};
@@ -316,16 +316,54 @@ fn a_version_still_in_the_write_ahead_log_counts() {
 }
 
 #[test]
-fn an_empty_file_becomes_a_database_only_through_open() {
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("data.db");
-    fs::write(&path, b"").unwrap();
+fn a_database_that_holds_nothing_yet_is_created_only_through_open() {
+    let key = derive_key("a passkey", &[3; SALT_LEN]).unwrap();
+    let contents: [(&str, &str); 2] = [
+        ("an empty file", ""),
+        ("no tables", "PRAGMA journal_mode = WAL; VACUUM;"),
+    ];
+    for (content, sql) in contents {
+        for key in [None, Some(&key)] {
+            let case = format!("{content}, encrypted: {}", key.is_some());
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("data.db");
+            fs::write(&path, b"").unwrap();
+            connect(&path, key).execute_batch(sql).unwrap();
 
-    let error = Database::open_for_reading(&path, None)
-        .err()
-        .expect("reading creates nothing");
-    assert!(matches!(error, DbError::SchemaOutdated { .. }), "{error:?}");
+            let error = Database::open_for_reading(&path, key).err().expect(&case);
+            assert!(
+                matches!(error, DbError::SchemaOutdated { .. }),
+                "{case}: {error:?}"
+            );
 
-    drop(Database::open(&path, None).unwrap());
-    Database::open_for_reading(&path, None).unwrap();
+            drop(Database::open(&path, key).unwrap_or_else(|error| panic!("{case}: {error:?}")));
+            Database::open_for_reading(&path, key).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_first_set_up_killed_at_any_point_can_be_started_again() {
+    let key = derive_key("a passkey", &[3; SALT_LEN]).unwrap();
+    for key in [None, Some(&key)] {
+        let running_dir = tempfile::tempdir().unwrap();
+        let running = running_dir.path().join("data.db");
+        let _writer = Database::open(&running, key).unwrap();
+        let log = fs::read(write_ahead_log(&running)).unwrap();
+        for written in [0, 32, log.len() / 2, log.len() - 1, log.len()] {
+            let case = format!(
+                "{written} of {} bytes, encrypted: {}",
+                log.len(),
+                key.is_some()
+            );
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("data.db");
+            fs::copy(&running, &path).unwrap();
+            fs::write(write_ahead_log(&path), &log[..written]).unwrap();
+
+            let database = Database::open(&path, key).unwrap_or_else(|e| panic!("{case}: {e:?}"));
+
+            assert_eq!(database.list_system_prompts().unwrap().len(), 2, "{case}");
+        }
+    }
 }

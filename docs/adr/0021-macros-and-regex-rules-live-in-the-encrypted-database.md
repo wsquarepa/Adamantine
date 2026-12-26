@@ -9,7 +9,7 @@ Each kind chooses its identity by how it is referred to:
 - A **macro** is keyed by its name. Nothing refers to a macro except its name typed after `/macro`, so the reason ADR-0013 gave presets UUIDs (a rename would rewrite every reference) does not apply. Names are unique case-insensitively among macros, by the folded key ADR-0018 defines (the trimmed name in Unicode lowercase), and contain no whitespace because a run's name ends at the first whitespace. Macros are the one authored kind ADR-0018's UUID rule does not cover, because they have no stored references.
 - A **regex rule** is keyed by a UUID with a `position` column, because rules form one ordered list and their names need not be unique. v4-regex-rules owns the details.
 
-Each kind has its own numbered migration (ADR-0002), which creates its table empty. A `[macros]` or `[[regex]]` table in `config.toml` is an unknown setting: it is neither applied nor removed.
+Both tables start empty. A `[macros]` or `[[regex]]` table in `config.toml` is an unknown setting: it is neither applied nor removed.
 
 ## Consequences
 

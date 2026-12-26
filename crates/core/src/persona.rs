@@ -4,10 +4,6 @@ use serde::{Deserialize, Serialize};
 
 use uuid::Uuid;
 
-/// The kind name [`crate::identity::migrated_id`] derives a Persona's UUID from when the
-/// migration keys a slug-keyed persona by UUID.
-pub const PERSONA_KIND: &str = "persona";
-
 /// The identity of a stored Persona: the UUID sessions and the configured default persona refer
 /// to it by. It serializes as the hyphenated UUID string. It is never a display name; a name
 /// given at an input boundary is resolved to an id by looking it up in storage.

@@ -326,7 +326,7 @@ fn discard_replacement(replacement: &Path) {
 mod tests {
     use adamantine_backup::index::load_index;
     use adamantine_core::persona::PersonaFile;
-    use adamantine_storage::db::migrations::rewind::{stamp_newer_schema, stamp_older_schema};
+    use adamantine_storage::db::migrations::stamp::{stamp_newer_schema, stamp_older_schema};
 
     use super::*;
 

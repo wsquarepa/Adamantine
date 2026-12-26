@@ -744,7 +744,7 @@ mod tests {
     use adamantine_backup::snapshot::create_snapshot;
     use adamantine_core::config::BackupConfig;
     use adamantine_core::text::error_chain;
-    use adamantine_storage::db::migrations::rewind::stamp_newer_schema;
+    use adamantine_storage::db::migrations::stamp::stamp_newer_schema;
     use zeroize::Zeroizing;
 
     use super::{

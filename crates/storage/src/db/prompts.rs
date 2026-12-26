@@ -24,20 +24,6 @@ fn read_prompt(row: &Row<'_>) -> rusqlite::Result<SystemPrompt> {
     })
 }
 
-/// Every prompt, the built-ins first, then by name ignoring case.
-pub(super) fn list(conn: &Connection) -> Result<Vec<SystemPrompt>> {
-    let mut statement = conn
-        .prepare(&format!(
-            "{SELECT_PROMPT} ORDER BY builtin DESC, name_folded"
-        ))
-        .map_err(query_error("failed to prepare the system prompt list"))?;
-    let prompts = statement
-        .query_map([], read_prompt)
-        .and_then(Iterator::collect)
-        .map_err(query_error("failed to list system prompts"))?;
-    Ok(prompts)
-}
-
 fn load(conn: &Connection, id: Uuid) -> Result<SystemPrompt> {
     conn.query_row(
         &format!("{SELECT_PROMPT} WHERE id = ?1"),
@@ -54,7 +40,16 @@ fn load(conn: &Connection, id: Uuid) -> Result<SystemPrompt> {
 impl Database {
     /// Every system prompt, the built-ins first, then by name ignoring case.
     pub fn list_system_prompts(&self) -> Result<Vec<SystemPrompt>> {
-        list(&self.conn)
+        let mut statement = self
+            .conn
+            .prepare(&format!(
+                "{SELECT_PROMPT} ORDER BY builtin DESC, name_folded"
+            ))
+            .map_err(query_error("failed to prepare the system prompt list"))?;
+        statement
+            .query_map([], read_prompt)
+            .and_then(Iterator::collect)
+            .map_err(query_error("failed to list system prompts"))
     }
 
     /// Errors with [`DbError::NotFound`] when no prompt has `id`.

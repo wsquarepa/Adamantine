@@ -15,7 +15,7 @@ use adamantine_backup::snapshot::create_snapshot;
 use adamantine_core::config::BackupConfig;
 use adamantine_core::persona::PersonaFile;
 use adamantine_core::text::format_size;
-use adamantine_storage::db::migrations::rewind::{stamp_newer_schema, stamp_older_schema};
+use adamantine_storage::db::migrations::stamp::{stamp_newer_schema, stamp_older_schema};
 use adamantine_storage::db::{CURRENT_VERSION, Database};
 use common::client_bin;
 

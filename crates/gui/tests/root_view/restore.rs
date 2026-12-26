@@ -41,7 +41,7 @@ use adamantine_gui::sidebar::row_selector;
 use adamantine_gui::startup::answer_quit_signal;
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 use adamantine_storage::db::Database;
-use adamantine_storage::db::migrations::rewind::{stamp_newer_schema, stamp_older_schema};
+use adamantine_storage::db::migrations::stamp::{stamp_newer_schema, stamp_older_schema};
 #[cfg(unix)]
 use gpui::Modifiers;
 use gpui::{Entity, Pixels, Size, TestAppContext, VisualTestContext, px, size};

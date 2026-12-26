@@ -40,7 +40,7 @@ use adamantine_gui::settings_modal::SETTINGS_SELECTOR;
 use adamantine_gui::startup::{
     MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, ProcessInputs, init, open_main_window,
 };
-use adamantine_storage::db::migrations::rewind::{stamp_newer_schema, stamp_older_schema};
+use adamantine_storage::db::migrations::stamp::{stamp_newer_schema, stamp_older_schema};
 use gpui::{Entity, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px, size};
 use gpui_component::WindowExt as _;
 use rusqlite::Connection;

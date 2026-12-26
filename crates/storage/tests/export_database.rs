@@ -15,7 +15,7 @@ use adamantine_storage::DbError;
 use adamantine_storage::db::Database;
 use adamantine_storage::db::export::hold::ExportHold;
 use adamantine_storage::db::export::{ExportCancel, export_database};
-use adamantine_storage::db::migrations::rewind::stamp_newer_schema;
+use adamantine_storage::db::migrations::stamp::stamp_newer_schema;
 use rusqlite::Connection;
 use rusqlite::types::Value;
 use tempfile::TempDir;

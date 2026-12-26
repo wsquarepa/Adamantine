@@ -46,10 +46,6 @@ impl From<serde_json::Error> for CharacterError {
     }
 }
 
-/// The kind name [`crate::identity::migrated_id`] derives a Character card's UUID from when the
-/// migration keys a slug-keyed card by UUID.
-pub const CHARACTER_KIND: &str = "character";
-
 /// The identity of a stored Character card: the UUID sessions, their casts and message speakers
 /// refer to it by. It serializes as the hyphenated UUID string. It is never a display name; a
 /// name given at an input boundary is resolved to an id by looking it up in storage.
