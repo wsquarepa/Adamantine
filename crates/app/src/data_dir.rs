@@ -649,11 +649,7 @@ fn require_state(path: &Path, expected: DataDirState) -> Result<(), DataDirError
 }
 
 pub(crate) fn is_not_a_database(error: &DbError) -> bool {
-    let code = match error {
-        DbError::Query { source, .. } | DbError::Sqlite(source) => source.sqlite_error_code(),
-        _ => None,
-    };
-    code == Some(ErrorCode::NotADatabase)
+    error.sqlite_error_code() == Some(ErrorCode::NotADatabase)
 }
 
 /// Derives the keys from `passkey` and the directory's salt and opens the encrypted database.
