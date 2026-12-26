@@ -147,23 +147,32 @@ fn a_negative_sampling_value_needs_no_equals_sign() {
 
 #[test]
 fn a_repeat_value_the_server_refuses_is_refused_as_a_flag() {
-    let parse = |flag: &str| {
-        Args::try_parse_from(["admc", flag])
-            .map(|args| args.sampling_overrides())
-            .map_err(|error| error.kind())
-    };
+    let parse =
+        |flag: &str| Args::try_parse_from(["admc", flag]).map(|args| args.sampling_overrides());
     for flag in [
         "--repeat-last-n=-1",
         "--repeat-last-n=2147483648",
         "--repeat-penalty=0",
         "--repeat-penalty=-1.1",
         "--repeat-penalty=NaN",
+        "--repeat-penalty=inf",
+        "--repeat-penalty=1e39",
+        "--repeat-penalty=1e-40",
     ] {
+        let refused = parse(flag).err().unwrap();
         assert_eq!(
-            parse(flag).err(),
-            Some(clap::error::ErrorKind::ValueValidation),
+            refused.kind(),
+            clap::error::ErrorKind::ValueValidation,
             "{flag}"
         );
+        if flag.starts_with("--repeat-penalty") {
+            assert!(
+                refused
+                    .to_string()
+                    .contains("it must be above 0, from 1.2e-38 to 3.4e38, where 1 is no penalty"),
+                "{refused}"
+            );
+        }
     }
     assert_eq!(parse("--repeat-last-n=0").unwrap().repeat_last_n, Some(0));
     assert_eq!(

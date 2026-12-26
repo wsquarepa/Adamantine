@@ -11,9 +11,9 @@ use std::path::PathBuf;
 use adamantine_app::settings::ConnectionFlags;
 use adamantine_core::config::CliOverrides;
 use adamantine_core::preset::PresetKind;
-use adamantine_core::sampling::{REPEAT_WINDOWS, SamplingOverrides, is_repeat_penalty};
+use adamantine_core::sampling::{REPEAT_WINDOWS, SamplingOverrides, check_repeat_penalty};
 use adamantine_storage::ObjectKind;
-use anyhow::{Context, anyhow, bail};
+use anyhow::{Context, anyhow};
 use clap::{Parser, Subcommand};
 
 use crate::import::parse_import_kind;
@@ -339,9 +339,7 @@ pub enum Command {
 /// Reads the value of `--repeat-penalty`, refusing one that llama.cpp fails every request with.
 fn parse_repeat_penalty(raw: &str) -> anyhow::Result<f64> {
     let penalty = raw.parse()?;
-    if !is_repeat_penalty(penalty) {
-        bail!("it must be above 0");
-    }
+    check_repeat_penalty(penalty)?;
     Ok(penalty)
 }
 

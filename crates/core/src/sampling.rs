@@ -41,10 +41,23 @@ pub const LARGEST_EDITED_REPEAT_WINDOW: i64 = 32_767;
 /// The repeat penalty that changes nothing.
 const NO_REPEAT_PENALTY: f64 = 1.0;
 
-/// Whether llama.cpp takes `penalty`, which it reads as a single-precision number that must be
-/// above 0 and finite, itself and as a divisor of 1. It fails a request with any other.
-pub fn is_repeat_penalty(penalty: f64) -> bool {
-    (f32::MIN_POSITIVE..=f32::MAX).contains(&(penalty as f32))
+/// llama.cpp does not take the repeat penalty.
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "it must be above 0, from {:.1e} to {:.1e}, where 1 is no penalty",
+    f32::MIN_POSITIVE,
+    f32::MAX
+)]
+pub struct RefusedRepeatPenalty;
+
+/// Errors when llama.cpp does not take `penalty`, which it reads as a single-precision number that
+/// must be above 0 and finite, itself and as a divisor of 1. It fails a request with any other.
+pub fn check_repeat_penalty(penalty: f64) -> Result<(), RefusedRepeatPenalty> {
+    if (f32::MIN_POSITIVE..=f32::MAX).contains(&(penalty as f32)) {
+        Ok(())
+    } else {
+        Err(RefusedRepeatPenalty)
+    }
 }
 
 impl Default for SamplingParams {
@@ -76,13 +89,13 @@ pub struct SamplingOverrides {
 
 impl SamplingParams {
     /// The parameters with the two repeat values llama.cpp refuses replaced: a window outside
-    /// [`REPEAT_WINDOWS`] by [`LARGEST_EDITED_REPEAT_WINDOW`], and a penalty that is no
-    /// [`is_repeat_penalty`] by 1, which penalizes nothing.
+    /// [`REPEAT_WINDOWS`] by [`LARGEST_EDITED_REPEAT_WINDOW`], and a penalty that
+    /// [`check_repeat_penalty`] refuses by 1, which penalizes nothing.
     pub fn with_accepted_repeat_values(mut self) -> Self {
         if !REPEAT_WINDOWS.contains(&self.repeat_last_n) {
             self.repeat_last_n = LARGEST_EDITED_REPEAT_WINDOW;
         }
-        if !is_repeat_penalty(self.repeat_penalty) {
+        if check_repeat_penalty(self.repeat_penalty).is_err() {
             self.repeat_penalty = NO_REPEAT_PENALTY;
         }
         self

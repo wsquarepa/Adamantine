@@ -16,7 +16,7 @@ use adamantine_app::server_template;
 use adamantine_app::settings::{self, Environment, SettingChange};
 use adamantine_core::preset::{ContextPreset, InstructPreset, PresetKind, ReasoningPreset};
 use adamantine_core::sampling::{
-    DEFAULT_SAMPLING_PRESET_ID, REPEAT_WINDOWS, SamplingPreset, is_repeat_penalty,
+    DEFAULT_SAMPLING_PRESET_ID, REPEAT_WINDOWS, SamplingPreset, check_repeat_penalty,
 };
 use adamantine_core::text::error_chain;
 use adamantine_storage::DbError;
@@ -430,11 +430,8 @@ impl Library for Sampling {
             );
         }
         let penalty = document.params.repeat_penalty;
-        if !is_repeat_penalty(penalty) {
-            bail!(
-                "repeat_penalty is {penalty}, which llama.cpp refuses: use a number above 0, \
-                 where 1 is no penalty"
-            );
+        if let Err(rule) = check_repeat_penalty(penalty) {
+            bail!("repeat_penalty is {penalty}, which llama.cpp refuses: {rule}");
         }
         Ok(db.save_sampling_preset(id, &document.name, &document.params)?)
     }

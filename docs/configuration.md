@@ -127,7 +127,7 @@ The desktop app recognises the same files; see [importing](usage.md#importing-fi
 
 Each session uses the parameters of its linked sampling preset, which is Default until you choose another. `admc` flags override individual parameters for one run.
 
-llama.cpp refuses a request whose repeat window (`repeat_last_n`) is negative or whose repeat penalty is not above 0, so the editor, `admc preset edit` and the flags do not take such a value. In an imported or stored preset, a negative window, which stands for the whole context, is read as 32767 and such a penalty as 1, which is no penalty.
+llama.cpp refuses a request whose repeat window (`repeat_last_n`) is negative or whose repeat penalty is not above 0 or does not fit a single-precision number (1.2e-38 to 3.4e38), so the editor, `admc preset edit` and the flags do not take such a value. In an imported or stored preset, a negative window, which stands for the whole context, is read as 32767 and such a penalty as 1, which is no penalty.
 
 An `admc` run with no saved session takes the parameters you leave unspecified from the first of these that applies:
 

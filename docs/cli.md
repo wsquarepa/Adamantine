@@ -26,7 +26,7 @@ These go before a subcommand, as in `admc -d ./data recover list`, and override 
 | `--speaker <NAME>` | Make this member of a group chat's cast reply, printed as `Name: text`; exits with code 2 outside a group or for a name not in the cast |
 | `--no-summarize` | Do not condense the session for this run, even when condensing is on |
 | `-t`, `--template <NAME>` | Instruct preset by its exact, case-sensitive name, such as `Mistral V3-Tekken`, `ChatML`, or `Raw`; an unknown name fails and lists the valid ones |
-| `--temperature`, `--top-k`, `--top-p`, `--min-p`, `--repeat-last-n`, `--repeat-penalty` `<N>` | Sampling values. A repeat window of `0` or a repeat penalty of `1` turns the penalty off; a negative window or a penalty that is not above `0` is refused, as llama.cpp refuses it |
+| `--temperature`, `--top-k`, `--top-p`, `--min-p`, `--repeat-last-n`, `--repeat-penalty` `<N>` | Sampling values. A repeat window of `0` or a repeat penalty of `1` turns the penalty off; a negative window or a penalty that is not above `0` is refused, as llama.cpp refuses it (see [Sampling](configuration.md#sampling)) |
 | `--max-tokens <N>` | Maximum tokens to generate; `-1` means unlimited |
 | `--api-url <URL>` | API base URL without `/completions`; also `ADAMANTINE_API_URL` |
 | `--tls-skip-verify` | Disable TLS certificate verification |
