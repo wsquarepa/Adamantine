@@ -241,10 +241,6 @@ fn inject_loaded_worldbook_entries(
         .collect();
 
     let mut result: Vec<Message> = messages.iter().map(|m| (*m).clone()).collect();
-    if all_activated.is_empty() {
-        return (result, Vec::new());
-    }
-
     all_activated.sort_by_key(|(_, e)| e.order);
     let activations = all_activated
         .iter()
