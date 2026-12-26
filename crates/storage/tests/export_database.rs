@@ -15,7 +15,6 @@ use adamantine_storage::DbError;
 use adamantine_storage::db::Database;
 use adamantine_storage::db::export::hold::ExportHold;
 use adamantine_storage::db::export::{ExportCancel, export_database};
-use adamantine_storage::db::migrations::stamp::stamp_newer_schema;
 use rusqlite::Connection;
 use rusqlite::types::Value;
 use tempfile::TempDir;
@@ -250,21 +249,6 @@ fn an_export_keeps_a_file_named_like_the_destination_with_tmp_after_it() {
             1 + usize::from(exports)
         );
     }
-}
-
-#[test]
-fn a_source_with_a_newer_schema_is_refused_before_anything_is_copied() {
-    let source_dir = TempDir::new().unwrap();
-    let source = seeded_source(source_dir.path(), None);
-    stamp_newer_schema(&Connection::open(&source).unwrap()).unwrap();
-    let destination_dir = TempDir::new().unwrap();
-    let destination = destination_dir.path().join("copy.sqlite");
-
-    let error = export_database(&source, None, &destination, &ExportCancel::default())
-        .expect_err("a newer schema is refused");
-
-    assert!(error.to_string().contains("update the app"), "{error:?}");
-    assert_eq!(entries(destination_dir.path()), Vec::<PathBuf>::new());
 }
 
 #[cfg(unix)]

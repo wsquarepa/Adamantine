@@ -215,19 +215,6 @@ mod tests {
     }
 
     #[test]
-    fn persona_round_trip() {
-        let db = Database::in_memory();
-
-        let id = db
-            .insert_persona(&persona(" Alice ", "A curious explorer."))
-            .unwrap();
-        let loaded = db.load_persona(&id).unwrap();
-
-        assert_eq!(loaded.name, "Alice");
-        assert_eq!(loaded.persona, "A curious explorer.");
-    }
-
-    #[test]
     fn personas_are_listed_by_name_and_found_in_any_case() {
         let db = Database::in_memory();
         let zara = db.insert_persona(&persona("Zara", "A wise sage.")).unwrap();

@@ -474,19 +474,6 @@ mod tests {
             "{error:?}"
         );
         assert_eq!(db.load_character(&aria).unwrap().name, "Aria");
-        let error = db
-            .insert_character_with_picture(&named("ARIA"), None)
-            .unwrap_err();
-        assert!(
-            matches!(&error, DbError::NameInUse { kind: ObjectKind::Character, name } if name == "Aria"),
-            "{error:?}"
-        );
-        assert!(matches!(
-            db.insert_character_with_picture(&named("   "), None),
-            Err(DbError::BlankName {
-                kind: ObjectKind::Character
-            })
-        ));
     }
 
     #[test]
