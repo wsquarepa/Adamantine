@@ -380,4 +380,23 @@ mod tests {
             }
         }
     }
+
+    /// A set-up that was killed as it derived the keys leaves this.
+    #[test]
+    fn a_salt_without_a_database_is_named_wherever_the_directory_comes_from() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(".salt"), [0; 16]).unwrap();
+        for target in [
+            Target::explicit(dir.path()),
+            Target::platform_default(dir.path()),
+        ] {
+            let Startup::Failed(failure) = acquire(&target) else {
+                panic!("a directory without a database was opened");
+            };
+
+            let message = failure.message;
+            assert!(message.contains("put data.db back"), "{message}");
+            assert!(message.contains("move .salt out of this one"), "{message}");
+        }
+    }
 }

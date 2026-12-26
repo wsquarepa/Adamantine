@@ -65,12 +65,8 @@ pub enum DataDirError {
     },
     #[error(transparent)]
     Inspect(#[from] InspectError),
-    #[error(
-        "data directory {} has a .salt but no data.db and no backups; put data.db back if you \
-         still have it, otherwise move .salt out of it to start fresh",
-        .path.display()
-    )]
-    SaltWithoutDatabase { path: PathBuf },
+    #[error(transparent)]
+    SaltWithoutDatabase(#[from] SaltWithoutDatabase),
     #[error(transparent)]
     DatabaseLost(#[from] DatabaseLost),
     #[error(transparent)]
@@ -140,6 +136,18 @@ pub(crate) fn has_database(path: &Path) -> Result<bool, InspectError> {
         path: database,
         source,
     })
+}
+
+/// A data directory with a `.salt` and neither a database nor backups: a set-up that was cut short,
+/// or a database that was moved away and opens only with that `.salt`.
+#[derive(Debug, Error)]
+#[error(
+    "the data directory {} has .salt but no data.db and no backups; put data.db back if you still \
+     have it. To start fresh, use another, empty data directory, or move .salt out of this one first",
+    .path.display()
+)]
+pub struct SaltWithoutDatabase {
+    pub(crate) path: PathBuf,
 }
 
 /// An encrypted data directory whose database is gone while backups of it remain. They open only
@@ -553,9 +561,10 @@ pub fn classify(path: &Path) -> Result<DataDirState, DataDirError> {
         (false, false) => Ok(DataDirState::FirstRun),
         (true, true) => Ok(DataDirState::Encrypted),
         (true, false) => Ok(DataDirState::Plaintext),
-        (false, true) => Err(DataDirError::SaltWithoutDatabase {
+        (false, true) => Err(SaltWithoutDatabase {
             path: path.to_path_buf(),
-        }),
+        }
+        .into()),
     }
 }
 
@@ -847,7 +856,7 @@ mod tests {
 
         assert!(matches!(
             open_data_dir(dir.path()),
-            Err(DataDirError::SaltWithoutDatabase { .. })
+            Err(DataDirError::SaltWithoutDatabase(_))
         ));
         assert!(!dir.path().join(".lock").exists());
         assert!(!dir.path().join(".lock.pid").exists());
@@ -875,7 +884,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join(".salt"), "").unwrap();
         let error = classify(dir.path()).unwrap_err();
-        assert!(matches!(error, DataDirError::SaltWithoutDatabase { .. }));
+        assert!(matches!(error, DataDirError::SaltWithoutDatabase(_)));
         assert!(
             error
                 .to_string()

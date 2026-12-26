@@ -1029,8 +1029,7 @@ fn sql_rejects_query_only_pragma_in_read_only_mode() {
     );
 }
 
-/// With a `.salt`, as an encrypted directory of an older version has, only `--no-encrypt` can tell
-/// that it is none of ours.
+/// One with a `.salt`, as an encrypted directory of an older version has, may have lost its database.
 #[test]
 fn a_directory_of_files_without_a_database_is_refused_and_left_unchanged() {
     for has_salt in [false, true] {
@@ -1057,7 +1056,7 @@ fn a_directory_of_files_without_a_database_is_refused_and_left_unchanged() {
                 .unwrap();
 
             let stderr = String::from_utf8_lossy(&output.stderr);
-            let reason = if has_salt && arguments[0] != "--no-encrypt" {
+            let reason = if has_salt {
                 "has .salt but no data.db"
             } else {
                 "does not appear to be an Adamantine Chat data directory"
@@ -1106,10 +1105,7 @@ fn writer_rechecks_incomplete_initialization_after_acquiring_lock() {
         .expect("spawn writer with orphaned initialization markers");
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("--data directory has .salt but no data.db"),
-        "{stderr}"
-    );
+    assert!(stderr.contains("has .salt but no data.db"), "{stderr}");
     assert!(!dir.path().join("data.db").exists());
     let _guard = WriterLock::acquire(dir.path()).unwrap();
 }

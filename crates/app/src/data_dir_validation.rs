@@ -3,17 +3,19 @@
 //!
 //! The marker rules depend on `no_encrypt`. Encrypted mode (`false`) needs both `.salt` and
 //! `data.db`, so a lone marker cannot bless a random directory. Plaintext mode (`true`) takes
-//! `data.db` alone. Encrypted directories that lost their database and still have backups
-//! ([`DatabaseLost`]) qualify in either mode, so that opening them can name the way back. One whose
-//! `.salt` is lost with the database ([`SaltLost`]) is refused in either mode. `.lock`, `.lock.pid`
-//! and `.gui.sock` never make a directory non-empty.
+//! `data.db` alone. In either mode a `.salt` alone is refused as [`SaltWithoutDatabase`], one that
+//! lost its database and still has backups ([`DatabaseLost`]) qualifies, so that opening it can name
+//! the way back, and one whose `.salt` is lost with the database is refused as [`SaltLost`].
+//! `.lock`, `.lock.pid` and `.gui.sock` never make a directory non-empty.
 
 use std::io;
 use std::path::{Path, PathBuf};
 
 use thiserror::Error;
 
-use crate::data_dir::{DATABASE_FILE, DatabaseLost, InspectError, SALT_FILE, SaltLost, data_flag};
+use crate::data_dir::{
+    DATABASE_FILE, DatabaseLost, InspectError, SALT_FILE, SaltLost, SaltWithoutDatabase, data_flag,
+};
 use crate::writer_lock::{self, WriterLockError};
 
 /// The desktop app's single-instance socket. It is a socket, not a regular file, and like the
@@ -36,12 +38,8 @@ pub enum DataDirCheckError {
         .path.display(), data_flag(.path)
     )]
     DatabaseWithoutSalt { path: PathBuf },
-    #[error(
-        "--data directory has .salt but no data.db and no backups: {}\n\
-         put the data.db file back if you still have it, otherwise give an empty directory to start fresh",
-        .path.display()
-    )]
-    SaltWithoutDatabase { path: PathBuf },
+    #[error(transparent)]
+    SaltWithoutDatabase(#[from] SaltWithoutDatabase),
     #[error(
         "--data directory is not empty and does not appear to be an Adamantine Chat data directory: {}",
         .path.display()
@@ -154,9 +152,9 @@ pub fn validate_data_dir(
             if !no_encrypt {
                 require_salt(data_path)?;
             }
-            if !no_encrypt && has_salt && !has_db {
+            if has_salt && !has_db {
                 tracing::warn!(phase = "summary", result = "error", reason = "salt_without_db", path = %data_path.display(), "validation.data_dir");
-                return Err(DataDirCheckError::SaltWithoutDatabase { path });
+                return Err(SaltWithoutDatabase { path }.into());
             }
             tracing::warn!(phase = "summary", result = "error", reason = "not_adamantine_dir", path = %data_path.display(), no_encrypt = no_encrypt, "validation.data_dir");
             return Err(DataDirCheckError::NotADataDirectory { path });
