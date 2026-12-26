@@ -21,7 +21,7 @@ use adamantine_gui::copy_feedback::SHOWN_CODE_COPY_SELECTOR;
 use adamantine_gui::keyboard::PANE_FOCUS_KEYS;
 use adamantine_gui::settings_modal::SHOW_THINKING_SELECTOR;
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
-use adamantine_storage::db::{Database, SessionChanges, Under};
+use adamantine_storage::db::{SessionChanges, Under};
 use gpui::{
     Entity, KeyUpEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext, point, px, size,
 };
@@ -721,9 +721,8 @@ async fn with_show_thinking_saved_the_streaming_reasoning_starts_open_and_a_reco
         ..reasoning_config()
     };
     adamantine_config::save(&config).expect("config is saved");
-    let dir = adamantine_config::data_dir();
     let (startup, id) = startup_with_roles(&[]);
-    let mut db = Database::open(&dir.join("data.db"), None).expect("the database opens");
+    let mut db = stored_database();
     let question = Message::new(Role::User, "Before".to_owned());
     let reply =
         Message::new(Role::Assistant, THINKING_REPLY.to_owned()).with_thought_seconds(Some(42));
