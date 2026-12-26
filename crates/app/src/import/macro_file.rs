@@ -35,7 +35,7 @@ pub(super) fn parse(file: &FileContent<'_>) -> Result<ImportObject, ImportError>
     let parsed: MacroFile =
         serde_json::from_str(file.text()?).map_err(|source| ImportError::MacroFileShape {
             path: file.path.to_owned(),
-            source,
+            source: source.into(),
         })?;
     if parsed.kind != FILE_KIND {
         return Err(ImportError::NotMacroFile {
@@ -256,6 +256,20 @@ mod tests {
                 format!("{}: {expected}", path.display())
             );
         }
+    }
+
+    #[test]
+    fn a_refused_macro_file_is_not_quoted() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = write(&dir, "s.json", br#""a private text""#);
+        let error = read(&path, Some(MACRO)).unwrap_err();
+        assert_eq!(
+            error_chain(&error),
+            format!(
+                "{}: not a Macro file: invalid type, expected struct MacroFile at line 1 column 16",
+                path.display()
+            )
+        );
     }
 
     #[test]

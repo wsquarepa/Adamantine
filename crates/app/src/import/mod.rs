@@ -634,7 +634,7 @@ pub enum ImportError {
     MacroFileShape {
         path: PathBuf,
         #[source]
-        source: serde_json::Error,
+        source: adamantine_core::redact::JsonError,
     },
 
     #[error("{path}: not a Macro file: its kind is \"{kind}\", not \"macro\"")]
