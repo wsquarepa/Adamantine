@@ -72,8 +72,7 @@ fn condense_failure(view: &Entity<AppView>, visual: &VisualTestContext) -> Optio
 async fn a_reply_that_crosses_the_trigger_is_condensed_and_shown_as_a_summary_row(
     cx: &mut TestAppContext,
 ) {
-    let (runtime, server, _data_dir) = streaming_backend_fixture(&long("story").repeat(3));
-    summaries(&runtime, &server, summary_reply(), None);
+    let (runtime, server, _data_dir) = condensing_fixture(&long("story").repeat(3));
     let (view, mut visual, id) = open_chat_configured(
         cx,
         condensing(),
@@ -326,8 +325,7 @@ async fn a_send_during_condensing_waits_and_carries_the_new_summary(cx: &mut Tes
 async fn a_send_that_waited_for_condensing_counts_its_own_message_before_it_goes_out(
     cx: &mut TestAppContext,
 ) {
-    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
-    summaries(&runtime, &server, summary_reply(), None);
+    let (runtime, server, _data_dir) = condensing_fixture("Fine.");
     // The branch crosses the trigger only with the message sent next, until it is condensed.
     runtime.block_on(
         Mock::given(method("POST"))
@@ -841,8 +839,7 @@ async fn a_prompt_that_cannot_be_counted_after_a_reply_shows_no_condensing_failu
     cx: &mut TestAppContext,
 ) {
     let reply = long("story");
-    let (runtime, server, _data_dir) = streaming_backend_fixture(&reply);
-    summaries(&runtime, &server, summary_reply(), None);
+    let (runtime, server, _data_dir) = condensing_fixture(&reply);
     runtime.block_on(
         Mock::given(method("POST"))
             .and(path("/tokenize"))
@@ -991,8 +988,7 @@ async fn retry_says_why_it_cannot_condense_and_stop_stops_the_streaming_reply(
 async fn retrying_a_reply_over_the_trigger_condenses_the_branch_above_it_first(
     cx: &mut TestAppContext,
 ) {
-    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
-    summaries(&runtime, &server, summary_reply(), None);
+    let (runtime, server, _data_dir) = condensing_fixture("Fine.");
     let mut config = condensing();
     config.summarization.keep_last = 1;
     let (view, mut visual, id) =
@@ -1019,8 +1015,7 @@ async fn retrying_a_reply_over_the_trigger_condenses_the_branch_above_it_first(
 
 #[gpui::test]
 async fn continuing_a_reply_over_the_trigger_condenses_first(cx: &mut TestAppContext) {
-    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
-    summaries(&runtime, &server, summary_reply(), None);
+    let (runtime, server, _data_dir) = condensing_fixture("Fine.");
     let (view, mut visual, id) =
         open_chat_over_the_trigger(cx, condensing(), &mock_backend_url(&server), &[]);
 
@@ -1445,8 +1440,7 @@ async fn a_failed_summary_regeneration_moves_no_message_and_its_details_stay_in_
 
 #[gpui::test]
 async fn regenerate_says_that_it_waits_for_the_condensing_under_way(cx: &mut TestAppContext) {
-    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
-    summaries(&runtime, &server, summary_reply(), None);
+    let (runtime, server, _data_dir) = condensing_fixture("Fine.");
     let held = HeldReplies::start(&runtime, &server, |request| {
         request.contains("/completions")
     });
@@ -1494,9 +1488,8 @@ fn unavailable(name: &str) -> String {
 
 #[gpui::test]
 async fn no_file_summary_is_asked_for_before_condensing_needs_it(cx: &mut TestAppContext) {
-    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
+    let (runtime, server, _data_dir) = condensing_fixture("Fine.");
     file_summaries(&runtime, &server, file_summary_reply(NOTES_SUMMARY), None);
-    summaries(&runtime, &server, summary_reply(), None);
     let snapshot = build_snapshot_body("notes.txt", "NOTES TEXT");
     let (view, mut visual, id) = open_chat_configured(
         cx,
@@ -1517,7 +1510,7 @@ async fn no_file_summary_is_asked_for_before_condensing_needs_it(cx: &mut TestAp
 async fn a_failed_or_empty_file_summary_is_condensed_as_unavailable_and_keeps_its_reason(
     cx: &mut TestAppContext,
 ) {
-    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
+    let (runtime, server, _data_dir) = condensing_fixture("Fine.");
     runtime.block_on(
         Mock::given(method("POST"))
             .and(path("/v1/completions"))
@@ -1527,7 +1520,6 @@ async fn a_failed_or_empty_file_summary_is_condensed_as_unavailable_and_keeps_it
             .mount(&server),
     );
     file_summaries(&runtime, &server, file_summary_reply(" \n "), None);
-    summaries(&runtime, &server, summary_reply(), None);
     let (alpha, beta) = (
         build_snapshot_body("alpha.txt", "ALPHA TEXT"),
         build_snapshot_body("beta.txt", "BETA TEXT"),
@@ -1567,9 +1559,8 @@ async fn a_failed_or_empty_file_summary_is_condensed_as_unavailable_and_keeps_it
 
 #[gpui::test]
 async fn a_file_too_large_to_summarize_is_failed_without_a_request(cx: &mut TestAppContext) {
-    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
+    let (runtime, server, _data_dir) = condensing_fixture("Fine.");
     file_summaries(&runtime, &server, file_summary_reply(NOTES_SUMMARY), None);
-    summaries(&runtime, &server, summary_reply(), None);
     // About 1640 estimated tokens: within the 2048-token context limit, so it is attached, but
     // over the 1504 a summary request leaves it beside its 512-token reply and 32-token pad.
     let bulk = "bulk ".repeat(1080);
@@ -1616,9 +1607,8 @@ fn append_stored(id: &str, messages: &[(Role, &str)]) {
 async fn identical_file_content_is_summarized_once_per_session_across_a_restart(
     cx: &mut TestAppContext,
 ) {
-    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
+    let (runtime, server, _data_dir) = condensing_fixture("Fine.");
     file_summaries(&runtime, &server, file_summary_reply(NOTES_SUMMARY), None);
-    summaries(&runtime, &server, summary_reply(), None);
     let (notes, copy) = (
         build_snapshot_body("notes.txt", "NOTES TEXT"),
         build_snapshot_body("copy.txt", "NOTES TEXT"),
@@ -1670,12 +1660,11 @@ async fn identical_file_content_is_summarized_once_per_session_across_a_restart(
 async fn cancelling_condensing_stores_no_file_summary_and_the_next_makes_it(
     cx: &mut TestAppContext,
 ) {
-    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
+    let (runtime, server, _data_dir) = condensing_fixture("Fine.");
     let held = HeldReplies::start(&runtime, &server, |request| {
         asks_for_a_reply(request) || asks_for_a_file_summary(request)
     });
     file_summaries(&runtime, &server, file_summary_reply(NOTES_SUMMARY), None);
-    summaries(&runtime, &server, summary_reply(), None);
     let snapshot = build_snapshot_body("notes.txt", "NOTES TEXT");
     let (view, mut visual, id) = open_chat_over_the_trigger(
         cx,
@@ -1743,10 +1732,9 @@ fn open_summary_over_a_file(
 async fn cancelling_a_regeneration_stores_no_file_summary_and_the_next_makes_it(
     cx: &mut TestAppContext,
 ) {
-    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
+    let (runtime, server, _data_dir) = condensing_fixture("Fine.");
     let held = HeldReplies::start(&runtime, &server, asks_for_a_file_summary);
     file_summaries(&runtime, &server, file_summary_reply(NOTES_SUMMARY), None);
-    summaries(&runtime, &server, summary_reply(), None);
     let (view, mut visual, id, row) = open_summary_over_a_file(cx, &held.api_url);
     click(&mut visual, leak(summary_regenerate_selector(row)));
     wait_until(&mut visual, |_| !file_prompts(&runtime, &server).is_empty());
@@ -1789,10 +1777,9 @@ async fn cancelling_a_regeneration_stores_no_file_summary_and_the_next_makes_it(
 async fn a_failed_regenerate_keeps_the_stored_summary_and_condensing_still_uses_it(
     cx: &mut TestAppContext,
 ) {
-    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
+    let (runtime, server, _data_dir) = condensing_fixture("Fine.");
     let crashed = ResponseTemplate::new(500).set_body_string("model crashed");
     file_summaries(&runtime, &server, crashed, None);
-    summaries(&runtime, &server, summary_reply(), None);
     let snapshot = build_snapshot_body("notes.md", STORED_TEXT);
     let (view, mut visual, id) = open_chat_over_the_trigger(
         cx,

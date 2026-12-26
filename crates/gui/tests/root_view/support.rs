@@ -154,6 +154,16 @@ pub(crate) fn streaming_backend_fixture(reply: &str) -> (Runtime, MockServer, Te
     server_fixture(|runtime| streaming_backend(runtime, reply))
 }
 
+/// [`streaming_backend_fixture`] that answers every summary request with [`SUMMARY`].
+#[track_caller]
+pub(crate) fn condensing_fixture(reply: &str) -> (Runtime, MockServer, TempDir) {
+    server_fixture(|runtime| {
+        let server = streaming_backend(runtime, reply);
+        summaries(runtime, &server, summary_reply(), None);
+        server
+    })
+}
+
 /// [`server_fixture`] with a [`ScriptedStream`] of `phases`.
 #[track_caller]
 pub(crate) fn stream_fixture(phases: Vec<Vec<String>>) -> (Runtime, ScriptedStream, TempDir) {
