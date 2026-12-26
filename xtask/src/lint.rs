@@ -63,14 +63,8 @@ const CORE_FORBIDDEN_DEPS: &[&str] = &[
 const ANYHOW_ALLOWED: &[&str] = &["adamantine-cli", "adamantine-gui"];
 
 /// Source tokens that mean process-global state or an environment read, which core must not
-/// hold or do.
-const CORE_FORBIDDEN_TOKENS: &[&str] = &[
-    "thread_local!",
-    "static mut",
-    "OnceLock",
-    "LazyLock",
-    "env::var",
-];
+/// hold or do, beside the statics of [`STATE_TYPES`] that every crate is checked for.
+const CORE_FORBIDDEN_TOKENS: &[&str] = &["thread_local!", "static mut", "LazyLock", "env::var"];
 
 /// Type names whose presence in a `static` declaration means the static holds state that can
 /// change while the process runs, rather than constant data computed at most once.
@@ -304,8 +298,7 @@ fn source_findings(rel_path: &str, text: &str) -> Vec<String> {
             }
         }
     }
-    if !rel_path.starts_with("crates/core/src/")
-        && !SANCTIONED_GLOBALS.iter().any(|(path, _)| *path == rel_path)
+    if !SANCTIONED_GLOBALS.iter().any(|(path, _)| *path == rel_path)
         && text.lines().any(declares_stateful_static)
     {
         findings.push(
@@ -490,10 +483,20 @@ mod tests {
 
     #[test]
     fn core_refuses_process_globals_and_environment_reads() {
-        let text =
-            "static CACHE: OnceLock<u8> = OnceLock::new();\nfn f() { std::env::var(\"X\"); }";
-        assert_eq!(source_findings("crates/core/src/session.rs", text).len(), 2);
-        assert!(source_findings("crates/config/src/lib.rs", text).is_empty());
+        for refused in [
+            "static CACHE: OnceLock<u8> = OnceLock::new();",
+            "static SLOT: Mutex<u8> = Mutex::new(0);",
+            "static COUNT: AtomicUsize = AtomicUsize::new(0);",
+            "static TABLE: LazyLock<u8> = LazyLock::new(load);",
+            "fn f() { std::env::var(\"X\"); }",
+        ] {
+            assert_eq!(
+                source_findings("crates/core/src/session.rs", refused).len(),
+                1,
+                "{refused}"
+            );
+            assert!(source_findings("crates/config/src/lib.rs", refused).is_empty());
+        }
     }
 
     #[test]
