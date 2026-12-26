@@ -95,7 +95,8 @@ pub struct CleanupSummary {
 
 /// Writes the `--timings` report, if one was asked for, when dropped.
 pub struct DiagnosticsGuard {
-    /// What was timed, and the path of the debug log that the report names.
+    /// What was timed, and the path of the debug log that the report names. A timed run always
+    /// writes one.
     timings: Option<(Arc<Mutex<TimingCollector>>, PathBuf)>,
 }
 

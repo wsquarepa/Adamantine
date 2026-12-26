@@ -7,7 +7,8 @@ use tracing_subscriber::EnvFilter;
 
 use crate::{DiagnosticsError, env_directive};
 
-/// The filter when [`LOG_FILTER_ENV`](crate::LOG_FILTER_ENV) is unset: a normal run writes only problems.
+/// The filter when [`LOG_FILTER_ENV`](crate::LOG_FILTER_ENV) is unset: a normal run writes only
+/// problems.
 const DEFAULT_FILTER: &str = "warn";
 
 /// Installs the process's subscriber, writing the events that pass the filter `env_value` to

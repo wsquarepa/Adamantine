@@ -63,7 +63,8 @@ impl CharacterAttachment {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ActionValueSnapshot(BTreeMap<CharacterId, StoredActionValue>);
 
-/// An action value as a snapshot stores it.
+/// An action value as a snapshot stores it. The only one that is not finite is the positive
+/// infinity of a muted member.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 enum StoredActionValue {
