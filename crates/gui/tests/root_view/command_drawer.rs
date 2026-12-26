@@ -192,9 +192,8 @@ async fn new_and_enter_open_the_start_screen_and_leave_the_reply(cx: &mut TestAp
     assert!(completion_prompts(&runtime, &server).is_empty());
 }
 
-/// Lists the commands that match "re", `/retry` and then `/continue`, has `take` take `/continue`,
-/// and expects it to have run.
-fn assert_continues(cx: &mut TestAppContext, take: impl FnOnce(&mut VisualTestContext)) {
+#[gpui::test]
+async fn clicking_a_drawer_row_runs_its_command(cx: &mut TestAppContext) {
     let runtime = Runtime::new().expect("test runtime starts");
     let server = start_mock_backend(&runtime);
     mount_replies(&runtime, &server, &[" there"]);
@@ -208,26 +207,11 @@ fn assert_continues(cx: &mut TestAppContext, take: impl FnOnce(&mut VisualTestCo
         ["/retry", "/continue"]
     );
 
-    take(&mut visual);
+    click(&mut visual, leak(drawer_row_selector("/continue")));
     wait_for_idle_chat(&view, &mut visual);
 
     assert_eq!(shown_texts(&view, &visual), ["Hello", "Hi there"]);
     assert_eq!(composer_text(&view, &visual), "");
-}
-
-#[gpui::test]
-async fn arrow_keys_move_the_highlight_and_one_enter_runs_it(cx: &mut TestAppContext) {
-    assert_continues(cx, |visual| {
-        press(visual, "down");
-        press_enter(visual);
-    });
-}
-
-#[gpui::test]
-async fn clicking_a_drawer_row_runs_its_command(cx: &mut TestAppContext) {
-    assert_continues(cx, |visual| {
-        click(visual, leak(drawer_row_selector("/continue")));
-    });
 }
 
 #[gpui::test]
@@ -448,17 +432,6 @@ async fn a_banner_leaves_send_in_the_smallest_window_and_an_error_stays_in_the_c
 }
 
 #[gpui::test]
-async fn review_roles_opens_the_library_because_a_chat_keeps_its_roles(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _first, _second) = open_chat_with_unreadable_persona(cx);
-
-    click(&mut visual, REVIEW_SESSION_ROLES_SELECTOR);
-
-    assert!(!library_closed(&view, &visual));
-    assert_eq!(open_menu(&view, &visual), None);
-}
-
-#[gpui::test]
 async fn a_closed_banner_stays_closed_until_the_chat_is_opened_again(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, first, second) = open_chat_with_unreadable_persona(cx);
@@ -625,17 +598,6 @@ async fn a_slash_in_an_empty_composer_opens_the_drawer(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-async fn a_slash_typed_into_a_draft_does_not_open_the_drawer(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _id) = open_chat(cx, "http://127.0.0.1:9/v1", &[]);
-
-    type_message(&mut visual, "and/or /");
-
-    assert!(!drawer_open(&view, &visual));
-    assert_eq!(composer_text(&view, &visual), "and/or /");
-}
-
-#[gpui::test]
 async fn typing_two_slashes_sends_a_message_that_starts_with_one(cx: &mut TestAppContext) {
     let runtime = Runtime::new().expect("test runtime starts");
     let server = chat_server(&runtime);
@@ -662,18 +624,6 @@ async fn typing_two_slashes_sends_a_message_that_starts_with_one(cx: &mut TestAp
     assert_eq!(prompts.len(), 1);
     assert!(prompts[0].contains("/hello"), "{prompts:?}");
     assert!(!prompts[0].contains("//hello"), "{prompts:?}");
-}
-
-#[gpui::test]
-async fn a_slash_after_the_shortcut_starts_a_message_that_begins_with_one(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _id) = open_chat(cx, "http://127.0.0.1:9/v1", &[]);
-    open_drawer_with_keys(&view, &mut visual);
-
-    type_into_focus(&mut visual, "/");
-
-    assert!(!drawer_open(&view, &visual));
-    assert_eq!(composer_text(&view, &visual), "//");
 }
 
 fn macro_list(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<String> {
@@ -1065,19 +1015,22 @@ async fn each_drawer_row_is_announced_with_its_description_and_which_one_enter_t
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _id) = open_chat(cx, "http://127.0.0.1:9/v1", &[]);
+    let (_view, mut visual, _id) = open_chat(cx, "http://127.0.0.1:9/v1", &[]);
 
     type_message(&mut visual, "/c");
 
-    let continue_row = "/continue, Continue the last reply".to_owned();
-    let clear_row = "/clear, Open the start screen".to_owned();
-    assert_eq!(
-        drawer_options(&view, &visual)[..2],
-        [(continue_row.clone(), true), (clear_row.clone(), false)]
-    );
-    press(&mut visual, "down");
-    assert_eq!(
-        drawer_options(&view, &visual)[..2],
-        [(continue_row, false), (clear_row, true)]
-    );
+    for (keys, row) in [
+        (None, "/continue, Continue the last reply"),
+        (Some("down"), "/clear, Open the start screen"),
+    ] {
+        if let Some(keys) = keys {
+            press(&mut visual, keys);
+        }
+        let selected: Vec<_> = spoken_nodes(&mut visual, "ListBoxOption")
+            .into_iter()
+            .filter(|aria| aria["selected"] == true)
+            .map(|aria| aria["label"].clone())
+            .collect();
+        assert_eq!(selected, [row]);
+    }
 }

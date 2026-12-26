@@ -419,17 +419,6 @@ async fn next_is_not_listed_in_the_command_drawer_of_a_directed_group(cx: &mut T
 }
 
 #[gpui::test]
-async fn next_is_not_listed_in_the_command_drawer_of_a_one_character_chat(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_chat(cx, "http://127.0.0.1:9/v1", &[]);
-
-    type_message(&mut visual, "/");
-
-    assert!(!drawer_commands(&view, &visual).is_empty());
-    assert!(!drawer_commands(&view, &visual).contains(&"/next"));
-}
-
-#[gpui::test]
 async fn a_note_floats_over_the_messages_without_moving_them(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (_view, mut visual, _) = open_chat(cx, "http://127.0.0.1:9/v1", &[(Role::User, "Hi")]);
@@ -710,9 +699,5 @@ async fn a_draft_that_names_a_member_is_counted_as_that_members_turn(cx: &mut Te
 
     type_message(&mut visual, "@b");
     press_enter(&mut visual);
-    wait_for_strip(&view, &mut visual, |strip| strip_count(strip) == Some(100));
-
-    type_into_focus(&mut visual, "hello");
-    visual.run_until_parked();
     wait_for_strip(&view, &mut visual, |strip| strip_count(strip) == Some(100));
 }

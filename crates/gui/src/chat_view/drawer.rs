@@ -384,7 +384,7 @@ mod tests {
             listed("/", &NONE_STORED).map(|rows| rows.len()),
             Some(commands::COMMANDS.len())
         );
-        for text in ["", "hello", "/zzz", "/clear now", "//clear"] {
+        for text in ["", "hello", "/zzz", "/clear now", "//clear", "and/or /"] {
             assert_eq!(listed(text, &NONE_STORED), None, "{text:?}");
         }
     }

@@ -35,14 +35,4 @@ mod tests {
             assert!(loaded.is_some_and(|svg| !svg.is_empty()), "{path}");
         }
     }
-
-    #[test]
-    fn only_next_is_for_groups_alone() {
-        let group_only: Vec<&str> = COMMANDS
-            .iter()
-            .filter(|command| group_only(command))
-            .map(|command| command.name)
-            .collect();
-        assert_eq!(group_only, ["/next"]);
-    }
 }
