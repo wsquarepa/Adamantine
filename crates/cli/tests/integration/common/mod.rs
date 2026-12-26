@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use adamantine_core::character::{CharacterCard, CharacterId};
-use adamantine_core::crypto::DerivedKey;
+use adamantine_core::crypto::{DerivedKey, KeySet};
 use adamantine_core::persona::PersonaFile;
 use adamantine_core::persona::PersonaId;
 use adamantine_core::session::{Message, MessageTree, Role, Session};
@@ -55,6 +55,15 @@ pub fn test_key(root: &Path) -> DerivedKey {
     let salt =
         adamantine_core::crypto::load_or_create_salt(&salt_path).expect("failed to create salt");
     adamantine_core::crypto::derive_key("test-passkey", &salt).expect("failed to derive key")
+}
+
+/// The keys that `passkey` gives with the salt in `root/.salt`, which is written if missing.
+#[track_caller]
+pub fn key_set(root: &Path, passkey: &str) -> KeySet {
+    let salt = adamantine_core::crypto::load_or_create_salt(&root.join(".salt"))
+        .expect("failed to create salt");
+    adamantine_core::crypto::derive_key_set(zeroize::Zeroizing::new(passkey.into()), &salt)
+        .expect("failed to derive keys")
 }
 
 /// Build a user message.

@@ -130,11 +130,7 @@ fn assert_the_messages_lead_back_to_the_chat(damage: Damage) {
 
 #[expect(clippy::unwrap_used, reason = "the fixture's passkey is right")]
 fn finish_the_passkey_change(data_dir: &Path, passkey: &str) {
-    let salt = adamantine_core::crypto::load_or_create_salt(&data_dir.join(".salt")).unwrap();
-    let keys =
-        adamantine_core::crypto::derive_key_set(zeroize::Zeroizing::new(passkey.into()), &salt)
-            .unwrap();
-    settle_rekey(data_dir, Some(&keys)).unwrap();
+    settle_rekey(data_dir, Some(&common::key_set(data_dir, passkey))).unwrap();
 }
 
 #[test]
@@ -603,12 +599,7 @@ fn a_database_import_without_the_salt_of_encrypted_backups_names_the_salt_and_cr
 /// files. The backups that are there stay.
 #[expect(clippy::unwrap_used, reason = "the fixture's files must be writable")]
 fn back_up_and_lose_a_database(data_dir: &Path, encrypted: bool) {
-    let salt = data_dir.join(".salt");
-    let keys = encrypted.then(|| {
-        let salt = adamantine_core::crypto::load_or_create_salt(&salt).unwrap();
-        adamantine_core::crypto::derive_key_set(zeroize::Zeroizing::new("old".into()), &salt)
-            .unwrap()
-    });
+    let keys = encrypted.then(|| common::key_set(data_dir, "old"));
     let database = data_dir.join("data.db");
     Database::open(&database, keys.as_ref().map(|keys| keys.db_key()))
         .unwrap()
@@ -621,7 +612,7 @@ fn back_up_and_lose_a_database(data_dir: &Path, encrypted: bool) {
     create_snapshot(data_dir, keys.as_ref(), &BackupConfig::default()).unwrap();
     std::fs::remove_file(database).unwrap();
     if encrypted {
-        std::fs::remove_file(salt).unwrap();
+        std::fs::remove_file(data_dir.join(".salt")).unwrap();
     }
 }
 
@@ -718,14 +709,7 @@ fn the_messages_lead_back_in_the_default_directory() {
 /// Runs `admc` on a message whose reply comes from a mock server, and returns its stderr.
 #[expect(clippy::unwrap_used, reason = "a run that fails fails the test")]
 async fn send_a_message(data_dir: &Path) -> String {
-    let server = wiremock::MockServer::start().await;
-    wiremock::Mock::given(wiremock::matchers::path("/completions"))
-        .respond_with(
-            wiremock::ResponseTemplate::new(200)
-                .set_body_string("data: {\"choices\":[{\"text\":\"Hi.\"}]}\n\ndata: [DONE]\n\n"),
-        )
-        .mount(&server)
-        .await;
+    let server = common::replying("Hi.").await;
     let (data_dir, api_url) = (data_dir.to_owned(), server.uri());
     let output = tokio::task::spawn_blocking(move || {
         let arguments = ["--no-encrypt", "--api-url", &api_url, "-m", "hello"];
@@ -762,20 +746,14 @@ fn a_restore_that_cannot_make_its_safety_copy_says_so_in_plain_words() {
     let dir = common::temp_dir();
     drop(Database::open(&dir.path().join("data.db"), None).unwrap());
     create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
-    let index = load_index(&dir.path().join("backups/index.json")).unwrap();
+    let point = recover_subcommand::first_point(dir.path());
     let safety_copies = dir.path().join("pre_restore");
     std::fs::write(&safety_copies, "").unwrap();
 
     let output = admc(
         dir.path(),
         None,
-        &[
-            "--no-encrypt",
-            "recover",
-            "restore",
-            "--yes",
-            &index.entries[0].id,
-        ],
+        &["--no-encrypt", "recover", "restore", "--yes", &point],
     );
 
     let stderr = String::from_utf8_lossy(&output.stderr);

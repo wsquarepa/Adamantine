@@ -95,14 +95,8 @@ pub(crate) fn directory_with_a_pending_passkey_change(rekeyed: bool) -> tempfile
     reason = "a test fixture that cannot be built fails the test"
 )]
 pub(crate) fn set_up_interrupted_passkey_change(data_dir: &Path, rekeyed: bool) {
-    let salt =
-        adamantine_core::crypto::load_or_create_salt(&data_dir.join(".salt")).expect("create salt");
-    let old_keys =
-        adamantine_core::crypto::derive_key_set(zeroize::Zeroizing::new("old".into()), &salt)
-            .expect("derive old keys");
-    let new_keys =
-        adamantine_core::crypto::derive_key_set(zeroize::Zeroizing::new("new".into()), &salt)
-            .expect("derive new keys");
+    let old_keys = common::key_set(data_dir, "old");
+    let new_keys = common::key_set(data_dir, "new");
     let db_path = data_dir.join("data.db");
     Database::open(&db_path, Some(old_keys.db_key()))
         .expect("create encrypted database")
@@ -190,9 +184,7 @@ fn list_shows_the_points_of_a_pending_passkey_change_without_settling_it() {
     for (rekeyed, passkey) in [(false, "old"), (true, "new"), (true, "old")] {
         let dir = directory_with_a_pending_passkey_change(rekeyed);
         let backups_dir = dir.path().join("backups");
-        let point = load_index(&backups_dir.join("index.json")).unwrap().entries[0]
-            .id
-            .clone();
+        let point = first_point(dir.path());
         let before = backup_files(&backups_dir);
         let _writer_lock = WriterLock::acquire(dir.path()).unwrap();
 
@@ -216,11 +208,7 @@ fn a_plaintext_directory_that_lost_its_database_lists_and_restores_its_backups()
     let db_path = dir.path().join("data.db");
     let alice = common::seed_persona_db(&db_path);
     create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
-    let point = load_index(&dir.path().join("backups/index.json"))
-        .unwrap()
-        .entries[0]
-        .id
-        .clone();
+    let point = first_point(dir.path());
     std::fs::remove_file(&db_path).unwrap();
 
     for arguments in [&["list"][..], &["restore", &point, "--yes"]] {
@@ -275,7 +263,7 @@ fn a_wrong_archived_passkey_is_named_and_the_one_it_names_restores() {
     std::fs::remove_file(&index).unwrap();
     let recover = |arguments: &[&str]| recover(dir.path(), &["--passkey", "old"], arguments);
     assert!(recover(&["rebuild-index"]).status.success());
-    let point = load_index(&index).unwrap().entries[0].id.clone();
+    let point = first_point(dir.path());
     let restore =
         |archived: &str| recover(&["restore", &point, "--yes", "--archived-passkey", archived]);
 
@@ -426,8 +414,7 @@ fn a_lost_salt_is_named_by_every_command_that_needs_a_key() {
     let dir = directory_with_a_pending_passkey_change(false);
     let rebuilt = recover(dir.path(), &["--passkey", "old"], &["rebuild-index"]);
     assert!(rebuilt.status.success(), "{rebuilt:?}");
-    let index = load_index(&dir.path().join("backups/index.json")).unwrap();
-    let point = index.entries[0].id.clone();
+    let point = first_point(dir.path());
     for lost in [".salt", "data.db"] {
         std::fs::remove_file(dir.path().join(lost)).unwrap();
     }
@@ -483,9 +470,7 @@ fn a_damaged_passkey_change_journal_is_reported_with_steps_that_bring_the_backup
         let backups_dir = dir.path().join("backups");
         let journal = journal_path(&backups_dir);
         std::fs::write(&journal, "{").unwrap();
-        let point = load_index(&backups_dir.join("index.json")).unwrap().entries[0]
-            .id
-            .clone();
+        let point = first_point(dir.path());
         let before = backup_files(&backups_dir);
         let options = ["--passkey", passkey];
         let restore = ["restore", point.as_str(), "--yes"];
@@ -533,11 +518,7 @@ fn a_pending_passkey_change_refuses_the_passkey_that_does_not_open_the_database(
             cut_database_short(dir.path());
         }
         let backups_dir = dir.path().join("backups");
-        let point = load_index(&backups_dir.join("index.json"))
-            .expect("load backup index")
-            .entries[0]
-            .id
-            .clone();
+        let point = first_point(dir.path());
         let recover = |passkey: &str, args: &[&str]| {
             let output = recover(dir.path(), &["--passkey", passkey], args);
             let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
@@ -560,6 +541,14 @@ fn a_pending_passkey_change_refuses_the_passkey_that_does_not_open_the_database(
             assert!(succeeded, "{opening} {args:?}: {stderr}");
         }
     }
+}
+
+/// The id of the oldest backup point of `data_dir`.
+#[track_caller]
+#[expect(clippy::unwrap_used, reason = "the fixture's backup index must load")]
+pub(crate) fn first_point(data_dir: &Path) -> String {
+    let index = load_index(&data_dir.join("backups/index.json")).unwrap();
+    index.entries[0].id.clone()
 }
 
 #[expect(
@@ -637,56 +626,9 @@ fn recover_rebuild_index_preserves_diff_restore_points() {
     );
 }
 
-/// A data directory under passkey `pw-b` whose backups hold a chain taken under another
-/// directory's passkey, with the temporary directory of that other one.
-#[expect(
-    clippy::expect_used,
-    reason = "the fixture directories, keys and backups must be creatable"
-)]
-fn foreign_chain_dir() -> (tempfile::TempDir, tempfile::TempDir) {
-    let dir_a = common::temp_dir();
-    let data_dir_a = dir_a.path();
-    let salt_a = adamantine_core::crypto::load_or_create_salt(&data_dir_a.join(".salt"))
-        .expect("create dir_a salt");
-    let key_a =
-        adamantine_core::crypto::derive_key_set(zeroize::Zeroizing::new("pw-a".into()), &salt_a)
-            .expect("derive dir_a key");
-    let db_path_a = data_dir_a.join("data.db");
-    {
-        let db = Database::open(&db_path_a, Some(key_a.db_key())).expect("open encrypted dir_a db");
-        db.insert_persona(&adamantine_core::persona::PersonaFile {
-            name: "alice".to_owned(),
-            persona: "curious".to_owned(),
-        })
-        .expect("insert alice into dir_a db");
-    }
-    create_snapshot(data_dir_a, Some(&key_a), &BackupConfig::default()).expect("snapshot dir_a");
-
-    let dir_b = common::temp_dir();
-    let data_dir_b = dir_b.path();
-    let salt_b = adamantine_core::crypto::load_or_create_salt(&data_dir_b.join(".salt"))
-        .expect("create dir_b salt");
-    let key_b = adamantine_core::crypto::derive_key("pw-b", &salt_b).expect("derive dir_b key");
-    {
-        let _db = Database::open(&data_dir_b.join("data.db"), Some(&key_b))
-            .expect("create dir_b encrypted db");
-    }
-
-    let backups_b = data_dir_b.join("backups");
-    std::fs::create_dir_all(&backups_b).expect("create dir_b backups");
-    let backups_a = data_dir_a.join("backups");
-    for entry in std::fs::read_dir(&backups_a).expect("read dir_a backups") {
-        let src = entry.expect("read dir_a entry").path();
-        let dst = backups_b.join(src.file_name().expect("src file name"));
-        std::fs::copy(&src, &dst).expect("copy backup file");
-    }
-
-    (dir_a, dir_b)
-}
-
 #[test]
 fn recover_list_labels_archived_chain() {
-    let (_dir_a, dir_b) = foreign_chain_dir();
+    let dir_b = recover_directory_with_archived_backup();
     let data_dir_b = dir_b.path();
 
     let output = recover(data_dir_b, &["--passkey", "pw-b"], &["list"]);
@@ -732,10 +674,7 @@ fn recover_rebuild_index_refuses_regression_and_backs_up() {
     let dir = common::temp_dir();
     let data_dir = dir.path();
 
-    let salt =
-        adamantine_core::crypto::load_or_create_salt(&data_dir.join(".salt")).expect("create salt");
-    let key = adamantine_core::crypto::derive_key_set(zeroize::Zeroizing::new("pw".into()), &salt)
-        .expect("derive key");
+    let key = common::key_set(data_dir, "pw");
     {
         let db =
             Database::open(&data_dir.join("data.db"), Some(key.db_key())).expect("open enc db");
@@ -793,10 +732,7 @@ fn recover_restore_with_passkey_holds_writer_lock_and_removes_sidecars() {
     let db_path = data_dir.join("data.db");
     let wal_path = data_dir.join("data.db-wal");
     let shm_path = data_dir.join("data.db-shm");
-    let salt =
-        adamantine_core::crypto::load_or_create_salt(&data_dir.join(".salt")).expect("create salt");
-    let keys = adamantine_core::crypto::derive_key_set(zeroize::Zeroizing::new("pw".into()), &salt)
-        .expect("derive key set");
+    let keys = common::key_set(data_dir, "pw");
     let alice_persona_id = {
         let db = Database::open(&db_path, Some(keys.db_key())).expect("open encrypted db");
         db.insert_persona(&PersonaFile {
@@ -806,11 +742,7 @@ fn recover_restore_with_passkey_holds_writer_lock_and_removes_sidecars() {
         .expect("insert alice")
     };
     create_snapshot(data_dir, Some(&keys), &BackupConfig::default()).expect("snapshot");
-    let snapshot_id = load_index(&data_dir.join("backups").join("index.json"))
-        .expect("load index")
-        .entries[0]
-        .id
-        .clone();
+    let snapshot_id = first_point(data_dir);
 
     let live = Database::open(&db_path, Some(keys.db_key())).expect("reopen encrypted db");
     let bob_persona_id = live
@@ -890,13 +822,10 @@ fn recover_restore_with_passkey_holds_writer_lock_and_removes_sidecars() {
 fn an_encrypted_backup_and_restore_write_nothing_to_the_system_temporary_directory() {
     let dir = common::temp_dir();
     let data_dir = dir.path();
-    let salt =
-        adamantine_core::crypto::load_or_create_salt(&data_dir.join(".salt")).expect("create salt");
-    let keys = adamantine_core::crypto::derive_key_set(zeroize::Zeroizing::new("pw".into()), &salt)
-        .expect("derive key set");
+    let keys = common::key_set(data_dir, "pw");
     drop(Database::open(&data_dir.join("data.db"), Some(keys.db_key())).expect("create the db"));
     create_snapshot(data_dir, Some(&keys), &BackupConfig::default()).expect("snapshot");
-    let index = load_index(&data_dir.join("backups/index.json")).expect("load index");
+    let point = first_point(data_dir);
     let copy = data_dir.join("copy.db");
     drop(Database::open(&copy, None).expect("create a plaintext copy to import"));
     let no_such_directory = data_dir.join("missing");
@@ -904,7 +833,7 @@ fn an_encrypted_backup_and_restore_write_nothing_to_the_system_temporary_directo
     // An import takes a backup first.
     for command in [
         ["db", "import", "--yes", copy.to_str().unwrap()],
-        ["recover", "restore", "--yes", &index.entries[0].id],
+        ["recover", "restore", "--yes", &point],
     ] {
         let output = Command::new(client_bin())
             .arg("-d")
@@ -935,17 +864,13 @@ fn an_encrypted_backup_and_restore_write_nothing_to_the_system_temporary_directo
 fn recover_directory_with_archived_backup() -> tempfile::TempDir {
     let dir_b = common::temp_dir();
     let data_dir_b = dir_b.path();
-    let salt = adamantine_core::crypto::load_or_create_salt(&data_dir_b.join(".salt"))
-        .expect("create dir_b salt");
-    let key_b = adamantine_core::crypto::derive_key("pw-b", &salt).expect("derive dir_b key");
-    drop(Database::open(&data_dir_b.join("data.db"), Some(&key_b)).expect("open dir_b db"));
+    let key_b = common::key_set(data_dir_b, "pw-b");
+    drop(Database::open(&data_dir_b.join("data.db"), Some(key_b.db_key())).expect("open dir_b db"));
 
     // The archived chain was written under an earlier passkey; the salt does not change.
     let dir_a = common::temp_dir();
     let data_dir_a = dir_a.path();
-    let key_a =
-        adamantine_core::crypto::derive_key_set(zeroize::Zeroizing::new("pw-a".into()), &salt)
-            .expect("derive dir_a key");
+    let key_a = common::key_set(data_dir_b, "pw-a");
     drop(Database::open(&data_dir_a.join("data.db"), Some(key_a.db_key())).expect("open dir_a db"));
     create_snapshot(data_dir_a, Some(&key_a), &BackupConfig::default()).expect("snapshot dir_a");
 
@@ -1064,8 +989,8 @@ fn directory_changed_since_its_backup() -> (tempfile::TempDir, String) {
     drop(Database::open(&db_path, None).unwrap());
     create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
     common::seed_persona_db(&db_path);
-    let index = load_index(&dir.path().join("backups/index.json")).unwrap();
-    (dir, index.entries[0].id.clone())
+    let point = first_point(dir.path());
+    (dir, point)
 }
 
 /// Every file of `data_dir` but the lock files.
@@ -1278,11 +1203,10 @@ fn a_backup_of_a_version_that_cannot_be_opened_is_refused_and_leaves_the_directo
         create_snapshot(data_dir, None, &BackupConfig::default()).unwrap();
         std::fs::remove_file(&db_path).unwrap();
         drop(Database::open(&db_path, None).unwrap());
-        let index = load_index(&data_dir.join("backups/index.json")).unwrap();
-        let id = index.entries[0].id.as_str();
+        let id = first_point(data_dir);
         let before = common::files_below(data_dir);
 
-        let output = recover(data_dir, &["--no-encrypt"], &["restore", id, "--yes"]);
+        let output = recover(data_dir, &["--no-encrypt"], &["restore", &id, "--yes"]);
 
         assert_eq!(String::from_utf8_lossy(&output.stderr), refusal);
         assert_eq!(output.status.code(), Some(code));
@@ -1360,7 +1284,7 @@ fn a_backup_index_of_another_version_is_refused_by_every_command_and_left_as_it_
 
 #[test]
 fn recover_list_says_the_size_of_a_point_rebuild_index_could_not_read_is_unknown() {
-    let (_dir_a, dir_b) = foreign_chain_dir();
+    let dir_b = recover_directory_with_archived_backup();
     let data_dir_b = dir_b.path();
     std::fs::remove_file(data_dir_b.join("backups").join("index.json")).expect("remove index");
     let recover = |command: &str| {
