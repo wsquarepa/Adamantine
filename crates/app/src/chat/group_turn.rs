@@ -113,7 +113,6 @@ mod tests {
     use adamantine_core::character::{CharacterCard, CharacterId};
     use adamantine_core::config::{CliOverrides, Config, GroupChatConfig};
     use adamantine_core::group_chat::{ActionValueSnapshot, CharacterAttachment};
-    use adamantine_core::persona::PersonaFile;
     use adamantine_core::session::{Message, Role, Session};
     use adamantine_core::worldinfo::{Entry, WorldBook};
     use adamantine_storage::db::Database;
@@ -158,30 +157,21 @@ mod tests {
         bob: CharacterId,
     }
 
-    /// A stored group of Alice and Bob, talking to the persona Trav in a tavern, whose branch is
-    /// a user message naming `{{char}}` and Bob's reply to it.
+    /// A stored group of Alice and Bob, whose branch is a user message naming `{{char}}` and
+    /// Bob's reply to it.
     fn group() -> Group {
         let dir = tempfile::tempdir().unwrap();
         let mut db = Database::open(&dir.path().join("data.db"), None).unwrap();
         let alice = db
             .insert_character(&CharacterCard {
                 name: "Alice".to_owned(),
-                description: "A wandering bard.".to_owned(),
-                personality: "Cheerful.".to_owned(),
                 ..CharacterCard::default()
             })
             .unwrap();
         let bob = db
             .insert_character(&CharacterCard {
                 name: "Bob".to_owned(),
-                description: "A grumpy dwarf.".to_owned(),
                 ..CharacterCard::default()
-            })
-            .unwrap();
-        let trav = db
-            .insert_persona(&PersonaFile {
-                name: "Trav".to_owned(),
-                persona: "A traveler.".to_owned(),
             })
             .unwrap();
         let member = |id: &CharacterId, action_value| CharacterAttachment {
@@ -190,8 +180,6 @@ mod tests {
         };
         let mut session = Session {
             characters: vec![member(&alice, 0.25), member(&bob, 0.75)],
-            persona: Some(trav),
-            scenario: Some("A tavern.".to_owned()),
             ..Session::default()
         };
         let asked = session.tree.push(
