@@ -174,60 +174,41 @@ mod tests {
         assert_eq!(mode(&file), mode(&reference), "0666 narrowed by the umask");
     }
 
+    /// The file name of an export named `name` that falls back to the World book word.
+    fn world_book_file(name: &str) -> String {
+        export_file_name(name, "world-book", "json")
+    }
+
     #[test]
     fn an_export_file_name_is_the_name_made_safe_with_a_json_extension() {
+        assert_eq!(world_book_file("Atlas"), "Atlas.json");
+        assert_eq!(world_book_file("  My Lore  "), "My Lore.json");
         assert_eq!(
-            export_file_name("Atlas", "world-book", "json"),
-            "Atlas.json"
-        );
-        assert_eq!(
-            export_file_name("  My Lore  ", "world-book", "json"),
-            "My Lore.json"
-        );
-        assert_eq!(
-            export_file_name("a/b\\c:d*e?f\"g<h>i|j", "world-book", "json"),
+            world_book_file("a/b\\c:d*e?f\"g<h>i|j"),
             "a_b_c_d_e_f_g_h_i_j.json"
         );
-        assert_eq!(export_file_name("Etc...", "world-book", "json"), "Etc.json");
-        assert_eq!(
-            export_file_name("..", "world-book", "json"),
-            "world-book.json"
-        );
-        assert_eq!(
-            export_file_name("", "world-book", "json"),
-            "world-book.json"
-        );
+        assert_eq!(world_book_file("Etc..."), "Etc.json");
+        assert_eq!(world_book_file(".."), "world-book.json");
+        assert_eq!(world_book_file(""), "world-book.json");
     }
 
     #[test]
     fn an_export_file_name_suffixes_a_windows_reserved_device_name() {
-        assert_eq!(export_file_name("con", "world-book", "json"), "con_.json");
-        assert_eq!(export_file_name("LPT1", "world-book", "json"), "LPT1_.json");
-        assert_eq!(
-            export_file_name("Nul.old", "world-book", "json"),
-            "Nul_.old.json"
-        );
-        assert_eq!(export_file_name("aux .", "world-book", "json"), "aux_.json");
-        assert_eq!(
-            export_file_name("Aux .notes", "world-book", "json"),
-            "Aux_.notes.json"
-        );
+        assert_eq!(world_book_file("con"), "con_.json");
+        assert_eq!(world_book_file("LPT1"), "LPT1_.json");
+        assert_eq!(world_book_file("Nul.old"), "Nul_.old.json");
+        assert_eq!(world_book_file("aux ."), "aux_.json");
+        assert_eq!(world_book_file("Aux .notes"), "Aux_.notes.json");
         for (device, file_name) in [
             ("com¹", "com¹_.json"),
             ("LPT³", "LPT³_.json"),
             ("conin$", "conin$_.json"),
             ("CONOUT$", "CONOUT$_.json"),
         ] {
-            assert_eq!(export_file_name(device, "world-book", "json"), file_name);
+            assert_eq!(world_book_file(device), file_name);
         }
-        assert_eq!(
-            export_file_name("console", "world-book", "json"),
-            "console.json"
-        );
-        assert_eq!(
-            export_file_name("COM10", "world-book", "json"),
-            "COM10.json"
-        );
+        assert_eq!(world_book_file("console"), "console.json");
+        assert_eq!(world_book_file("COM10"), "COM10.json");
     }
 
     #[test]
