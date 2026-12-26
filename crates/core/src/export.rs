@@ -1008,12 +1008,8 @@ mod tests {
     fn meta_with(character: &'static str, persona: &'static str) -> ExportMeta<'static> {
         ExportMeta {
             character: Some(character),
-            cast: &[],
             persona: Some(persona),
-            model: None,
-            template: "chatml",
-            worldbooks: &[],
-            exported_at: "2026-05-05T12:00:00Z",
+            ..meta_blank()
         }
     }
 
@@ -1086,13 +1082,9 @@ mod tests {
         let msgs = test_messages();
         let worldbooks = vec!["Lore".to_owned(), "Settings".to_owned()];
         let meta = ExportMeta {
-            character: Some("Alice"),
-            cast: &[],
-            persona: Some("Bob"),
             model: Some("gpt-test"),
-            template: "chatml",
             worldbooks: &worldbooks,
-            exported_at: "2026-05-05T12:00:00Z",
+            ..meta_with("Alice", "Bob")
         };
         let result = render_markdown(&described(meta, &msgs, None));
         assert!(result.contains("- **Model:** gpt-test"));
@@ -1151,13 +1143,9 @@ mod tests {
         let msgs = test_messages();
         let worldbooks = vec!["Lore".to_owned()];
         let meta = ExportMeta {
-            character: Some("Alice"),
-            cast: &[],
-            persona: Some("Bob"),
             model: Some("gpt-test"),
-            template: "chatml",
             worldbooks: &worldbooks,
-            exported_at: "2026-05-05T12:00:00Z",
+            ..meta_with("Alice", "Bob")
         };
         let result = render_html(&described(meta, &msgs, None));
         assert!(result.contains("<dt>Model</dt><dd>gpt-test</dd>"));

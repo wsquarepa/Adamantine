@@ -413,31 +413,17 @@ mod tests {
 
     fn make_entry(keys: Vec<&str>, content: &str) -> Entry {
         Entry {
-            title: String::new(),
             keys: keys.into_iter().map(String::from).collect(),
-            secondary_keys: Vec::new(),
-            selective: false,
             content: content.to_string(),
-            constant: false,
-            enabled: true,
-            order: 0,
-            depth: 4,
-            case_sensitive: false,
+            ..Entry::blank()
         }
     }
 
     fn make_constant_entry(content: &str) -> Entry {
         Entry {
-            title: String::new(),
-            keys: Vec::new(),
-            secondary_keys: Vec::new(),
-            selective: false,
             content: content.to_string(),
             constant: true,
-            enabled: true,
-            order: 0,
-            depth: 4,
-            case_sensitive: false,
+            ..Entry::blank()
         }
     }
 
@@ -451,16 +437,9 @@ mod tests {
     #[test]
     fn selective_entries() {
         let selective_entry = Entry {
-            title: String::new(),
-            keys: vec!["king".to_string()],
             secondary_keys: vec!["castle".to_string()],
             selective: true,
-            content: "The king lives in the castle".to_string(),
-            constant: false,
-            enabled: true,
-            order: 0,
-            depth: 4,
-            case_sensitive: false,
+            ..make_entry(vec!["king"], "The king lives in the castle")
         };
         let wb = make_worldbook("Selective", vec![selective_entry]);
         let runtime = RuntimeWorldBook::from_worldbook(&wb);
@@ -503,29 +482,10 @@ mod tests {
     #[test]
     fn case_sensitivity() {
         let case_sensitive = Entry {
-            title: String::new(),
-            keys: vec!["Dragon".to_string()],
-            secondary_keys: Vec::new(),
-            selective: false,
-            content: "Case sensitive entry".to_string(),
-            constant: false,
-            enabled: true,
-            order: 0,
-            depth: 4,
             case_sensitive: true,
+            ..make_entry(vec!["Dragon"], "Case sensitive entry")
         };
-        let case_insensitive = Entry {
-            title: String::new(),
-            keys: vec!["Elf".to_string()],
-            secondary_keys: Vec::new(),
-            selective: false,
-            content: "Case insensitive entry".to_string(),
-            constant: false,
-            enabled: true,
-            order: 0,
-            depth: 4,
-            case_sensitive: false,
-        };
+        let case_insensitive = make_entry(vec!["Elf"], "Case insensitive entry");
         let wb = make_worldbook("Case", vec![case_sensitive, case_insensitive]);
         let runtime = RuntimeWorldBook::from_worldbook(&wb);
 

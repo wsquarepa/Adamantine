@@ -78,14 +78,7 @@ mod tests {
     use super::*;
 
     fn user(content: &str) -> Message {
-        Message {
-            role: Role::User,
-            content: content.to_owned(),
-            timestamp: String::new(),
-            thought_seconds: None,
-            speaker: None,
-            pre_turn_action_points: None,
-        }
+        Message::new(Role::User, content.to_owned())
     }
 
     fn note(text: &str, depth: u32) -> AuthorNote {

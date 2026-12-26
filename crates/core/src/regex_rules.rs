@@ -271,12 +271,7 @@ mod tests {
 
     #[test]
     fn no_rules_apply_to_file_snapshots_at_any_scope() {
-        let scopes = [
-            Scope::Display,
-            Scope::PromptSend,
-            Scope::PromptRecv,
-            Scope::Export,
-        ];
+        let scopes = Scope::ALL;
         let rules = compile_rules(&[rule("colour", "color", &scopes, &[Target::System])]).compiled;
         let snapshot = build_snapshot_body("notes.txt", "the colour chart");
 

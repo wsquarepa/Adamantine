@@ -13,6 +13,7 @@ pub struct ContextPreset {
 }
 
 /// Variable bindings for context template rendering (handlebars-style `{{variable}}`).
+#[cfg_attr(test, derive(Default))]
 pub struct ContextVars {
     pub system: String,
     pub description: String,
@@ -268,23 +269,12 @@ mod tests {
 
     #[test]
     fn malformed_if_blocks_render_as_the_diagnostics_say() {
-        let vars = |persona: &str| ContextVars {
-            system: String::new(),
-            description: String::new(),
-            personality: String::new(),
-            scenario: String::new(),
-            persona: persona.to_owned(),
-            mes_examples: String::new(),
-            active_speaker: String::new(),
-            other_speakers: String::new(),
-        };
-        let render = |story: &str, persona: &str| {
-            ContextPreset {
-                name: "Story".to_owned(),
-                story_string: story.to_owned(),
-            }
-            .render_story_segments(&vars(persona))
-            .to_string()
+        let render = |story_string: &str, persona: &str| {
+            let vars = ContextVars {
+                persona: persona.to_owned(),
+                ..Default::default()
+            };
+            story(story_string).render_story_segments(&vars).to_string()
         };
         let nested = "{{#if persona}}A{{#if system}}B{{/if}}C{{/if}}";
 
@@ -337,8 +327,7 @@ mod tests {
             scenario: "ScenarioText".to_string(),
             persona: "PersonaText".to_string(),
             mes_examples: "ExampleText".to_string(),
-            active_speaker: String::new(),
-            other_speakers: String::new(),
+            ..Default::default()
         };
         let output = preset.render_story_segments(&vars).to_string();
 
@@ -360,20 +349,11 @@ mod tests {
 
     #[test]
     fn render_story_segments_resolves_the_speaker_vars_and_leaves_the_world_book_slots_empty() {
-        let preset = ContextPreset {
-            name: "test".to_owned(),
-            story_string: "{{wiBefore}}|{{wiAfter}}|{{active_speaker}}|{{other_speakers}}"
-                .to_owned(),
-        };
+        let preset = story("{{wiBefore}}|{{wiAfter}}|{{active_speaker}}|{{other_speakers}}");
         let vars = ContextVars {
-            system: String::new(),
-            description: String::new(),
-            personality: String::new(),
-            scenario: String::new(),
-            persona: String::new(),
-            mes_examples: String::new(),
             active_speaker: "Alice".to_owned(),
             other_speakers: "Bob, Charlie".to_owned(),
+            ..Default::default()
         };
         let out = preset.render_story_segments(&vars).to_string();
         assert_eq!(out, "||Alice|Bob, Charlie");

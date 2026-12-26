@@ -588,10 +588,7 @@ mod tests {
 
     #[test]
     fn hex_returns_lowercase_hex_string() {
-        let dir = tempfile::tempdir().unwrap();
-        let salt_path = dir.path().join(".salt");
-        let salt = load_or_create_salt(&salt_path).expect("salt");
-        let key = derive_key("test-passkey", &salt).expect("key");
+        let key = derive_key("test-passkey", &[7u8; SALT_LEN]).expect("key");
 
         let hex = key.hex();
         assert_eq!(hex.len(), 64);
