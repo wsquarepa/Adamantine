@@ -10,17 +10,13 @@ use adamantine_core::session::Role;
 use adamantine_gui::chat_view::COMMAND_NOTE_SELECTOR;
 use adamantine_gui::sidebar::row_selector;
 use gpui::{InputEvent as _, KeyDownEvent, Keystroke, Modifiers, TestAppContext};
-use tokio::runtime::Runtime;
 
 use crate::fake_servers::*;
 use crate::support::*;
 
 #[gpui::test]
 async fn macro_commands_send_and_store_the_expansion(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = probed_server(&runtime, PROBED_CONTEXT_SIZE, BASE_TOKENS);
-    mount_replies(&runtime, &server, &["ok", "ok"]);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = counting_fixture(&["ok", "ok"]);
     let (view, mut visual, id) = open_chat_configured_with_rules(
         cx,
         Config::default(),
@@ -98,9 +94,7 @@ async fn macro_commands_send_and_store_the_expansion(cx: &mut TestAppContext) {
 
 #[gpui::test]
 async fn an_unknown_or_invalid_macro_keeps_the_draft_and_sends_nothing(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, id) = open_chat_with_macros(
         cx,
         &mock_backend_url(&server),
@@ -131,9 +125,7 @@ async fn an_unknown_or_invalid_macro_keeps_the_draft_and_sends_nothing(cx: &mut 
 
 #[gpui::test]
 async fn changing_the_draft_drops_a_pending_macro_result(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, id) =
         open_chat_with_macros(cx, &mock_backend_url(&server), &[("greet", "Hello {{1}}!")]);
 
@@ -164,9 +156,7 @@ async fn changing_the_draft_drops_a_pending_macro_result(cx: &mut TestAppContext
 
 #[gpui::test]
 async fn a_macro_looked_up_in_one_session_is_not_run_in_another(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (startup, ids) = seeded_startup(&[("First", 0), ("Second", 0)]);
     let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
     store_macro("greet", "Hello {{1}}!");
@@ -197,9 +187,7 @@ async fn a_macro_looked_up_in_one_session_is_not_run_in_another(cx: &mut TestApp
 
 #[gpui::test]
 async fn with_send_with_enter_off_enter_adds_a_line_and_shift_enter_sends(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, id) = open_chat_sending_with_shift_enter(cx, &server);
     type_message(&mut visual, "first line");
 
@@ -223,9 +211,7 @@ async fn with_send_with_enter_off_enter_adds_a_line_and_shift_enter_sends(cx: &m
 
 #[gpui::test]
 async fn one_enter_runs_the_highlighted_command_and_tab_only_completes_it(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, _id) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
     paste_into_composer(&mut visual, "/cle");
     press(&mut visual, "tab");

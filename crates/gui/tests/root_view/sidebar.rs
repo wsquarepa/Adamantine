@@ -35,7 +35,6 @@ use gpui::{
     Background, Entity, Modifiers, ScaledPixels, TestAppContext, VisualTestContext, point, px, size,
 };
 use gpui_component::{ActiveTheme as _, Theme};
-use tokio::runtime::Runtime;
 
 use crate::fake_servers::*;
 use crate::support::*;
@@ -369,9 +368,7 @@ async fn a_row_without_a_character_shows_a_monogram_of_its_name(cx: &mut TestApp
 
 #[gpui::test]
 async fn a_rows_preview_follows_the_reply_that_arrives(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, _) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
 
     send_message(&view, &mut visual, "Hello");
@@ -383,9 +380,7 @@ async fn a_rows_preview_follows_the_reply_that_arrives(cx: &mut TestAppContext) 
 async fn a_rows_preview_follows_the_partial_reply_left_by_opening_another_session(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Half a"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Half a"])]);
     let (startup, ids) = seeded_startup(&[("Other", 0), ("Busy", 0)]);
     let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
     type_message(&mut visual, "Hello");
@@ -409,9 +404,7 @@ async fn a_rows_preview_follows_the_partial_reply_left_by_opening_another_sessio
 
 #[gpui::test]
 async fn a_groups_row_previews_each_message_as_it_is_stored(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let replies = ScriptedReplies::start(&runtime, &["A1", "B1"]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, replies, _data_dir) = turns_fixture(&["A1", "B1"]);
     let (view, mut visual, _) = open_group_with(
         cx,
         Config::default(),

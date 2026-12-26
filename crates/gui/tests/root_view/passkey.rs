@@ -30,7 +30,6 @@ use adamantine_gui::settings_modal::{
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use gpui_component::WindowExt as _;
 use gpui_component::input::{AnyInputState, InputState};
-use tokio::runtime::Runtime;
 use zeroize::Zeroizing;
 
 use crate::fake_servers::*;
@@ -546,9 +545,7 @@ async fn a_failed_backup_aborts_the_passkey_change_with_a_report_in_the_dialog(
 async fn the_chat_keeps_working_with_the_new_keys_after_the_passkey_changes(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual) =
         open_chatting(cx, &format!("{}/v1", server.uri()), encrypted_dir_startup());
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);

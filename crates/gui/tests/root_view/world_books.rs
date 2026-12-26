@@ -55,7 +55,6 @@ use gpui::{
     point, px, size,
 };
 use serde_json::json;
-use tokio::runtime::Runtime;
 use uuid::Uuid;
 
 use crate::fake_servers::*;
@@ -181,9 +180,7 @@ fn flip_global_switch(visual: &mut VisualTestContext, book: Uuid) {
 async fn attaching_a_book_to_every_chat_reaches_another_chat_and_detaching_keeps_a_chats_own(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (startup, books) = world_books_startup();
     let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
     click_row(&mut visual, &books.without);
@@ -869,9 +866,7 @@ fn tied_entry(title: &str, content: &str) -> Entry {
 async fn reordering_two_entries_with_equal_order_swaps_them_in_the_next_request(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (startup, _) = world_books_startup();
     let tie = store_book(
         &stored_database(),
@@ -2105,9 +2100,7 @@ fn open_world_books_menu(visual: &mut VisualTestContext) {
 async fn toggling_a_book_in_the_chip_changes_the_next_request_and_the_count(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (startup, books) = world_books_startup();
     let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
     click_row(&mut visual, &books.without);
@@ -2265,9 +2258,7 @@ async fn edit_opens_the_editor_by_click_and_by_f2_and_save_or_cancel_returns_to_
 async fn a_new_book_from_the_chip_is_attached_when_saved_and_nothing_is_attached_by_cancel(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (startup, books) = world_books_startup();
     let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
     click_row(&mut visual, &books.without);
@@ -2564,9 +2555,7 @@ fn open_atlas_chat(
 async fn after_a_send_the_chip_counts_and_lists_the_entries_of_the_request_sent(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, _, _) = open_atlas_chat(cx, &server);
     assert_eq!(chip_description(&view, &visual), "1 in this session");
 
@@ -2590,9 +2579,7 @@ async fn after_a_send_the_chip_counts_and_lists_the_entries_of_the_request_sent(
 
 #[gpui::test]
 async fn a_later_send_that_activates_nothing_removes_the_active_entries(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, _, atlas) = open_atlas_chat(cx, &server);
     send_message(&view, &mut visual, "To the harbour");
     assert_eq!(
@@ -2619,9 +2606,7 @@ async fn a_later_send_that_activates_nothing_removes_the_active_entries(cx: &mut
 
 #[gpui::test]
 async fn open_on_an_active_entry_opens_the_editor_at_that_entry(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, _, atlas) = open_atlas_chat(cx, &server);
     send_message(&view, &mut visual, "Watch the lighthouse");
 
@@ -2675,9 +2660,7 @@ async fn open_on_an_active_entry_opens_the_editor_at_that_entry(cx: &mut TestApp
 
 #[gpui::test]
 async fn each_chat_shows_its_own_last_active_entries_and_none_before_any(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, books, _) = open_atlas_chat(cx, &server);
     let atlas_chat = view.read_with(&visual, |view, _| view.open_session_id().map(str::to_owned));
     assert_eq!(

@@ -21,7 +21,6 @@ use adamantine_gui::settings_modal::{
 };
 use gpui::{TestAppContext, VisualTestContext};
 use gpui_component::Theme;
-use tokio::runtime::Runtime;
 use wiremock::ResponseTemplate;
 
 use crate::fake_servers::*;
@@ -54,14 +53,12 @@ async fn a_screen_without_a_credential_store_does_not_offer_to_remember(cx: &mut
 async fn the_chat_connects_after_a_remembered_device_unlocks_like_after_a_typed_unlock(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
+    let (runtime, server, _data_dir) = server_fixture(start_mock_backend);
     mount_completions(
         &runtime,
         &server,
         ResponseTemplate::new(200).set_body_string(sse_body(&["Hello", " again"])),
     );
-    let _data_dir = isolated_data_dir();
     adamantine_config::save(&Config {
         api_url: Some(mock_backend_url(&server)),
         ..Config::default()

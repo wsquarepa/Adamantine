@@ -48,7 +48,6 @@ use adamantine_storage::db::{CURRENT_VERSION, Database};
 #[cfg(unix)]
 use gpui::Modifiers;
 use gpui::{Entity, Pixels, Size, TestAppContext, VisualTestContext, px, size};
-use tokio::runtime::Runtime;
 
 use crate::fake_servers::*;
 use crate::message_edits::edit_row;
@@ -635,9 +634,7 @@ async fn restore_is_refused_inline_while_another_data_operation_runs(cx: &mut Te
 
 #[gpui::test]
 async fn restore_is_refused_inline_while_a_reply_streams(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Once"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Once"])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
     take_points(1);
     let point = indexed_points_newest_first().remove(0);
@@ -785,9 +782,7 @@ async fn a_close_waiting_on_a_restore_that_loses_the_database_closes_without_a_b
 async fn an_open_edit_holds_back_a_restore_and_a_database_replace_and_an_unsaved_reply_does_not(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Half a");
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = streaming_backend_fixture("Half a");
     let (view, mut visual, _) = open_chat(cx, &mock_backend_url(&server), &FOUR_MESSAGES);
     take_points(1);
     let point = indexed_points_newest_first().remove(0);
@@ -849,9 +844,7 @@ async fn a_file_dialog_that_fails_says_so_in_settings_and_a_cancelled_one_says_n
 async fn the_database_and_the_passkey_are_left_alone_while_a_reply_streams(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Once"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Once"])]);
     let (view, mut visual) = open_chatting(cx, &stream.api_url, encrypted_dir_startup());
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     new_blank_chat(&view, &mut visual);

@@ -68,7 +68,6 @@ use gpui::{
     size,
 };
 use gpui_component::Theme;
-use tokio::runtime::Runtime;
 use uuid::Uuid;
 
 use crate::fake_servers::*;
@@ -162,9 +161,7 @@ async fn leaving_an_unchanged_draft_asks_nothing(cx: &mut TestAppContext) {
 
 #[gpui::test]
 async fn an_edit_saved_in_the_library_is_used_by_the_next_request(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (startup, _, creative) = startup_with_preset();
     let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
     pick(
@@ -2383,9 +2380,7 @@ async fn an_export_failure_is_reported_and_the_preset_list_stays_usable(cx: &mut
 async fn the_prompt_of_an_editors_preview_stays_in_place_when_the_first_render_arrives(
     cx: &mut TestAppContext,
 ) {
-    let _data_dir = isolated_data_dir();
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, _) = open_chat(
         cx,
         &mock_backend_url(&server),
@@ -2418,9 +2413,7 @@ async fn the_prompt_of_an_editors_preview_stays_in_place_when_the_first_render_a
 
 #[gpui::test]
 async fn an_editors_current_chat_preview_follows_the_composer(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, _) = open_chat(
         cx,
         &mock_backend_url(&server),

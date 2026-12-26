@@ -38,7 +38,6 @@ use gpui::{
     VisualTestContext, point, px, size,
 };
 use gpui_component::ActiveTheme as _;
-use tokio::runtime::Runtime;
 use uuid::Uuid;
 
 use crate::fake_servers::*;
@@ -1340,9 +1339,7 @@ fn listed_cards(view: &Entity<AppView>, visual: &mut VisualTestContext) -> Vec<S
 
 #[gpui::test]
 async fn a_new_user_can_type_and_send_without_choosing_a_character(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), plaintext_startup());
 
     assert!(!wizard_is_open(&view, &visual));
