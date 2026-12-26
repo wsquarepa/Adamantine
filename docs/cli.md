@@ -49,7 +49,7 @@ ADAMANTINE_AUTH_HEADER_VALUE=secret admc --auth-type header --auth-header-name X
 |---|---|
 | `0` | Success, also when you leave a picker or a menu without choosing |
 | `1` | Any other failure, such as a missing database or one written by a newer version |
-| `2` | The request is not valid, or you answered no to a question |
+| `2` | The request is not valid, or you answered no to a question. An empty answer and the end of the input give the default, which is no for these questions |
 | `3` | The database, the file given to `db import` or the backup given to `recover restore` was made by a version before 4.0.0, or the schema of the file given to `db import` does not match |
 | `4` | [Another process is writing](#writer-lock) to the data directory |
 | `5` | A read-only command found a database that is empty or that needs an upgrade; run a writing command or open the desktop app once |

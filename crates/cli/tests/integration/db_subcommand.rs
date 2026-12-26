@@ -149,6 +149,7 @@ fn every_command_refuses_a_newer_schema_and_writes_nothing() {
             common::files_below(dir.path()) == before,
             "{command:?} changed a file"
         );
+        assert!(!dir.path().join("backups").exists(), "{command:?}");
     });
 }
 
