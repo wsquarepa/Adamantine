@@ -130,17 +130,18 @@ impl MessageTree {
             .filter_map(|id| self.nodes.get(id))
     }
 
+    /// Moves the head to the message reached from `id` through preferred children. Damaged parent
+    /// links that form a loop still give a walk that ends.
     pub fn switch_to(&mut self, id: NodeId) {
         if id >= self.nodes.len() {
             return;
         }
         let mut current = id;
-        while !self.nodes[current].children.is_empty() {
-            current = self
-                .preferred_child
-                .get(&current)
-                .copied()
-                .unwrap_or(self.nodes[current].children[0]);
+        for _ in 0..self.nodes.len() {
+            let Some(&first) = self.nodes[current].children.first() else {
+                break;
+            };
+            current = *self.preferred_child.get(&current).unwrap_or(&first);
         }
         self.set_head(Some(current));
     }
@@ -259,6 +260,22 @@ mod tests {
             loaded.preferred_child_map(),
             &HashMap::from([(ids.branch_parent, right_branch)])
         );
+    }
+
+    #[test]
+    fn switching_to_a_message_in_a_loop_of_parent_links_ends() {
+        let node = |id, other| Node {
+            id,
+            parent: Some(other),
+            children: vec![other],
+            message: Message::new(Role::User, "loop".to_owned()),
+        };
+        let mut tree =
+            MessageTree::from_parts(vec![node(0, 1), node(1, 0)], Some(0), HashMap::new());
+
+        tree.switch_to(1);
+
+        assert!(tree.head().is_some());
     }
 
     #[test]
