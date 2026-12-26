@@ -31,7 +31,7 @@ use crate::os_reauth;
 use crate::recover;
 use crate::sessionless::{self, Sessionless};
 use crate::update;
-use crate::validation::{self, KeyUse, ResolvedKeys, UnlockSources};
+use crate::validation::{self, KeyUse, UnlockSources};
 
 use std::io::{self, IsTerminal, Read};
 use std::path::Path;
@@ -100,7 +100,7 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
     };
 
     if args.version {
-        println!("{}", crate::version::LONG);
+        println!("{}", adamantine_app::build_info::VERSION_LONG);
         return Ok(());
     }
 
@@ -170,8 +170,6 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
     }
     if writes_data {
         require_salt_of_backups(&data_dir, args.command.as_ref())?;
-    }
-    if writes_data {
         *writer_lock = Some(lock_data_dir(&data_dir, origin, args.no_encrypt)?);
     }
     let holds_data = match origin {
@@ -487,20 +485,14 @@ fn writes_data(args: &Args, interactive: bool) -> bool {
             Some(cli::RecoverCommand::List | cli::RecoverCommand::Verify { .. }) => false,
             None => interactive,
         },
-        Some(cli::Command::Db { command }) => match command {
-            cli::DbSubcommand::Import { .. } => true,
-            cli::DbSubcommand::Sql { write, .. } | cli::DbSubcommand::Shell { write, .. } => *write,
-            cli::DbSubcommand::Dump { .. } => false,
-        },
+        Some(cli::Command::Db { command }) => !cli::db::is_read_only(command),
         Some(cli::Command::Search { .. } | cli::Command::Update { .. }) => false,
         None => args.continue_session.is_some() || (args.message.is_some() && args.data.is_some()),
     }
 }
 
 fn infer_run_mode(args: &Args) -> &'static str {
-    if args.cleanup {
-        "cleanup"
-    } else if let Some(command) = &args.command {
+    if let Some(command) = &args.command {
         match command {
             cli::Command::Edit { .. } => "edit_subcommand",
             cli::Command::Import { .. } => "import_subcommand",
@@ -527,31 +519,27 @@ fn open_turn_database(
     }
     let data_dir = adamantine_config::data_dir();
     require_not_lost(&data_dir)?;
-    let resolved = if args.no_encrypt {
-        None
+    let (keys, opened_database) = if args.no_encrypt {
+        (None, None)
     } else if let Some(passkey) = passkey {
-        Some(ResolvedKeys {
-            keys: validation::derive_keys(&data_dir, passkey, KeyUse::WriteDatabase)?,
-            database: None,
-        })
-    } else {
+        let keys = validation::derive_keys(&data_dir, passkey, KeyUse::WriteDatabase)?;
+        (Some(keys), None)
+    } else if let Some(resolved) =
         validation::automatic_keys(sources, &data_dir, KeyUse::WriteDatabase)?
+    {
+        (Some(resolved.keys), resolved.database)
+    } else {
+        return Ok((SaveMode::PendingPasskey, None, None));
     };
-    if args.no_encrypt || resolved.is_some() {
-        let (keys, opened_database) = resolved.map_or((None, None), |resolved| {
-            (Some(resolved.keys), resolved.database)
-        });
-        let db = match opened_database {
-            Some(database) => database,
-            None => open_database(&data_dir, keys.as_ref().map(KeySet::db_key))?,
-        };
-        let id = args
-            .continue_session
-            .clone()
-            .unwrap_or_else(session::generate_session_id);
-        return Ok((SaveMode::Database { id }, Some(db), keys));
-    }
-    Ok((SaveMode::PendingPasskey, None, None))
+    let db = match opened_database {
+        Some(database) => database,
+        None => open_database(&data_dir, keys.as_ref().map(KeySet::db_key))?,
+    };
+    let id = args
+        .continue_session
+        .clone()
+        .unwrap_or_else(session::generate_session_id);
+    Ok((SaveMode::Database { id }, Some(db), keys))
 }
 
 /// Resolves recovery keys without creating a missing salt, without which there are none: `None` for a
