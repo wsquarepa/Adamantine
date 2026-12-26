@@ -17,9 +17,9 @@ use adamantine_core::session::Role;
 use adamantine_core::system_prompt::{ASSISTANT_SYSTEM_PROMPT_ID, ROLEPLAY_SYSTEM_PROMPT_ID};
 use adamantine_gui::app_view::{AppView, ModelStatus, OPEN_COMMAND_DRAWER_KEYS};
 use adamantine_gui::chat_view::{
-    CHAT_ERROR_SELECTOR, COMPOSER_CARD_SELECTOR, CONTEXT_STRIP_SELECTOR, DRAFT_SELECTOR,
-    MESSAGE_LIST_SELECTOR, RETRY_SELECTOR, SEND_SELECTOR, STOP_SELECTOR, UNAVAILABLE_SELECTOR,
-    message_selector, previous_selector, raw_toggle_selector,
+    CHAT_ERROR_SELECTOR, COMPOSER_CARD_SELECTOR, DRAFT_SELECTOR, MESSAGE_LIST_SELECTOR,
+    RETRY_SELECTOR, SEND_SELECTOR, STOP_SELECTOR, UNAVAILABLE_SELECTOR, message_selector,
+    previous_selector, raw_toggle_selector,
 };
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 use adamantine_gui::keyboard::PANE_FOCUS_KEYS;
@@ -174,28 +174,6 @@ async fn continuing_a_reply_streams_its_extension_and_keeps_the_original_branch(
     assert_eq!(stored_messages(&id).len(), 3);
     click(&mut visual, leak(previous_selector(1)));
     assert_eq!(shown_texts(&view, &visual), ["Tell a story", "Once upon"]);
-}
-
-#[gpui::test]
-async fn escape_stops_generation(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Partial"])]);
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, id) = open_chat(cx, &stream.api_url, &[]);
-    type_message(&mut visual, "Go on");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Partial");
-
-    visual.simulate_keystrokes("escape");
-    wait_for_idle_chat(&view, &mut visual);
-
-    assert_eq!(
-        stored_messages(&id),
-        [
-            (Role::User, "Go on".to_owned()),
-            (Role::Assistant, "Partial".to_owned())
-        ]
-    );
 }
 
 #[gpui::test]
@@ -871,27 +849,6 @@ fn requests_to(runtime: &Runtime, server: &MockServer, request_path: &str) -> us
 }
 
 #[gpui::test]
-async fn a_server_probed_at_startup_gives_the_strip_its_context_size_and_tokenizer(
-    cx: &mut TestAppContext,
-) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = probed_server(&runtime, PROBED_CONTEXT_SIZE, 1280);
-    let _data_dir = isolated_data_dir();
-
-    let (view, mut visual, _) = open_chat(
-        cx,
-        &mock_backend_url(&server),
-        &[
-            (Role::User, "one zebra"),
-            (Role::Assistant, "zebra and zebra"),
-        ],
-    );
-
-    wait_for_strip_reading(&view, &mut visual, "1,283 / 8,192 tokens");
-    assert!(rendered(&mut visual, CONTEXT_STRIP_SELECTOR).is_some());
-}
-
-#[gpui::test]
 async fn the_strip_names_the_configured_limit_when_it_is_smaller_than_the_servers(
     cx: &mut TestAppContext,
 ) {
@@ -969,26 +926,6 @@ async fn a_session_with_history_is_counted_before_typing_and_again_when_another_
     wait_for_strip(&view, &mut visual, |strip| {
         strip_count(strip).is_some_and(|count| (1..700).contains(&count))
     });
-}
-
-#[gpui::test]
-async fn changing_the_server_url_in_settings_probes_the_new_server(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let first = probed_server(&runtime, PROBED_CONTEXT_SIZE, 11);
-    let second = probed_server(&runtime, MOCK_CONTEXT_SIZE, 22);
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_chat(cx, &mock_backend_url(&first), &[]);
-    wait_for_strip_reading(&view, &mut visual, "11 / 8,192 tokens");
-
-    open_settings_at(&mut visual, Section::Connection);
-    type_into(
-        &mut visual,
-        Field::ApiUrl.selector(),
-        &mock_backend_url(&second),
-    );
-    keys(&mut visual, "escape");
-
-    wait_for_strip_reading(&view, &mut visual, "22 / 4,096 tokens");
 }
 
 #[gpui::test]

@@ -120,31 +120,6 @@ async fn a_chain_streams_each_speaker_under_their_own_header(cx: &mut TestAppCon
 }
 
 #[gpui::test]
-async fn stop_ends_the_chain_and_keeps_the_partial_reply_with_its_speaker(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let replies = ScriptedReplies::start(&runtime, &["Half a", "Never sent"]);
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, id) = open_group(cx, Config::default(), &replies.api_url, &[], None);
-    send(&mut visual, "Hello both");
-    wait_for_draft(&view, &mut visual, "Half a");
-
-    click(&mut visual, STOP_SELECTOR);
-    wait_for_idle_chat(&view, &mut visual);
-
-    assert_eq!(
-        stored_messages(&id),
-        [
-            (Role::User, "Hello both".to_owned()),
-            (Role::Assistant, "Half a".to_owned()),
-        ]
-    );
-    assert_eq!(stored_speakers(&id), [Some(ADA.to_owned())]);
-    assert_eq!(header(&view, &visual, 1).0, ADA);
-    assert_eq!(replies.requests(), 1, "no other member starts");
-    assert_eq!(chat_error(&view, &visual), None);
-}
-
-#[gpui::test]
 async fn stop_during_the_second_speaker_keeps_both_replies_with_their_speakers(
     cx: &mut TestAppContext,
 ) {

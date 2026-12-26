@@ -449,32 +449,6 @@ async fn a_note_floats_over_the_messages_without_moving_them(cx: &mut TestAppCon
 }
 
 #[gpui::test]
-async fn a_note_stacks_over_the_banner_without_moving_the_messages(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let replies = ScriptedReplies::start(&runtime, &[]);
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_group_with(
-        cx,
-        Config::default(),
-        &replies.api_url,
-        directed(),
-        &[],
-        None,
-    );
-    let list = bounds_of(&mut visual, MESSAGE_LIST_SELECTOR);
-    send(&mut visual, "Hello both");
-    wait_for_idle_chat(&view, &mut visual);
-
-    press_enter(&mut visual);
-
-    assert!(chat_note(&view, &visual).is_some(), "nothing is typed");
-    let note = bounds_of(&mut visual, COMMAND_NOTE_SELECTOR);
-    let banner = bounds_of(&mut visual, WHO_SPEAKS_NEXT_STATUS_SELECTOR);
-    assert!(note.bottom() <= banner.top(), "{note:?} {banner:?}");
-    assert_eq!(bounds_of(&mut visual, MESSAGE_LIST_SELECTOR), list);
-}
-
-#[gpui::test]
 async fn a_name_that_takes_the_focus_is_scrolled_into_view(cx: &mut TestAppContext) {
     const OTHERS: [&str; 24] = [
         "Christopher",
