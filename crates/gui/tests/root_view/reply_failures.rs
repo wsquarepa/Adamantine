@@ -26,7 +26,7 @@ use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::fake_servers::*;
-use crate::message_edits::{edit_row, two_chats};
+use crate::message_edits::{edit_row, open_two_chats};
 use crate::message_search::jump_to_first_hit;
 use crate::support::*;
 
@@ -880,8 +880,7 @@ async fn an_unsaved_reply_that_something_else_takes_the_place_of_is_in_a_report(
     let feedback = capture_feedback(cx);
     for way in ["next message", "/retry", "branch switch", "hit"] {
         let _data_dir = isolated_data_dir();
-        let (startup, _) = two_chats();
-        let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
+        let (view, mut visual, _) = open_two_chats(cx, &mock_backend_url(&server));
         visual.simulate_resize(size(px(1200.), px(1200.)));
         refuse_replies();
         send_message(&view, &mut visual, "Hello");
@@ -956,8 +955,7 @@ async fn deleting_the_open_session_says_nothing_of_what_it_had_not_stored(cx: &m
     let feedback = capture_feedback(cx);
     for unsaved in ["reply", "edit"] {
         let _data_dir = isolated_data_dir();
-        let (startup, ids) = two_chats();
-        let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
+        let (view, mut visual, ids) = open_two_chats(cx, &mock_backend_url(&server));
         if unsaved == "reply" {
             refuse_replies();
             send_message(&view, &mut visual, "Hello");

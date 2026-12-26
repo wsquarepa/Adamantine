@@ -25,7 +25,7 @@ use gpui::{
 use tokio::runtime::Runtime;
 
 use crate::fake_servers::*;
-use crate::message_edits::two_chats;
+use crate::message_edits::{open_two_chats, two_chats};
 use crate::support::*;
 
 #[gpui::test]
@@ -33,8 +33,7 @@ async fn an_unsent_message_and_its_files_wait_in_the_session_they_were_made_in(
     cx: &mut TestAppContext,
 ) {
     let (_runtime, server, _data_dir) = counting_fixture(&[]);
-    let (startup, ids) = two_chats();
-    let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
+    let (view, mut visual, ids) = open_two_chats(cx, &mock_backend_url(&server));
     let (_files, paths) = files_on_disk(&[("notes.md", "zebra")]);
     click_row(&mut visual, &ids[0]);
     wait_for_backend_probe(&view, &mut visual);
@@ -64,8 +63,7 @@ async fn an_unsent_message_and_its_files_wait_in_the_session_they_were_made_in(
 #[gpui::test]
 async fn files_are_attached_in_the_session_their_dialog_was_opened_in(cx: &mut TestAppContext) {
     let (_runtime, server, _data_dir) = counting_fixture(&[]);
-    let (startup, ids) = two_chats();
-    let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
+    let (view, mut visual, ids) = open_two_chats(cx, &mock_backend_url(&server));
     let (_files, paths) = files_on_disk(&[("notes.md", "zebra")]);
     click_row(&mut visual, &ids[0]);
     wait_for_backend_probe(&view, &mut visual);
@@ -88,8 +86,7 @@ async fn closing_the_window_over_an_unsent_message_asks_until_the_user_discards_
     let feedback = capture_feedback(cx);
     for elsewhere in [false, true] {
         let _data_dir = isolated_data_dir();
-        let (startup, ids) = two_chats();
-        let (view, mut visual) = open_chatting(cx, "http://127.0.0.1:9/v1", startup);
+        let (view, mut visual, ids) = open_two_chats(cx, "http://127.0.0.1:9/v1");
         click_row(&mut visual, &ids[0]);
         type_message(&mut visual, "Not sent");
         if elsewhere {
@@ -133,8 +130,7 @@ async fn the_closing_question_names_every_place_that_holds_an_unsent_message(
 ) {
     let feedback = capture_feedback(cx);
     let _data_dir = isolated_data_dir();
-    let (startup, ids) = two_chats();
-    let (_view, mut visual) = open_chatting(cx, "http://127.0.0.1:9/v1", startup);
+    let (_view, mut visual, ids) = open_two_chats(cx, "http://127.0.0.1:9/v1");
     let names: Vec<String> = stored_sessions()
         .into_iter()
         .map(|session| session.name)
@@ -194,8 +190,7 @@ async fn a_message_typed_while_the_window_closes_is_asked_about_too(cx: &mut Tes
     let feedback = capture_feedback(cx);
     for asks_again in [false, true] {
         let _data_dir = isolated_data_dir();
-        let (startup, ids) = two_chats();
-        let (view, mut visual) = open_chatting(cx, "http://127.0.0.1:9/v1", startup);
+        let (view, mut visual, ids) = open_two_chats(cx, "http://127.0.0.1:9/v1");
         click_row(&mut visual, &ids[0]);
         feedback.borrow_mut().clear();
         let (release, holder) = close_behind_a_held_rename(&view, &mut visual, &ids[0]);
@@ -250,8 +245,7 @@ async fn cancelling_the_question_asked_after_a_discard_takes_the_discard_back(
     let feedback = capture_feedback(cx);
     for elsewhere in [false, true] {
         let _data_dir = isolated_data_dir();
-        let (startup, ids) = two_chats();
-        let (view, mut visual) = open_chatting(cx, "http://127.0.0.1:9/v1", startup);
+        let (view, mut visual, ids) = open_two_chats(cx, "http://127.0.0.1:9/v1");
         click_row(&mut visual, &ids[0]);
         type_message(&mut visual, "Not sent");
         let mut left = "Not sent";
@@ -287,8 +281,7 @@ async fn a_question_that_is_cancelled_ends_the_close_that_waited(cx: &mut TestAp
         for cleared in [false, true] {
             let case = format!("escape: {escape}, cleared: {cleared}");
             let _data_dir = isolated_data_dir();
-            let (startup, ids) = two_chats();
-            let (view, mut visual) = open_chatting(cx, "http://127.0.0.1:9/v1", startup);
+            let (view, mut visual, ids) = open_two_chats(cx, "http://127.0.0.1:9/v1");
             click_row(&mut visual, &ids[0]);
             let held = close_behind_a_held_rename(&view, &mut visual, &ids[0]);
             click_unsettled(&mut visual, COMPOSER_SELECTOR);
@@ -323,8 +316,7 @@ async fn a_question_that_is_cancelled_ends_the_close_that_waited(cx: &mut TestAp
 async fn a_message_sent_after_a_close_is_cancelled_gets_its_whole_reply(cx: &mut TestAppContext) {
     let (_runtime, stream, _data_dir) =
         stream_fixture(vec![phase(&["Half"]), phase(&[" a reply"])]);
-    let (startup, ids) = two_chats();
-    let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
+    let (view, mut visual, ids) = open_two_chats(cx, &stream.api_url);
     click_row(&mut visual, &ids[0]);
     let held = close_behind_a_held_rename(&view, &mut visual, &ids[0]);
     click_unsettled(&mut visual, COMPOSER_SELECTOR);
@@ -372,8 +364,7 @@ async fn a_quit_signal_closes_the_window_under_the_question_about_an_unsent_mess
 async fn a_closing_question_that_gave_way_to_an_editor_is_asked_again(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let feedback = capture_feedback(cx);
-    let (startup, ids) = two_chats();
-    let (view, mut visual) = open_chatting(cx, "http://127.0.0.1:9/v1", startup);
+    let (view, mut visual, ids) = open_two_chats(cx, "http://127.0.0.1:9/v1");
     click_row(&mut visual, &ids[0]);
     type_message(&mut visual, "Not sent");
     assert!(!visual.simulate_close());
@@ -416,8 +407,7 @@ fn dispatch_click(visual: &mut VisualTestContext, position: Point<Pixels>) {
 async fn the_unsent_message_of_a_deleted_session_goes_with_it(cx: &mut TestAppContext) {
     for elsewhere in [false, true] {
         let _data_dir = isolated_data_dir();
-        let (startup, ids) = two_chats();
-        let (view, mut visual) = open_chatting(cx, "http://127.0.0.1:9/v1", startup);
+        let (view, mut visual, ids) = open_two_chats(cx, "http://127.0.0.1:9/v1");
         click_row(&mut visual, &ids[0]);
         type_message(&mut visual, "Not sent");
         if elsewhere {
@@ -437,8 +427,7 @@ async fn the_unsent_message_of_a_deleted_session_goes_with_it(cx: &mut TestAppCo
 #[gpui::test]
 async fn a_draft_of_the_start_screen_waits_there_with_its_files(cx: &mut TestAppContext) {
     let (_runtime, server, _data_dir) = counting_fixture(&[]);
-    let (startup, ids) = two_chats();
-    let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
+    let (view, mut visual, ids) = open_two_chats(cx, &mock_backend_url(&server));
     wait_for_backend_probe(&view, &mut visual);
     let (_files, paths) = files_on_disk(&[("notes.md", "zebra")]);
     press_new_chat_button(&mut visual);
@@ -530,8 +519,7 @@ async fn a_first_send_is_sent_once_when_another_session_is_opened_before_it_is_s
     let server = chat_server(&runtime);
     for turn in [Turn::Row, Turn::Hit] {
         let _data_dir = isolated_data_dir();
-        let (startup, ids) = two_chats();
-        let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
+        let (view, mut visual, ids) = open_two_chats(cx, &mock_backend_url(&server));
         press_new_chat_button(&mut visual);
         type_message(&mut visual, "Hello");
         let (release, holder) = hold_write_lock();
@@ -558,8 +546,7 @@ async fn a_first_send_is_sent_once_when_another_session_is_opened_before_its_own
     for turn in [Turn::NewSession, Turn::Row, Turn::Hit] {
         for steps in 0..6 {
             let _data_dir = isolated_data_dir();
-            let (startup, ids) = two_chats();
-            let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
+            let (view, mut visual, ids) = open_two_chats(cx, &mock_backend_url(&server));
             press_new_chat_button(&mut visual);
             type_message(&mut visual, "Hello");
             press_without_running_tasks(&mut visual, "enter");
@@ -589,8 +576,7 @@ async fn closing_after_a_first_send_stores_the_message_and_asks_nothing(cx: &mut
     for asks_again in [false, true] {
         for steps in [None, Some(0), Some(1), Some(2), Some(3), Some(4), Some(5)] {
             let _data_dir = isolated_data_dir();
-            let (startup, ids) = two_chats();
-            let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
+            let (view, mut visual, ids) = open_two_chats(cx, &mock_backend_url(&server));
             press_new_chat_button(&mut visual);
             type_message(&mut visual, "Hello");
             let held = steps.is_none().then(hold_write_lock);
@@ -658,8 +644,7 @@ async fn a_first_send_that_fails_behind_another_session_says_where_the_message_i
     };
     for turn in [Turn::Row, Turn::Hit] {
         let _data_dir = isolated_data_dir();
-        let (startup, ids) = two_chats();
-        let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
+        let (view, mut visual, ids) = open_two_chats(cx, &mock_backend_url(&server));
         press_new_chat_button(&mut visual);
         turn.take(&view, &mut visual, &ids[0]);
         settle_stored_work(&mut visual);

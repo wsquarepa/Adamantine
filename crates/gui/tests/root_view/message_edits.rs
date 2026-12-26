@@ -143,8 +143,7 @@ async fn a_retry_that_waits_for_the_reply_it_stopped_does_not_take_the_place_of_
 #[gpui::test]
 async fn edit_is_not_offered_while_the_branch_moves(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = two_chats();
-    let (view, mut visual) = open_chatting(cx, "http://127.0.0.1:9/v1", startup);
+    let (view, mut visual, _) = open_two_chats(cx, "http://127.0.0.1:9/v1");
     visual.simulate_resize(size(px(1200.), px(1200.)));
     let (release, holder) = hold_write_lock();
 
@@ -214,6 +213,16 @@ pub(crate) fn two_chats() -> (Startup, Vec<String>) {
     ])
 }
 
+/// The app opened on [`two_chats`] against `api_url`, with the ids of the two sessions.
+pub(crate) fn open_two_chats(
+    cx: &mut TestAppContext,
+    api_url: &str,
+) -> (Entity<AppView>, VisualTestContext, Vec<String>) {
+    let (startup, ids) = two_chats();
+    let (view, visual) = open_chatting(cx, api_url, startup);
+    (view, visual, ids)
+}
+
 /// Where an edit is made: a reply in its row, and a user message in the composer.
 #[derive(Clone, Copy, Debug)]
 enum Place {
@@ -276,8 +285,7 @@ async fn leaving_an_edit_for_another_session_asks_before_anything_is_stored(
     {
         let case = format!("{place:?}, {way}");
         let _data_dir = isolated_data_dir();
-        let (startup, ids) = two_chats();
-        let (view, mut visual) = open_chatting(cx, "http://127.0.0.1:9/v1", startup);
+        let (view, mut visual, ids) = open_two_chats(cx, "http://127.0.0.1:9/v1");
         let text = place.edit(&mut visual);
         let stored = || {
             let heads: Vec<_> = ids
@@ -311,8 +319,7 @@ async fn an_open_session_that_cannot_be_loaded_says_so_and_its_edit_is_in_a_repo
     let feedback = capture_feedback(cx);
     for place in [Place::Row, Place::Composer] {
         let _data_dir = isolated_data_dir();
-        let (startup, ids) = two_chats();
-        let (view, mut visual) = open_chatting(cx, "http://127.0.0.1:9/v1", startup);
+        let (view, mut visual, ids) = open_two_chats(cx, "http://127.0.0.1:9/v1");
         let text = place.edit(&mut visual);
         stored_database()
             .execute_batch("UPDATE sessions SET scenario = x'00'")
@@ -342,8 +349,7 @@ async fn an_edit_marks_its_message_and_the_line_under_the_composer_says_what_ent
         ),
     ] {
         let _data_dir = isolated_data_dir();
-        let (startup, _) = two_chats();
-        let (view, mut visual) = open_chatting(cx, "http://127.0.0.1:9/v1", startup);
+        let (view, mut visual, _) = open_two_chats(cx, "http://127.0.0.1:9/v1");
         place.edit(&mut visual);
         draw_again(&mut visual);
 
@@ -371,8 +377,7 @@ async fn closing_the_window_over_an_edit_asks_before_it_is_discarded(cx: &mut Te
     let feedback = capture_feedback(cx);
     for place in [Place::Row, Place::Composer] {
         let _data_dir = isolated_data_dir();
-        let (startup, _) = two_chats();
-        let (view, mut visual) = open_chatting(cx, "http://127.0.0.1:9/v1", startup);
+        let (view, mut visual, _) = open_two_chats(cx, "http://127.0.0.1:9/v1");
         let text = place.edit(&mut visual);
 
         assert!(!visual.simulate_close());
@@ -394,8 +399,7 @@ async fn an_edit_is_asked_about_while_something_else_is_stored(cx: &mut TestAppC
     let feedback = capture_feedback(cx);
     for place in [Place::Row, Place::Composer] {
         let _data_dir = isolated_data_dir();
-        let (startup, ids) = two_chats();
-        let (view, mut visual) = open_chatting(cx, "http://127.0.0.1:9/v1", startup);
+        let (view, mut visual, ids) = open_two_chats(cx, "http://127.0.0.1:9/v1");
         let text = place.edit(&mut visual);
         let held = close_behind_a_held_rename(&view, &mut visual, &ids[0]);
 
@@ -424,8 +428,7 @@ async fn nothing_in_the_chat_takes_the_place_of_an_edit(cx: &mut TestAppContext)
     cases.push((Place::Composer, retry_row_selector(3)));
     for (place, way) in cases {
         let _data_dir = isolated_data_dir();
-        let (startup, _) = two_chats();
-        let (view, mut visual) = open_chatting(cx, "http://127.0.0.1:9/v1", startup);
+        let (view, mut visual, _) = open_two_chats(cx, "http://127.0.0.1:9/v1");
         visual.simulate_resize(size(px(1200.), px(1200.)));
         let text = place.edit(&mut visual);
 
@@ -444,8 +447,7 @@ async fn an_edit_on_its_way_to_the_database_is_stored_however_the_app_ends(
 ) {
     for end in ["close", "signal", "platform"] {
         let _data_dir = isolated_data_dir();
-        let (startup, ids) = two_chats();
-        let (_view, mut visual) = open_chatting(cx, "http://127.0.0.1:9/v1", startup);
+        let (_view, mut visual, ids) = open_two_chats(cx, "http://127.0.0.1:9/v1");
         let text = Place::Row.edit(&mut visual);
         let (release, holder) = hold_write_lock();
         press_enter(&mut visual);
@@ -476,8 +478,7 @@ async fn an_edit_on_its_way_to_the_database_is_stored_however_the_app_ends(
 async fn a_message_edit_that_is_refused_comes_back_where_it_was(cx: &mut TestAppContext) {
     for window in [size(px(520.), px(400.)), size(px(1200.), px(800.))] {
         let _data_dir = isolated_data_dir();
-        let (startup, _) = two_chats();
-        let (view, mut visual) = open_chatting(cx, "http://127.0.0.1:9/v1", startup);
+        let (view, mut visual, _) = open_two_chats(cx, "http://127.0.0.1:9/v1");
         visual.simulate_resize(window);
         let text = Place::Composer.edit(&mut visual);
         let parts = [
