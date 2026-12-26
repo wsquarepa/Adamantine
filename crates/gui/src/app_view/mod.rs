@@ -62,7 +62,7 @@ use adamantine_app::display::DisplaySettings;
 use adamantine_app::file_summarizer::SummariesInFlight;
 use adamantine_app::settings::Connection;
 use adamantine_app::theme_store::ThemeStore;
-use adamantine_app::update_check::{NewerRelease, UpdateCheck};
+use adamantine_app::update_check::UpdateCheck;
 use adamantine_core::config::Config;
 use adamantine_core::crypto::KeySet;
 use adamantine_protocol::tokenizer::TokenCounter;
@@ -134,19 +134,6 @@ pub const OPEN_COMMAND_DRAWER_KEYS: &str = primary_key!("k");
 /// Attaches files to the composer's draft through the platform's dialog (ADR-0011).
 pub const ATTACH_FILES_KEYS: &str = primary_key!("o");
 
-/// Where the once-per-session look for a newer release stands.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub enum UpdateStatus {
-    /// The layout has not opened yet.
-    #[default]
-    NotStarted,
-    Checking,
-    Newer(NewerRelease),
-    UpToDate,
-    /// The lookup failed; the failure was logged and the user sees nothing.
-    Failed,
-}
-
 /// What the window shows while opening the directory and after it opens.
 pub enum Screen {
     FirstRun(Entity<FirstRunScreen>),
@@ -201,7 +188,8 @@ pub struct AppView {
     /// chat would send changes.
     turn_prompt_previews: Vec<WeakEntity<TurnPromptPreviewPane>>,
     update_check: UpdateCheck,
-    update_status: UpdateStatus,
+    /// Set once the lookup for a newer release has ended.
+    update_check_ended: bool,
     process: ProcessInputs,
     /// The counter the server's tokenizer probe chose, once it has answered.
     token_counter: Option<TokenCounter>,
@@ -404,7 +392,7 @@ impl AppView {
             theme_preview: None,
             turn_prompt_previews: Vec::new(),
             update_check,
-            update_status: UpdateStatus::NotStarted,
+            update_check_ended: false,
             process,
             token_counter: None,
             probed_connection: None,

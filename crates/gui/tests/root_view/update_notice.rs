@@ -1,7 +1,7 @@
 //! The update check and the offer of a newer release next to Settings.
 
-use adamantine_app::update_check::{NewerRelease, REPO, UpdateCheck};
-use adamantine_gui::app_view::{AppView, ToggleSidebar, UpdateStatus};
+use adamantine_app::update_check::{REPO, UpdateCheck};
+use adamantine_gui::app_view::{AppView, ToggleSidebar};
 use adamantine_gui::panes::{CHAT_SELECTOR, SIDEBAR_SELECTOR};
 use adamantine_gui::sidebar::{
     DISMISS_UPDATE_SELECTOR, OPEN_RELEASE_PAGE_SELECTOR, SETTINGS_BUTTON_SELECTOR,
@@ -76,12 +76,7 @@ fn open_checking_view(
     );
     let mut visual = VisualTestContext::from_window(window.into(), cx);
     wait_until(&mut visual, |visual| {
-        view.read_with(visual, |view, _| {
-            !matches!(
-                view.update_status(),
-                UpdateStatus::NotStarted | UpdateStatus::Checking
-            )
-        })
+        view.read_with(visual, |view, _| view.update_check_ended())
     });
     (window, view, visual)
 }
@@ -101,16 +96,8 @@ async fn a_newer_release_offers_an_update_next_to_settings(cx: &mut TestAppConte
     );
     drop(plaintext_database());
 
-    let (_, view, mut visual) = open_checking_view(cx, stable_check(&server, "4.0.0"));
+    let (_, _, mut visual) = open_checking_view(cx, stable_check(&server, "4.0.0"));
 
-    let status = view.read_with(&visual, |view, _| view.update_status().clone());
-    assert_eq!(
-        status,
-        UpdateStatus::Newer(NewerRelease {
-            version: "4.1.0".to_owned(),
-            html_url: release_url("4.1.0"),
-        })
-    );
     let settings = rendered(&mut visual, SETTINGS_BUTTON_SELECTOR).unwrap();
     let update = rendered(&mut visual, UPDATE_BUTTON_SELECTOR).unwrap();
     assert_eq!(settings.center().y, update.center().y);
@@ -118,6 +105,9 @@ async fn a_newer_release_offers_an_update_next_to_settings(cx: &mut TestAppConte
     assert_eq!(rendered(&mut visual, UPDATE_POPOVER_SELECTOR), None);
     assert!(rendered(&mut visual, CHAT_SELECTOR).is_some());
     assert_eq!(request_count(&runtime, &server), 1);
+    click(&mut visual, UPDATE_BUTTON_SELECTOR);
+    click(&mut visual, OPEN_RELEASE_PAGE_SELECTOR);
+    assert_eq!(visual.opened_url(), Some(release_url("4.1.0")));
 }
 
 #[gpui::test]
@@ -161,27 +151,20 @@ async fn an_equal_or_older_release_shows_nothing(cx: &mut TestAppContext) {
     );
     drop(plaintext_database());
 
-    let (_, view, mut visual) = open_checking_view(cx, stable_check(&server, "4.0.0"));
+    let (_, _, mut visual) = open_checking_view(cx, stable_check(&server, "4.0.0"));
 
-    assert_eq!(
-        view.read_with(&visual, |view, _| view.update_status().clone()),
-        UpdateStatus::UpToDate
-    );
     assert_eq!(rendered(&mut visual, UPDATE_BUTTON_SELECTOR), None);
     assert_eq!(request_count(&runtime, &server), 1);
 }
 
 #[gpui::test]
 async fn a_failed_check_shows_nothing_and_the_app_keeps_working(cx: &mut TestAppContext) {
-    let (_runtime, server, _data_dir) = releases_fixture(500, json!({ "message": "boom" }));
+    let (runtime, server, _data_dir) = releases_fixture(500, json!({ "message": "boom" }));
     drop(plaintext_database());
 
-    let (_, view, mut visual) = open_checking_view(cx, stable_check(&server, "4.0.0"));
+    let (_, _, mut visual) = open_checking_view(cx, stable_check(&server, "4.0.0"));
 
-    assert_eq!(
-        view.read_with(&visual, |view, _| view.update_status().clone()),
-        UpdateStatus::Failed
-    );
+    assert_eq!(request_count(&runtime, &server), 1);
     assert_eq!(rendered(&mut visual, UPDATE_BUTTON_SELECTOR), None);
     assert!(rendered(&mut visual, CHAT_SELECTOR).is_some());
     visual.dispatch_action(ToggleSidebar);
