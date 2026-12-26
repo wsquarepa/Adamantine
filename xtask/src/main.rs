@@ -46,8 +46,6 @@ fn main() -> ExitCode {
     }
 }
 
-/// The xtask manifest is always at `<workspace_root>/xtask`, so the parent of
-/// `CARGO_MANIFEST_DIR` is the workspace root.
 #[expect(
     clippy::expect_used,
     reason = "the xtask manifest dir always has a parent"

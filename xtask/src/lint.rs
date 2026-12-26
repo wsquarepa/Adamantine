@@ -333,7 +333,6 @@ fn source_findings(rel_path: &str, text: &str) -> Vec<String> {
     findings
 }
 
-/// Findings for a crate's top-level `tests/*.rs` file names.
 fn test_layout_findings(crate_rel: &str, top_level_tests: &[String]) -> Vec<String> {
     let Some(allowed) = ALLOWED_TOP_LEVEL_TESTS
         .iter()
