@@ -37,57 +37,31 @@ fn cell_to_display(value: &Value) -> String {
 }
 
 fn table(headers: &[String], rows: &[Vec<Value>], show_headers: bool) -> String {
-    let column_count = headers.len();
-    let mut widths = vec![0usize; column_count];
-    if show_headers {
-        for (idx, header) in headers.iter().enumerate() {
-            widths[idx] = widths[idx].max(header.chars().count());
+    let header = show_headers.then(|| headers.to_vec());
+    let cells = rows
+        .iter()
+        .map(|row| row.iter().map(cell_to_display).collect());
+    let mut lines: Vec<Vec<String>> = header.into_iter().chain(cells).collect();
+
+    let mut widths = vec![0; headers.len()];
+    for line in &lines {
+        for (width, cell) in widths.iter_mut().zip(line) {
+            *width = cell.chars().count().max(*width);
         }
     }
-    let display: Vec<Vec<String>> = rows
-        .iter()
-        .map(|row| row.iter().map(cell_to_display).collect())
-        .collect();
-    for row in &display {
-        for (idx, cell) in row.iter().enumerate() {
-            widths[idx] = widths[idx].max(cell.chars().count());
-        }
+    if show_headers {
+        lines.insert(1, widths.iter().map(|width| "-".repeat(*width)).collect());
     }
 
     let mut out = String::new();
-    if show_headers {
-        for (idx, header) in headers.iter().enumerate() {
-            if idx > 0 {
-                out.push_str("  ");
-            }
-            let pad = widths[idx] - header.chars().count();
-            out.push_str(header);
-            for _ in 0..pad {
-                out.push(' ');
-            }
-        }
-        out.push('\n');
-        for (idx, width) in widths.iter().enumerate() {
-            if idx > 0 {
-                out.push_str("  ");
-            }
-            for _ in 0..*width {
-                out.push('-');
-            }
-        }
-        out.push('\n');
-    }
-    for row in &display {
-        for (idx, cell) in row.iter().enumerate() {
-            if idx > 0 {
-                out.push_str("  ");
-            }
-            let pad = widths[idx] - cell.chars().count();
-            out.push_str(cell);
-            for _ in 0..pad {
-                out.push(' ');
-            }
-        }
+    for line in &lines {
+        let padded: Vec<String> = line
+            .iter()
+            .zip(&widths)
+            // `{:<width$}` panics on a width above `u16::MAX`, which a message can have.
+            .map(|(cell, width)| format!("{cell}{}", " ".repeat(width - cell.chars().count())))
+            .collect();
+        out.push_str(&padded.join("  "));
         out.push('\n');
     }
     out
