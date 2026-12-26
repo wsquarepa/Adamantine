@@ -587,7 +587,7 @@ fn print_restore_target(point: &BackupPoint) {
 /// directory.
 fn menu_row(point: &BackupPoint, now: DateTime<Utc>, encrypted: bool) -> String {
     let row = format!(
-        "{}  {:<7}  {:>8}",
+        "{:<16}  {:<7}  {:>8}",
         format_relative(now, point.created_at),
         point.kind_label(),
         plain_size(point)
