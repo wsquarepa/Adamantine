@@ -101,7 +101,11 @@ pub const DETAIL_SELECTOR: &str = "library-detail";
 pub const BACK_SELECTOR: &str = "library-back";
 pub const CHANGE_PICTURE_SELECTOR: &str = "library-change-picture";
 pub const PICTURE_ERROR_SELECTOR: &str = "library-picture-error";
+/// What a kind with nothing stored shows in place of its cards or rows.
 pub const EMPTY_SELECTOR: &str = "library-empty";
+/// Why a kind with something stored shows no cards or rows: "No matches", or that they cannot be
+/// read.
+pub const STATUS_SELECTOR: &str = "library-status";
 pub const FIRST_MESSAGE_SELECTOR: &str = "library-first-message";
 pub const NEW_SELECTOR: &str = "library-new";
 pub const IMPORT_SELECTOR: &str = "library-import";

@@ -14,8 +14,8 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, VirtualListScrollHandle, h_flex, v_virtual_list};
 
 use super::{
-    CardKind, CursorDown, CursorLeft, CursorRight, CursorUp, EMPTY_SELECTOR, GAP, OpenCard,
-    PictureRequest, ShowItemMenu, card_label,
+    CardKind, CursorDown, CursorLeft, CursorRight, CursorUp, GAP, OpenCard, PictureRequest,
+    STATUS_SELECTOR, ShowItemMenu, card_label,
 };
 use crate::cut_text::kept_cut;
 use crate::keyboard::{CARD_GRID_CONTEXT, PickCard};
@@ -454,7 +454,7 @@ pub(crate) fn render_card_grid<H: CardGridHost>(
     if let Some(status) = status(host) {
         return grid.child(
             div()
-                .debug_selector(|| EMPTY_SELECTOR.to_owned())
+                .debug_selector(|| STATUS_SELECTOR.to_owned())
                 .text_color(cx.theme().muted_foreground)
                 .child(status),
         );

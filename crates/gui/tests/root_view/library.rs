@@ -41,7 +41,7 @@ use adamantine_gui::library::{
     FIRST_MESSAGE_SELECTOR as LIBRARY_FIRST_MESSAGE_SELECTOR,
     IMPORT_SELECTOR as LIBRARY_IMPORT_SELECTOR, Kind, LIBRARY_SELECTOR,
     NEW_SELECTOR as LIBRARY_NEW_SELECTOR, PICTURE_ERROR_SELECTOR as LIBRARY_PICTURE_ERROR_SELECTOR,
-    object_selector, rail_count_selector, rail_selector,
+    STATUS_SELECTOR, object_selector, rail_count_selector, rail_selector,
 };
 use adamantine_gui::portrait::PortraitId;
 use adamantine_gui::row_menu::ROW_MENU_SELECTOR;
@@ -185,7 +185,7 @@ async fn a_kind_that_cannot_be_read_hides_only_itself(cx: &mut TestAppContext) {
     assert!(!row_labels(&view, &visual).is_empty());
     click(&mut visual, leak(rail_selector(Kind::SystemPrompt)));
     assert!(
-        rendered(&mut visual, LIBRARY_EMPTY_SELECTOR).is_some(),
+        rendered(&mut visual, STATUS_SELECTOR).is_some(),
         "the prompts say why they are not listed"
     );
 }
@@ -232,7 +232,7 @@ async fn library_opens_with_the_cursor_on_the_first_card(cx: &mut TestAppContext
     type_text(&mut visual, "zzz");
     assert_eq!(selected_card(&view, &visual), None);
     assert_eq!(rendered(&mut visual, LIBRARY_DETAIL_SELECTOR), None);
-    assert!(rendered(&mut visual, LIBRARY_EMPTY_SELECTOR).is_some());
+    assert!(rendered(&mut visual, STATUS_SELECTOR).is_some());
 
     click(&mut visual, leak(rail_selector(Kind::Persona)));
     assert_eq!(selected_card(&view, &visual).as_deref(), Some(CHARLES));

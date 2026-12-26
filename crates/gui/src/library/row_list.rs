@@ -15,7 +15,7 @@ use super::actions::Act;
 use super::grid::Layout;
 use super::items::{Item, RowId};
 use super::request::LibraryRequest;
-use super::{EMPTY_SELECTOR, Kind, Library, OpenCard, ShowItemMenu};
+use super::{Kind, Library, OpenCard, STATUS_SELECTOR, ShowItemMenu};
 use crate::dialog_controls::labelled_button;
 use crate::feedback_line::{Tone, feedback_line, kept_line};
 use crate::keyboard::{CursorDirection, LIBRARY_LIST_CONTEXT, NextItem, PreviousItem};
@@ -169,7 +169,7 @@ impl Library {
             }));
         let status = self.browser.status().map(|status| {
             div()
-                .debug_selector(|| EMPTY_SELECTOR.to_owned())
+                .debug_selector(|| STATUS_SELECTOR.to_owned())
                 .text_color(cx.theme().muted_foreground)
                 .child(status)
                 .into_any_element()

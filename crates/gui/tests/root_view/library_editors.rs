@@ -29,7 +29,7 @@ use adamantine_gui::library::turn_prompt_preview::{
     TURN_PROMPT_PREVIEW_SELECTOR, TURN_PROMPT_PREVIEW_TOKENS_SELECTOR,
 };
 use adamantine_gui::library::{
-    CLOSE_SELECTOR, EMPTY_SELECTOR, Kind, LIBRARY_SELECTOR, NEW_SELECTOR, rail_selector,
+    CLOSE_SELECTOR, Kind, LIBRARY_SELECTOR, NEW_SELECTOR, STATUS_SELECTOR, rail_selector,
 };
 #[cfg(unix)]
 use gpui::Image;
@@ -336,7 +336,7 @@ async fn a_save_whose_list_cannot_be_read_again_is_reported_as_stored(cx: &mut T
             press(&mut visual, "escape");
             click(&mut visual, UNSAVED_DISCARD_SELECTOR);
         }
-        let says_why = rendered(&mut visual, EMPTY_SELECTOR).is_some();
+        let says_why = rendered(&mut visual, STATUS_SELECTOR).is_some();
         (kind, stored_drafts(table), left_open, says_why)
     });
 
@@ -509,7 +509,7 @@ async fn a_copy_whose_list_cannot_be_read_again_is_reported_as_stored(cx: &mut T
         press(&mut visual, filter_shortcut());
         type_text(&mut visual, "Kept");
         press(&mut visual, DUPLICATE_ITEM_KEYS);
-        let says_why = rendered(&mut visual, EMPTY_SELECTOR).is_some();
+        let says_why = rendered(&mut visual, STATUS_SELECTOR).is_some();
         (kind, kept_count(kind), says_why)
     });
 
