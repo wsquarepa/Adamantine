@@ -5,7 +5,7 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-use adamantine_core::crypto::{DerivedKey, KeySet, sync_dir, with_suffix};
+use adamantine_core::crypto::{DerivedKey, KeySet, sqlite_sidecars, sync_dir, with_suffix};
 use adamantine_core::text::error_chain;
 use chrono::{DateTime, Utc};
 use rusqlite::{ErrorCode, OpenFlags};
@@ -238,13 +238,13 @@ impl ReplayedPoint {
     /// `data_dir/data.db`. A failure before that rename leaves the live database in place.
     ///
     /// The live database is copied byte for byte without opening `SQLite`, so corrupt or
-    /// differently encrypted databases can be restored over. Any WAL is copied beside the safety
-    /// database with its `-wal` suffix so `SQLite` can replay committed pages when the safety copy
-    /// is opened. Each safety file is staged to `.tmp`, then renamed to
-    /// `data_dir/pre_restore/pre-restore-<timestamp>.db` (or `.db-wal`), and only then is every
-    /// earlier `pre-restore-*` file removed, so a failure while copying leaves the previous safety
-    /// copy in place. A name already taken within the same second gets a `-2`, `-3` and so on
-    /// before the extension. The copy lives outside `data_dir/backups/` so that
+    /// differently encrypted databases can be restored over. Any WAL or rollback journal is copied
+    /// beside the safety database under its suffix, so `SQLite` can replay or undo what it holds
+    /// when the safety copy is opened. Each safety file is staged to `.tmp`, then renamed to
+    /// `data_dir/pre_restore/pre-restore-<timestamp>.db` (or `.db-wal`, `.db-journal`), and only
+    /// then is every earlier `pre-restore-*` file removed, so a failure while copying leaves the
+    /// previous safety copy in place. A name already taken within the same second gets a `-2`, `-3`
+    /// and so on before the extension. The copy lives outside `data_dir/backups/` so that
     /// `parse_backup_filename` and retention logic never attempt to index or prune it.
     ///
     /// `keys` supplies the database key for the restored file; `None` writes plaintext `SQLite`.
@@ -271,10 +271,11 @@ fn write_live_database(
     kill_point::reached("replacement");
     if db_path.exists() {
         replace_safety_copy(&data_dir.join("pre_restore"), &db_path, time)?;
-        fold_live_wal(&db_path, keys)?;
+        settle_live_database(&db_path, keys)?;
     }
     remove_database_sidecars(&db_path)?;
-    // A WAL that outlived the rename would be replayed into the restored database.
+    // A WAL that outlived the rename would be replayed into the restored database, and a rollback
+    // journal rolled back into it.
     sync(data_dir)?;
     replacement
         .persist(&db_path)
@@ -357,11 +358,18 @@ fn open_in_memory(plaintext: &[u8]) -> rusqlite::Result<rusqlite::Connection> {
     Ok(connection)
 }
 
-/// Writes what the live WAL holds into the database file, so that removing the WAL loses no
-/// committed change. A database that does not open with `keys` keeps its WAL's changes only in
-/// the safety copy: nothing could read them in place.
-fn fold_live_wal(db_path: &Path, keys: Option<&KeySet>) -> Result<()> {
-    if !with_suffix(db_path, "-wal").exists() {
+/// The files beside a database without which it is not whole: the changes in its WAL are missing
+/// from it, and those its rollback journal undoes were never committed.
+const LOG_SUFFIXES: [&str; 2] = ["-wal", "-journal"];
+
+/// Lets `SQLite` write what the live WAL holds into the database file and undo what the rollback
+/// journal is there for, so that removing the two leaves the last committed state. A database that
+/// does not open with `keys` keeps them only in the safety copy: nothing could read them in place.
+fn settle_live_database(db_path: &Path, keys: Option<&KeySet>) -> Result<()> {
+    if !LOG_SUFFIXES
+        .iter()
+        .any(|suffix| with_suffix(db_path, suffix).exists())
+    {
         return Ok(());
     }
     match checkpoint(db_path, keys) {
@@ -372,20 +380,20 @@ fn fold_live_wal(db_path: &Path, keys: Option<&KeySet>) -> Result<()> {
                 Some(ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt)
             ) =>
         {
-            tracing::warn!(error = %error_chain(&error), "backup.restore.live_wal_unreadable");
+            tracing::warn!(error = %error_chain(&error), "backup.restore.live_log_unreadable");
         }
         Err(source) => {
             return Err(BackupError::Sqlite {
-                action: "failed to write the live database's latest changes into its file before \
-                         restore",
+                action: "failed to finish or undo the live database's latest changes before restore",
                 source,
             });
         }
     }
-    kill_point::reached("live wal folded");
+    kill_point::reached("live database settled");
     Ok(())
 }
 
+/// The first read that this starts with also undoes what a rollback journal is there for.
 fn checkpoint(db_path: &Path, keys: Option<&KeySet>) -> rusqlite::Result<()> {
     let connection =
         rusqlite::Connection::open_with_flags(db_path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
@@ -424,8 +432,7 @@ pub fn restore_to_point(
 }
 
 fn remove_database_sidecars(db_path: &Path) -> Result<()> {
-    for suffix in ["-wal", "-shm"] {
-        let path = with_suffix(db_path, suffix);
+    for path in sqlite_sidecars(db_path) {
         match std::fs::remove_file(&path) {
             Ok(()) => kill_point::reached("live sidecar removed"),
             Err(source) if source.kind() == std::io::ErrorKind::NotFound => {}
@@ -445,9 +452,10 @@ const SAFETY_COPY_PREFIX: &str = "pre-restore-";
 const SAFETY_COPY_FAILED: &str = "the safety copy of your data could not be made";
 const EARLIER_SAFETY_COPY_KEPT: &str = "an earlier safety copy could not be removed";
 
-/// Copies the database at `db_path`, with any WAL, into `pre_restore_dir` as the one safety copy,
-/// then removes every earlier safety file there, a stray `.tmp` from a failed copy included. An
-/// entry named like a safety file that is not a regular file, such as a folder, is left alone.
+/// Copies the database at `db_path`, with any WAL and rollback journal, into `pre_restore_dir` as
+/// the one safety copy, then removes every earlier safety file there, a stray `.tmp` from a failed
+/// copy included. An entry named like a safety file that is not a regular file, such as a folder, is
+/// left alone.
 fn replace_safety_copy(pre_restore_dir: &Path, db_path: &Path, time: DateTime<Utc>) -> Result<()> {
     std::fs::create_dir_all(pre_restore_dir).map_err(BackupError::io(
         "the folder for the safety copy could not be created",
@@ -472,24 +480,21 @@ fn replace_safety_copy(pre_restore_dir: &Path, db_path: &Path, time: DateTime<Ut
     staged_db.as_file().sync_all().map_err(&stage_error)?;
     kill_point::reached("safety copy staged");
 
-    let staged_wal = stage_pre_restore_wal(db_path, &safety_path)?;
-    if staged_wal.is_some() {
-        kill_point::reached("safety wal staged");
-    }
-    let safety_wal = with_suffix(&safety_path, "-wal");
-    match std::fs::remove_file(&safety_wal) {
-        Ok(()) => kill_point::reached("orphaned safety wal removed"),
-        Err(source) if source.kind() == io::ErrorKind::NotFound => {}
-        Err(source) => {
-            return Err(BackupError::io(EARLIER_SAFETY_COPY_KEPT, &safety_wal)(
-                source,
-            ));
+    let staged_logs = stage_safety_logs(db_path, &safety_path)?;
+    let safety_logs = LOG_SUFFIXES.map(|suffix| with_suffix(&safety_path, suffix));
+    for orphan in &safety_logs {
+        match std::fs::remove_file(orphan) {
+            Ok(()) => kill_point::reached("orphaned safety log removed"),
+            Err(source) if source.kind() == io::ErrorKind::NotFound => {}
+            Err(source) => {
+                return Err(BackupError::io(EARLIER_SAFETY_COPY_KEPT, orphan)(source));
+            }
         }
     }
-    if let Some((staged, committed)) = staged_wal {
+    for (staged, committed) in staged_logs {
         std::fs::rename(&staged, &committed)
             .map_err(BackupError::io(SAFETY_COPY_FAILED, &committed))?;
-        kill_point::reached("safety wal");
+        kill_point::reached("safety log");
     }
     staged_db
         .persist_noclobber(&safety_path)
@@ -499,7 +504,7 @@ fn replace_safety_copy(pre_restore_dir: &Path, db_path: &Path, time: DateTime<Ut
     sync(pre_restore_dir)?;
 
     for SafetyEntry { path, is_file } in earlier {
-        if path == safety_wal {
+        if safety_logs.contains(&path) {
             continue;
         }
         if !is_file {
@@ -554,11 +559,11 @@ fn reserve_safety_name(
         };
         number += 1;
         let database = directory.join(format!("{stem}.db"));
-        let wal = with_suffix(&database, "-wal");
+        let logs = LOG_SUFFIXES.map(|suffix| with_suffix(&database, suffix));
         let filename_prefix = format!("{stem}.");
-        // An orphaned regular WAL can be cleared as part of publishing this copy.
+        // An orphaned regular WAL or journal can be cleared as part of publishing this copy.
         if earlier.iter().any(|entry| {
-            !(entry.path == wal && entry.is_file)
+            !(logs.contains(&entry.path) && entry.is_file)
                 && entry
                     .path
                     .file_name()
@@ -580,19 +585,26 @@ fn reserve_safety_name(
     }
 }
 
-/// Copies the WAL of `db_path`, when it has one, flushed to disk, to a staging path beside
-/// `safety_path`, and returns the staging path with the `-wal` path it is to be renamed to.
-fn stage_pre_restore_wal(db_path: &Path, safety_path: &Path) -> Result<Option<(PathBuf, PathBuf)>> {
-    let wal_path = with_suffix(db_path, "-wal");
-    let safety_wal_path = with_suffix(safety_path, "-wal");
-    let tmp_path = with_suffix(&safety_wal_path, ".tmp");
-    let copied = std::fs::copy(&wal_path, &tmp_path)
-        .and_then(|_| File::options().write(true).open(&tmp_path)?.sync_all());
-    match copied {
-        Ok(()) => Ok(Some((tmp_path, safety_wal_path))),
-        Err(source) if source.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(source) => Err(BackupError::io(SAFETY_COPY_FAILED, &wal_path)(source)),
+/// Copies the WAL and the rollback journal of `db_path`, those it has, flushed to disk, to staging
+/// paths beside `safety_path`. Returns each staging path with the path it is to be renamed to.
+fn stage_safety_logs(db_path: &Path, safety_path: &Path) -> Result<Vec<(PathBuf, PathBuf)>> {
+    let mut staged = Vec::new();
+    for suffix in LOG_SUFFIXES {
+        let log_path = with_suffix(db_path, suffix);
+        let safety_log_path = with_suffix(safety_path, suffix);
+        let tmp_path = with_suffix(&safety_log_path, ".tmp");
+        let copied = std::fs::copy(&log_path, &tmp_path)
+            .and_then(|_| File::options().write(true).open(&tmp_path)?.sync_all());
+        match copied {
+            Ok(()) => {
+                kill_point::reached("safety log staged");
+                staged.push((tmp_path, safety_log_path));
+            }
+            Err(source) if source.kind() == io::ErrorKind::NotFound => {}
+            Err(source) => return Err(BackupError::io(SAFETY_COPY_FAILED, &log_path)(source)),
+        }
     }
+    Ok(staged)
 }
 
 /// Why `key`, which does not open the chain of `point`, was refused: what the index says of the
@@ -832,11 +844,11 @@ mod tests {
     const STOPS: [(&str, &[&str]); 10] = [
         ("replacement", LIVE),
         ("safety copy staged", LIVE),
-        ("safety wal staged", LIVE),
-        ("safety wal", LIVE),
+        ("safety log staged", LIVE),
+        ("safety log", LIVE),
         ("safety copy", LIVE),
         ("earlier safety file removed", LIVE),
-        ("live wal folded", LIVE),
+        ("live database settled", LIVE),
         ("live sidecar removed", LIVE),
         ("live sidecar removed", LIVE),
         ("database", RESTORED),
@@ -855,10 +867,7 @@ mod tests {
             let index = load_index(&dir.path().join("backups/index.json")).unwrap();
             let point = &index.entries[0].id;
             restore_to_point(dir.path(), point, keys, None).unwrap();
-            let live = rusqlite::Connection::open(&db_path).unwrap();
-            if let Some(keys) = keys {
-                live.execute_batch(&keys.db_key().key_pragma()).unwrap();
-            }
+            let live = open_live(&db_path, keys);
             live.execute_batch(
                 "PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;
                  INSERT INTO test (value) VALUES ('only in the wal');",
@@ -951,6 +960,96 @@ mod tests {
         }
     }
 
+    const COMMITTED: &[&str] = &["initial", "after the backup"];
+
+    /// A backup point holding [`RESTORED`], and a live database holding [`COMMITTED`] whose writer
+    /// was killed in the middle of a transaction: part of the change is in the file, and the
+    /// rollback journal beside it undoes that. Returns the id of the point.
+    fn interrupted_after_a_backup(db_path: &Path, keys: Option<&KeySet>) -> String {
+        let dir = db_path.parent().unwrap();
+        setup_test_db(dir, keys.map(KeySet::db_key));
+        crate::snapshot::create_snapshot(dir, keys, &BackupConfig::default()).unwrap();
+        let running_dir = tempfile::TempDir::new().unwrap();
+        let running = running_dir.path().join("data.db");
+        std::fs::copy(db_path, &running).unwrap();
+        let writer = open_live(&running, keys);
+        writer
+            .execute_batch(
+                "INSERT INTO test (value) VALUES ('after the backup');
+                 BEGIN; UPDATE test SET value = 'never committed';
+                 CREATE TABLE never_committed AS SELECT randomblob(100000);",
+            )
+            .unwrap();
+        writer.cache_flush().unwrap();
+        for suffix in ["", "-journal"] {
+            std::fs::copy(with_suffix(&running, suffix), with_suffix(db_path, suffix)).unwrap();
+        }
+        let index = load_index(&dir.join("backups/index.json")).unwrap();
+        index.entries[0].id.clone()
+    }
+
+    fn open_live(database: &Path, keys: Option<&KeySet>) -> rusqlite::Connection {
+        let conn = rusqlite::Connection::open(database).unwrap();
+        if let Some(keys) = keys {
+            conn.execute_batch(&keys.db_key().key_pragma()).unwrap();
+        }
+        conn
+    }
+
+    #[test]
+    fn a_rollback_journal_undoes_the_old_database_and_not_the_restored_one() {
+        for passkey in [None, Some("test-passkey")] {
+            let dir = tempfile::TempDir::new().unwrap();
+            let keys = passkey.map(|passkey| key_set(dir.path(), passkey));
+            let keys = keys.as_ref();
+            let point = interrupted_after_a_backup(&dir.path().join("data.db"), keys);
+
+            let (restored, states) = states_during(dir.path(), || {
+                restore_to_point(dir.path(), &point, keys, None)
+            });
+
+            restored.unwrap();
+            assert_eq!(live_rows(dir.path(), keys).unwrap(), RESTORED);
+            let safety = safety_copies(dir.path());
+            assert_eq!(rows_of(&safety[0], keys).unwrap(), COMMITTED);
+            for state in states.iter().filter(|state| state.change != "database") {
+                let rows = live_rows(state.dir.path(), keys);
+                assert_eq!(rows.unwrap(), COMMITTED, "{}", state.change);
+            }
+        }
+    }
+
+    #[test]
+    fn a_rollback_journal_of_a_damaged_database_does_not_change_the_restored_one() {
+        // How much of the file is overwritten, and how much of it is left.
+        for (overwritten, left) in [(5000, usize::MAX), (0, 0)] {
+            for passkey in [None, Some("test-passkey")] {
+                let dir = tempfile::TempDir::new().unwrap();
+                let keys = passkey.map(|passkey| key_set(dir.path(), passkey));
+                let keys = keys.as_ref();
+                let db_path = dir.path().join("data.db");
+                let point = interrupted_after_a_backup(&db_path, keys);
+                let mut damaged = std::fs::read(&db_path).unwrap();
+                damaged[..overwritten].fill(0xAA);
+                damaged.truncate(left);
+                std::fs::write(&db_path, &damaged).unwrap();
+                let journal = std::fs::read(with_suffix(&db_path, "-journal")).unwrap();
+
+                restore_to_point(dir.path(), &point, keys, None).unwrap();
+
+                let restored = open_live(&db_path, keys);
+                assert_eq!(row_values(&restored), RESTORED);
+                let checked: String = restored
+                    .query_row("PRAGMA integrity_check", [], |row| row.get(0))
+                    .unwrap();
+                assert_eq!(checked, "ok");
+                let safety = safety_copies(dir.path());
+                assert!(std::fs::read(&safety[0]).unwrap() == damaged);
+                assert!(std::fs::read(with_suffix(&safety[0], "-journal")).unwrap() == journal);
+            }
+        }
+    }
+
     #[test]
     fn a_plaintext_backup_of_a_database_with_a_wal_restores_into_an_encrypted_directory() {
         let dir = tempfile::TempDir::new().unwrap();
@@ -997,7 +1096,7 @@ mod tests {
     #[test]
     fn restore_reports_sidecar_removal_errors_before_creating_database() {
         for passkey in [None, Some("test-passkey")] {
-            for suffix in ["-wal", "-shm"] {
+            for suffix in ["-wal", "-shm", "-journal"] {
                 let dir = tempfile::TempDir::new().unwrap();
                 let keys = passkey.map(|pk| key_set(dir.path(), pk));
                 let key = keys.as_ref().map(KeySet::db_key);

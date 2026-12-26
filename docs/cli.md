@@ -151,7 +151,7 @@ When there are backup files but the index is missing, unreadable or empty, `list
 
 A backup made by a version before 4.0.0 or by a newer version of the app is refused before anything is replaced, because this version could not open the result. For a newer one, update first.
 
-Each restore keeps one safety copy of the database it replaced, `pre_restore/pre-restore-<timestamp>.db` in the data directory (with a `-wal` file beside it when the database had one). The previous safety copy is removed only after the new one is written. Backup retention never touches it.
+Each restore keeps one safety copy of the database it replaced, `pre_restore/pre-restore-<timestamp>.db` in the data directory (with a `-wal` or `-journal` file beside it when the database had one; keep them together). The previous safety copy is removed only after the new one is written. Backup retention never touches it.
 
 #### Rebuilding The Index
 
