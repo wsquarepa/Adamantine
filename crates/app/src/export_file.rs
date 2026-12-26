@@ -67,10 +67,12 @@ pub fn write_export(path: &Path, contents: &[u8], mode: WriteMode) -> Result<(),
 
 const JSON_EXTENSION: &str = "json";
 
-/// The device names Windows reserves in any capitalisation, with or without an extension.
-const WINDOWS_RESERVED_NAMES: [&str; 22] = [
-    "CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
-    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+/// The device names Windows reserves in any capitalisation, with or without an extension. It reads
+/// a superscript 1, 2 or 3 as the digit.
+const WINDOWS_RESERVED_NAMES: [&str; 30] = [
+    "CON", "CONIN$", "CONOUT$", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5",
+    "COM6", "COM7", "COM8", "COM9", "COM¹", "COM²", "COM³", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5",
+    "LPT6", "LPT7", "LPT8", "LPT9", "LPT¹", "LPT²", "LPT³",
 ];
 
 /// The file name for exporting something named `name`: the name with every character that a
@@ -222,6 +224,14 @@ mod tests {
             export_file_name("Aux .notes", "world-book", "json"),
             "Aux_.notes.json"
         );
+        for (device, file_name) in [
+            ("com¹", "com¹_.json"),
+            ("LPT³", "LPT³_.json"),
+            ("conin$", "conin$_.json"),
+            ("CONOUT$", "CONOUT$_.json"),
+        ] {
+            assert_eq!(export_file_name(device, "world-book", "json"), file_name);
+        }
         assert_eq!(
             export_file_name("console", "world-book", "json"),
             "console.json"
