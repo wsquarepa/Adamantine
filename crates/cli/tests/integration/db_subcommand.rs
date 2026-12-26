@@ -1555,6 +1555,34 @@ fn a_new_passkey_is_typed_twice_and_no_directory_is_set_up_under_two_different_o
     }
 }
 
+/// Without it the shell that ran `admc` shows no typed text and cannot interrupt what it runs next.
+#[cfg(target_os = "linux")]
+#[test]
+fn ctrl_c_at_a_passkey_prompt_leaves_the_terminal_as_it_was() {
+    let dir = common::temp_dir();
+    let copies = common::temp_dir();
+    let copy = copies.path().join("copy.db");
+    common::seed_persona_db(&copy);
+    let mut shell = Command::new("/bin/sh");
+    shell
+        .args(["-c", "trap : INT; \"$0\" \"$@\"; stty -a"])
+        .arg(client_bin())
+        .arg("-d")
+        .arg(dir.path())
+        .args(["db", "import", "--yes"])
+        .arg(&copy);
+
+    let (_, screen) =
+        common::answer_at_terminal(owning_its_terminal(&shell), &[("New passkey: ", "\u{3}")]);
+
+    for setting in ["echo", "icanon", "isig"] {
+        assert!(
+            screen.split_whitespace().any(|word| word == setting),
+            "{setting}: {screen}"
+        );
+    }
+}
+
 /// The `.salt` alone does not say that the typed passkey is checked, only a database or an encrypted
 /// backup does.
 #[cfg(target_os = "linux")]

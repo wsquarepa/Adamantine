@@ -71,7 +71,7 @@ rand = "0.10"
 raw-window-handle = "0.6"
 regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["stream", "json", "rustls-no-provider", "charset", "http2", "system-proxy", "query"] }
-rpassword = "7"
+rpassword = "7.5.5"
 rusqlite = { version = "0.39", features = ["bundled-sqlcipher-vendored-openssl"] }
 rustix = { version = "1", features = ["process"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
