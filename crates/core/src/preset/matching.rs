@@ -4,7 +4,8 @@
 
 use crate::text::error_chain;
 use minijinja::value::Serde;
-use minijinja::{Environment, UndefinedBehavior};
+use minijinja::{Environment, ErrorKind, State, UndefinedBehavior, Value};
+use minijinja_contrib::pycompat::unknown_method_callback;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use unicode_normalization::UnicodeNormalization;
@@ -117,8 +118,10 @@ pub enum RenderTemplateError {
 // repeated string (`{{ 'A' * N }}`) before it builds what the fuel cannot pay for. This allows
 // about 1 MiB of text; the template fixtures of the tests take under 50 fuel.
 //
-// Not bounded is the text of a list that holds one long string many times: minijinja 3.1 charges
-// for it only once it is built. Closing that needs a release that charges while it writes.
+// Two things are not paid for ahead of time. Python's `str.format` never checks the fuel, however
+// wide the field it is asked for, so `call_python_method` leaves it out. The text of a list that
+// holds one long string many times is charged for only once it is built; minijinja 3.1 offers no
+// way to bound it, and closing that needs a release that charges while it writes.
 const RENDER_FUEL: u64 = 1024 * 1024 / 64;
 
 // Reject oversized untrusted template source before parse/render. Real chat templates
@@ -127,7 +130,8 @@ const MAX_TEMPLATE_SOURCE_BYTES: usize = 256 * 1024;
 
 /// Render a server-supplied Jinja `chat_template` string against the canonical context.
 /// Uses `UndefinedBehavior::Lenient` so missing variables (`tools`, `documents`, etc.)
-/// render as empty rather than raising. Python's string and dict methods can be called on values.
+/// render as empty rather than raising. Python's methods can be called on values, as far as
+/// [`call_python_method`] has them.
 ///
 /// A template whose work and data need more than `RENDER_FUEL` is refused.
 /// Source size is rejected before parse when it exceeds `MAX_TEMPLATE_SOURCE_BYTES`.
@@ -141,11 +145,24 @@ fn render_jinja(template: &str, ctx: &CanonicalContext) -> Result<String, Render
     let mut env = Environment::new();
     env.set_undefined_behavior(UndefinedBehavior::Lenient);
     env.set_fuel(Some(RENDER_FUEL));
-    env.set_unknown_method_callback(minijinja_contrib::pycompat::unknown_method_callback);
+    env.set_unknown_method_callback(call_python_method);
     let tmpl = env
         .template_from_str(template)
         .map_err(RenderTemplateError::Parse)?;
     tmpl.render(Serde(ctx)).map_err(RenderTemplateError::Render)
+}
+
+/// The Python methods of strings, lists and dicts, without `str.format`: see `RENDER_FUEL`.
+fn call_python_method(
+    state: &mut State,
+    value: &Value,
+    method: &str,
+    args: &[Value],
+) -> Result<Value, minijinja::Error> {
+    if method == "format" {
+        return Err(ErrorKind::UnknownMethod.into());
+    }
+    unknown_method_callback(state, value, method, args)
 }
 
 /// Render a preset over the scoring conversation (single user turn, no system).
@@ -300,8 +317,6 @@ pub fn template_hash(server_template: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use minijinja::ErrorKind;
-
     use super::*;
     use crate::preset::{builtin_instruct_presets, find_by_name};
 
@@ -565,13 +580,20 @@ mod tests {
     }
 
     #[test]
-    fn a_huge_repeat_is_refused_before_it_is_built() {
-        for template in ["{{ 'A' * 50000000 }}", "{{ 'AB' * 18446744073709551615 }}"] {
+    fn a_template_that_asks_for_huge_text_is_refused_before_it_is_built() {
+        for (template, reason) in [
+            ("{{ 'A' * 50000000 }}", ErrorKind::OutOfFuel),
+            ("{{ 'AB' * 18446744073709551615 }}", ErrorKind::OutOfFuel),
+            (
+                "{{ '{:>100000000000000}'.format('x') }}",
+                ErrorKind::UnknownMethod,
+            ),
+        ] {
             let refused = render_jinja(template, &CanonicalContext::single_user_turn());
             assert!(
                 matches!(
                     &refused,
-                    Err(RenderTemplateError::Render(error)) if error.kind() == ErrorKind::OutOfFuel
+                    Err(RenderTemplateError::Render(error)) if error.kind() == reason
                 ),
                 "{template}: {:?}",
                 refused.map(|rendered| rendered.len())
