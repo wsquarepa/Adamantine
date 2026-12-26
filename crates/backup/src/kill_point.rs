@@ -46,7 +46,7 @@ pub mod recording {
     pub struct State {
         pub change: &'static str,
         pub dir: TempDir,
-        /// The folders flushed since the change before this one.
+        /// The folders the parent module was told are flushed since the change before this one.
         pub flushed: Vec<PathBuf>,
     }
 
