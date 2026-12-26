@@ -69,7 +69,7 @@ pub use self::file_rows::{AttachedFile, attachment_chip_selector, attachment_chi
 use self::held_row::{Place, Reveal};
 pub(crate) use self::in_flight::InFlight;
 pub use self::message_actions::MESSAGE_GONE;
-use self::message_list::{MessageList, Painted, RowKey};
+use self::message_list::{MessageList, Painted, RowKey, RowMessage};
 use self::pending_attachments::PendingAttachments;
 pub(crate) use self::pending_write::{PendingWrite, WriteDone};
 pub use self::portrait_viewer::{PORTRAIT_VIEWER_FAILURE_SELECTOR, PORTRAIT_VIEWER_SELECTOR};
@@ -452,6 +452,7 @@ pub fn visible_messages(session: &Session, shown: Vec<ShownMessage>) -> Vec<Chat
 pub struct ShownSession {
     pub id: String,
     pub name: String,
+    /// How many messages are stored, on every Branch.
     pub message_count: usize,
     pub messages: Vec<ChatMessage>,
     /// Who the message headers name, and the names that fill each message's macros.
@@ -833,8 +834,10 @@ impl RowBody {
 /// streamed in once it is stored: its focus, and its text as drawn, which a new row would leave
 /// blank until it was parsed.
 struct Row {
-    /// The message it shows.
+    /// The message it shows, as it was last drawn.
     key: RowKey,
+    /// The same message, before it is stored and after.
+    message: RowMessage,
     focus: FocusHandle,
     /// The portrait tile, which a pictured author's tile is a tab stop by.
     portrait: FocusHandle,
@@ -851,9 +854,10 @@ struct Row {
 }
 
 impl Row {
-    fn new(key: RowKey, cx: &mut App) -> Self {
+    fn new(key: RowKey, message: RowMessage, cx: &mut App) -> Self {
         Self {
             key,
+            message,
             focus: cx.focus_handle(),
             portrait: cx.focus_handle().tab_stop(true),
             files: Vec::new(),
@@ -879,6 +883,8 @@ impl Row {
 struct Open {
     session: Option<ShownSession>,
     turn: TurnState,
+    /// How many turns have begun since it was opened.
+    turns: usize,
     /// What the session's turns and condensing it take turns in.
     lane: SessionLane,
     /// Condensing the session on its own, while it runs.
@@ -1849,6 +1855,7 @@ impl ChatView {
                     .ok();
             }
         });
+        self.open.turns += 1;
         self.open.turn = TurnState::Running(Box::new(Running {
             stop,
             request,

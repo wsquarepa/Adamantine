@@ -189,7 +189,7 @@ impl ChatView {
     fn copied_in(&self, index: usize) -> Option<Copied> {
         let feedback = &self.open.copy_feedback.as_ref()?.copy;
         let row = self.open.rows.get(index)?;
-        row.shows(&feedback.message).then_some(feedback.copied)
+        (row.message == feedback.message).then_some(feedback.copied)
     }
 
     /// Whether the message Copy of row `index` is confirming a copy.

@@ -1,10 +1,12 @@
 //! A message row: keys, fork, unsaved replies, headers and layout, the action pill and the
 //! message menu.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
 use adamantine_core::config::Config;
+use adamantine_core::regex_rules::{RegexRule, Scope, Target as RuleTarget};
 use adamantine_core::session::{NodeId, Role};
 use adamantine_gui::app_view::AppView;
 use adamantine_gui::chat_view::{
@@ -16,6 +18,7 @@ use adamantine_gui::chat_view::{
     reasoning_body_selector, retry_row_selector, shown_actions_selector,
 };
 use adamantine_gui::composer_chips::{ChipKind, SAMPLING_CHIP_SELECTOR};
+use adamantine_gui::copy_feedback::COPIED_SELECTOR;
 use adamantine_gui::keyboard::PANE_FOCUS_KEYS;
 use adamantine_gui::panes::CHAT_SELECTOR;
 use adamantine_gui::row_menu::ROW_MENU_SELECTOR;
@@ -1396,27 +1399,108 @@ async fn a_menu_whose_message_gave_way_to_another_version_says_so_and_copies_not
 }
 
 #[gpui::test]
-async fn the_menu_opened_on_a_streaming_reply_copies_it_once_it_is_stored(cx: &mut TestAppContext) {
+async fn the_menu_opened_on_a_streaming_reply_copies_it_once_it_is_stored_and_no_other_version(
+    cx: &mut TestAppContext,
+) {
     let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Partial"]), phase(&[" and whole"])]);
+    for gives_way in [false, true] {
+        let stream =
+            ScriptedStream::start(&runtime, vec![phase(&["Partial"]), phase(&[" and whole"])]);
+        let _data_dir = isolated_data_dir();
+        let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
+        type_message(&mut visual, "Go");
+        press_enter(&mut visual);
+        wait_for_draft(&view, &mut visual, "Partial");
+        focus_message(&mut visual, 1);
+        keys(&mut visual, "shift-f10");
+        forget_clipboard(&mut visual);
+
+        stream.release();
+        wait_for_draft(&view, &mut visual, "Partial and whole");
+        stream.release();
+        wait_for_idle_chat(&view, &mut visual);
+        if gives_way {
+            show_changed(&view, &mut visual, |messages| {
+                messages[1].node_id = Some(NodeId::MAX);
+                messages[1].text = "Another version".to_owned();
+            });
+        }
+        choose_from_menu(&mut visual, 1);
+
+        let (copied, note) = if gives_way {
+            (None, Some(MESSAGE_GONE))
+        } else {
+            (Some("Partial and whole"), None)
+        };
+        assert_eq!(clipboard_text(&mut visual).as_deref(), copied);
+        assert_eq!(chat_note(&view, &visual).as_deref(), note);
+    }
+}
+
+#[gpui::test]
+async fn the_menu_of_a_retry_that_is_not_stored_does_not_copy_the_reply_that_comes_back(
+    cx: &mut TestAppContext,
+) {
+    let runtime = Runtime::new().expect("test runtime starts");
+    let stream = ScriptedStream::start(&runtime, vec![phase(&["<junk>"]), phase(&["</junk>"])]);
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
-    type_message(&mut visual, "Go");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Partial");
+    let (view, mut visual, _) = open_chat_configured_with_rules(
+        cx,
+        Config::default(),
+        &stream.api_url,
+        &FOUR_MESSAGES[..2],
+        &[RegexRule {
+            scopes: BTreeSet::from([Scope::PromptRecv]),
+            ..display_rule("<junk></junk>", "", RuleTarget::Assistant)
+        }],
+    );
+    focus_message(&mut visual, 1);
+    keys(&mut visual, "r");
+    wait_for_draft(&view, &mut visual, "<junk>");
     focus_message(&mut visual, 1);
     keys(&mut visual, "shift-f10");
+    forget_clipboard(&mut visual);
 
     stream.release();
-    wait_for_draft(&view, &mut visual, "Partial and whole");
+    wait_for_draft(&view, &mut visual, "<junk></junk>");
     stream.release();
     wait_for_idle_chat(&view, &mut visual);
+    assert_eq!(shown_texts(&view, &visual), ["Question", "Answer"]);
     choose_from_menu(&mut visual, 1);
 
-    assert_eq!(
-        clipboard_text(&mut visual).as_deref(),
-        Some("Partial and whole")
-    );
+    assert_eq!(clipboard_text(&mut visual), None);
+    assert_eq!(chat_note(&view, &visual).as_deref(), Some(MESSAGE_GONE));
+}
+
+#[gpui::test]
+async fn copied_on_a_streaming_reply_stays_once_it_is_stored_and_does_not_pass_to_its_retry(
+    cx: &mut TestAppContext,
+) {
+    let runtime = Runtime::new().expect("test runtime starts");
+    for stored_first in [true, false] {
+        let stream = ScriptedStream::start(&runtime, vec![phase(&["Partial"])]);
+        let _data_dir = isolated_data_dir();
+        let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
+        type_message(&mut visual, "Go");
+        press_enter(&mut visual);
+        wait_for_draft(&view, &mut visual, "Partial");
+        focus_message(&mut visual, 1);
+        keys(&mut visual, "c");
+        if stored_first {
+            stream.release();
+            wait_for_idle_chat(&view, &mut visual);
+        }
+        assert!(rendered(&mut visual, COPIED_SELECTOR).is_some());
+
+        submit(&mut visual, "/retry");
+        wait_for_draft(&view, &mut visual, "");
+
+        assert_eq!(
+            rendered(&mut visual, COPIED_SELECTOR),
+            None,
+            "stored first: {stored_first}"
+        );
+    }
 }
 
 #[gpui::test]

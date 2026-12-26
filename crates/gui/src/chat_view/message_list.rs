@@ -46,21 +46,40 @@ pub(super) struct RowKey {
     /// `None` while the message, or the reply streaming in, is not stored.
     node: Option<NodeId>,
     role: Role,
+    /// The turn whose reply is streaming in, which tells that from the reply of the next one.
+    /// `None` for a message.
+    turn: Option<usize>,
 }
 
-/// The message of a row, to know it by once the rows have moved.
+/// Which message a row shows, to know it by once the rows have moved: the same before it is stored
+/// and after, and another one for every other message its row goes on to show.
 #[derive(Clone)]
 pub(super) struct RowMessage {
-    /// `None` for one that was not stored, which is known by the row it keeps once it is.
-    node: Option<NodeId>,
-    row: FocusHandle,
+    /// How many messages were stored as this one was first shown. A [`NodeId`] is an index into
+    /// them, so that of a message stored since is no lower.
+    stored_before: Rc<usize>,
+}
+
+impl PartialEq for RowMessage {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.stored_before, &other.stored_before)
+    }
+}
+
+impl RowMessage {
+    pub(super) fn new(stored_before: usize) -> Self {
+        Self {
+            stored_before: Rc::new(stored_before),
+        }
+    }
 }
 
 impl Row {
-    pub(super) fn shows(&self, message: &RowMessage) -> bool {
-        match message.node {
-            Some(node) => self.key.node == Some(node),
-            None => self.focus == message.row,
+    /// Whether `key` is that of the message it shows, which may have been stored since.
+    fn shows(&self, key: &RowKey) -> bool {
+        match (self.key.node, key.node) {
+            (None, Some(node)) => self.key.role == key.role && node >= *self.message.stored_before,
+            _ => self.key == *key,
         }
     }
 }
@@ -366,20 +385,19 @@ impl ChatView {
         let draft = self.open.turn.draft().map(|_| RowKey {
             node: None,
             role: Role::Assistant,
+            turn: Some(self.open.turns),
         });
         let stored = self.messages().iter().map(|message| RowKey {
             node: message.node_id,
             role: message.role,
+            turn: None,
         });
         stored.chain(draft)
     }
 
     /// The message of row `index`, as last drawn.
     pub(super) fn row_message(&self, index: usize) -> Option<RowMessage> {
-        self.open.rows.get(index).map(|row| RowMessage {
-            node: row.key.node,
-            row: row.focus.clone(),
-        })
+        self.open.rows.get(index).map(|row| row.message.clone())
     }
 
     /// The row that shows `message` now, if one does.
@@ -389,7 +407,10 @@ impl ChatView {
         cx: &mut Context<Self>,
     ) -> Option<usize> {
         self.sync_rows(cx);
-        self.open.rows.iter().position(|row| row.shows(message))
+        self.open
+            .rows
+            .iter()
+            .position(|row| row.message == *message)
     }
 
     /// For each row to draw, which of the rows there are now it goes on as, or `None` when these
@@ -424,13 +445,19 @@ impl ChatView {
             .map(Some)
             .collect();
         let splices = splices(former.len(), kept);
+        let stored = self.shown().map_or(0, |shown| shown.message_count);
         self.open.rows = keys
             .into_iter()
             .zip(kept)
             .map(
                 |(key, kept)| match kept.and_then(|place| former[place].take()) {
-                    Some(row) => Row { key, ..row },
-                    None => Row::new(key, cx),
+                    Some(row) if row.shows(&key) => Row { key, ..row },
+                    Some(row) => Row {
+                        key,
+                        message: RowMessage::new(stored),
+                        ..row
+                    },
+                    None => Row::new(key, RowMessage::new(stored), cx),
                 },
             )
             .collect();
@@ -845,6 +872,7 @@ mod tests {
         RowKey {
             node: node.into(),
             role,
+            turn: None,
         }
     }
 
