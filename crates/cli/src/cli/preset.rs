@@ -127,9 +127,9 @@ trait Library {
 fn library(kind: PresetKindArg) -> Box<dyn Library> {
     match kind {
         PresetKindArg::Sampling => Box::new(Sampling),
-        PresetKindArg::Instruct => Box::new(Global::<InstructPreset>::new()),
-        PresetKindArg::Context => Box::new(Global::<ContextPreset>::new()),
-        PresetKindArg::Reasoning => Box::new(Global::<ReasoningPreset>::new()),
+        PresetKindArg::Instruct => Box::new(Global::<InstructPreset>(PhantomData)),
+        PresetKindArg::Context => Box::new(Global::<ContextPreset>(PhantomData)),
+        PresetKindArg::Reasoning => Box::new(Global::<ReasoningPreset>(PhantomData)),
     }
 }
 
@@ -227,7 +227,7 @@ fn restore<T: GlobalPreset + DeserializeOwned>(
     let Some(name) = name else {
         return report_restored(T::KIND, &preset_store::restore_deleted::<T>(db)?);
     };
-    let library = Global::<T>::new();
+    let library = Global::<T>(PhantomData);
     let id = resolve(&library, db, name)?.id;
     preset_store::restore::<T>(db, id)?;
     println!(
@@ -298,12 +298,6 @@ fn set_default(kind: PresetKind, db: &Database, name: &str) -> anyhow::Result<()
 
 /// The instruct, context or reasoning presets, which are global and have a Settings default.
 struct Global<T>(PhantomData<T>);
-
-impl<T> Global<T> {
-    fn new() -> Self {
-        Self(PhantomData)
-    }
-}
 
 impl<T: GlobalPreset + DeserializeOwned> Library for Global<T> {
     fn kind(&self) -> PresetKindArg {
