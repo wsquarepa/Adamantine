@@ -885,7 +885,7 @@ async fn the_remove_button_of_a_thumbnail_removes_it_without_opening_the_viewer(
 }
 
 /// The default config with its summary requests sent to `held`.
-fn summarizing_at(held: &HeldSummaries) -> Config {
+fn summarizing_at(held: &HeldReplies) -> Config {
     let mut config = Config::default();
     config.summarization.api_url = Some(held.api_url.clone());
     config
@@ -912,7 +912,7 @@ fn open_chat_over_stored_file(
 /// condenses, with its summary requests sent to `held` and its replies asked of `server`.
 fn open_long_chat_over_stored_file(
     cx: &mut TestAppContext,
-    held: &HeldSummaries,
+    held: &HeldReplies,
     server: &MockServer,
 ) -> (Entity<AppView>, VisualTestContext, String) {
     let snapshot = build_snapshot_body("notes.md", STORED_TEXT);
@@ -929,12 +929,12 @@ async fn an_unsummarized_stored_file_offers_summarize_now_and_shows_the_summary_
     cx: &mut TestAppContext,
 ) {
     let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
-    let held = HeldSummaries::start(&runtime);
+    let (summary_server, held) = held_summaries(&runtime);
     let (view, mut visual, id) = open_chat_over_stored_file(cx, &server, summarizing_at(&held));
     open_stored_viewer(&view, &mut visual);
     wait_for_summarize_offer(&view, &mut visual);
     assert!(
-        held.prompts().is_empty(),
+        prompts(&runtime, &summary_server, false).is_empty(),
         "opening the viewer asks for nothing"
     );
 
@@ -948,7 +948,7 @@ async fn an_unsummarized_stored_file_offers_summarize_now_and_shows_the_summary_
     held.release();
     wait_for_summary(&view, &mut visual, SUMMARY);
     assert_eq!(summary_shown(&view, &visual).1, Some(REGENERATE));
-    assert_eq!(held.prompts().len(), 1);
+    assert_eq!(prompts(&runtime, &summary_server, false).len(), 1);
     assert_eq!(stored_file_summary(&id, STORED_TEXT), Some(done(SUMMARY)));
 }
 
@@ -956,7 +956,7 @@ async fn an_unsummarized_stored_file_offers_summarize_now_and_shows_the_summary_
 async fn the_viewers_summary_comes_under_the_text_and_moves_nothing(cx: &mut TestAppContext) {
     for window in [WIDE, NARROWEST] {
         let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
-        let held = HeldSummaries::start(&runtime);
+        let (_summary_server, held) = held_summaries(&runtime);
         let (view, mut visual, _) = open_chat_over_stored_file(cx, &server, summarizing_at(&held));
         resize(&mut visual, window);
         open_stored_viewer(&view, &mut visual);
@@ -1001,7 +1001,7 @@ async fn the_viewers_summary_comes_under_the_text_and_moves_nothing(cx: &mut Tes
 #[gpui::test]
 async fn regenerate_replaces_the_stored_summary_with_a_new_one(cx: &mut TestAppContext) {
     let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
-    let held = HeldSummaries::start(&runtime);
+    let (summary_server, held) = held_summaries(&runtime);
     let (view, mut visual, id) = open_chat_over_stored_file(cx, &server, summarizing_at(&held));
     seed_file_summary(&id, &done(FIRST_SUMMARY));
     open_stored_viewer(&view, &mut visual);
@@ -1023,7 +1023,7 @@ async fn regenerate_replaces_the_stored_summary_with_a_new_one(cx: &mut TestAppC
     wait_for_summary(&view, &mut visual, SUMMARY);
     assert_eq!(summary_shown(&view, &visual).1, Some(REGENERATE));
     assert!(viewed(&view, &visual).is_some_and(|viewed| !viewed.regenerating));
-    assert_eq!(held.prompts().len(), 1);
+    assert_eq!(prompts(&runtime, &summary_server, false).len(), 1);
 }
 
 #[gpui::test]
@@ -1031,7 +1031,7 @@ async fn a_restored_database_asks_for_its_own_summary_while_one_for_the_old_is_u
     cx: &mut TestAppContext,
 ) {
     let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
-    let held = HeldSummaries::start(&runtime);
+    let (summary_server, held) = held_summaries(&runtime);
     let (view, mut visual, id) = open_chat_over_stored_file(cx, &server, summarizing_at(&held));
     take_points(1);
     let point = indexed_points_newest_first().remove(0);
@@ -1041,7 +1041,9 @@ async fn a_restored_database_asks_for_its_own_summary_while_one_for_the_old_is_u
         click(visual, ATTACHMENT_VIEWER_SUMMARIZE_SELECTOR);
     };
     summarize(&mut visual);
-    wait_until(&mut visual, |_| held.prompts().len() == 1);
+    wait_until(&mut visual, |_| {
+        prompts(&runtime, &summary_server, false).len() == 1
+    });
     press(&mut visual, "escape");
     open_settings_at(&mut visual, Section::DataSecurity);
     show_listed_points(&view, &mut visual, 1);
@@ -1052,7 +1054,9 @@ async fn a_restored_database_asks_for_its_own_summary_while_one_for_the_old_is_u
 
     summarize(&mut visual);
 
-    wait_until(&mut visual, |_| held.prompts().len() == 2);
+    wait_until(&mut visual, |_| {
+        prompts(&runtime, &summary_server, false).len() == 2
+    });
     held.release();
     wait_for_summary(&view, &mut visual, SUMMARY);
     assert_eq!(stored_file_summary(&id, STORED_TEXT), Some(done(SUMMARY)));
@@ -1098,10 +1102,12 @@ async fn a_failed_summary_shows_its_reason_and_summarize_now_tries_again(cx: &mu
 #[gpui::test]
 async fn the_viewer_follows_a_summary_condensing_makes(cx: &mut TestAppContext) {
     let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
-    let held = HeldSummaries::start(&runtime);
+    let (summary_server, held) = held_summaries(&runtime);
     let (view, mut visual, _id) = open_long_chat_over_stored_file(cx, &held, &server);
     send(&mut visual, "Go on");
-    wait_until(&mut visual, |_| held.prompts().len() == 1);
+    wait_until(&mut visual, |_| {
+        prompts(&runtime, &summary_server, false).len() == 1
+    });
 
     open_stored_viewer(&view, &mut visual);
 
@@ -1802,12 +1808,14 @@ async fn stopping_a_condensing_leaves_the_summary_the_viewer_asked_for_to_finish
     cx: &mut TestAppContext,
 ) {
     let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
-    let held = HeldSummaries::start(&runtime);
+    let (summary_server, held) = held_summaries(&runtime);
     let (view, mut visual, id) = open_long_chat_over_stored_file(cx, &held, &server);
     open_stored_viewer(&view, &mut visual);
     wait_for_summarize_offer(&view, &mut visual);
     click(&mut visual, ATTACHMENT_VIEWER_SUMMARIZE_SELECTOR);
-    wait_until(&mut visual, |_| held.prompts().len() == 1);
+    wait_until(&mut visual, |_| {
+        prompts(&runtime, &summary_server, false).len() == 1
+    });
     press(&mut visual, "escape");
 
     send(&mut visual, "Go on");
@@ -1824,12 +1832,7 @@ async fn stopping_a_condensing_leaves_the_summary_the_viewer_asked_for_to_finish
     wait_until(&mut visual, |_| {
         stored_file_summary(&id, STORED_TEXT) == Some(done(SUMMARY))
     });
-    let file_requests = held
-        .prompts()
-        .iter()
-        .filter(|prompt| prompt.starts_with(FILE_REQUEST_START))
-        .count();
-    assert_eq!(file_requests, 1);
+    assert_eq!(file_prompts(&runtime, &summary_server).len(), 1);
 }
 
 #[gpui::test]

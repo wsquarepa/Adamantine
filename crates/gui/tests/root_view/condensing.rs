@@ -130,7 +130,7 @@ async fn the_rows_under_a_new_summary_keep_their_focus_and_text(cx: &mut TestApp
         (false, &over_the_trigger[..2]),
         (true, &over_the_trigger[..]),
     ] {
-        let held = HeldSummaries::start(&runtime);
+        let (summary_server, held) = held_summaries(&runtime);
         let stream = ScriptedStream::start(&runtime, vec![phase(&[&reply])]);
         let _data_dir = isolated_data_dir();
         let (view, mut visual, _) =
@@ -143,7 +143,9 @@ async fn the_rows_under_a_new_summary_keep_their_focus_and_text(cx: &mut TestApp
         focus_message(&mut visual, stored.len() + 1);
         stream.release();
         if !condensed_first {
-            wait_until(&mut visual, |_| !held.prompts().is_empty());
+            wait_until(&mut visual, |_| {
+                !prompts(&runtime, &summary_server, false).is_empty()
+            });
             held.release();
         }
 
@@ -414,7 +416,7 @@ async fn escape_while_a_send_waits_cancels_condensing_and_sends(cx: &mut TestApp
 }
 
 /// Lets the summary asked for be answered and waits until its row is drawn.
-fn show_the_summary(held: &HeldSummaries, view: &Entity<AppView>, visual: &mut VisualTestContext) {
+fn show_the_summary(held: &HeldReplies, view: &Entity<AppView>, visual: &mut VisualTestContext) {
     held.release();
     wait_until(visual, |visual| {
         chat_value(view, visual, |chat, _| chat.unsent_count() > 0)
@@ -427,7 +429,8 @@ fn show_the_summary(held: &HeldSummaries, view: &Entity<AppView>, visual: &mut V
 struct WaitingSend {
     runtime: Runtime,
     server: MockServer,
-    held: HeldSummaries,
+    _summary_server: MockServer,
+    held: HeldReplies,
     view: Entity<AppView>,
     visual: VisualTestContext,
     id: String,
@@ -448,7 +451,7 @@ impl WaitingSend {
     /// The chat before the second message, while the summary is asked for.
     fn condensing(cx: &mut TestAppContext) -> Self {
         let (runtime, server, data_dir) = streaming_backend_fixture(&long("story").repeat(3));
-        let held = HeldSummaries::start(&runtime);
+        let (summary_server, held) = held_summaries(&runtime);
         let (view, mut visual, id) = open_chat_configured(
             cx,
             condensing_at(&held),
@@ -456,10 +459,13 @@ impl WaitingSend {
             &[(Role::User, "Hello"), (Role::Assistant, "Hi")],
         );
         send(&mut visual, "Tell me a story");
-        wait_until(&mut visual, |_| held.prompts().len() == 1);
+        wait_until(&mut visual, |_| {
+            prompts(&runtime, &summary_server, false).len() == 1
+        });
         Self {
             runtime,
             server,
+            _summary_server: summary_server,
             held,
             view,
             visual,
@@ -656,12 +662,13 @@ async fn a_stop_while_it_is_counted_whether_condensing_is_due_ends_the_waiting_s
 #[gpui::test]
 async fn a_stop_while_the_finished_summary_is_stored_lets_the_send_go_on(cx: &mut TestAppContext) {
     let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
-    let held = HeldSummaries::start(&runtime);
+    let (summary_server, held) = held_summaries(&runtime);
     let (view, mut visual, id) =
         open_chat_over_the_trigger(cx, condensing_at(&held), &mock_backend_url(&server), &[]);
     send(&mut visual, "Go on");
     wait_until(&mut visual, |visual| {
-        held.prompts().len() == 1 && status(&view, visual).as_deref() == Some(CONDENSING_STATUS)
+        prompts(&runtime, &summary_server, false).len() == 1
+            && status(&view, visual).as_deref() == Some(CONDENSING_STATUS)
     });
 
     let (release, holder) = hold_write_lock();
@@ -757,7 +764,7 @@ async fn a_request_made_while_a_send_waits_takes_its_place(cx: &mut TestAppConte
 #[gpui::test]
 async fn escape_just_after_condensing_ends_stops_the_waiting_send(cx: &mut TestAppContext) {
     let (runtime, server, _data_dir) = streaming_backend_fixture(&long("story").repeat(3));
-    let held = HeldSummaries::start(&runtime);
+    let (summary_server, held) = held_summaries(&runtime);
     let reply = HeldReplies::start(&runtime, &server, |request| {
         asks_for_a_reply(request) && request.contains("Another")
     });
@@ -768,7 +775,9 @@ async fn escape_just_after_condensing_ends_stops_the_waiting_send(cx: &mut TestA
         &[(Role::User, "Hello"), (Role::Assistant, "Hi")],
     );
     send(&mut visual, "Tell me a story");
-    wait_until(&mut visual, |_| held.prompts().len() == 1);
+    wait_until(&mut visual, |_| {
+        prompts(&runtime, &summary_server, false).len() == 1
+    });
     send(&mut visual, "Another");
     wait_until(&mut visual, |visual| {
         status(&view, visual).as_deref() == Some(CONDENSING_STATUS)
@@ -886,7 +895,7 @@ async fn an_unsaved_reply_waits_for_a_retried_condensing_before_it_is_saved(
 ) {
     let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     summaries(&runtime, &server, summarizer_down(), None);
-    let held = HeldSummaries::start(&runtime);
+    let (summary_server, held) = held_summaries(&runtime);
     let (view, mut visual, id) =
         open_chat_over_the_trigger(cx, condensing(), &mock_backend_url(&server), &[]);
     refuse_replies();
@@ -903,7 +912,9 @@ async fn an_unsaved_reply_waits_for_a_retried_condensing_before_it_is_saved(
     adamantine_config::save(&config).expect("config is saved");
 
     click(&mut visual, CONDENSE_RETRY_SELECTOR);
-    wait_until(&mut visual, |_| held.prompts().len() == 1);
+    wait_until(&mut visual, |_| {
+        prompts(&runtime, &summary_server, false).len() == 1
+    });
     click(&mut visual, SAVE_UNSAVED_SELECTOR);
     held.release();
     wait_until(&mut visual, |_| !stored_summaries(&id).is_empty());
@@ -1292,7 +1303,7 @@ async fn regenerating_a_summary_reuses_its_range_and_a_waiting_send_sees_it(
     cx: &mut TestAppContext,
 ) {
     let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
-    let held = HeldSummaries::start(&runtime);
+    let (summary_server, held) = held_summaries(&runtime);
     let mut config = condensing_at(&held);
     config.summarization.enabled = false;
     let (view, mut visual, id) = open_chat_configured(
@@ -1312,7 +1323,9 @@ async fn regenerating_a_summary_reuses_its_range_and_a_waiting_send_sees_it(
     focus_message(&mut visual, 4);
     press(&mut visual, "shift-f10");
     choose_from_menu(&mut visual, 3);
-    wait_until(&mut visual, |_| held.prompts().len() == 1);
+    wait_until(&mut visual, |_| {
+        prompts(&runtime, &summary_server, false).len() == 1
+    });
     send(&mut visual, "Go on");
     wait_until(&mut visual, |visual| {
         status(&view, visual).as_deref() == Some(CONDENSING_STATUS)
@@ -1331,7 +1344,7 @@ async fn regenerating_a_summary_reuses_its_range_and_a_waiting_send_sees_it(
     );
     let summary = stored_session(&id);
     assert_eq!(&summary.tree.node(4).unwrap().message.content, SUMMARY);
-    let requests = held.prompts();
+    let requests = prompts(&runtime, &summary_server, false);
     assert_eq!(requests.len(), 1);
     let regenerated = &requests[0];
     assert!(

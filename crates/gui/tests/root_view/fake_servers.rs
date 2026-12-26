@@ -20,24 +20,10 @@ pub(crate) const MOCK_CONTEXT_SIZE: usize = 4096;
 /// Starts the mock on a runtime the test owns: wiremock needs a tokio reactor, which GPUI's test
 /// executor does not provide. The runtime must outlive the test so the server keeps serving.
 pub(crate) fn start_mock_backend(runtime: &Runtime) -> MockServer {
-    runtime.block_on(async {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/v1/models"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "data": [{ "id": MOCK_MODEL }]
-            })))
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/props"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "default_generation_settings": { "n_ctx": MOCK_CONTEXT_SIZE }
-            })))
-            .mount(&server)
-            .await;
-        server
-    })
+    let server = bare_server(runtime);
+    mock_models(runtime, &server, models_response());
+    mock_props(runtime, &server, MOCK_CONTEXT_SIZE);
+    server
 }
 
 /// A mock on the test's runtime that answers not found until the test mounts something.
@@ -80,6 +66,15 @@ pub(crate) struct ScriptedStream {
 
 const STREAM_DONE: &str = "data: [DONE]\n\n";
 
+/// A listener on a free port of this machine, and the API URL that reaches it.
+fn listen(runtime: &Runtime) -> (TcpListener, String) {
+    let listener = runtime
+        .block_on(TcpListener::bind("127.0.0.1:0"))
+        .expect("port is bound");
+    let address = listener.local_addr().expect("local address");
+    (listener, format!("http://{address}/v1"))
+}
+
 impl ScriptedStream {
     pub(crate) fn start(runtime: &Runtime, phases: Vec<Vec<String>>) -> Self {
         Self::ending_with(runtime, phases, STREAM_DONE)
@@ -98,13 +93,7 @@ impl ScriptedStream {
         let next_phase = Arc::new(Notify::new());
         let client_left = Arc::new(AtomicBool::new(false));
         let following_prompt = Arc::new(std::sync::Mutex::new(None));
-        let listener = runtime
-            .block_on(TcpListener::bind("127.0.0.1:0"))
-            .expect("port is bound");
-        let api_url = format!(
-            "http://{}/v1",
-            listener.local_addr().expect("local address")
-        );
+        let (listener, api_url) = listen(runtime);
         runtime.spawn(Self::serve(
             listener,
             phases,
@@ -167,8 +156,15 @@ impl ScriptedStream {
             () = writing => {}
         }
         // The request that takes over from a stopped one is recorded and left unanswered.
-        let (mut socket, mut request) = accept_completion(&listener).await;
-        let prompt = read_prompt(&mut socket, &mut request).await;
+        let (_socket, request) = accept_completion(&listener).await;
+        let (_, body) = request
+            .split_once("\r\n\r\n")
+            .expect("the head is complete");
+        let body: Value = serde_json::from_str(body).expect("the body is JSON");
+        let prompt = body["prompt"]
+            .as_str()
+            .expect("the prompt is text")
+            .to_owned();
         *following_prompt.lock().expect("the prompt is not poisoned") = Some(prompt);
         std::future::pending::<()>().await;
     }
@@ -205,13 +201,7 @@ impl ScriptedReplies {
     pub(crate) fn start(runtime: &Runtime, replies: &[&str]) -> Self {
         let release = Arc::new(Notify::new());
         let requests = Arc::new(AtomicUsize::new(0));
-        let listener = runtime
-            .block_on(TcpListener::bind("127.0.0.1:0"))
-            .expect("port is bound");
-        let api_url = format!(
-            "http://{}/v1",
-            listener.local_addr().expect("local address")
-        );
+        let (listener, api_url) = listen(runtime);
         let replies = replies.iter().map(|reply| (*reply).to_owned()).collect();
         runtime.spawn(Self::serve(
             listener,
@@ -282,116 +272,19 @@ impl ScriptedReplies {
 
 /// The connection that asks for a completion. Anything else, such as the app's probes, is
 /// told there is no such endpoint.
-async fn accept_completion(listener: &TcpListener) -> (TcpStream, Vec<u8>) {
+async fn accept_completion(listener: &TcpListener) -> (TcpStream, String) {
     loop {
         let (mut socket, _) = listener.accept().await.expect("client connects");
-        let mut buffer = [0u8; 4096];
-        let mut request = Vec::new();
-        while !request.windows(4).any(|window| window == b"\r\n\r\n") {
-            let read = socket.read(&mut buffer).await.expect("request is read");
-            assert!(read > 0, "a request ended before its head did");
-            request.extend_from_slice(&buffer[..read]);
-        }
-        if request.starts_with(b"POST /v1/completions ") {
+        let request = read_request(&mut socket)
+            .await
+            .expect("the request is read");
+        if request.starts_with("POST /v1/completions ") {
             return (socket, request);
         }
         socket
             .write_all(b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n")
             .await
             .expect("the refusal is written");
-    }
-}
-
-/// Reads the rest of `request`, whose head is complete, and returns the prompt in its body.
-async fn read_prompt(socket: &mut TcpStream, request: &mut Vec<u8>) -> String {
-    loop {
-        let head = request
-            .windows(4)
-            .position(|window| window == b"\r\n\r\n")
-            .expect("the head is complete");
-        if let Ok(body) = serde_json::from_slice::<serde_json::Value>(&request[head + 4..]) {
-            return body["prompt"]
-                .as_str()
-                .expect("the prompt is text")
-                .to_owned();
-        }
-        let mut buffer = [0u8; 4096];
-        let read = socket.read(&mut buffer).await.expect("the body is read");
-        assert!(read > 0, "a request ended before its body did");
-        request.extend_from_slice(&buffer[..read]);
-    }
-}
-
-/// A summary endpoint, for `[summarization] api_url`, that holds every request until
-/// [`HeldSummaries::release`] and then answers each with [`SUMMARY`], so a test acts while
-/// condensing waits on its summary instead of racing a delay.
-pub(crate) struct HeldSummaries {
-    pub(crate) api_url: String,
-    prompts: Arc<std::sync::Mutex<Vec<String>>>,
-    released: watch::Sender<bool>,
-}
-
-impl HeldSummaries {
-    pub(crate) fn start(runtime: &Runtime) -> Self {
-        let listener = runtime
-            .block_on(TcpListener::bind("127.0.0.1:0"))
-            .expect("port is bound");
-        let api_url = format!(
-            "http://{}/v1",
-            listener.local_addr().expect("local address")
-        );
-        let prompts = Arc::new(std::sync::Mutex::new(Vec::new()));
-        let (released, waiting) = watch::channel(false);
-        runtime.spawn(Self::serve(listener, prompts.clone(), waiting));
-        Self {
-            api_url,
-            prompts,
-            released,
-        }
-    }
-
-    async fn serve(
-        listener: TcpListener,
-        prompts: Arc<std::sync::Mutex<Vec<String>>>,
-        released: watch::Receiver<bool>,
-    ) {
-        loop {
-            let (mut socket, mut request) = accept_completion(&listener).await;
-            let prompts = prompts.clone();
-            let mut released = released.clone();
-            tokio::spawn(async move {
-                let prompt = read_prompt(&mut socket, &mut request).await;
-                prompts
-                    .lock()
-                    .expect("the prompts are not poisoned")
-                    .push(prompt);
-                if released.wait_for(|released| *released).await.is_err() {
-                    // The test ended without releasing it.
-                    return;
-                }
-                let body = json!({ "choices": [{ "text": SUMMARY }] }).to_string();
-                let response = format!(
-                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
-                    body.len()
-                );
-                // A condensing that was cancelled has closed the connection already, and that is
-                // what the test checks instead.
-                socket.write_all(response.as_bytes()).await.ok();
-            });
-        }
-    }
-
-    /// The prompts of the summary requests received so far, oldest first.
-    pub(crate) fn prompts(&self) -> Vec<String> {
-        self.prompts
-            .lock()
-            .expect("the prompts are not poisoned")
-            .clone()
-    }
-
-    /// Answers every request held so far, and every later one at once.
-    pub(crate) fn release(&self) {
-        self.released.send_replace(true);
     }
 }
 
@@ -412,13 +305,7 @@ impl HeldReplies {
         server: &MockServer,
         holds: impl Fn(&str) -> bool + Send + Sync + 'static,
     ) -> Self {
-        let listener = runtime
-            .block_on(TcpListener::bind("127.0.0.1:0"))
-            .expect("port is bound");
-        let api_url = format!(
-            "http://{}/v1",
-            listener.local_addr().expect("local address")
-        );
+        let (listener, api_url) = listen(runtime);
         let (released, waiting) = watch::channel(false);
         let server = *server.address();
         let holds = Arc::new(holds);
@@ -571,26 +458,30 @@ pub(crate) fn probed_server(
     server
 }
 
+fn mock_props(runtime: &Runtime, server: &MockServer, context_size: usize) {
+    runtime.block_on(
+        Mock::given(method("GET"))
+            .and(path("/props"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "default_generation_settings": { "n_ctx": context_size }
+            })))
+            .mount(server),
+    );
+}
+
 pub(crate) fn mock_props_and_tokenizer(
     runtime: &Runtime,
     server: &MockServer,
     context_size: usize,
     base_tokens: usize,
 ) {
-    runtime.block_on(async {
-        Mock::given(method("GET"))
-            .and(path("/props"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "default_generation_settings": { "n_ctx": context_size }
-            })))
-            .mount(server)
-            .await;
+    mock_props(runtime, server, context_size);
+    runtime.block_on(
         Mock::given(method("POST"))
             .and(path("/tokenize"))
             .respond_with(move |request: &wiremock::Request| counted_words(request, base_tokens))
-            .mount(server)
-            .await;
-    });
+            .mount(server),
+    );
 }
 
 pub(crate) fn counted_words(request: &wiremock::Request, base_tokens: usize) -> ResponseTemplate {
@@ -612,15 +503,21 @@ pub(crate) fn requests_to(runtime: &Runtime, server: &MockServer, request_path: 
         .count()
 }
 
-pub(crate) fn completion_prompts(runtime: &Runtime, server: &MockServer) -> Vec<String> {
+/// The bodies of the completion requests the server received, oldest first.
+fn completion_bodies(runtime: &Runtime, server: &MockServer) -> Vec<Value> {
     runtime
         .block_on(server.received_requests())
         .expect("requests are recorded")
         .iter()
         .filter(|request| request.url.path() == "/v1/completions")
-        .map(|request| {
-            let body: serde_json::Value =
-                serde_json::from_slice(&request.body).expect("the request body is JSON");
+        .map(|request| request.body_json().expect("the request body is JSON"))
+        .collect()
+}
+
+pub(crate) fn completion_prompts(runtime: &Runtime, server: &MockServer) -> Vec<String> {
+    completion_bodies(runtime, server)
+        .iter()
+        .map(|body| {
             body["prompt"]
                 .as_str()
                 .expect("the prompt is text")
@@ -653,14 +550,9 @@ pub(crate) fn mount_replies(runtime: &Runtime, server: &MockServer, replies: &[&
 }
 
 pub(crate) fn completion_temperatures(runtime: &Runtime, server: &MockServer) -> Vec<f64> {
-    runtime
-        .block_on(server.received_requests())
-        .expect("requests are recorded")
+    completion_bodies(runtime, server)
         .iter()
-        .filter(|request| request.url.path() == "/v1/completions")
-        .map(|request| {
-            let body: serde_json::Value =
-                serde_json::from_slice(&request.body).expect("the request body is JSON");
+        .map(|body| {
             body["temperature"]
                 .as_f64()
                 .expect("the temperature is a number")
@@ -734,17 +626,24 @@ pub(crate) fn summary_reply() -> ResponseTemplate {
 
 /// The prompts of the requests the server received that ask for `stream`ed text, oldest first.
 pub(crate) fn prompts(runtime: &Runtime, server: &MockServer, stream: bool) -> Vec<String> {
-    runtime
-        .block_on(server.received_requests())
-        .expect("requests are recorded")
+    completion_bodies(runtime, server)
         .iter()
-        .filter(|request| request.url.path() == "/v1/completions")
-        .filter_map(|request| {
-            let body: Value = request.body_json().expect("the request is JSON");
-            (body["stream"].as_bool() == Some(stream))
-                .then(|| body["prompt"].as_str().expect("a prompt").to_owned())
-        })
+        .filter(|body| body["stream"].as_bool() == Some(stream))
+        .map(|body| body["prompt"].as_str().expect("a prompt").to_owned())
         .collect()
+}
+
+/// A summary endpoint, for `[summarization] api_url`, that holds every request until
+/// [`HeldReplies::release`] and then answers each with [`SUMMARY`], so a test acts while
+/// condensing waits on its summary instead of racing a delay. The server records each request as
+/// it arrives, and must live as long as the test asks for summaries.
+pub(crate) fn held_summaries(runtime: &Runtime) -> (MockServer, HeldReplies) {
+    let server = bare_server(runtime);
+    mount_completions(runtime, &server, summary_reply());
+    let held = HeldReplies::start(runtime, &server, |request| {
+        request.starts_with("POST /v1/completions ")
+    });
+    (server, held)
 }
 
 /// Answers file summary requests with `response`, at most `times` times when given, ahead of

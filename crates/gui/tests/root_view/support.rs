@@ -3607,7 +3607,7 @@ pub(crate) fn open_chat_over_the_trigger(
 }
 
 /// [`condensing`] with its summary requests sent to `held`.
-pub(crate) fn condensing_at(held: &HeldSummaries) -> Config {
+pub(crate) fn condensing_at(held: &HeldReplies) -> Config {
     let mut config = condensing();
     config.summarization.api_url = Some(held.api_url.clone());
     config
