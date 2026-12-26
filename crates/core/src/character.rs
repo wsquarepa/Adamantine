@@ -127,12 +127,15 @@ struct RawUnkept {
     creation_date: Option<Value>,
     modification_date: Option<Value>,
     character_book: Option<Value>,
+    nickname: Option<Value>,
+    group_only_greetings: Option<Value>,
+    assets: Option<Value>,
 }
 
 /// The human names of the unkept fields in the order they are reported: tags, the creator
 /// metadata other than About (V2's `creator` and `character_version`, V3's multilingual notes,
-/// sources and dates), and the character book.
-const UNKEPT_FIELDS: [&str; 8] = [
+/// sources and dates), the character book, and V3's nickname, greetings for groups and assets.
+const UNKEPT_FIELDS: [&str; 11] = [
     "tags",
     "creator",
     "character version",
@@ -141,6 +144,9 @@ const UNKEPT_FIELDS: [&str; 8] = [
     "creation date",
     "modification date",
     "character book",
+    "nickname",
+    "group-only greetings",
+    "assets",
 ];
 
 impl RawUnkept {
@@ -155,20 +161,30 @@ impl RawUnkept {
             &self.creation_date,
             &self.modification_date,
             &self.character_book,
+            &self.nickname,
+            &self.group_only_greetings,
+            &self.assets,
         ]
         .map(|value| value.as_ref().is_some_and(holds))
     }
 }
 
-/// Whether a card field carries anything: not null, an empty string, an empty list or an empty object.
+/// Whether a card field carries anything: not null, an empty string, an empty object, or a list
+/// that is empty or names only the card's own picture, which is kept.
 fn holds(value: &Value) -> bool {
     match value {
         Value::Null => false,
         Value::String(text) => !text.is_empty(),
-        Value::Array(items) => !items.is_empty(),
+        Value::Array(items) => !items.iter().all(is_own_picture),
         Value::Object(fields) => !fields.is_empty(),
         Value::Bool(_) | Value::Number(_) => true,
     }
+}
+
+/// Whether an entry of a V3 card's `assets` is the card's own picture as its icon, which is what
+/// a card without `assets` has too.
+fn is_own_picture(asset: &Value) -> bool {
+    asset["type"] == "icon" && asset["uri"] == "ccdefault:"
 }
 
 #[derive(Deserialize)]
@@ -219,9 +235,11 @@ struct RawDepthPrompt {
 #[derive(Debug, Clone)]
 pub struct ParsedCard {
     pub card: CharacterCard,
-    /// The fields dropped, each once: the human names of tags, creator metadata other than About
-    /// and the character book in a fixed order, then the JSON keys of `extensions` other than
-    /// `depth_prompt` in alphabetical order. A field that is absent, null or empty is not listed.
+    /// The fields dropped, each once: the human names of tags, creator metadata other than About,
+    /// the character book, the nickname, the group-only greetings and the assets in this order,
+    /// then the JSON keys of `extensions` other than `depth_prompt` in alphabetical order. A field
+    /// that is absent, null or empty is not listed, nor are assets that name only the card's own
+    /// picture.
     pub dropped: Vec<String>,
 }
 
@@ -714,11 +732,25 @@ mod tests {
     }
 
     #[test]
+    fn the_nickname_group_greetings_and_assets_of_a_v3_card_are_named_as_dropped() {
+        let json = r#"{"spec":"chara_card_v3","data":{"name":"Ada","nickname":"A",
+            "group_only_greetings":["Hi all"],
+            "assets":[{"type":"icon","uri":"ccdefault:","name":"main","ext":"png"},
+                {"type":"emotion","uri":"https://example.com/a.png","name":"happy","ext":"png"}]}}"#;
+        assert_eq!(
+            dropped(json),
+            ["nickname", "group-only greetings", "assets"]
+        );
+    }
+
+    #[test]
     fn dropped_fields_ignore_what_is_absent_empty_or_kept() {
         for json in [
             r#"{"name":"Ada"}"#,
             r#"{"data":{"name":"Ada","tags":[],"creator":"","character_version":"",
                 "character_book":null,"extensions":{"depth_prompt":{"prompt":"p"},"world":""}}}"#,
+            r#"{"data":{"name":"Ada","nickname":"","group_only_greetings":[],
+                "assets":[{"type":"icon","uri":"ccdefault:","name":"main","ext":"png"}]}}"#,
         ] {
             assert_eq!(dropped(json), Vec::<String>::new(), "{json}");
         }
