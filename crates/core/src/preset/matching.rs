@@ -3,10 +3,8 @@
 //! and scoring with normalized Levenshtein distance.
 
 use crate::text::error_chain;
-use minijinja::value::Serde;
-use minijinja::{Environment, ErrorKind, State, UndefinedBehavior, Value};
+use minijinja::{Environment, ErrorKind, State, UndefinedBehavior, Value, context};
 use minijinja_contrib::pycompat::unknown_method_callback;
-use serde::Serialize;
 use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
@@ -23,8 +21,7 @@ const BOS_PREFIXES: &[&str] = &[
 
 /// Strip leading BOS-like prefix, NFC normalize, trim, collapse whitespace runs.
 pub fn normalize(s: &str) -> String {
-    let stripped_nul = s.trim_end_matches('\0');
-    let mut after_bos = stripped_nul;
+    let mut after_bos = s;
     for prefix in BOS_PREFIXES {
         if let Some(rest) = after_bos.strip_prefix(prefix) {
             after_bos = rest;
@@ -69,38 +66,6 @@ fn collapse_whitespace(s: &str) -> String {
 /// The one user turn we feed both sides during matching.
 const CANONICAL_USER: &str = "U";
 
-#[derive(Debug, Clone, Serialize)]
-struct CanonicalMessage {
-    role: &'static str,
-    content: &'static str,
-}
-
-#[derive(Debug, Clone, Serialize)]
-struct CanonicalContext {
-    messages: Vec<CanonicalMessage>,
-    bos_token: &'static str,
-    eos_token: &'static str,
-    add_generation_prompt: bool,
-}
-
-impl CanonicalContext {
-    /// A single user turn and no system message. Omitting system avoids false mismatches on
-    /// templates that silently drop system messages (e.g., Mistral V3). Both the Jinja side (via
-    /// add_generation_prompt) and the preset side (last message is a user turn) append the
-    /// assistant prompt, keeping both sides structurally aligned.
-    fn single_user_turn() -> Self {
-        Self {
-            messages: vec![CanonicalMessage {
-                role: "user",
-                content: CANONICAL_USER,
-            }],
-            bos_token: "",
-            eos_token: "",
-            add_generation_prompt: true,
-        }
-    }
-}
-
 #[derive(Debug, thiserror::Error)]
 pub enum RenderTemplateError {
     #[error("failed to parse server chat_template: {0}")]
@@ -129,14 +94,14 @@ const RENDER_FUEL: u64 = 1024 * 1024 / 64;
 // are a few KB; 256 KiB leaves headroom for verbose multi-modal templates.
 const MAX_TEMPLATE_SOURCE_BYTES: usize = 256 * 1024;
 
-/// Render a server-supplied Jinja `chat_template` string against the canonical context.
+/// Render a server-supplied Jinja `chat_template` string over the canonical conversation.
 /// Uses `UndefinedBehavior::Lenient` so missing variables (`tools`, `documents`, etc.)
 /// render as empty rather than raising. The Python methods in [`call_python_method`] can be called
 /// on values.
 ///
 /// A template whose work and data need more than `RENDER_FUEL` is refused.
 /// Source size is rejected before parse when it exceeds `MAX_TEMPLATE_SOURCE_BYTES`.
-fn render_jinja(template: &str, ctx: &CanonicalContext) -> Result<String, RenderTemplateError> {
+fn render_jinja(template: &str) -> Result<String, RenderTemplateError> {
     if template.len() > MAX_TEMPLATE_SOURCE_BYTES {
         return Err(RenderTemplateError::SourceTooLarge {
             max_bytes: MAX_TEMPLATE_SOURCE_BYTES,
@@ -150,7 +115,17 @@ fn render_jinja(template: &str, ctx: &CanonicalContext) -> Result<String, Render
     let tmpl = env
         .template_from_str(template)
         .map_err(RenderTemplateError::Parse)?;
-    tmpl.render(Serde(ctx)).map_err(RenderTemplateError::Render)
+    // No system message, which avoids false mismatches on templates that silently drop system
+    // messages (e.g., Mistral V3). Both the Jinja side (via add_generation_prompt) and the preset
+    // side (last message is a user turn) append the assistant prompt, keeping both sides
+    // structurally aligned.
+    tmpl.render(context! {
+        messages => vec![context! { role => "user", content => CANONICAL_USER }],
+        bos_token => "",
+        eos_token => "",
+        add_generation_prompt => true,
+    })
+    .map_err(RenderTemplateError::Render)
 }
 
 /// The Python methods of strings, lists and dicts, without `str.format`: see `RENDER_FUEL`.
@@ -168,7 +143,7 @@ fn call_python_method(
 
 /// Render a preset over the scoring conversation (single user turn, no system).
 ///
-/// Because the last message is a user turn, `render_continuation` appends the output
+/// Because the last message is a user turn, `render_segments` appends the output
 /// sequence, mirroring what the Jinja side produces via `add_generation_prompt: true`.
 ///
 /// The last output sequence is left out: a preset may hold reply instructions there, which no
@@ -178,14 +153,8 @@ pub(crate) fn render_preset(preset: &InstructPreset) -> String {
         last_output_sequence: String::new(),
         ..preset.clone()
     };
-    let messages = [Message::new(Role::User, CANONICAL_USER.to_owned())];
-    let refs: Vec<&Message> = messages.iter().collect();
-    preset.render_continuation(&refs, None)
-}
-
-/// 0.0 (totally different) to 1.0 (identical) similarity score using normalized Levenshtein.
-pub fn score(server_normalized: &str, preset_normalized: &str) -> f64 {
-    strsim::normalized_levenshtein(server_normalized, preset_normalized)
+    let message = Message::new(Role::User, CANONICAL_USER.to_owned());
+    preset.render_segments(&[&message], None).to_string()
 }
 
 pub const CONFIDENT_THRESHOLD: f64 = 0.98;
@@ -195,22 +164,19 @@ pub const BEST_GUESS_THRESHOLD: f64 = 0.85;
 pub enum MatchOutcome {
     Confident {
         preset: Uuid,
-        score: f64,
     },
     BestGuess {
         preset: Uuid,
         score: f64,
     },
-    NoMatch {
-        best_score: f64,
-    },
+    NoMatch,
     /// The server template cannot be parsed or rendered, so no preset was compared with it.
     Unreadable,
 }
 
-/// Render `server_template` and each preset against the canonical context, normalize,
-/// score, and return the best outcome. Returns `NoMatch { best_score: 0.0 }` if `presets` is
-/// empty, and `Unreadable`, with a warning in the log, if the template cannot be rendered.
+/// Render `server_template` and each preset over the canonical conversation, normalize,
+/// score, and return the best outcome. Returns `NoMatch` if `presets` is empty, and
+/// `Unreadable`, with a warning in the log, if the template cannot be rendered.
 ///
 /// `current` wins a tie, so a preset in use is not replaced by an equal match.
 ///
@@ -222,8 +188,7 @@ pub fn pick_best_match(
     presets: &[Stored<InstructPreset>],
     current: Uuid,
 ) -> MatchOutcome {
-    let ctx = CanonicalContext::single_user_turn();
-    let server_rendered = match render_jinja(server_template, &ctx) {
+    let server_rendered = match render_jinja(server_template) {
         Ok(s) => s,
         Err(err) => {
             tracing::warn!(error = %error_chain(&err), "preset.matching.jinja_render_failed");
@@ -237,12 +202,12 @@ pub fn pick_best_match(
         .map(|p| {
             let rendered = render_preset(&p.preset);
             let norm = normalize(&rendered);
-            (score(&server_norm, &norm), p)
+            (strsim::normalized_levenshtein(&server_norm, &norm), p)
         })
         .collect();
 
     if scored.is_empty() {
-        return MatchOutcome::NoMatch { best_score: 0.0 };
+        return MatchOutcome::NoMatch;
     }
 
     let top_score = scored
@@ -268,26 +233,18 @@ pub fn pick_best_match(
     };
 
     if top_score >= CONFIDENT_THRESHOLD {
-        MatchOutcome::Confident {
-            preset: winner.id,
-            score: top_score,
-        }
+        MatchOutcome::Confident { preset: winner.id }
     } else if top_score >= BEST_GUESS_THRESHOLD {
         MatchOutcome::BestGuess {
             preset: winner.id,
             score: top_score,
         }
     } else {
-        MatchOutcome::NoMatch {
-            best_score: top_score,
-        }
+        MatchOutcome::NoMatch
     }
 }
 
 /// Sum of byte lengths of the distinctive sequence fields that differentiate presets.
-///
-/// Extracted because the `StopSequence` match adds enough branching to make the sort
-/// closure unreadable if inlined.
 fn sequence_length_sum(p: &InstructPreset) -> usize {
     p.input_sequence.len()
         + p.output_sequence.len()
@@ -311,11 +268,6 @@ pub fn template_hash(server_template: &str) -> String {
 mod tests {
     use super::*;
     use crate::preset::{builtin_instruct_presets, find_by_name};
-
-    #[test]
-    fn strips_trailing_nul() {
-        assert_eq!(normalize("hello\0\0\0"), "hello");
-    }
 
     #[test]
     fn strips_known_bos_prefixes() {
@@ -354,7 +306,7 @@ mod tests {
     #[test]
     fn render_jinja_basic_chatml_template() {
         let template = "{% for m in messages %}<|im_start|>{{ m.role }}\n{{ m.content }}<|im_end|>\n{% endfor %}{% if add_generation_prompt %}<|im_start|>assistant\n{% endif %}";
-        let out = render_jinja(template, &CanonicalContext::single_user_turn()).unwrap();
+        let out = render_jinja(template).unwrap();
         assert_eq!(
             out,
             "<|im_start|>user\nU<|im_end|>\n<|im_start|>assistant\n"
@@ -365,7 +317,7 @@ mod tests {
     fn render_jinja_lenient_on_unknown_variable() {
         // References `tools` which we don't supply.
         let template = "{% if tools %}HAS_TOOLS{% else %}NO_TOOLS{% endif %}";
-        let out = render_jinja(template, &CanonicalContext::single_user_turn()).unwrap();
+        let out = render_jinja(template).unwrap();
         assert_eq!(out, "NO_TOOLS");
     }
 
@@ -399,7 +351,7 @@ mod tests {
         let presets = builtin_instruct_presets();
         let outcome = pick_best_match(LLAMA3_JINJA, &presets, Uuid::nil());
         match outcome {
-            MatchOutcome::Confident { preset, .. } | MatchOutcome::BestGuess { preset, .. } => {
+            MatchOutcome::Confident { preset } | MatchOutcome::BestGuess { preset, .. } => {
                 assert_eq!(preset, id_of("Llama 3 Instruct"));
             }
             other => panic!("expected match for Llama-3 template, got {other:?}"),
@@ -411,7 +363,7 @@ mod tests {
         let presets = builtin_instruct_presets();
         let outcome = pick_best_match(CHATML_JINJA, &presets, Uuid::nil());
         match outcome {
-            MatchOutcome::Confident { preset, .. } | MatchOutcome::BestGuess { preset, .. } => {
+            MatchOutcome::Confident { preset } | MatchOutcome::BestGuess { preset, .. } => {
                 assert_eq!(preset, id_of("ChatML"));
             }
             other => panic!("expected match for ChatML template, got {other:?}"),
@@ -423,7 +375,7 @@ mod tests {
         let presets = builtin_instruct_presets();
         let outcome = pick_best_match(MISTRAL_V3_JINJA, &presets, Uuid::nil());
         match outcome {
-            MatchOutcome::Confident { preset, .. } | MatchOutcome::BestGuess { preset, .. } => {
+            MatchOutcome::Confident { preset } | MatchOutcome::BestGuess { preset, .. } => {
                 assert_eq!(preset, id_of("Mistral V3-Tekken"));
             }
             other => panic!("expected match for Mistral V3 template, got {other:?}"),
@@ -435,7 +387,6 @@ mod tests {
         let presets = builtin_instruct_presets();
         let chatml = MatchOutcome::Confident {
             preset: id_of("ChatML"),
-            score: 1.0,
         };
         for template in [
             "{% for m in messages %}{% if not m.content.startswith('<tool_response>') %}\
@@ -455,7 +406,7 @@ mod tests {
     #[test]
     fn pick_best_match_empty_preset_list_returns_no_match() {
         let outcome = pick_best_match(LLAMA3_JINJA, &[], Uuid::nil());
-        assert_eq!(outcome, MatchOutcome::NoMatch { best_score: 0.0 });
+        assert_eq!(outcome, MatchOutcome::NoMatch);
     }
 
     #[test]
@@ -473,7 +424,7 @@ mod tests {
         let presets = chatml_and_a_padded_copy();
         let outcome = pick_best_match(CHATML_JINJA, &presets, Uuid::nil());
         match outcome {
-            MatchOutcome::Confident { preset, .. } | MatchOutcome::BestGuess { preset, .. } => {
+            MatchOutcome::Confident { preset } | MatchOutcome::BestGuess { preset, .. } => {
                 assert_eq!(
                     preset, presets[1].id,
                     "expected shorter preset to win tiebreak"
@@ -489,7 +440,7 @@ mod tests {
         let presets = chatml_and_a_padded_copy();
         let outcome = pick_best_match(CHATML_JINJA, &presets, presets[0].id);
         match outcome {
-            MatchOutcome::Confident { preset, .. } | MatchOutcome::BestGuess { preset, .. } => {
+            MatchOutcome::Confident { preset } | MatchOutcome::BestGuess { preset, .. } => {
                 assert_eq!(
                     preset, presets[0].id,
                     "current-in-tie-set should win over tiebreak winner"
@@ -512,8 +463,7 @@ mod tests {
         assert_eq!(
             pick_best_match(CHATML_JINJA, &[instructed.clone()], instructed.id),
             MatchOutcome::Confident {
-                preset: instructed.id,
-                score: 1.0
+                preset: instructed.id
             }
         );
     }
@@ -543,7 +493,7 @@ mod tests {
                 ErrorKind::UnknownMethod,
             ),
         ] {
-            let refused = render_jinja(template, &CanonicalContext::single_user_turn());
+            let refused = render_jinja(template);
             assert!(
                 matches!(
                     &refused,
@@ -558,7 +508,7 @@ mod tests {
     #[test]
     fn rejects_template_source_over_max_bytes() {
         let huge = "x".repeat(MAX_TEMPLATE_SOURCE_BYTES + 1);
-        let result = render_jinja(&huge, &CanonicalContext::single_user_turn());
+        let result = render_jinja(&huge);
         match result {
             Err(RenderTemplateError::SourceTooLarge { max_bytes, got }) => {
                 assert_eq!(max_bytes, MAX_TEMPLATE_SOURCE_BYTES);
@@ -573,7 +523,7 @@ mod tests {
         // A non-template string of exactly MAX bytes is still valid source: minijinja
         // treats plain text as a constant template. Confirms the check is exclusive (`>`).
         let at_limit = "x".repeat(MAX_TEMPLATE_SOURCE_BYTES);
-        let out = render_jinja(&at_limit, &CanonicalContext::single_user_turn()).unwrap();
+        let out = render_jinja(&at_limit).unwrap();
         assert_eq!(out, at_limit);
     }
 }

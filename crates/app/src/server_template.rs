@@ -116,18 +116,18 @@ pub fn decide(db: &Database, config: &Config, server_template: &str) -> Result<T
             .expect("a match is one of the presets it was picked from")
     };
     let suggestion = match pick_best_match(server_template, presets, current.id) {
-        MatchOutcome::Confident { preset, .. } | MatchOutcome::BestGuess { preset, .. }
+        MatchOutcome::Confident { preset } | MatchOutcome::BestGuess { preset, .. }
             if preset == current.id =>
         {
             return Ok(TemplateDecision::Quiet);
         }
-        MatchOutcome::Confident { preset, .. } if mode == ServerTemplateMatch::Always => {
+        MatchOutcome::Confident { preset } if mode == ServerTemplateMatch::Always => {
             return Ok(TemplateDecision::Switch {
                 preset,
                 name: name_of(preset),
             });
         }
-        MatchOutcome::Confident { preset, .. } => Suggestion::Confident {
+        MatchOutcome::Confident { preset } => Suggestion::Confident {
             preset,
             name: name_of(preset),
         },
@@ -136,7 +136,7 @@ pub fn decide(db: &Database, config: &Config, server_template: &str) -> Result<T
             name: name_of(preset),
             percent: similarity_percent(score),
         },
-        MatchOutcome::NoMatch { .. } => Suggestion::NoMatch,
+        MatchOutcome::NoMatch => Suggestion::NoMatch,
         MatchOutcome::Unreadable => Suggestion::Unreadable,
     };
     let hash = template_hash(server_template);
