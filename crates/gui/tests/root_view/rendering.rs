@@ -5,7 +5,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use adamantine_core::config::{Config, MessagesConfig};
-use adamantine_core::preset::OFF_REASONING_PRESET_ID;
 use adamantine_core::regex_rules::{RegexRule, Target as RuleTarget};
 use adamantine_core::session::{Message, Role};
 use adamantine_gui::app_view::AppView;
@@ -733,91 +732,57 @@ async fn a_focused_reasoning_toggle_is_still_focused_once_the_reply_is_stored(
 }
 
 #[gpui::test]
-async fn without_a_reasoning_preset_the_thinking_markers_stay_in_the_reply(
+async fn without_a_reasoning_preset_thinking_markers_and_unsupported_tags_stay_literal(
     cx: &mut TestAppContext,
 ) {
     let (_runtime, server, _data_dir) = server_fixture(chat_server);
-    let (view, mut visual, _) = open_chat_configured(
-        cx,
-        Config::default(),
-        &mock_backend_url(&server),
-        &[(Role::User, "Why?"), (Role::Assistant, THINKING_REPLY)],
-    );
-
-    assert_eq!(shown_texts(&view, &visual)[1], THINKING_REPLY);
-    assert_eq!(
-        rendered(&mut visual, leak(reasoning_toggle_selector(1))),
-        None
-    );
-}
-
-#[gpui::test]
-async fn reasoning_off_renders_thinking_tags_literally(cx: &mut TestAppContext) {
-    let (_runtime, server, _data_dir) = server_fixture(chat_server);
-    let config = Config {
-        reasoning_preset: Some(OFF_REASONING_PRESET_ID.to_string()),
-        ..Config::default()
-    };
-    let (view, visual, _) = open_chat_configured(
-        cx,
-        config,
-        &mock_backend_url(&server),
-        &[
-            (Role::Assistant, "<think>a</think>b"),
-            (
-                Role::Assistant,
-                r#"first<br>second <sample data="**x** &amp;">*emphasis*</sample>"#,
-            ),
-        ],
-    );
-
-    assert_eq!(
-        rendered_text(&view, &visual, 0)
-            .as_deref()
-            .map(str::trim_end),
-        Some("<think>a</think>b")
-    );
-    assert_eq!(
-        rendered_text(&view, &visual, 1)
-            .as_deref()
-            .map(str::trim_end),
-        Some("first\nsecond <sample data=\"**x** &amp;\">emphasis</sample>")
-    );
-}
-
-#[gpui::test]
-async fn reasoning_off_renders_multiline_thinking_tags_literally(cx: &mut TestAppContext) {
-    let (_runtime, server, _data_dir) = server_fixture(chat_server);
-    let config = Config {
-        reasoning_preset: Some(OFF_REASONING_PRESET_ID.to_string()),
-        ..Config::default()
-    };
     let replies = [
         "<think>\nfoo\n</think>\n\nreply",
         "<think>\nline1\n\nline2\n</think>\n\nreply",
         "<script>\nconst value = 1;\n</script>",
         "<style>\np { color: red; }\n</style>",
     ];
-    let messages = [
-        (Role::Assistant, replies[0]),
-        (Role::Assistant, replies[1]),
-        (Role::Assistant, replies[2]),
-        (Role::Assistant, replies[3]),
+    let mut messages = replies.map(|reply| (Role::Assistant, reply)).to_vec();
+    // The message with the thinking block is last, where the list is scrolled to, so that a
+    // toggle drawn on it would be found.
+    messages.extend([
+        (Role::Assistant, "<think>a</think>b"),
+        (
+            Role::Assistant,
+            r#"first<br>second <sample data="**x** &amp;">*emphasis*</sample>"#,
+        ),
         (Role::Assistant, "<b>\nnative HTML\n</b>"),
-    ];
-    let (view, visual, _) = open_chat_configured(cx, config, &mock_backend_url(&server), &messages);
+        (Role::User, "Why?"),
+        (Role::Assistant, THINKING_REPLY),
+    ]);
+    let (view, mut visual, _) =
+        open_chat_configured(cx, Config::default(), &mock_backend_url(&server), &messages);
 
+    assert_eq!(shown_texts(&view, &visual)[8], THINKING_REPLY);
+    assert_eq!(
+        rendered(&mut visual, leak(reasoning_toggle_selector(8))),
+        None
+    );
     for (index, source) in replies.iter().enumerate() {
         let actual = rendered_text(&view, &visual, index).expect("the reply is rendered");
         // GPUI's rendered text uses one newline for each inter-block gap.
         assert_eq!(actual.trim_end_matches('\n'), source.replace("\n\n", "\n"));
     }
-    assert_eq!(
-        rendered_text(&view, &visual, replies.len())
-            .as_deref()
-            .map(str::trim_end),
-        Some("native HTML")
-    );
+    for (index, text) in [
+        (4, "<think>a</think>b"),
+        (
+            5,
+            "first\nsecond <sample data=\"**x** &amp;\">emphasis</sample>",
+        ),
+        (6, "native HTML"),
+    ] {
+        assert_eq!(
+            rendered_text(&view, &visual, index)
+                .as_deref()
+                .map(str::trim_end),
+            Some(text)
+        );
+    }
 }
 
 #[gpui::test]
