@@ -251,6 +251,7 @@ fn path_to(conn: &Connection, session_id: &str, leaf: NodeId) -> Result<Vec<i64>
              SELECT m.id, m.parent_id, path.steps + 1
              FROM messages m JOIN path ON m.id = path.parent_id
              WHERE m.session_id = ?1
+               AND path.steps + 1 < (SELECT COUNT(*) FROM messages WHERE session_id = ?1)
          )
          SELECT id FROM path ORDER BY steps DESC",
         params![session_id, leaf as i64],
@@ -1380,6 +1381,21 @@ mod tests {
             [Some(done), Some(failed), None],
             "the fork holds no elsewhere.txt"
         );
+    }
+
+    #[test]
+    fn a_fork_of_messages_whose_parent_links_form_a_loop_ends() {
+        let mut db = setup_db();
+        db.insert_session("source", &make_session_with_messages(), None)
+            .unwrap();
+        db.conn()
+            .execute_batch("UPDATE messages SET parent_id = 1 WHERE id = 0")
+            .unwrap();
+        let stored = db.load_session("source").unwrap().tree.node_count();
+
+        db.fork_session("source", "fork", 1, str::to_owned).unwrap();
+
+        assert_eq!(db.load_session("fork").unwrap().tree.node_count(), stored);
     }
 
     #[test]
