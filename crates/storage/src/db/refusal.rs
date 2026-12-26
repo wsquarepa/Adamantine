@@ -1,12 +1,13 @@
 //! Refusing a database this build does not open: one a version before 4.0.0 made, or one a newer
 //! build wrote.
 
+use std::io::Read as _;
 use std::path::Path;
 use std::time::Duration;
 
 use adamantine_core::crypto::{DerivedKey, with_suffix};
 use adamantine_core::text::error_chain;
-use rusqlite::{Connection, ErrorCode, OpenFlags, config::DbConfig};
+use rusqlite::{Connection, OpenFlags, config::DbConfig};
 
 use super::migrations::{BASE_VERSION, CURRENT_VERSION, schema_version};
 use super::{apply_key, file_uri};
@@ -35,19 +36,12 @@ pub(super) fn refuse_unsupported(found: Option<i64>, path: &Path) -> Result<()> 
 ///
 /// Errors as well when `key` does not open the database or the database is damaged: the open that
 /// follows would meet the same error, and closing it would move the log into the file. A database
-/// whose version cannot be read for another reason is not refused: it is missing, or another
-/// process has it open and its log with it.
+/// whose version cannot be read for another reason is not refused: it is missing, another process
+/// has it open and its log with it, or the open that follows first has to undo a transaction.
 pub(super) fn refuse_before_opening(path: &Path, key: Option<&DerivedKey>) -> Result<()> {
     match connect_without_a_trace(path, key).and_then(|conn| schema_version(&conn)) {
         Ok(found) => refuse_unsupported(found, path),
-        Err(DbError::Query { context, source })
-            if matches!(
-                source.sqlite_error_code(),
-                Some(ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt)
-            ) =>
-        {
-            Err(DbError::Query { context, source })
-        }
+        Err(error) if error.is_unreadable_database() => Err(error),
         Err(error) => {
             tracing::debug!(error = %error_chain(&error), "db.version_unread");
             Ok(())
@@ -56,14 +50,21 @@ pub(super) fn refuse_before_opening(path: &Path, key: Option<&DerivedKey>) -> Re
 }
 
 /// Connects to the existing database at `path` for reading, so that neither reading nor closing
-/// changes a file or leaves one behind. Errors when the file is missing. Reading fails with a key
-/// that does not open the database, and while another connection has pages in the write-ahead log.
+/// changes a file or leaves one behind. Errors when the file is missing, and when it holds part of a
+/// transaction that its rollback journal is there to undo. Reading fails with a key that does not
+/// open the database, and while another connection has pages in the write-ahead log.
 pub fn connect_without_a_trace(path: &Path, key: Option<&DerivedKey>) -> Result<Connection> {
     // SQLite keeps the log beside the file that a symlink points to.
     let file = path.canonicalize().map_err(|source| DbError::Io {
         context: format!("failed to find the database {}", path.display()),
         source,
     })?;
+    if rollback_is_pending(&file) {
+        return Err(DbError::Io {
+            context: format!("cannot read {} without changing it", path.display()),
+            source: std::io::Error::other("its rollback journal has a transaction to undo"),
+        });
+    }
     let log_holds_pages =
         std::fs::metadata(with_suffix(&file, "-wal")).is_ok_and(|log| log.len() > 0);
     if log_holds_pages {
@@ -71,6 +72,16 @@ pub fn connect_without_a_trace(path: &Path, key: Option<&DerivedKey>) -> Result<
     } else {
         connect_to_file_alone(&file, key)
     }
+}
+
+/// Whether the database `file` may hold part of a transaction that never ended, which `SQLite` undoes
+/// on the next open that may write. Its writer clears the start of the journal, or removes it, once
+/// a transaction is over.
+fn rollback_is_pending(file: &Path) -> bool {
+    let mut start = [0];
+    std::fs::File::open(with_suffix(file, "-journal"))
+        .and_then(|mut journal| journal.read_exact(&mut start))
+        .is_ok_and(|()| start != [0])
 }
 
 /// Connects to the database file by itself, which holds everything while its log is empty: SQLite

@@ -82,6 +82,24 @@ fn killed(dir: &Path, key: Option<&DerivedKey>, stamp: Stamp) -> PathBuf {
     killed
 }
 
+/// Replaces the database at `path`, which has no write-ahead log, with what a writer leaves that was
+/// killed in the middle of a transaction of `stamp`: the change is in the file, and what was there
+/// before is in the rollback journal.
+fn interrupt(path: &Path, key: Option<&DerivedKey>, stamp: Stamp) {
+    let running_dir = tempfile::tempdir().unwrap();
+    let running = running_dir.path().join("data.db");
+    fs::copy(path, &running).unwrap();
+    let connection = connect(&running, key);
+    connection
+        .execute_batch("BEGIN; PRAGMA user_version = 1;")
+        .unwrap();
+    stamp(&connection).unwrap();
+    connection.cache_flush().unwrap();
+    fs::copy(&running, path).unwrap();
+    let journal = |database: &Path| database.with_extension("db-journal");
+    fs::copy(journal(&running), journal(path)).unwrap();
+}
+
 /// Every file of `dir` with its permissions and bytes.
 fn files(dir: &Path) -> BTreeMap<OsString, (Permissions, Vec<u8>)> {
     fs::read_dir(dir)
@@ -207,6 +225,58 @@ fn a_database_that_cannot_be_read_is_left_as_it_was() {
             };
             assert_eq!(source.sqlite_error_code(), Some(code), "{case}");
             assert!(files(dir.path()) == before, "{case}: a file was changed");
+        }
+    }
+}
+
+#[test]
+fn a_writer_judges_a_database_by_what_its_rollback_journal_restores() {
+    let writers = &OPENERS[..2];
+    let upgrade: Stamp =
+        |connection| connection.execute_batch("UPDATE schema_version SET version = version + 1");
+    let key = derive_key("a passkey", &[3; SALT_LEN]).unwrap();
+    for (opener, open) in writers {
+        for key in [None, Some(&key)] {
+            for first_page_damaged in [false, true] {
+                let interrupted = |committed, uncommitted| {
+                    let dir = tempfile::tempdir().unwrap();
+                    let path = closed(dir.path(), key, committed);
+                    connect(&path, key)
+                        .execute_batch("PRAGMA journal_mode = DELETE;")
+                        .unwrap();
+                    let_others_read(&path);
+                    let before = files(dir.path());
+                    interrupt(&path, key, uncommitted);
+                    if first_page_damaged {
+                        let mut bytes = fs::read(&path).unwrap();
+                        bytes[..4096].fill(0);
+                        fs::write(&path, bytes).unwrap();
+                    }
+                    (dir, path, before)
+                };
+                let case = format!(
+                    "{opener}, encrypted: {}, first page damaged: {first_page_damaged}",
+                    key.is_some()
+                );
+
+                let (_dir, current, _) = interrupted(|_| Ok(()), stamp_older_schema);
+                open(&current, key).unwrap_or_else(|error| panic!("{case}: {error:?}"));
+
+                let (dir, older, committed) = interrupted(stamp_older_schema, upgrade);
+                let error = open(&older, key).expect_err(&case);
+                assert!(
+                    matches!(error, DbError::OlderDatabase(_)),
+                    "{case}: {error:?}"
+                );
+                let mut restored = files(dir.path());
+                if key.is_some() {
+                    // SQLCipher encrypts the pages of a rollback journal anew.
+                    for (name, (_, bytes)) in &mut restored {
+                        bytes.clone_from(&committed[name].1);
+                    }
+                }
+                assert!(restored == committed, "{case}: a file was changed");
+            }
         }
     }
 }

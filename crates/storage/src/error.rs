@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use adamantine_core::preset::PresetKind;
 use adamantine_core::session::NodeId;
 use adamantine_core::text::MADE_BEFORE_4_0_0;
+use rusqlite::ErrorCode;
 use uuid::Uuid;
 
 /// A kind of stored object the user names. Shown as a sentence names one of the kind.
@@ -211,6 +212,21 @@ pub enum DbError {
         #[source]
         source: std::io::Error,
     },
+}
+
+impl DbError {
+    /// Whether `SQLite` found that the file it read is damaged, or is no database under the key it
+    /// was given, which it cannot tell from damage to the first page.
+    pub fn is_unreadable_database(&self) -> bool {
+        let code = match self {
+            Self::Query { source, .. } | Self::Sqlite(source) => source.sqlite_error_code(),
+            _ => None,
+        };
+        matches!(
+            code,
+            Some(ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt)
+        )
+    }
 }
 
 /// Convenience alias used throughout the storage crate.
