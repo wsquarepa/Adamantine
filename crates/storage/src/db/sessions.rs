@@ -413,34 +413,21 @@ fn load_session_characters(
     .map_err(query_error("failed to query session_characters"))
 }
 
-/// The session `id` with only its characters, persona, speaker mode and scenario read, every
-/// other field left at its default: what deciding its type and card, editing its group, or naming
-/// its messages' authors needs, without its message tree. Errors with
-/// [`DbError::SessionNotFound`] when no such session exists.
 fn load_session_cast(conn: &Connection, id: &str) -> Result<Session> {
-    let (persona, chat_mode, scenario): (Option<PersonaId>, Option<String>, Option<String>) = conn
+    let persona = conn
         .query_row(
-            "SELECT persona_id, chat_mode, scenario FROM sessions WHERE id = ?1",
-            params![id],
-            |row| {
-                Ok((
-                    read_optional_uuid(row, 0)?.map(PersonaId::from_uuid),
-                    row.get(1)?,
-                    row.get(2)?,
-                ))
-            },
+            "SELECT persona_id FROM sessions WHERE id = ?1",
+            [id],
+            |row| Ok(read_optional_uuid(row, 0)?.map(PersonaId::from_uuid)),
         )
         .optional()
         .map_err(query_error(format_args!(
             "failed to load the cast of session {id}"
         )))?
         .ok_or_else(|| DbError::SessionNotFound { id: id.to_owned() })?;
-    let characters = load_session_characters(conn, id)?;
     Ok(Session {
         persona,
-        characters,
-        chat_mode: stored_chat_mode(chat_mode.as_deref()),
-        scenario,
+        characters: load_session_characters(conn, id)?,
         ..Session::default()
     })
 }
@@ -742,10 +729,9 @@ fn update_preferred_child(
 }
 
 impl Database {
-    /// The session `id` with only its characters, persona, speaker mode and scenario read,
-    /// every other field left at its default: what deciding its type and card, editing its group,
-    /// or naming its messages' authors needs, without its message tree. Errors with
-    /// [`DbError::SessionNotFound`] when no such session exists.
+    /// The session `id` with only its characters and persona read, every other field left at its
+    /// default: what deciding its type and card or naming its messages' authors needs, without
+    /// its message tree. Errors with [`DbError::SessionNotFound`] when no such session exists.
     pub fn load_session_cast(&self, id: &str) -> Result<Session> {
         load_session_cast(&self.conn, id)
     }
@@ -1729,14 +1715,13 @@ mod tests {
     }
 
     #[test]
-    fn the_cast_read_holds_the_group_settings_and_no_messages() {
+    fn the_cast_read_holds_the_cast_and_no_messages() {
         let mut db = setup_db();
         stored_group(&mut db);
         let cast = db.load_session_cast("group").unwrap();
 
-        assert_eq!(cast.chat_mode, ChatMode::Directed);
-        assert_eq!(cast.scenario.as_deref(), Some("Rain."));
         assert_eq!(cast.characters.len(), 2);
+        assert_eq!(cast.persona, Some(persona("TestUser")));
         assert_eq!(cast.tree.node_count(), 0);
     }
 
