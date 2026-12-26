@@ -153,10 +153,11 @@ impl PartialEq for EveryTime {
     }
 }
 
-/// Keeps every write asked for after it waiting until it is dropped.
+/// Keeps the writes, or the lookups of Macro submissions, asked for after it waiting until it is
+/// dropped.
 #[doc(hidden)]
 pub struct WritesHold {
-    _release: WriteDone,
+    pub(super) _release: WriteDone,
 }
 
 pub(super) type Then = Box<dyn FnOnce(&mut AppView, &mut Window, &mut Context<AppView>)>;

@@ -98,7 +98,7 @@ use self::sessions::Opening;
 use self::settings_failures::SettingsFailures;
 pub use self::title_bar::{TOGGLE_SIDEBAR_SELECTOR, WORDMARK_SELECTOR};
 use self::work::Work;
-use crate::chat_view::{ChatView, ChatViewEvent};
+use crate::chat_view::{ChatView, ChatViewEvent, PendingWrite};
 use crate::composer_chips::ChipEvent;
 use crate::field_menu::FieldMenu;
 use crate::keyboard::{
@@ -250,7 +250,7 @@ pub struct AppView {
     /// The session created for the composer's draft, which is sent once that session is shown.
     session_for_draft: Option<String>,
     /// Keeps a Macro submission's lookup waiting while a test holds it.
-    macro_lookup_gate: Option<macros::LookupGate>,
+    macro_lookup_gate: Option<PendingWrite>,
     /// The folder of the last export saved in this run, where every export's dialog opens.
     last_export_folder: Option<PathBuf>,
     sidebar: Entity<Sidebar>,
