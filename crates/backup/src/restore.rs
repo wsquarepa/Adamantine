@@ -240,22 +240,23 @@ impl ReplayedPoint {
         open_in_memory(&self.plaintext)
     }
 
-    /// Writes the replayed database to a file beside the live one, replaces the data directory's
-    /// one safety copy with a copy of the live database, then renames the file over
-    /// `data_dir/data.db`. A failure before that rename leaves the live database in place.
+    /// Writes the replayed database to a file beside the live one, makes a safety copy of the live
+    /// database, renames the file over `data_dir/data.db`, then removes the earlier safety copies.
+    /// A failure before that rename leaves the live database and the earlier safety copies in place.
     ///
     /// The live database is copied byte for byte without opening `SQLite`, so corrupt or
     /// differently encrypted databases can be restored over. Any WAL or rollback journal is copied
     /// beside the safety database under its suffix, so `SQLite` can replay or undo what it holds
     /// when the safety copy is opened. Each safety file is staged to `.tmp`, then renamed to
-    /// `data_dir/pre_restore/pre-restore-<timestamp>.db` (or `.db-wal`, `.db-journal`), and only
-    /// then is every earlier `pre-restore-*` file removed, so a failure while copying leaves the
-    /// previous safety copy in place. A name already taken within the same second gets a `-2`, `-3`
-    /// and so on before the extension. The copy lives outside `data_dir/backups/` so that
+    /// `data_dir/pre_restore/pre-restore-<timestamp>.db` (or `.db-wal`, `.db-journal`). A name
+    /// already taken within the same second gets a `-2`, `-3` and so on before the extension. The
+    /// copy lives outside `data_dir/backups/` so that
     /// `parse_backup_filename` and retention logic never attempt to index or prune it.
     ///
     /// `keys` supplies the database key for the restored file; `None` writes plaintext `SQLite`.
-    /// Returns an error for failed file operations or database writes.
+    /// Returns an error for failed file operations or database writes. The backup is restored all the
+    /// same when that is [`BackupError::FlushReplacedDatabase`] or
+    /// [`BackupError::EarlierSafetyCopyKept`].
     pub fn restore(self, keys: Option<&KeySet>) -> Result<()> {
         self.restore_at(keys, Utc::now())
     }
@@ -276,10 +277,13 @@ fn write_live_database(
     let db_path = data_dir.join("data.db");
     let replacement = build_replacement(data_dir, plaintext, keys)?;
     kill_point::reached("replacement");
-    if db_path.exists() {
-        replace_safety_copy(&data_dir.join("pre_restore"), &db_path, time)?;
-    }
-    replace_live_database(data_dir, keys, replacement)
+    let earlier = if db_path.exists() {
+        make_safety_copy(&data_dir.join("pre_restore"), &db_path, time)?
+    } else {
+        Vec::new()
+    };
+    replace_live_database(data_dir, keys, replacement)?;
+    remove_safety_files(earlier)
 }
 
 /// Moves the database at `replacement` over the live one of `data_dir`, which `keys` open. The
@@ -480,18 +484,19 @@ fn remove_database_sidecars(db_path: &Path) -> Result<()> {
 const SAFETY_COPY_PREFIX: &str = "pre-restore-";
 
 const SAFETY_COPY_FAILED: &str = "the safety copy of your data could not be made";
-const EARLIER_SAFETY_COPY_KEPT: &str = "an earlier safety copy could not be removed";
 
-/// Copies the database at `db_path`, with any WAL and rollback journal, into `pre_restore_dir` as
-/// the one safety copy, then removes every earlier safety file there, a stray `.tmp` from a failed
-/// copy included. An entry named like a safety file that is not a regular file, such as a folder, is
-/// left alone.
-fn replace_safety_copy(pre_restore_dir: &Path, db_path: &Path, time: DateTime<Utc>) -> Result<()> {
+/// Copies the database at `db_path`, with any WAL and rollback journal, into `pre_restore_dir`.
+/// Returns every earlier safety file there, a stray `.tmp` from a failed copy included.
+fn make_safety_copy(
+    pre_restore_dir: &Path,
+    db_path: &Path,
+    time: DateTime<Utc>,
+) -> Result<Vec<SafetyEntry>> {
     std::fs::create_dir_all(pre_restore_dir).map_err(BackupError::io(
         "the folder for the safety copy could not be created",
         pre_restore_dir,
     ))?;
-    let earlier = safety_entries(pre_restore_dir)?;
+    let mut earlier = safety_entries(pre_restore_dir)?;
     let timestamp = time.format("%Y%m%dT%H%M%SZ");
     let (safety_path, mut staged_db) = reserve_safety_name(
         pre_restore_dir,
@@ -517,7 +522,10 @@ fn replace_safety_copy(pre_restore_dir: &Path, db_path: &Path, time: DateTime<Ut
             Ok(()) => kill_point::reached("orphaned safety log removed"),
             Err(source) if source.kind() == io::ErrorKind::NotFound => {}
             Err(source) => {
-                return Err(BackupError::io(EARLIER_SAFETY_COPY_KEPT, orphan)(source));
+                return Err(BackupError::io(
+                    "a file of an earlier safety copy could not be removed",
+                    orphan,
+                )(source));
             }
         }
     }
@@ -532,16 +540,21 @@ fn replace_safety_copy(pre_restore_dir: &Path, db_path: &Path, time: DateTime<Ut
         .map_err(BackupError::io(SAFETY_COPY_FAILED, &safety_path))?;
     kill_point::reached("safety copy");
     sync(pre_restore_dir)?;
+    earlier.retain(|entry| !safety_logs.contains(&entry.path));
+    Ok(earlier)
+}
 
+/// Removes the safety files that a finished restore has replaced. An entry that is not a regular
+/// file, such as a folder, is left alone. Errors with [`BackupError::EarlierSafetyCopyKept`].
+fn remove_safety_files(earlier: Vec<SafetyEntry>) -> Result<()> {
     for SafetyEntry { path, is_file } in earlier {
-        if safety_logs.contains(&path) {
-            continue;
-        }
         if !is_file {
             tracing::warn!(path = %path.display(), "backup.restore.safety_entry_not_a_file");
             continue;
         }
-        std::fs::remove_file(&path).map_err(BackupError::io(EARLIER_SAFETY_COPY_KEPT, &path))?;
+        if let Err(source) = std::fs::remove_file(&path) {
+            return Err(BackupError::EarlierSafetyCopyKept { path, source });
+        }
         kill_point::reached("earlier safety file removed");
     }
     Ok(())
@@ -849,11 +862,11 @@ mod tests {
         ("safety log staged", LIVE),
         ("safety log", LIVE),
         ("safety copy", LIVE),
-        ("earlier safety file removed", LIVE),
         ("live database settled", LIVE),
         ("live sidecar removed", LIVE),
         ("live sidecar removed", LIVE),
         ("database", RESTORED),
+        ("earlier safety file removed", RESTORED),
     ];
     const LIVE: &[&str] = &["initial", "only in the wal"];
     const RESTORED: &[&str] = &["initial"];
@@ -906,10 +919,9 @@ mod tests {
                 }
                 for killed in again {
                     let found = live_rows(killed.dir.path(), keys);
-                    let whole = if killed.change == "database" {
-                        RESTORED
-                    } else {
-                        rows
+                    let whole = match killed.change {
+                        "database" | "earlier safety file removed" => RESTORED,
+                        _ => rows,
                     };
                     assert_eq!(found.unwrap(), whole, "{change}, then {}", killed.change);
                     if let Some(keys) = keys {
@@ -1226,6 +1238,37 @@ mod tests {
 
         assert_eq!(std::fs::read(&second).unwrap(), second_bytes);
         assert_eq!(std::fs::read_dir(safety_dir).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn a_restore_that_fails_after_its_safety_copy_keeps_the_earlier_one() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let db_path = setup_test_db(dir.path(), None);
+        crate::snapshot::create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
+        let index = load_index(&dir.path().join("backups/index.json")).unwrap();
+        let point = &index.entries[0].id;
+        add_row(&db_path, "in no backup");
+        restore_to_point(dir.path(), point, None, None).unwrap();
+        let earlier = safety_copies(dir.path()).remove(0);
+        // A folder in the place of a file that the restore removes once the safety copy is made.
+        let shared_memory = with_suffix(&db_path, "-shm");
+        std::fs::create_dir(&shared_memory).unwrap();
+
+        let refused = restore_to_point(dir.path(), point, None, None);
+
+        assert!(
+            matches!(&refused, Err(BackupError::Io { path, .. }) if *path == shared_memory),
+            "{refused:?}"
+        );
+        assert_eq!(safety_copies(dir.path()).len(), 2);
+        assert_eq!(
+            rows_of(&earlier, None).unwrap(),
+            ["initial", "in no backup"]
+        );
+        std::fs::remove_dir(&shared_memory).unwrap();
+        restore_to_point(dir.path(), point, None, None).unwrap();
+        assert_eq!(safety_copies(dir.path()).len(), 1);
+        assert!(!earlier.exists());
     }
 
     #[test]

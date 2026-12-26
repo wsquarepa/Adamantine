@@ -249,23 +249,34 @@ mod tests {
     }
 
     #[test]
-    fn a_restore_that_is_not_yet_on_disk_is_not_said_to_have_failed() {
-        let unflushed = BackupError::FlushReplacedDatabase(std::io::Error::other("no space"));
-
-        let RowReport::Reported {
-            level: Level::Warning,
-            report,
-            ..
-        } = report_of(&unflushed.into())
-        else {
-            panic!("the restored backup is reported with a warning");
-        };
-
-        assert!(
-            report.starts_with(
-                "The backup was restored with a warning: the new database is in place"
+    fn a_restore_that_failed_once_the_backup_was_in_place_is_not_said_to_have_failed() {
+        let cause = || std::io::Error::other("no space");
+        for (error, said) in [
+            (
+                BackupError::FlushReplacedDatabase(cause()),
+                "the new database is in place",
             ),
-            "{report}"
-        );
+            (
+                BackupError::EarlierSafetyCopyKept {
+                    path: "pre-restore-1.db".into(),
+                    source: cause(),
+                },
+                "the backup is restored, but an earlier safety copy could not be removed",
+            ),
+        ] {
+            let RowReport::Reported {
+                level: Level::Warning,
+                report,
+                ..
+            } = report_of(&error.into())
+            else {
+                panic!("the restored backup is reported with a warning: {said}");
+            };
+
+            assert!(
+                report.starts_with(&format!("The backup was restored with a warning: {said}")),
+                "{report}"
+            );
+        }
     }
 }

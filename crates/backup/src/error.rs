@@ -216,6 +216,17 @@ pub enum BackupError {
     )]
     FlushReplacedDatabase(#[source] std::io::Error),
 
+    /// The restore is done, but a safety copy that it replaced is still there.
+    #[error(
+        "the backup is restored, but an earlier safety copy could not be removed: {path}; the next \
+         restore tries again"
+    )]
+    EarlierSafetyCopyKept {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+
     // ---- payload and crypto ----
     /// There is no database to take a backup point of.
     #[error(

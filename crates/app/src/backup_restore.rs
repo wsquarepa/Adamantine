@@ -27,9 +27,15 @@ pub enum RestoreError {
 }
 
 impl RestoreError {
-    /// Whether the backup is the live database all the same, and only flushing it to disk failed.
+    /// Whether the backup is the live database all the same, and only flushing it to disk or removing
+    /// an earlier safety copy failed.
     pub fn is_restored(&self) -> bool {
-        matches!(self, Self::Backup(BackupError::FlushReplacedDatabase(_)))
+        matches!(
+            self,
+            Self::Backup(
+                BackupError::FlushReplacedDatabase(_) | BackupError::EarlierSafetyCopyKept { .. }
+            )
+        )
     }
 }
 

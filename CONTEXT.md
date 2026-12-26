@@ -191,7 +191,7 @@ A base backup point and the diffs that depend on it; restoring any point replays
 A chain whose key was made under an earlier passkey; replaying it needs that passkey. Its points show "Earlier passkey".
 
 **Safety copy**:
-The single copy of the live database a restore keeps before replacing it, overwritten by the next restore.
+The single copy of the live database a restore keeps before replacing it, removed once the next restore is done.
 
 **Verify**:
 The check that every backup point's file exists and matches its recorded hash. A full check also replays every chain not archived against its recorded content hash, and reports each archived chain as not replayed. The desktop app labels it "Check backups".
