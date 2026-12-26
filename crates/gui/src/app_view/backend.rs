@@ -71,10 +71,7 @@ impl AppView {
         };
         self.chat.update(cx, |chat, cx| match connection {
             Ok(connection) => chat.connect(connection, cx),
-            Err(error) => {
-                tracing::error!(error = %error_chain(&**error), "app_view.chat_presets");
-                chat.disconnect(error_chain(&**error), cx);
-            }
+            Err(error) => chat.disconnect(error_chain(&**error), cx),
         });
     }
 

@@ -251,7 +251,6 @@ impl AppView {
         modal.update(cx, |modal, cx| match library {
             Ok(library) => modal.show_presets(Arc::clone(&library.presets), window, cx),
             Err(error) => {
-                tracing::error!(error = %error_chain(&**error), "app_view.settings_presets");
                 let message = format!("The presets cannot be read: {}", error_chain(&**error));
                 modal.fail_presets(message, cx);
             }
