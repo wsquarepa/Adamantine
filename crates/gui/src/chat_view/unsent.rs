@@ -41,15 +41,8 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Unsent {
-        let content = content.into();
-        let end = content.text().len();
-        let held = self.composer.update(cx, |composer, cx| {
-            let held = composer.content();
-            // Setting the value is no change the draft reports.
-            composer.set_value(content, window, cx);
-            composer.set_selected_range(end..end, cx);
-            held
-        });
+        let held = self.composer.read(cx).content();
+        self.put_in_composer(content, window, cx);
         self.drawer = None;
         self.open.note = None;
         self.open.refused = None;
@@ -59,6 +52,22 @@ impl ChatView {
             content: held,
             files: std::mem::replace(&mut self.attachments, files),
         }
+    }
+
+    /// Replaces what the composer holds with `content`, with the caret after the text. The draft
+    /// reports no change.
+    pub(super) fn put_in_composer(
+        &self,
+        content: impl Into<InputContent>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let content = content.into();
+        let end = content.text().len();
+        self.composer.update(cx, |composer, cx| {
+            composer.set_value(content, window, cx);
+            composer.set_selected_range(end..end, cx);
+        });
     }
 
     /// Sets aside what the composer holds for the session being left, and brings back what it held

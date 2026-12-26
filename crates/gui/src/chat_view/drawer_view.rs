@@ -20,7 +20,6 @@ use gpui::{
     ParentElement as _, Pixels, SharedString, Stateful, StatefulInteractiveElement as _,
     Styled as _, Window, div, px,
 };
-use gpui_component::input::Position;
 use gpui_component::{ActiveTheme as _, Icon, Sizable as _, h_flex, v_flex};
 
 use super::ChatView;
@@ -272,15 +271,6 @@ impl ChatView {
         self.put_in_composer(text, window, cx);
         self.open.note = None;
         self.list_drawer(Beneath::FilledIn { typed }, cx);
-    }
-
-    /// Replaces the composer's text with `text`, with the caret at its end. The draft reports no
-    /// change.
-    fn put_in_composer(&mut self, text: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.composer.update(cx, |composer, cx| {
-            composer.set_value(text, window, cx);
-            composer.set_cursor_position(Position::new(0, u32::MAX), window, cx);
-        });
     }
 
     /// The open drawer, which the composer floats on the card's top edge and which shrinks to the

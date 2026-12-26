@@ -1990,8 +1990,7 @@ impl ChatView {
                     Some(error_chain(&error)),
                 ),
             };
-            self.composer
-                .update(cx, |composer, cx| composer.set_value(content, window, cx));
+            self.put_in_composer(content, window, cx);
             self.draft_changed(cx);
             // Last, as a change of the draft takes the note away.
             if let Some(error) = unplaced {

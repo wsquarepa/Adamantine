@@ -633,6 +633,21 @@ async fn a_retry_that_is_refused_is_offered_again_beside_the_reason(cx: &mut Tes
     wait_for_idle_chat(&view, &mut visual);
 }
 
+#[gpui::test]
+async fn typing_goes_on_after_a_text_that_came_back(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual, _) = open_chat(cx, CLOSED_API_URL, &[]);
+    type_message(&mut visual, "Hello");
+    std::fs::write(adamantine_config::config_path(), "tls_skip_verify = nope\n")
+        .expect("config.toml is writable");
+    press_enter(&mut visual);
+    wait_until(&mut visual, |visual| chat_error(&view, visual).is_some());
+
+    type_into_focus(&mut visual, " again");
+
+    assert_eq!(composer_text(&view, &visual), "Hello again");
+}
+
 /// The line that says there is no reply stands only where Retry is the thing left to do.
 #[gpui::test]
 async fn the_no_reply_line_gives_way_to_an_edit_the_speaker_question_and_a_branch_move(
