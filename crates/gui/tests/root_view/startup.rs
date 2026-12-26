@@ -351,8 +351,7 @@ async fn a_passkey_pasted_with_its_line_end_unlocks(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn a_first_passkey_pasted_with_its_line_end_is_the_one_typed_later(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (window, view) = open_app_with(cx, Config::default(), acquire_startup());
-    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    let (view, mut visual) = open_visual_app_with(cx, acquire_startup());
     let pasted = format!("{PASSKEY}\n");
     paste_into_focus(&mut visual, &pasted);
     press(&mut visual, "tab");

@@ -417,9 +417,7 @@ async fn a_passkey_change_waits_for_a_count_that_is_still_reading_and_the_chat_s
     /// backup point.
     const HELD_FOR: Duration = Duration::from_secs(3);
     let data_dir = isolated_data_dir();
-    let (window, view) = open_app_with(cx, Config::default(), encrypted_dir_startup());
-    let mut visual = VisualTestContext::from_window(window.into(), cx);
-    visual.run_until_parked();
+    let (view, mut visual) = open_visual_app_with(cx, encrypted_dir_startup());
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     new_blank_chat(&view, &mut visual);
     wait_for_strip(&view, &mut visual, |strip| {
@@ -482,9 +480,7 @@ async fn changing_the_passkey_from_the_dialog_is_what_the_next_launch_asks_for(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (window, view) = open_app_with(cx, Config::default(), encrypted_dir_startup());
-    let mut visual = VisualTestContext::from_window(window.into(), cx);
-    visual.run_until_parked();
+    let (view, mut visual) = open_visual_app_with(cx, encrypted_dir_startup());
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     assert!(showing_layout(&view, &visual));
 

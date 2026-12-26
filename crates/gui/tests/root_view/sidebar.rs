@@ -1272,9 +1272,7 @@ async fn a_session_opened_after_another_stays_open_when_the_first_reading_finish
 async fn the_last_open_session_is_reopened_after_a_restart(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, ids) = seeded_startup(&[("Alpha", 3), ("Beta", 0)]);
-    let (window, view) = open_app_with(cx, Config::default(), startup);
-    let mut visual = VisualTestContext::from_window(window.into(), cx);
-    settle_stored_work(&mut visual);
+    let (view, mut visual) = open_visual_app_with(cx, startup);
     click_row(&mut visual, &ids[0]);
     assert_eq!(open_id(&view, &visual), Some(ids[0].clone()));
     close_app(view, visual, cx);
@@ -1315,9 +1313,7 @@ async fn a_remembered_session_that_cannot_open_stays_in_the_config(cx: &mut Test
 async fn a_remembered_session_that_is_gone_falls_back_to_the_most_recent(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, ids) = seeded_startup(&[("Alpha", 0), ("Beta", 0)]);
-    let (window, view) = open_app_with(cx, Config::default(), startup);
-    let mut visual = VisualTestContext::from_window(window.into(), cx);
-    settle_stored_work(&mut visual);
+    let (view, mut visual) = open_visual_app_with(cx, startup);
     click_row(&mut visual, &ids[0]);
     close_app(view, visual, cx);
     {

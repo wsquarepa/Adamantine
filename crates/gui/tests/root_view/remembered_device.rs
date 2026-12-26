@@ -620,9 +620,7 @@ async fn forgetting_without_a_credential_store_turns_remembering_off_for_good(
     let _data_dir = isolated_data_dir();
     let startup = encrypted_dir_startup();
     adamantine_config::save(&remembering_config()).expect("config is saved");
-    let (window, view) = open_app_with(cx, saved_config(), startup);
-    let mut visual = VisualTestContext::from_window(window.into(), cx);
-    visual.run_until_parked();
+    let (view, mut visual) = open_visual_app_with_config(cx, saved_config(), startup);
     visual.simulate_input(PASSKEY);
     visual.simulate_keystrokes("enter");
     wait_for_layout(&view, &mut visual);
@@ -638,10 +636,7 @@ async fn forgetting_without_a_credential_store_turns_remembering_off_for_good(
     assert_toast_text(&feedback, "Could not remove the stored key");
     close_app(view, visual, cx);
 
-    let startup = acquire_startup();
-    let (window, view) = open_app_with(cx, saved_config(), startup);
-    let mut visual = VisualTestContext::from_window(window.into(), cx);
-    visual.run_until_parked();
+    let (view, mut visual) = relaunch(cx);
     visual.simulate_input(PASSKEY);
     visual.simulate_keystrokes("enter");
     wait_for_layout(&view, &mut visual);
