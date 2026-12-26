@@ -660,7 +660,7 @@ async fn removing_a_file_being_read_decides_the_file_read_after_it(cx: &mut Test
     assert_eq!(send_unavailable(&view, &visual), None);
 }
 
-fn chip_focused(
+pub(crate) fn chip_focused(
     view: &Entity<AppView>,
     visual: &mut VisualTestContext,
     row: usize,

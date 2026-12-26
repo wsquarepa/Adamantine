@@ -37,6 +37,7 @@ use gpui::{
 use gpui_component::{ActiveTheme as _, Theme};
 
 use crate::fake_servers::*;
+use crate::message_search::query;
 use crate::support::*;
 
 fn stored_name(id: &str) -> String {
@@ -555,7 +556,7 @@ fn chats_heading(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<S
     view.read_with(visual, |view, cx| view.sidebar().read(cx).chats_heading())
 }
 
-fn search_chats(visual: &mut VisualTestContext, query: &str) {
+pub(crate) fn search_chats(visual: &mut VisualTestContext, query: &str) {
     click(visual, SEARCH_FIELD_SELECTOR);
     press(visual, "ctrl-a backspace");
     visual.simulate_input(query);
@@ -563,14 +564,9 @@ fn search_chats(visual: &mut VisualTestContext, query: &str) {
 
 /// Whether typing goes into the search field, shown by typing there.
 fn typing_goes_to_the_search_field(view: &Entity<AppView>, visual: &mut VisualTestContext) -> bool {
-    let query = |visual: &VisualTestContext| {
-        view.read_with(visual, |view, cx| {
-            view.sidebar().read(cx).query().to_owned()
-        })
-    };
-    let before = query(visual);
+    let before = query(view, visual);
     type_text(visual, "q");
-    query(visual) == format!("{before}q")
+    query(view, visual) == format!("{before}q")
 }
 
 #[gpui::test]

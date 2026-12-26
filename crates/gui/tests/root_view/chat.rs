@@ -705,7 +705,7 @@ fn scroll_list(visual: &mut VisualTestContext, delta_y: f32) {
     scroll(visual, list.center(), px(delta_y));
 }
 
-fn following(view: &Entity<AppView>, visual: &VisualTestContext) -> bool {
+pub(crate) fn following(view: &Entity<AppView>, visual: &VisualTestContext) -> bool {
     chat_value(view, visual, |chat, _| chat.is_following())
 }
 

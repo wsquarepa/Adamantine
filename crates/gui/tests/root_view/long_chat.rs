@@ -14,6 +14,8 @@ use adamantine_gui::chat_view::{
 use gpui::{Bounds, Entity, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext, px};
 use gpui_base::TextSelection;
 
+use crate::attachments::chip_focused;
+use crate::chat::following;
 use crate::fake_servers::*;
 use crate::support::*;
 
@@ -197,10 +199,6 @@ async fn a_message_says_its_place_among_all_of_them(cx: &mut TestAppContext) {
     assert_eq!(places, expected);
 }
 
-fn is_following(view: &Entity<AppView>, visual: &VisualTestContext) -> bool {
-    chat_value(view, visual, |chat, _| chat.is_following())
-}
-
 /// The rows of a chat of `count` that are in view, and where each starts.
 fn rows_in_view(visual: &mut VisualTestContext, count: usize) -> Vec<(usize, Pixels)> {
     let list = bounds_of(visual, MESSAGE_LIST_SELECTOR);
@@ -268,7 +266,7 @@ async fn scrolling_from_a_message_changed_near_the_end_goes_on_from_there(cx: &m
 
         let after = row(&mut visual, before.0).expect("still in view");
         assert_eq!(after.top(), before.1 + px(60.), "{window:?}");
-        assert!(!is_following(&view, &visual), "{window:?}");
+        assert!(!following(&view, &visual), "{window:?}");
     }
 }
 
@@ -394,7 +392,7 @@ async fn an_end_reached_past_messages_not_laid_out_is_followed(cx: &mut TestAppC
     focus_message(&mut visual, 200);
     // In another width no height is known any more.
     resize(&mut visual, (WIDE.0 - 1., WIDE.1));
-    assert!(!is_following(&view, &visual));
+    assert!(!following(&view, &visual));
 
     // Those not laid out count as higher than they are, so this is well short of the end they
     // seem to have.
@@ -403,7 +401,7 @@ async fn an_end_reached_past_messages_not_laid_out_is_followed(cx: &mut TestAppC
     let last = bounds_of(&mut visual, leak(message_selector(MESSAGES - 1)));
     let list = bounds_of(&mut visual, MESSAGE_LIST_SELECTOR);
     assert!(last.bottom() <= list.bottom(), "{last:?} {list:?}");
-    assert!(is_following(&view, &visual));
+    assert!(following(&view, &visual));
 }
 
 #[gpui::test]
@@ -635,18 +633,14 @@ async fn a_chip_that_left_the_view_under_its_viewer_gets_the_focus_back(cx: &mut
     messages.insert(4, (Role::System, &snapshot));
     let (view, mut visual, _) = open_chat(cx, NO_SERVER, &messages);
     resize(&mut visual, WIDE);
-    let chip_focused = |visual: &mut VisualTestContext| {
-        let chat = view.read_with(visual, |view, _| view.chat().clone());
-        visual.update(|window, cx| chat.read(cx).chip_focused(4, 0, window))
-    };
     focus_message(&mut visual, 0);
     press(&mut visual, "down down down down tab");
-    assert!(chip_focused(&mut visual));
+    assert!(chip_focused(&view, &mut visual, 4, 0));
     activate_focused(&mut visual);
     assert!(dialog_open(&mut visual));
 
     resize(&mut visual, NARROWEST);
     press(&mut visual, "escape");
 
-    assert!(chip_focused(&mut visual));
+    assert!(chip_focused(&view, &mut visual, 4, 0));
 }

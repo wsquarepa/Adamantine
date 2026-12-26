@@ -38,6 +38,7 @@ use gpui_component::Theme;
 
 use crate::fake_servers::bare_server;
 use crate::late_answers::open_app_with_settings_toast;
+use crate::message_search::query;
 use crate::support::*;
 
 #[gpui::test]
@@ -575,12 +576,6 @@ async fn closing_a_modal_opened_by_mouse_puts_the_keyboard_in_the_composer_or_a_
     let _data_dir = isolated_data_dir();
     let (startup, ids) = seeded_startup(&[("Alpha", 0), ("Beta", 0)]);
     let (view, mut visual) = open_visual_app_with(cx, startup);
-    let searched = |visual: &VisualTestContext| {
-        view.read_with(visual, |view, cx| {
-            view.sidebar().read(cx).query().to_owned()
-        })
-    };
-
     for button in [
         SETTINGS_BUTTON_SELECTOR,
         LIBRARY_BUTTON_SELECTOR,
@@ -596,7 +591,7 @@ async fn closing_a_modal_opened_by_mouse_puts_the_keyboard_in_the_composer_or_a_
         click(&mut visual, SEARCH_FIELD_SELECTOR);
         open_and_close_a_modal(&mut visual, |visual| click(visual, button));
         type_text(&mut visual, "a");
-        assert_eq!(searched(&visual), "a", "{button}");
+        assert_eq!(query(&view, &visual), "a", "{button}");
         press(&mut visual, "backspace");
     }
 }

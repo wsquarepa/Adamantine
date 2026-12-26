@@ -33,6 +33,7 @@ use tokio::runtime::Runtime;
 use wiremock::ResponseTemplate;
 
 use crate::fake_servers::*;
+use crate::sidebar::search_chats;
 use crate::support::*;
 
 /// How long the sidebar waits after the last keystroke before it searches the messages.
@@ -77,9 +78,7 @@ fn seeded_with<'a>(
 
 /// Types `query` into the emptied search field and lets the message search run.
 fn search(visual: &mut VisualTestContext, query: &str) {
-    click(visual, SEARCH_FIELD_SELECTOR);
-    press(visual, "ctrl-a backspace");
-    visual.simulate_input(query);
+    search_chats(visual, query);
     visual.executor().advance_clock(SEARCH_DELAY);
     settle_stored_work(visual);
 }
@@ -593,7 +592,7 @@ async fn the_help_of_the_search_field_stays_away_while_a_menu_is_open(cx: &mut T
     assert!(shown_at(&mut visual, beside_the_menu));
 }
 
-fn query(view: &Entity<AppView>, visual: &VisualTestContext) -> String {
+pub(crate) fn query(view: &Entity<AppView>, visual: &VisualTestContext) -> String {
     view.read_with(visual, |view, cx| {
         view.sidebar().read(cx).query().to_owned()
     })
