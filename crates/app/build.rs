@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 fn main() {
@@ -9,6 +9,9 @@ fn main() {
         stamp("unknown", "unknown", "", "-dev");
         return;
     };
+    // Cargo runs a build script on every build while a watched path is missing, so a repeated
+    // channel build names the commit and the changes it was made from.
+    println!("cargo:rerun-if-changed=no-such-file");
 
     // Cargo runs a build script in the directory of its package.
     let package = Path::new(".");
@@ -23,11 +26,6 @@ fn main() {
         dirty,
         &format!("{separator}{commit}{dirty}"),
     );
-    if checkout.is_some() {
-        for path in git_state_files(package) {
-            println!("cargo:rerun-if-changed={}", path.display());
-        }
-    }
 }
 
 struct Checkout {
@@ -62,31 +60,6 @@ fn stamp(channel: &str, commit: &str, dirty: &str, descriptor: &str) {
     println!("cargo:rustc-env=ADAMANTINE_COMMIT={commit}");
     println!("cargo:rustc-env=ADAMANTINE_GIT_DIRTY={dirty}");
     println!("cargo:rustc-env=ADAMANTINE_VERSION_DESCRIPTOR={descriptor}");
-}
-
-/// The files whose change moves the commit reported above: `HEAD` and the ref it points to (or
-/// `packed-refs` when that ref is packed). Resolved through git so worktrees, where `.git` is a
-/// file, work. Only existing files are returned because cargo reruns a build script on every
-/// build when a watched path is missing.
-///
-/// The index is deliberately not watched: `git status` and editors' git integrations rewrite it
-/// constantly, and each rewrite rebuilt this crate and every test binary above it. The dirty flag
-/// is therefore sampled when the commit moves (and on every clean build, which is how releases
-/// are built), not on every working-tree edit.
-fn git_state_files(package: &Path) -> Vec<PathBuf> {
-    let current_ref = git_output(package, &["symbolic-ref", "--quiet", "HEAD"]);
-    ["HEAD", "packed-refs"]
-        .into_iter()
-        .map(str::to_owned)
-        .chain(current_ref)
-        .filter_map(|name| git_path(package, &name))
-        .filter(|path| path.exists())
-        .collect()
-}
-
-fn git_path(package: &Path, name: &str) -> Option<PathBuf> {
-    let printed = git_output(package, &["rev-parse", "--git-path", name])?;
-    Some(package.join(printed))
 }
 
 fn git_output(package: &Path, args: &[&str]) -> Option<String> {
