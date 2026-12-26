@@ -317,6 +317,30 @@ mod tests {
     }
 
     #[test]
+    fn a_duplicate_is_a_disabled_copy_named_as_a_copy_inserted_below_its_source() {
+        let mut db = Database::in_memory();
+        let [a, _, _] = store_three(&db);
+        let copy = Uuid::new_v4();
+
+        db.duplicate_regex_rule(a, copy).unwrap();
+
+        let listed = db.list_regex_rules().unwrap();
+        assert_eq!(
+            listed[1],
+            StoredRegexRule {
+                id: copy,
+                rule: RegexRule {
+                    name: "a (copy)".to_owned(),
+                    enabled: false,
+                    ..rule("a")
+                },
+            }
+        );
+        assert_eq!(names(&db), ["a", "a (copy)", "b", "c"]);
+        assert!(listed[0].rule.enabled, "the source stays enabled");
+    }
+
+    #[test]
     fn every_operation_on_a_missing_rule_is_refused_as_not_found() {
         let mut db = Database::in_memory();
         store_three(&db);
