@@ -36,7 +36,6 @@ pub mod template;
 pub mod config;
 
 // Data pipeline and persistence support
-pub mod archive;
 pub mod crypto;
 pub mod export;
 pub mod files;

@@ -151,7 +151,7 @@ fn create_with_mode(path: &Path, data: &[u8], mode: u32) -> std::io::Result<()> 
 /// Uses `O_CREAT|O_EXCL` semantics: fails with `AlreadyExists` if any file or
 /// symlink already exists at `path`, preventing symlink-substitution and
 /// overwrite attacks on paths in shared directories. On Unix the file is created
-/// with mode 0600 so other local users cannot read snapshot contents. The
+/// with mode 0600 so other local users cannot read its contents. The
 /// returned `File` is ready for streaming writes.
 pub fn create_file_restricted(path: &Path) -> std::io::Result<std::fs::File> {
     create_new_file(path, OWNER_ONLY_MODE)
