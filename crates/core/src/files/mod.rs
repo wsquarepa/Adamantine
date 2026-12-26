@@ -2,8 +2,6 @@
 //! `Role::System` messages that store attachments above their user message (ADR-0030), and the
 //! `@<path>` tokens that name files in an `admc` message.
 
-use xxhash_rust::xxh3::xxh3_128;
-
 mod attach;
 mod classify;
 mod error;
@@ -24,12 +22,11 @@ pub use snapshot::{
 };
 pub use summary::{FileSummary, FileToSummarize};
 
-/// Content-addressed hash of `bytes`, rendered as lowercase hex.
-///
-/// Backed by xxh3-128; not a cryptographic primitive. Used as a dedup key
-/// for session-scoped SQLite rows in the `file_summaries` table.
+/// The BLAKE3 hash of `bytes` as lowercase hex: the key under which `file_summaries` and
+/// `dismissed_template_prompts` store what belongs to a text, so another algorithm would orphan
+/// their rows.
 pub fn content_hash_hex(bytes: &[u8]) -> String {
-    format!("{:032x}", xxh3_128(bytes))
+    blake3::hash(bytes).to_hex().to_string()
 }
 
 /// Extract `FileToSummarize` inputs from the file snapshots in `messages`, as [`is_snapshot`]
@@ -83,8 +80,11 @@ mod mod_tests {
     fn content_hash_hex_pins_persisted_digest() {
         assert_eq!(
             content_hash_hex(b"hello world"),
-            "df8d09e93f874900a99b8775cc15b6c7"
+            "d74981efa70a0c880b8d8c1985d075dbcbf679b99a5f9914e5aaf96b831a9e24"
         );
-        assert_eq!(content_hash_hex(b""), "99aa06d3014798d86001c324468d497f");
+        assert_eq!(
+            content_hash_hex(b""),
+            "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        );
     }
 }

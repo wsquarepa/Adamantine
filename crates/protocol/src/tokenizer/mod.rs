@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use crate::error::{ApiError, Result};
+use adamantine_core::files::content_hash_hex;
 use adamantine_core::text::error_chain;
 use lru::LruCache;
 use tokio::time::timeout;
@@ -76,7 +77,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[derive(Clone)]
 pub struct TokenCounter {
     backend: Arc<TokenizerBackend>,
-    cache: Arc<Mutex<LruCache<u64, usize>>>,
+    cache: Arc<Mutex<LruCache<String, usize>>>,
 }
 
 impl TokenCounter {
@@ -146,15 +147,11 @@ impl TokenCounter {
         matches!(*self.backend, TokenizerBackend::Heuristic)
     }
 
-    fn hash_key(text: &str) -> u64 {
-        xxhash_rust::xxh3::xxh3_64(text.as_bytes())
-    }
-
     /// Counts `text`, from the cache when it was counted before and otherwise with the backend.
     /// Fails with the backend's error, or with [`ApiError::Timeout`] when the backend has not
     /// answered within [`TOKENIZE_TIMEOUT`]; a failed count is not cached.
     pub async fn count_authoritative(&self, text: &str) -> Result<usize> {
-        let key = Self::hash_key(text);
+        let key = content_hash_hex(text.as_bytes());
         if let Some(&n) = lock(&self.cache).get(&key) {
             return Ok(n);
         }

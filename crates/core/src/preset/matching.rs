@@ -7,10 +7,10 @@ use minijinja::value::Serde;
 use minijinja::{Environment, ErrorKind, State, UndefinedBehavior, Value};
 use minijinja_contrib::pycompat::unknown_method_callback;
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 
+use crate::files::content_hash_hex;
 use crate::preset::{InstructPreset, Stored};
 use crate::session::{Message, Role};
 
@@ -304,17 +304,10 @@ fn sequence_length_sum(p: &InstructPreset) -> usize {
         }
 }
 
-/// SHA-256 hex of the *normalized* server template. Stable across cosmetic
+/// The content hash of the *normalized* server template. Stable across cosmetic
 /// whitespace differences between two model files that ship the same logical template.
 pub fn template_hash(server_template: &str) -> String {
-    let normalized = normalize(server_template);
-    let mut hasher = Sha256::new();
-    hasher.update(normalized.as_bytes());
-    hasher
-        .finalize()
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
+    content_hash_hex(normalize(server_template).as_bytes())
 }
 
 #[cfg(test)]
@@ -536,7 +529,7 @@ mod tests {
     fn template_hash_pins_known_digest() {
         assert_eq!(
             template_hash("hello"),
-            "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
+            "ea8f163db38682925e4491c5e58d4bb3506ef8c14eb78a86e908c5624a67200f"
         );
     }
 
