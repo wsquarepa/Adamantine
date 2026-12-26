@@ -484,6 +484,30 @@ pub(crate) fn mock_props_and_tokenizer(
     );
 }
 
+/// Mounts a tokenizer that counts words over `base_tokens` while the returned flag is set, and
+/// refuses while it is not.
+pub(crate) fn mock_switchable_tokenizer(
+    runtime: &Runtime,
+    server: &MockServer,
+    base_tokens: usize,
+) -> Arc<AtomicBool> {
+    let answering = Arc::new(AtomicBool::new(true));
+    let still_answering = answering.clone();
+    runtime.block_on(
+        Mock::given(method("POST"))
+            .and(path("/tokenize"))
+            .respond_with(move |request: &wiremock::Request| {
+                if still_answering.load(Ordering::SeqCst) {
+                    counted_words(request, base_tokens)
+                } else {
+                    ResponseTemplate::new(500)
+                }
+            })
+            .mount(server),
+    );
+    answering
+}
+
 pub(crate) fn counted_words(request: &wiremock::Request, base_tokens: usize) -> ResponseTemplate {
     let body: serde_json::Value = request.body_json().expect("tokenize request is JSON");
     let words = body["content"]

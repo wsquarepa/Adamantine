@@ -867,20 +867,7 @@ async fn a_tokenizer_that_stops_answering_leaves_an_estimate_until_a_probe_finds
 ) {
     let (runtime, server, _data_dir) = server_fixture(bare_server);
     mock_models(&runtime, &server, models_response());
-    let answering = Arc::new(AtomicBool::new(true));
-    let still_answering = answering.clone();
-    runtime.block_on(
-        Mock::given(method("POST"))
-            .and(path("/tokenize"))
-            .respond_with(move |request: &wiremock::Request| {
-                if still_answering.load(Ordering::SeqCst) {
-                    counted_words(request, 5000)
-                } else {
-                    ResponseTemplate::new(500)
-                }
-            })
-            .mount(&server),
-    );
+    let answering = mock_switchable_tokenizer(&runtime, &server, 5000);
     let (view, mut visual, _) = open_chat(cx, &mock_backend_url(&server), &[]);
     wait_for_strip_reading(&view, &mut visual, "5,000 / 131,072 tokens");
 

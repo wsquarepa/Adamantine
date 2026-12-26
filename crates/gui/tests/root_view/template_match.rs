@@ -167,12 +167,12 @@ async fn a_switch_that_cannot_be_saved_brings_the_banner_back(cx: &mut TestAppCo
 }
 
 /// Opens a chat under Ask against a server whose first model reports ChatML, waits for its
-/// banner, then makes the server report another model, whose props `mount_later_props` mounts
-/// after the first two props requests, and waits until that model is matched.
+/// banner, then makes the server report another model, whose props are `later_props` after the
+/// first two props requests, and waits until that model is matched.
 fn swap_models(
     cx: &mut TestAppContext,
     runtime: &Runtime,
-    mount_later_props: impl FnOnce(&MockServer),
+    later_props: serde_json::Value,
 ) -> (Entity<AppView>, VisualTestContext) {
     let server = bare_server(runtime);
     runtime.block_on(async {
@@ -198,22 +198,13 @@ fn swap_models(
             .up_to_n_times(2)
             .mount(&server)
             .await;
+        Mock::given(method("GET"))
+            .and(path("/props"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(later_props))
+            .mount(&server)
+            .await;
     });
-    mount_later_props(&server);
-    let answering = Arc::new(AtomicBool::new(true));
-    let still_answering = answering.clone();
-    runtime.block_on(
-        Mock::given(method("POST"))
-            .and(path("/tokenize"))
-            .respond_with(move |request: &wiremock::Request| {
-                if still_answering.load(Ordering::SeqCst) {
-                    counted_words(request, 100)
-                } else {
-                    ResponseTemplate::new(500)
-                }
-            })
-            .mount(&server),
-    );
+    let answering = mock_switchable_tokenizer(runtime, &server, 100);
     let (view, mut visual, _) = open_chat_configured(
         cx,
         matching(ServerTemplateMatch::Ask),
@@ -240,30 +231,12 @@ fn swap_models(
     (view, visual)
 }
 
-/// Mounts props that report `template`, or no template for `None`, after the first two.
-fn later_props(runtime: &Runtime, template: Option<&'static str>) -> impl FnOnce(&MockServer) {
-    move |server| {
-        let body = match template {
-            Some(template) => json!({
-                "chat_template": template,
-                "default_generation_settings": { "n_ctx": 4096 },
-            }),
-            None => json!({ "default_generation_settings": { "n_ctx": 4096 } }),
-        };
-        runtime.block_on(
-            Mock::given(method("GET"))
-                .and(path("/props"))
-                .respond_with(ResponseTemplate::new(200).set_body_json(body))
-                .mount(server),
-        );
-    }
-}
-
 #[gpui::test]
 async fn a_model_swap_to_a_model_without_a_template_takes_the_banner_away(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let runtime = Runtime::new().expect("runtime starts");
-    let (view, visual) = swap_models(cx, &runtime, later_props(&runtime, None));
+    let later_props = json!({ "default_generation_settings": { "n_ctx": 4096 } });
+    let (view, visual) = swap_models(cx, &runtime, later_props);
 
     assert_eq!(banner_text(&view, &visual), None);
 }
@@ -272,11 +245,11 @@ async fn a_model_swap_to_a_model_without_a_template_takes_the_banner_away(cx: &m
 async fn a_model_swap_matches_the_new_models_template(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let runtime = Runtime::new().expect("runtime starts");
-    let (view, visual) = swap_models(
-        cx,
-        &runtime,
-        later_props(&runtime, Some(UNLIKE_ANY_TEMPLATE)),
-    );
+    let later_props = json!({
+        "chat_template": UNLIKE_ANY_TEMPLATE,
+        "default_generation_settings": { "n_ctx": 4096 },
+    });
+    let (view, visual) = swap_models(cx, &runtime, later_props);
 
     assert_eq!(
         banner_text(&view, &visual).as_deref(),
@@ -301,13 +274,7 @@ async fn under_always_the_setting_as_saved_when_the_template_arrives_decides(
     wait_until(&mut visual, |_| {
         requests_to(&runtime, &server, "/props") >= 2
     });
-    open_settings_at(&mut visual, Section::Generation);
-    click_in_settings(&mut visual, SERVER_TEMPLATE_MATCH_SELECTOR);
-    click(
-        &mut visual,
-        server_template_match_option_selector(ServerTemplateMatch::Ask),
-    );
-    press(&mut visual, "escape");
+    choose_match_mode(&mut visual, ServerTemplateMatch::Ask);
 
     held.release();
     wait_for_template_match(&view, &mut visual, &runtime, &server, 2);
@@ -411,11 +378,7 @@ async fn dismiss_closes_the_banner_and_the_template_is_not_offered_again(cx: &mu
     assert_eq!(banner_text(&view, &visual), None);
     assert_eq!(instruct_default(), None);
     let asked = requests_to(&runtime, &server, "/props");
-    visual.update(|window, _| window.remove_window());
-    visual.run_until_parked();
-    drop(visual);
-    drop(view);
-    cx.update(|_| ());
+    close_app(view, visual, cx);
     let (view, mut visual) = relaunch(cx);
     wait_for_template_match(&view, &mut visual, &runtime, &server, asked + 2);
     assert_eq!(banner_text(&view, &visual), None);
