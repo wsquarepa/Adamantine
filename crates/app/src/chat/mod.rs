@@ -18,7 +18,6 @@ use adamantine_config::ConfigError;
 use adamantine_core::author_note::AuthorNote;
 use adamantine_core::character::CharacterId;
 use adamantine_core::config::{Config, FilesConfig, GroupChatConfig, SummarizationConfig};
-use adamantine_core::context::ContextManager;
 use adamantine_core::crypto::DerivedKey;
 use adamantine_core::files::build_snapshot_body;
 use adamantine_core::group_chat::{
@@ -532,7 +531,6 @@ pub(crate) fn load_turn_prompt(
         Some(id) => db.session_system_prompt(id)?,
         None => db.load_system_prompt(built_in_for(session.character_presence()))?,
     };
-    let context = ContextManager::new(ctx.context_limit);
     let presets = TurnPresets {
         instruct: &ctx.instruct_preset,
         reasoning: ctx.reasoning_preset.as_ref(),
@@ -550,7 +548,6 @@ pub(crate) fn load_turn_prompt(
             db,
             &speaker,
             &GroupTurnSettings {
-                context: &context,
                 global_worldbooks: &ctx.worldbooks,
                 regex: &ctx.regex,
                 presets,
@@ -564,7 +561,6 @@ pub(crate) fn load_turn_prompt(
             TurnPrompt::load(
                 session,
                 db,
-                &context,
                 &ctx.worldbooks,
                 &ctx.regex,
                 &presets,

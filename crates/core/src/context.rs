@@ -1,4 +1,5 @@
-//! Context window budget and summary-boundary routing for message paths.
+//! Which messages of a branch are sent to the model: those from its last Summary on, less the
+//! oldest ones that do not fit.
 
 use crate::session::{Message, Role};
 
@@ -11,55 +12,21 @@ pub fn condensed_count(
     roles.rposition(|role| role == Role::Summary).unwrap_or(0)
 }
 
-/// Holds the token-budget limit for truncation decisions. Token counting itself
-/// lives in the `tokenizer` module; this type owns the limit and the summary
-/// boundary, not the math.
-pub struct ContextManager {
-    token_limit: usize,
-}
-
-impl ContextManager {
-    pub fn new(token_limit: usize) -> Self {
-        Self { token_limit }
-    }
-
-    pub fn token_limit(&self) -> usize {
-        self.token_limit
-    }
-
-    /// Returns a vec starting from the last `Role::Summary` node (inclusive).
-    /// If no summary exists, returns the full slice unchanged.
-    pub fn summary_aware_path<'a>(&self, messages: &'a [&'a Message]) -> Vec<&'a Message> {
-        let last_summary_idx = messages.iter().rposition(|m| m.role == Role::Summary);
-        let result = match last_summary_idx {
-            Some(idx) => messages[idx..].to_vec(),
-            None => messages.to_vec(),
-        };
-        tracing::debug!(
-            summary_found = last_summary_idx.is_some(),
-            input_message_count = messages.len(),
-            kept_after_boundary = result.len(),
-            "context.summary_boundary",
-        );
-        result
-    }
-}
-
-impl Default for ContextManager {
-    fn default() -> Self {
-        Self { token_limit: 8192 }
-    }
+/// The messages of a branch that are sent to the model: `messages` from its last Summary on, that
+/// Summary included, or all of them when there is none.
+pub fn summary_aware_path<'a>(messages: &'a [&'a Message]) -> &'a [&'a Message] {
+    let kept = &messages[condensed_count(messages.iter().map(|m| m.role))..];
+    tracing::debug!(
+        input_message_count = messages.len(),
+        kept_after_boundary = kept.len(),
+        "context.summary_boundary",
+    );
+    kept
 }
 
 /// Returns a copy of `messages` with the `k` oldest non-`Summary` messages removed.
 /// `Role::Summary` rows are never droppable.
-///
-/// Used by `streaming::start` to build the candidate prompt for the k-th shrink step,
-/// and by `Summarizer::shed_to_fit` to trim the summarize-prompt input.
 pub fn drop_oldest_non_summary<'a>(messages: &[&'a Message], k: usize) -> Vec<&'a Message> {
-    if k == 0 {
-        return messages.to_vec();
-    }
     let mut dropped = 0usize;
     messages
         .iter()
@@ -144,8 +111,7 @@ mod tests {
         let summary = Message::new(Role::Summary, "mid".to_owned());
         let c = user_msg("post");
         let refs: Vec<&_> = vec![&a, &b, &summary, &c];
-        let mgr = ContextManager::new(1024);
-        let result = mgr.summary_aware_path(&refs);
+        let result = summary_aware_path(&refs);
         assert_eq!(result.len(), 2);
         assert!(std::ptr::eq(result[0], &summary));
     }

@@ -2,7 +2,6 @@
 //! render path with per-speaker inputs, and the reply it stores (ADR-0019).
 
 use adamantine_core::character::{CharacterCard, CharacterId};
-use adamantine_core::context::ContextManager;
 use adamantine_core::group_chat::ActionValueSnapshot;
 use adamantine_core::regex_rules::RegexRule;
 use adamantine_core::session::{Message, Role, Session};
@@ -16,7 +15,6 @@ use crate::prompt::{TurnPresets, TurnPrompt};
 
 /// What a group turn's prompt is rendered with besides the session and its speaker.
 pub(crate) struct GroupTurnSettings<'a> {
-    pub context: &'a ContextManager,
     /// The global World books, which apply ahead of the session's own.
     pub global_worldbooks: &'a [Uuid],
     /// The stored regex rules.
@@ -78,7 +76,6 @@ pub(crate) fn load_group_turn(
     let prompt = TurnPrompt::load(
         session,
         db,
-        settings.context,
         settings.global_worldbooks,
         settings.regex,
         &settings.presets,

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use adamantine_core::author_note::{AuthorNote, inject_author_notes};
 use adamantine_core::character::{CharacterCard, CharacterId};
 use adamantine_core::config::FilesConfig;
-use adamantine_core::context::{ContextManager, drop_oldest_non_summary, droppable_count};
+use adamantine_core::context::{drop_oldest_non_summary, droppable_count, summary_aware_path};
 use adamantine_core::files::{rewrite_user_message, snapshot_file};
 use adamantine_core::persona::PersonaFile;
 use adamantine_core::preset::{ContextPreset, InstructPreset, ReasoningPreset};
@@ -362,7 +362,6 @@ impl TurnPrompt {
     pub fn load(
         session: &Session,
         db: &Database,
-        context: &ContextManager,
         global_worldbooks: &[Uuid],
         regex: &[RegexRule],
         presets: &TurnPresets<'_>,
@@ -393,9 +392,7 @@ impl TurnPrompt {
                 worldbooks,
             },
         };
-        Ok(Self::assemble(
-            session, context, read, regex, presets, system,
-        ))
+        Ok(Self::assemble(session, read, regex, presets, system))
     }
 
     /// The prompt of the sample conversation's waiting turn, which names the sample character and
@@ -420,15 +417,13 @@ impl TurnPrompt {
             persona: None,
             run_override: None,
         };
-        let context = ContextManager::new(usize::MAX);
-        Self::assemble(&sample_session(), &context, read, regex, presets, &system)
+        Self::assemble(&sample_session(), read, regex, presets, &system)
     }
 
     /// The prompt of `session` from what was read for it, with its system block rendered as
     /// [`Self::load`] says from `read`'s Persona.
     fn assemble(
         session: &Session,
-        context: &ContextManager,
         read: TurnReads,
         regex: &[RegexRule],
         presets: &TurnPresets<'_>,
@@ -454,10 +449,9 @@ impl TurnPrompt {
             .group
             .map(|group| GroupVoices::new(group.members, system.card, &user));
         Self {
-            messages: context
-                .summary_aware_path(&branch)
-                .into_iter()
-                .cloned()
+            messages: summary_aware_path(&branch)
+                .iter()
+                .map(|&message| message.clone())
                 .collect(),
             system_prompt,
             names: read.names,
@@ -847,7 +841,6 @@ mod tests {
         TurnPrompt::load(
             session,
             &Database::open_in_memory().unwrap(),
-            &ContextManager::new(4096),
             &[],
             &[],
             &TurnPresets {
@@ -900,7 +893,6 @@ mod tests {
         let prompt = TurnPrompt::load(
             &session,
             &Database::open_in_memory().unwrap(),
-            &ContextManager::new(4096),
             &[],
             &[],
             &TurnPresets {
@@ -1030,7 +1022,6 @@ mod tests {
         let error = TurnPrompt::load(
             &session,
             &db,
-            &ContextManager::new(4096),
             &[],
             &[],
             &TurnPresets {
@@ -1063,7 +1054,6 @@ mod tests {
             TurnPrompt::load(
                 session,
                 &db,
-                &ContextManager::new(4096),
                 &[],
                 &[],
                 &TurnPresets {
@@ -1132,7 +1122,6 @@ mod tests {
         let rendered = TurnPrompt::load(
             &session,
             &db,
-            &ContextManager::new(4096),
             &[global],
             &[],
             &TurnPresets {
@@ -1195,7 +1184,6 @@ mod tests {
         let prompt = TurnPrompt::load(
             &session,
             &db,
-            &ContextManager::new(4096),
             &[],
             &[],
             &TurnPresets {
@@ -1253,7 +1241,6 @@ mod tests {
         TurnPrompt::load(
             session,
             db,
-            &ContextManager::new(4096),
             &[],
             &[],
             &TurnPresets {
