@@ -49,6 +49,7 @@ use gpui::{
 use gpui_component::Theme;
 use uuid::Uuid;
 
+use crate::characters::stored_picture;
 use crate::support::*;
 use crate::world_books::store_book;
 
@@ -1294,17 +1295,10 @@ async fn library_change_picture_updates_every_portrait_of_a_character(cx: &mut T
     let data_dir = isolated_data_dir();
     let (view, mut visual) = open_stock_library(cx);
     click(&mut visual, character_card(ADA));
-    let stored = |view: &Entity<AppView>, visual: &VisualTestContext| {
-        view.read_with(visual, |view, _| {
-            view.database()
-                .expect("the database is open")
-                .load_character_picture(&character_id(ADA))
-                .expect("the picture is read")
-        })
-    };
+    let ada = character_id(ADA);
 
     choose_picture(&mut visual, None);
-    assert_eq!(stored(&view, &visual), None, "cancelling stores nothing");
+    assert_eq!(stored_picture(&ada), None, "cancelling stores nothing");
 
     let sources: [&[u8]; 2] = [
         ADA_PICTURE,
@@ -1320,7 +1314,7 @@ async fn library_change_picture_updates_every_portrait_of_a_character(cx: &mut T
             shown.is_some() && shown != previous
         });
 
-        let png = stored(&view, &visual).expect("a picture is stored");
+        let png = stored_picture(&ada).expect("a picture is stored");
         assert_eq!(
             library_picture(&view, &visual, Kind::Character, ADA).as_ref(),
             Some(&png)
@@ -1366,7 +1360,7 @@ async fn library_change_picture_updates_every_portrait_of_a_character(cx: &mut T
         );
         assert_eq!(picture_error(&view, &visual).as_deref(), Some(expected));
         assert!(rendered(&mut visual, LIBRARY_PICTURE_ERROR_SELECTOR).is_some());
-        assert_eq!(stored(&view, &visual), previous);
+        assert_eq!(stored_picture(&ada), previous);
     }
 
     click(&mut visual, character_card(BOB));
@@ -1375,11 +1369,7 @@ async fn library_change_picture_updates_every_portrait_of_a_character(cx: &mut T
     press(&mut visual, "escape");
     press_library_button(&mut visual);
     wait_until(&mut visual, |visual| {
-        library(&view, visual).read_with(visual, |library, _| {
-            library
-                .picture(&card_portrait(Kind::Character, ADA))
-                .is_some()
-        })
+        library_picture(&view, visual, Kind::Character, ADA).is_some()
     });
     assert_eq!(
         library_picture(&view, &visual, Kind::Character, ADA),
@@ -1414,12 +1404,9 @@ async fn library_change_picture_stores_a_persona_picture_that_is_shown_again(
         library_picture(&view, visual, Kind::Persona, CHARLES).is_some()
     });
     settle_stored_work(&mut visual);
-    let stored = view.read_with(&visual, |view, _| {
-        view.database()
-            .expect("the database is open")
-            .load_persona_picture(&persona_id(CHARLES))
-            .expect("the picture is read")
-    });
+    let stored = stored_database()
+        .load_persona_picture(&persona_id(CHARLES))
+        .expect("the picture is read");
     assert_eq!(
         library_picture(&view, &visual, Kind::Persona, CHARLES),
         stored
@@ -1446,9 +1433,8 @@ async fn library_does_not_read_a_picture_that_is_already_shown(cx: &mut TestAppC
         .expect("the character picture is stored");
     db.set_persona_picture(&persona_id(CHARLES), ADA_PICTURE)
         .expect("the persona picture is stored");
-    let (window, view) = open_app_with(cx, Config::default(), startup);
-    cx.simulate_window_resize(window.into(), size(px(WIDE_WINDOW), px(720.)));
-    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    let (view, mut visual) = open_visual_app_with(cx, startup);
+    resize(&mut visual, (WIDE_WINDOW, 720.));
     let chat_pictures = [(Kind::Character, ADA), (Kind::Persona, CHARLES)].map(|(kind, slug)| {
         wait_until(&mut visual, |visual| {
             chat_picture(&view, visual, kind, slug).is_some()
@@ -1876,9 +1862,7 @@ async fn a_system_prompt_editor_asked_for_a_deleted_prompt_says_it_no_longer_exi
 ) {
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
-    let (window, view) = open_app_with(cx, Config::default(), startup);
-    let mut visual = VisualTestContext::from_window(window.into(), cx);
-    visual.run_until_parked();
+    let (view, mut visual) = open_visual_app_with(cx, startup);
     let shown = capture_feedback(cx);
     let open_stale = |visual: &mut VisualTestContext| {
         view.update(visual, |view, cx| {
@@ -1910,9 +1894,7 @@ async fn a_system_prompt_copy_opened_from_chat_returns_its_new_id_after_save(
     stored_database()
         .update_system_prompt(ASSISTANT_SYSTEM_PROMPT_ID, "Assistant", "Stay **brief**.")
         .unwrap();
-    let (window, view) = open_app_with(cx, Config::default(), startup);
-    let mut visual = VisualTestContext::from_window(window.into(), cx);
-    visual.run_until_parked();
+    let (view, mut visual) = open_visual_app_with(cx, startup);
     let saved = Rc::new(Cell::new(None));
     let result = saved.clone();
     view.update(&mut visual, |view, cx| {
