@@ -210,6 +210,18 @@ pub enum DbError {
     )]
     InterruptedChange { path: PathBuf },
 
+    /// SQLite creates the files of the write-ahead log beside a database also to read it, and could
+    /// not.
+    #[error(
+        "cannot read the database {}, because SQLite needs to create files beside it; make the folder writable, or copy all of it to a writable one",
+        path.display()
+    )]
+    FolderNotWritable {
+        path: PathBuf,
+        #[source]
+        source: Box<DbError>,
+    },
+
     /// Export database was asked to write its copy where the database it copies, or one of its
     /// log files, is: the copy would replace the database itself.
     #[error(

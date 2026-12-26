@@ -45,7 +45,7 @@ pub use refusal::{connect_to_file_alone, connect_without_a_trace, refuse_before_
 pub use sessions::{CharacterBinding, LastMessage, SessionChanges, SessionListEntry, Under};
 pub use worldbooks::{WorldBookCounts, WorldBookListing};
 
-use refusal::{leave_log_on_close, name_interrupted_change, refuse_unsupported};
+use refusal::{leave_log_on_close, name_failed_read, refuse_unsupported};
 
 static CIPHER_LOG_SUPPRESSED: OnceLock<()> = OnceLock::new();
 
@@ -350,8 +350,9 @@ impl Database {
     /// Opens an existing database read-only and requires the current schema.
     /// Returns [`DbError::Missing`] for a missing file, [`DbError::SchemaOutdated`] for a schema
     /// with migrations to apply, [`DbError::InterruptedChange`] for a transaction that only a writer
-    /// can undo, and [`DbError::OlderDatabase`] or [`DbError::SchemaNewer`] as [`Self::open`] does.
-    /// Other errors include failed reads and incorrect keys.
+    /// can undo, [`DbError::FolderNotWritable`] when SQLite cannot create the files that it needs
+    /// beside the database, and [`DbError::OlderDatabase`] or [`DbError::SchemaNewer`] as
+    /// [`Self::open`] does. Other errors include failed reads and incorrect keys.
     pub fn open_for_reading(path: &Path, key: Option<&DerivedKey>) -> Result<Self> {
         Self::open_read_only(path, key)
     }
@@ -417,7 +418,7 @@ impl Database {
                 }
                 enable_foreign_keys(&conn)?;
                 let version = migrations::schema_version(&conn)
-                    .map_err(|error| name_interrupted_change(error, path))?;
+                    .map_err(|error| name_failed_read(error, path))?;
                 refuse_unsupported(version, path)?;
                 Ok((Self::new(conn, path), version))
             }
@@ -864,6 +865,39 @@ mod tests {
         let database = Database::open(&path, None).unwrap();
 
         database.execute_batch("CREATE TABLE written(x)").unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reading_in_a_folder_that_cannot_be_written_names_the_folder() {
+        use adamantine_core::crypto::with_suffix;
+        use std::os::unix::fs::PermissionsExt;
+
+        for has_log in [false, true] {
+            let dir = TempDir::new().unwrap();
+            let path = dir.path().join("data.db");
+            drop(Database::open(&path, None).unwrap());
+            if has_log {
+                std::fs::write(with_suffix(&path, "-wal"), "").unwrap();
+            }
+            let set_mode = |mode| {
+                std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(mode)).unwrap()
+            };
+            set_mode(0o500);
+
+            let opened = Database::open_for_reading(&path, None);
+
+            set_mode(0o700);
+            let error = opened.err().expect("SQLite cannot create its files");
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "cannot read the database {}, because SQLite needs to create files beside it; \
+                     make the folder writable, or copy all of it to a writable one",
+                    path.display()
+                )
+            );
+        }
     }
 
     #[test]

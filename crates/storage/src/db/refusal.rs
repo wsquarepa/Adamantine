@@ -89,19 +89,30 @@ fn rollback_is_pending(file: &Path) -> bool {
 }
 
 /// `error` of reading the database at `path` through a read-only connection, which is
-/// [`DbError::InterruptedChange`] when SQLite would first have to undo a transaction.
-pub(super) fn name_interrupted_change(error: DbError, path: &Path) -> DbError {
-    match &error {
-        DbError::Query { source, .. }
-            if source
-                .sqlite_error()
-                .is_some_and(|sqlite| sqlite.extended_code == ffi::SQLITE_READONLY_ROLLBACK) =>
-        {
-            DbError::InterruptedChange {
-                path: path.to_path_buf(),
-            }
+/// [`DbError::InterruptedChange`] when SQLite would first have to undo a transaction and
+/// [`DbError::FolderNotWritable`] when it could not create the files of the write-ahead log.
+pub(super) fn name_failed_read(error: DbError, path: &Path) -> DbError {
+    let DbError::Query { source, .. } = &error else {
+        return error;
+    };
+    match source.sqlite_error().map(|sqlite| sqlite.extended_code) {
+        Some(ffi::SQLITE_READONLY_ROLLBACK) => DbError::InterruptedChange {
+            path: path.to_path_buf(),
+        },
+        Some(ffi::SQLITE_READONLY_DIRECTORY) => folder_not_writable(error, path),
+        // All that SQLite says on a read-only file system. The database file opens, so it means one
+        // of the files beside it.
+        Some(ffi::SQLITE_CANTOPEN) if std::fs::File::open(path).is_ok() => {
+            folder_not_writable(error, path)
         }
         _ => error,
+    }
+}
+
+fn folder_not_writable(source: DbError, path: &Path) -> DbError {
+    DbError::FolderNotWritable {
+        path: path.to_path_buf(),
+        source: Box::new(source),
     }
 }
 

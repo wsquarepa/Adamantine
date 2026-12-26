@@ -11,7 +11,7 @@ use adamantine_core::crypto::{DerivedKey, chmod_0600, create_file_restricted, sq
 use adamantine_core::text::error_chain;
 
 use super::migrations::schema_version_in;
-use super::refusal::{name_interrupted_change, refuse_before_opening};
+use super::refusal::{name_failed_read, refuse_before_opening};
 use super::{file_uri, require_current_schema};
 use crate::error::{DbError, Result, query_error};
 
@@ -82,8 +82,9 @@ impl ExportCancel {
 /// - [`DbError::ExportCancelled`] when `cancel` was cancelled;
 /// - [`DbError::OlderDatabase`] or [`DbError::SchemaNewer`] when this build does not open the
 ///   source, [`DbError::SchemaOutdated`] when it has migrations to apply, and
-///   [`DbError::InterruptedChange`] when only a writer can undo a transaction in it, before anything
-///   is copied;
+///   [`DbError::InterruptedChange`] when only a writer can undo a transaction in it, and
+///   [`DbError::FolderNotWritable`] when SQLite cannot create its files beside it, before anything is
+///   copied;
 /// - [`DbError::Query`] when the source cannot be attached (missing file, wrong key) or read, or
 ///   the copy cannot be written;
 /// - [`DbError::Io`] when a file cannot be inspected, created, restricted, removed or renamed.
@@ -253,7 +254,7 @@ fn copy_to(
     hold::pause_if_held(temp);
     let copied = attach_source(&conn, source, key)
         .and_then(|()| export_in_one_read(&mut conn, source))
-        .map_err(|error| name_interrupted_change(error, source));
+        .map_err(|error| name_failed_read(error, source));
     match copied {
         Err(error) if cancel.is_cancelled() => {
             tracing::debug!(

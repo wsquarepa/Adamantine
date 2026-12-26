@@ -251,4 +251,4 @@ Every command that opens the database refuses one that was made by a version bef
 
 Every command that writes to the data directory holds an exclusive lock on `<data_dir>/.lock`, through any automatic backup. A second writer exits immediately with code `4` and prints `another process (pid <pid>) is writing to <data_dir>` on stderr. The desktop app holds the lock while it has a directory open.
 
-These take no lock, so they run while the app is open: `search`, `db dump`, `db sql` and `db shell` without `--write`, `recover list`, `recover verify`, `preset list`, `preset show`, `preset export`, and one-off prompts without `--data`.
+These take no lock, so they run while the app is open: `search`, `db dump`, `db sql` and `db shell` without `--write`, `recover list`, `recover verify`, `preset list`, `preset show`, `preset export`, and one-off prompts without `--data`. Those that read the database still need a data directory that can be written, because SQLite creates files beside the database to read it.

@@ -345,6 +345,7 @@ fn consult_remembered(
         Err(
             error @ (DbError::SchemaOutdated { .. }
             | DbError::InterruptedChange { .. }
+            | DbError::FolderNotWritable { .. }
             | DbError::OlderDatabase(_)
             | DbError::SchemaNewer { .. }),
         ) => Err(error.into()),
