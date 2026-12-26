@@ -243,7 +243,6 @@ pub struct RoleDraft<Document> {
 /// What a save of a character or persona stored.
 #[derive(Debug)]
 pub struct SavedRole<Id> {
-    /// The id it is stored under.
     pub id: Id,
     /// The picture the save stored, as it is stored, or `None` when the save kept the old one.
     pub picture: Option<StoredPicture>,

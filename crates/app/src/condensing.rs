@@ -26,7 +26,6 @@ use crate::prompt::{RoleNames, TurnPrompt, reply_speakers};
 /// `admc`'s stderr.
 pub const CONDENSING_STATUS: &str = "Condensing the session\u{2026}";
 
-/// What condensing did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Condensed {
     /// Condensing is off, the next turn prompt is within the trigger, or nothing is old enough.

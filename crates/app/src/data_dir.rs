@@ -497,7 +497,6 @@ fn way_back(path: &Path) -> Result<Option<RestoreCommands>, BackupError> {
 
 #[derive(Debug, Error)]
 pub enum UnlockError {
-    /// The passkey does not decrypt the database.
     #[error("wrong passkey")]
     WrongPasskey,
     #[error(transparent)]
@@ -523,7 +522,6 @@ impl OpenedDataDir {
         self.state
     }
 
-    /// The database file inside the directory.
     pub fn database_path(&self) -> PathBuf {
         self.path.join(DATABASE_FILE)
     }

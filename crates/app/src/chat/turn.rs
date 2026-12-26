@@ -42,7 +42,6 @@ use crate::sampling_presets;
 
 const EVENT_BUFFER: usize = 64;
 
-/// What the user asks for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ask {
     /// Post a file snapshot of each of `attachments`, then `text`, at the end of the branch, and
@@ -165,7 +164,6 @@ pub enum TurnEvent {
     Ended(TurnEnd),
 }
 
-/// Why a turn ended.
 #[derive(Debug)]
 pub enum TurnEnd {
     /// The turn is the user's again: after the one reply of a chain of one; and in a chain,

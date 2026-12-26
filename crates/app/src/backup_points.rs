@@ -193,7 +193,6 @@ impl IndexUnavailable {
     }
 }
 
-/// Why [`list_backup_points`] could not list the points.
 #[derive(Debug, Error)]
 pub enum ListBackupPointsError {
     #[error(transparent)]

@@ -68,7 +68,6 @@ pub fn parse_note_depth(text: &str) -> Result<u32, InvalidNoteDepth> {
 pub struct PromptChoices {
     /// Every stored prompt, the built-ins first, then by name.
     pub prompts: Vec<SystemPrompt>,
-    /// The prompt the session links.
     pub linked: Uuid,
     pub card: CardSlot,
     /// The session's own note, whose text is empty when it has none. Its depth is kept either

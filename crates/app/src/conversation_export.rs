@@ -68,7 +68,6 @@ pub enum RangeEnd {
     Message(NodeId),
 }
 
-/// Why [`export_conversation`] rendered nothing.
 #[derive(Debug, Error)]
 pub enum ConversationExportError {
     #[error("session {id} has no message to export")]

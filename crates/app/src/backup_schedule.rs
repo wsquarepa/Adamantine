@@ -48,7 +48,6 @@ pub enum HourlyBackupBlocker {
     DataOperation(DataOperation),
 }
 
-/// Decides whether the hourly backup runs now, from `state`.
 pub fn decide_hourly_backup(state: &HourlyBackupState) -> HourlyBackupDecision {
     if !state.enabled {
         return HourlyBackupDecision::Off;

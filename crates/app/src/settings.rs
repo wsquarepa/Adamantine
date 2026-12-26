@@ -463,7 +463,6 @@ pub enum SettingChange {
     Number(NumberSetting, String),
     /// Whether files can be attached.
     FilesEnabled(bool),
-    /// Whether long conversations are condensed.
     CondensingEnabled(bool),
     /// Where summaries are requested; empty means the main URL.
     SummaryApiUrl(String),

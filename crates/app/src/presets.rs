@@ -148,7 +148,6 @@ impl PresetLibrary {
         self.instruct.chosen(config.instruct_preset.as_deref())
     }
 
-    /// Every stored instruct preset.
     pub(crate) fn instruct_rows(&self) -> &[Stored<InstructPreset>] {
         &self.instruct.rows
     }

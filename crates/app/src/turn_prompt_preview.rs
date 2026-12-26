@@ -91,7 +91,6 @@ impl PresetDraft {
     }
 }
 
-/// What a preview renders.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PreviewSource {
     /// The prompt this turn of a stored session would send.
@@ -109,7 +108,6 @@ pub struct SampleReply {
     pub thought_seconds: Option<u32>,
 }
 
-/// A rendered preview.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TurnPromptPreview {
     /// The prompt as sending would fit it to the context.

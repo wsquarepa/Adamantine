@@ -24,7 +24,6 @@ use crate::data_dir::SALT_FILE;
 use crate::operation_progress::OperationProgress;
 use crate::passkey_check::{PasskeyCheckError, require_right_passkey};
 
-/// Why a rebuild could not run.
 #[derive(Debug, Error)]
 pub enum RebuildError {
     #[error("The backup index {path} could not be read to keep a copy of it")]
@@ -46,7 +45,6 @@ pub enum RebuildError {
     Backup(#[from] BackupError),
 }
 
-/// How a rebuild ended.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RebuildEnd {
     /// The rebuilt index, of this many points, replaced the old one.
@@ -61,7 +59,6 @@ pub enum RebuildEnd {
     Cancelled,
 }
 
-/// What a rebuild did.
 #[derive(Debug)]
 pub struct RebuildReport {
     pub end: RebuildEnd,
@@ -141,7 +138,6 @@ pub struct RebuiltIndex {
 }
 
 impl RebuiltIndex {
-    /// How many backup points the rebuild found.
     pub fn points(&self) -> usize {
         self.index.entries.len()
     }
@@ -170,7 +166,6 @@ impl RebuiltIndex {
         self.previous.as_ref().err()
     }
 
-    /// Every backup file the rebuild could not use.
     pub fn warnings(&self) -> &[SkippedFile] {
         &self.warnings
     }
@@ -201,7 +196,6 @@ impl RebuiltIndex {
         Ok(self.report(end, copy))
     }
 
-    /// Drops the rebuilt index and keeps the old one.
     pub fn keep_old(self) -> RebuildReport {
         let end = RebuildEnd::KeptOld {
             points: self.points(),
@@ -231,10 +225,8 @@ fn free_copy_path(index_path: &Path) -> PathBuf {
     }
 }
 
-/// What [`rebuild_backup_index`] produced.
 #[derive(Debug)]
 pub enum Rebuild {
-    /// The rebuild finished; the index is ready to be saved.
     Ready(RebuiltIndex),
     /// The rebuild was cancelled; nothing was saved.
     Cancelled(RebuildReport),

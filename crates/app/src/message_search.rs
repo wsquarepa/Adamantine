@@ -8,7 +8,6 @@ use adamantine_storage::search::{self, DEFAULT_MAX_HITS, SearchError};
 
 use crate::message_header::{AuthoredHit, authored_hits};
 
-/// What a search found.
 #[derive(Debug)]
 pub enum Found {
     /// At most [`DEFAULT_MAX_HITS`] hits, best first, each with its author.

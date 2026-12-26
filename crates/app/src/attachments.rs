@@ -53,10 +53,8 @@ impl Attachment {
     }
 }
 
-/// Why a file was not attached.
 #[derive(Debug, Error)]
 pub enum AttachmentError {
-    /// The file is refused, for the reason given.
     #[error(transparent)]
     Refused(#[from] FileError),
     /// The blocking read of the file panicked or was cancelled.

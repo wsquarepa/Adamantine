@@ -15,7 +15,6 @@ use std::fmt;
 use thiserror::Error;
 use tokio::sync::watch;
 
-/// Which data operation runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DataOperation {
     Backup,

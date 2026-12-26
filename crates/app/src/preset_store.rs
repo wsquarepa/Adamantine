@@ -52,7 +52,6 @@ pub struct PresetEntry<T> {
     pub locked: bool,
 }
 
-/// Why a preset was not deleted.
 #[derive(Debug, Error)]
 pub enum PresetDeleteError {
     #[error(transparent)]
@@ -63,7 +62,6 @@ pub enum PresetDeleteError {
     Config(#[source] ConfigError),
 }
 
-/// Why a preset was not saved.
 #[derive(Debug, Error)]
 pub enum PresetSaveError {
     #[error(transparent)]
@@ -86,7 +84,6 @@ pub struct NameTaken {
     pub name: String,
 }
 
-/// Why a built-in preset was not restored.
 #[derive(Debug, Error)]
 pub enum PresetRestoreError {
     #[error(transparent)]

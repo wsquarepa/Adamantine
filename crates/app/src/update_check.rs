@@ -235,7 +235,6 @@ impl UpdateCheck {
     }
 }
 
-/// A release newer than the running build.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewerRelease {
     /// What to tell the user: the semantic version for the stable channel, otherwise the

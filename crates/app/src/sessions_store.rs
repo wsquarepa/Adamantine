@@ -446,7 +446,6 @@ pub fn create_session_with(
     Ok(id)
 }
 
-/// What a new chat with one character starts with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NewChat<'a> {
     pub character: &'a CharacterId,
@@ -486,7 +485,6 @@ fn character_session(
     session
 }
 
-/// What a new group chat starts with.
 #[derive(Debug, Clone, Copy)]
 pub struct NewGroup<'a> {
     /// The cast, in order.

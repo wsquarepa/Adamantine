@@ -33,7 +33,6 @@ use adamantine_core::crypto::{KeySet, derive_key_set};
 /// What a Full check says of an archived chain it leaves out.
 const NOT_REPLAYED: &str = "not checked in full, which needs the passkey it was made with";
 
-/// How much Verify checks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VerifyScope {
     /// That every point's file exists and matches its recorded hash.
@@ -43,7 +42,6 @@ pub enum VerifyScope {
     Full,
 }
 
-/// One problem a check found.
 #[derive(Debug, Error)]
 pub enum VerifyProblem {
     /// A point's file, or the replay of its chain, is wrong.
@@ -59,7 +57,6 @@ pub enum VerifyProblem {
 pub struct VerifyFinding {
     /// When the point was taken, as the backup point list shows it.
     pub taken: String,
-    /// The name of the point's file.
     pub filename: String,
     /// What is wrong, with the hashes that the report may leave out.
     pub problem: VerifyProblem,
@@ -109,14 +106,12 @@ pub struct ArchivedChain {
     pub taken: String,
 }
 
-/// What a check found.
 #[derive(Debug)]
 pub struct VerifyReport {
     /// How many backup points were checked.
     pub checked: usize,
     /// How many backup points the check was for.
     pub total: usize,
-    /// Every problem found.
     pub errors: Vec<VerifyFinding>,
     /// Every archived chain a Full check left out.
     pub not_replayed: Vec<ArchivedChain>,

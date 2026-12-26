@@ -85,7 +85,6 @@ pub fn validate_before_lock(data_path: &Path, no_encrypt: bool) -> Result<(), Da
     }
 }
 
-/// Whether the directory already contains Adamantine Chat data.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DataDirContents {
     /// The directory is missing or holds no data yet.

@@ -199,7 +199,6 @@ pub enum ThemeFileError {
 }
 
 impl ThemeFileError {
-    /// The theme file at fault.
     pub fn path(&self) -> &Path {
         match self {
             Self::Read { path, .. }
@@ -239,7 +238,6 @@ fn shown(value: Option<&Value>) -> String {
     value.map_or_else(|| "nothing".to_owned(), Value::to_string)
 }
 
-/// The themes folder could not be listed.
 #[derive(Debug, thiserror::Error)]
 #[error("cannot list the themes folder {path}")]
 pub struct ThemeStoreError {
@@ -248,7 +246,6 @@ pub struct ThemeStoreError {
     pub source: io::Error,
 }
 
-/// Why a file could not be deleted from the themes folder.
 #[derive(Debug, thiserror::Error)]
 pub enum DeleteThemeError {
     #[error("{path} is not a JSON file in the themes folder {folder}")]
@@ -820,7 +817,6 @@ fn namesake<'a>(names: &'a [(String, PathBuf)], theme: &StoredTheme) -> Option<&
 /// Where [`ThemeStore::save`] left a theme.
 #[derive(Debug)]
 pub struct SavedTheme {
-    /// The theme's file.
     pub path: PathBuf,
     /// The old file of a renamed theme, when it could not be removed.
     pub leftover: Option<LeftoverThemeFile>,
@@ -844,7 +840,6 @@ fn left_over(old: PathBuf, removed: io::Result<()>) -> Option<LeftoverThemeFile>
     }
 }
 
-/// Why a theme could not be written to the themes folder.
 #[derive(Debug, thiserror::Error)]
 pub enum ThemeWriteError {
     #[error(transparent)]
@@ -1010,7 +1005,6 @@ fn theme_file_name(slug: &str, number: u64) -> String {
 /// second.
 const SETTLE: Duration = Duration::from_millis(100);
 
-/// Why the themes folder cannot be watched.
 #[derive(Debug, thiserror::Error)]
 pub enum ThemeWatchError {
     #[error("cannot resolve the data directory {path} to watch its themes folder")]
@@ -1104,7 +1098,6 @@ impl ThemeStore {
 /// What a filesystem event touched of the themes folder.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Touched {
-    /// A file in the folder.
     File,
     /// The folder itself, or possibly anything: its watch may have to move.
     Folder,

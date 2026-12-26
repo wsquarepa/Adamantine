@@ -71,7 +71,6 @@ impl UrlSetting {
 
 const CONNECTION_PAGE: &str = "in Settings \u{203a} Connection";
 
-/// What went wrong.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FailureKind {
     /// The authentication cannot be sent for its header name, so nothing was.

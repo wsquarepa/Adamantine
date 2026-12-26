@@ -62,7 +62,6 @@ const MIN_SERVER_CONTEXT_SIZE: usize = 1024;
 /// the model's thinking is measured by.
 pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 
-/// The clock of the running process.
 pub fn system_clock() -> Clock {
     Arc::new(Instant::now)
 }
@@ -391,7 +390,6 @@ pub enum TokenizerState {
     Failed,
 }
 
-/// The size of a prompt.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PromptTokens {
     pub count: usize,
@@ -590,7 +588,6 @@ pub(crate) fn open_session(
     Ok((db, session))
 }
 
-/// How the request for a reply ended.
 enum Outcome {
     Completed,
     Stopped,
@@ -721,7 +718,6 @@ impl ReplyStorage {
     }
 }
 
-/// Why a reply could not be stored.
 #[derive(Debug, Error)]
 pub enum StoreError {
     #[error(transparent)]
@@ -1041,7 +1037,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// Answering the branch as it is.
     pub(crate) const ANSWER: Ask = Ask::Answer { speaker: None };
 
     /// `ask` of session `session_id`, with nothing overridden.
@@ -1054,7 +1049,6 @@ pub(crate) mod tests {
         }
     }
 
-    /// Starts the turn `ask` asks of `session_id`.
     pub(crate) fn start(
         ctx: &ChatContext,
         session_id: &str,
@@ -1100,7 +1094,6 @@ pub(crate) mod tests {
         all_events(&mut start(ctx, session_id, ask, StopHandle::default())).await
     }
 
-    /// Why the turn `ask` asks of `session_id` is refused.
     pub(crate) async fn refusal(ctx: &ChatContext, session_id: &str, ask: Ask) -> ChatError {
         let mut running = start(ctx, session_id, ask, StopHandle::default());
         let mut events = raw_events(&mut running).await;
