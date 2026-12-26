@@ -169,7 +169,8 @@ pub fn known_plaintext_size(root: &BackupEntry, entry: &BackupEntry) -> Option<u
     expected_plaintext_hash(root, entry).map(|_| entry.plaintext_size)
 }
 
-/// The persistent backup index: a versioned list of all backup entries in chronological order.
+/// The persistent backup index: a versioned list of all backup entries in the order they were
+/// taken, each diff after its base.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct BackupIndex {
     pub version: u32,

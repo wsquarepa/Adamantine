@@ -320,9 +320,9 @@ pub fn rebuild_index(
 /// skipped due to read/decompression/patch failures, if any. Callers should surface these to the
 /// user; they are also emitted via `tracing::warn!` for debug-log subscribers.
 ///
-/// Files are taken oldest first by the time their backup id records (see [`backup_id_time`]), which
-/// is also each point's `created_at`. A diff joins the base its file name names (see
-/// [`BackupFileKind`]), and is skipped with a warning when that base is missing or was skipped. So is
+/// Files are taken chain by chain, oldest first by the time their backup id records (see
+/// [`backup_id_time`]), which is also each point's `created_at`. A diff joins the base its file name
+/// names (see [`BackupFileKind`]), and is skipped with a warning when that base is missing or was skipped. So is
 /// a file whose id records no time, and one dated as a backup whose name does not say what it holds.
 /// `step` is called with how many of the files are done, out of how many, before each file and once
 /// all are done; when it breaks, the rebuild stops there and returns its break value. A file being
@@ -482,10 +482,27 @@ impl BackupFile {
     fn is_base(&self) -> bool {
         self.kind.backup_type() == BackupType::Base
     }
+
+    /// Orders files by when the full backup of their chain was taken, then a full backup before its
+    /// diffs, then by when they were taken themselves. A diff can be dated before its full backup,
+    /// because a clock can be set back.
+    fn chain_position(&self) -> (DateTime<Utc>, &str, bool, DateTime<Utc>, &str) {
+        let base_id = match &self.kind {
+            BackupFileKind::Base => &self.id,
+            BackupFileKind::Diff { base_id } => base_id,
+        };
+        (
+            backup_id_time(base_id).unwrap_or(self.taken_at),
+            base_id,
+            !self.is_base(),
+            self.taken_at,
+            &self.id,
+        )
+    }
 }
 
-/// The backup files in `backups_dir`, oldest first. One whose name does not say when it was taken,
-/// or says only that, is left out and added to `warnings`.
+/// The backup files in `backups_dir`, in the order of [`BackupFile::chain_position`]. One whose name
+/// does not say when it was taken, or says only that, is left out and added to `warnings`.
 fn backup_files(backups_dir: &Path, warnings: &mut Vec<SkippedFile>) -> Result<Vec<BackupFile>> {
     let mut files = Vec::new();
     for dir_entry in std::fs::read_dir(backups_dir).map_err(BackupError::io(
@@ -523,7 +540,7 @@ fn backup_files(backups_dir: &Path, warnings: &mut Vec<SkippedFile>) -> Result<V
             ),
         }
     }
-    files.sort_by(|a, b| (a.taken_at, &a.id).cmp(&(b.taken_at, &b.id)));
+    files.sort_by(|a, b| a.chain_position().cmp(&b.chain_position()));
     Ok(files)
 }
 
@@ -1329,6 +1346,38 @@ mod tests {
     }
 
     #[test]
+    fn a_rebuild_lists_a_diff_dated_before_its_base() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let database = setup_test_db(dir.path());
+        let back_up = || create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
+        back_up();
+        modify_test_db(&database);
+        back_up();
+        let [base, diff] = &load_test_index(dir.path()).entries[..] else {
+            panic!("a base and its diff");
+        };
+        let backups_dir = dir.path().join("backups");
+        // The clock ran ahead when the base was taken, and was then set back.
+        let earlier = "20200101T000000.000Z".to_owned();
+        let kind = BackupFileKind::Diff {
+            base_id: base.id.clone(),
+        };
+        std::fs::rename(
+            backups_dir.join(&diff.filename),
+            backups_dir.join(backup_filename(&earlier, &kind)),
+        )
+        .unwrap();
+
+        let (rebuilt, warnings) = rebuild_index(&backups_dir, None).unwrap();
+
+        assert_eq!(warnings, Vec::<String>::new());
+        let ids: Vec<&String> = rebuilt.entries.iter().map(|entry| &entry.id).collect();
+        assert_eq!(ids, [&base.id, &earlier]);
+        index::save_index(&backups_dir.join("index.json"), &rebuilt).unwrap();
+        crate::restore::replay_point(dir.path(), &earlier, None, None).unwrap();
+    }
+
+    #[test]
     fn points_taken_in_the_same_millisecond_get_ids_that_sort_in_the_order_taken() {
         let dir = tempfile::TempDir::new().unwrap();
         let mut taken: Vec<String> = Vec::new();
@@ -1588,7 +1637,7 @@ mod tests {
         packed(&crate::diff::compute_diff(ONE, TWO))
     }
 
-    /// Every kind of file an encrypted directory can hold, oldest first.
+    /// Every kind of file an encrypted directory can hold, in the order a rebuild takes them.
     const MIXED_FILES: [MixedFile; 18] = {
         use MixedResult::{Archived, Point, Skipped};
         [
@@ -1606,6 +1655,12 @@ mod tests {
                 "20260103T000000.000Z-base.bak",
                 |keys| base_under(&keys.current, &keys.chain, &packed(ONE)),
                 Point(ONE),
+            ),
+            (
+                "20260108T000007.000Z-diff-20260103T000000.000Z.bak",
+                // A diff can name a base that is not the newest one.
+                |keys| under(&keys.chain, &patch()),
+                Point(TWO),
             ),
             (
                 "20260105T000000.000Z-base.bak",
@@ -1675,12 +1730,6 @@ mod tests {
                 "20260108T000006.000Z-diff-gone\u{9b}31m.bak",
                 |keys| under(&keys.chain, &patch()),
                 Skipped("its full backup gone31m is missing"),
-            ),
-            (
-                "20260108T000007.000Z-diff-20260103T000000.000Z.bak",
-                // A diff can name a base that is not the newest one.
-                |keys| under(&keys.chain, &patch()),
-                Point(TWO),
             ),
             (UNENCRYPTED[0], |_| packed(ONE), Point(ONE)),
             (UNENCRYPTED[1], |_| patch(), Point(TWO)),
