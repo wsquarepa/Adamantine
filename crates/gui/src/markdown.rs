@@ -383,7 +383,7 @@ pub(crate) struct PreparedMarkdown {
 ///
 /// The toolkit calls itself for each level that blocks, marks and tags nest, and a stack that
 /// overflows ends the app. So a top-level block that nests deeper than [`MAX_NESTING`] is shown as
-/// written, whether it does so here or only where the toolkit reads inline math.
+/// written, whether it does so in `text` or only in what the toolkit reads for it.
 pub(crate) fn prepare(text: &str) -> PreparedMarkdown {
     let mut text = Cow::Borrowed(text);
     // Without a deep block's link definitions, marks in another block may pair up and nest deeper.
@@ -402,8 +402,9 @@ pub(crate) fn prepare(text: &str) -> PreparedMarkdown {
         .unzip();
         let markdown =
             keep_line_breaks(&text, root.as_ref(), literal.as_deref().unwrap_or_default());
-        // Without a dollar sign there is no math, and the toolkit reads the same as this did.
-        if markdown.contains('$')
+        // The toolkit reads other marks than this did only where there is math, or where a blank
+        // line written as `\r\r\n` came out as the one line ending `\r\n`.
+        if (markdown.contains('$') || text.contains('\r'))
             && let Err(MarkdownError::TooDeep { blocks }) = toolkit_reading::read(&markdown)
         {
             let lines = same_lines(&text, &markdown, &blocks);
@@ -876,6 +877,17 @@ mod tests {
             format!("a \\<x\\> *b* {} *c*", literal_markdown(&deep))
                 .split_whitespace()
                 .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn a_block_that_nests_too_deep_once_its_line_endings_are_changed_is_escaped() {
+        let (open, close) = ("*a ".repeat(60), " b*".repeat(60));
+
+        assert!(
+            !prepare(&format!("{open}\r\r\n{close}"))
+                .markdown
+                .contains(&open)
         );
     }
 
