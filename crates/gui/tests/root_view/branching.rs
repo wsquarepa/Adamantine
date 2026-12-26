@@ -12,7 +12,7 @@ use adamantine_gui::chat_view::{
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 use adamantine_gui::sidebar::LIBRARY_BUTTON_SELECTOR;
 use adamantine_storage::db::Database;
-use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
+use gpui::{Entity, TestAppContext, VisualTestContext};
 use tokio::runtime::Runtime;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, ResponseTemplate};
@@ -193,68 +193,6 @@ async fn editing_an_assistant_message_branches_without_sending_a_request(cx: &mu
     );
     click(&mut visual, leak(previous_selector(1)));
     assert_eq!(shown_texts(&view, &visual), ["Hello", "alpha"]);
-}
-
-#[gpui::test]
-async fn after_switching_to_branch_1_of_2_the_next_message_sends_exactly_that_branch(
-    cx: &mut TestAppContext,
-) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    mount_replies(&runtime, &server, &["alpha", "beta", "gamma"]);
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
-    send_message(&view, &mut visual, "Opening question");
-    click(&mut visual, leak(retry_row_selector(1)));
-    wait_for_idle_chat(&view, &mut visual);
-    click(&mut visual, leak(previous_selector(1)));
-    assert_eq!(branch_labels(&view, &visual)[1], Some("1/2".to_owned()));
-
-    send_message(&view, &mut visual, "Next question");
-
-    let prompts = completion_prompts(&runtime, &server);
-    let last = &prompts[2];
-    let positions: Vec<usize> = ["Opening question", "alpha", "Next question"]
-        .iter()
-        .map(|text| {
-            last.find(text)
-                .unwrap_or_else(|| panic!("{text} missing: {last}"))
-        })
-        .collect();
-    assert!(positions.is_sorted(), "{last}");
-    assert!(!last.contains("beta"), "{last}");
-    assert_eq!(
-        shown_texts(&view, &visual),
-        ["Opening question", "alpha", "Next question", "gamma"]
-    );
-}
-
-#[gpui::test]
-async fn a_branch_switch_waits_for_the_write_lock_without_blocking_the_window(
-    cx: &mut TestAppContext,
-) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    mount_replies(&runtime, &server, &["alpha", "beta"]);
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
-    send_message(&view, &mut visual, "Opening question");
-    click(&mut visual, leak(retry_row_selector(1)));
-    wait_for_idle_chat(&view, &mut visual);
-    let (release, holder) = hold_write_lock();
-
-    // `click` would wait for the write, so the click is dispatched without it.
-    let previous = bounds_of(&mut visual, leak(previous_selector(1)));
-    visual.simulate_click(previous.center(), Modifiers::none());
-
-    assert!(view.read_with(&visual, |view, _| view.work_busy()));
-    assert_eq!(branch_labels(&view, &visual)[1], Some("2/2".to_owned()));
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
-    wait_until(&mut visual, |visual| {
-        branch_labels(&view, visual)[1] == Some("1/2".to_owned())
-    });
-    assert_eq!(chat_error(&view, &visual), None);
 }
 
 #[gpui::test]

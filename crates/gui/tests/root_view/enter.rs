@@ -497,8 +497,9 @@ async fn nothing_is_asked_for_until_the_branch_switched_to_is_on_screen(cx: &mut
         assert_refused(&view, &mut visual, MOVING_BRANCH);
     }
 
-    drop(held);
     let on_screen = |visual: &VisualTestContext| shown_texts(&view, visual)[1].clone();
+    assert_eq!(on_screen(&visual), "beta");
+    drop(held);
     let mut steps = 0;
     while on_screen(&visual) == "beta" {
         assert_eq!(
