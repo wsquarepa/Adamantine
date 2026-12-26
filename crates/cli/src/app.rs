@@ -32,14 +32,10 @@ use crate::update;
 use crate::validation::{self, KeyUse, ResolvedKeys, UnlockSources};
 
 use std::io::{self, IsTerminal, Read};
-#[cfg(all(windows, debug_assertions))]
-use std::os::windows::fs::FileTypeExt;
 use std::path::Path;
 
 use adamantine_core::crypto::KeySet;
 use anyhow::{Context, Result};
-#[cfg(debug_assertions)]
-use chrono::Utc;
 #[cfg(test)]
 use clap::Parser;
 use clap::parser::ValueSource;
@@ -109,12 +105,7 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
         return Ok(());
     }
 
-    #[cfg(debug_assertions)]
-    let debug_action = args.debug_trigger_destroy_all;
-    #[cfg(not(debug_assertions))]
-    let debug_action = false;
-
-    if args.command.is_none() && args.message.is_none() && !debug_action {
+    if args.command.is_none() && args.message.is_none() {
         Args::command().print_help()?;
         println!();
         return Ok(());
@@ -153,7 +144,7 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
         );
     }
 
-    let writes_data = writes_data(&args, debug_action, crate::interactive::is_interactive());
+    let writes_data = writes_data(&args, crate::interactive::is_interactive());
     let (data_dir, origin) = match &args.data {
         Some(path)
             if matches!(args.command, Some(cli::Command::Recover { .. }))
@@ -177,7 +168,7 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
     {
         Database::require_existing(&data_dir.join("data.db"))?;
     }
-    if writes_data && !debug_action {
+    if writes_data {
         require_salt_of_backups(&data_dir, args.command.as_ref())?;
     }
     if writes_data {
@@ -217,11 +208,6 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
         phase = "ensure_dirs" ;
         { prepare_data_dir(&data_dir, origin) }
     )?;
-
-    #[cfg(debug_assertions)]
-    if args.debug_trigger_destroy_all {
-        return debug_trigger_destroy_all();
-    }
 
     let environment = Environment::from_process();
     if let Some(cli::Command::Update { branch, yes }) = &args.command {
@@ -515,30 +501,23 @@ fn validate_directory_encryption(
     Ok(())
 }
 
-fn writes_data(args: &Args, debug_action: bool, interactive: bool) -> bool {
-    debug_action
-        || match &args.command {
-            Some(cli::Command::Import { .. } | cli::Command::Edit { .. }) => true,
-            Some(cli::Command::Preset { command }) => !cli::preset::is_read_only(command),
-            Some(cli::Command::Recover { command }) => match command {
-                Some(cli::RecoverCommand::Restore { .. } | cli::RecoverCommand::RebuildIndex) => {
-                    true
-                }
-                Some(cli::RecoverCommand::List | cli::RecoverCommand::Verify { .. }) => false,
-                None => interactive,
-            },
-            Some(cli::Command::Db { command }) => match command {
-                cli::DbSubcommand::Import { .. } => true,
-                cli::DbSubcommand::Sql { write, .. } | cli::DbSubcommand::Shell { write, .. } => {
-                    *write
-                }
-                cli::DbSubcommand::Dump { .. } => false,
-            },
-            Some(cli::Command::Search { .. } | cli::Command::Update { .. }) => false,
-            None => {
-                args.continue_session.is_some() || (args.message.is_some() && args.data.is_some())
-            }
-        }
+fn writes_data(args: &Args, interactive: bool) -> bool {
+    match &args.command {
+        Some(cli::Command::Import { .. } | cli::Command::Edit { .. }) => true,
+        Some(cli::Command::Preset { command }) => !cli::preset::is_read_only(command),
+        Some(cli::Command::Recover { command }) => match command {
+            Some(cli::RecoverCommand::Restore { .. } | cli::RecoverCommand::RebuildIndex) => true,
+            Some(cli::RecoverCommand::List | cli::RecoverCommand::Verify { .. }) => false,
+            None => interactive,
+        },
+        Some(cli::Command::Db { command }) => match command {
+            cli::DbSubcommand::Import { .. } => true,
+            cli::DbSubcommand::Sql { write, .. } | cli::DbSubcommand::Shell { write, .. } => *write,
+            cli::DbSubcommand::Dump { .. } => false,
+        },
+        Some(cli::Command::Search { .. } | cli::Command::Update { .. }) => false,
+        None => args.continue_session.is_some() || (args.message.is_some() && args.data.is_some()),
+    }
 }
 
 fn infer_run_mode(args: &Args) -> &'static str {
@@ -554,10 +533,8 @@ fn infer_run_mode(args: &Args) -> &'static str {
             cli::Command::Search { .. } => "search_subcommand",
             cli::Command::Preset { .. } => "preset_subcommand",
         }
-    } else if args.message.is_some() {
-        "single_message"
     } else {
-        "debug_destroy"
+        "single_message"
     }
 }
 
@@ -660,45 +637,6 @@ fn try_backup(
         Ok(_) => {}
         Err(err) => eprintln!("Warning: backup failed: {}", error_chain(&err)),
     }
-}
-
-#[cfg(debug_assertions)]
-fn debug_trigger_destroy_all() -> Result<()> {
-    let data_dir = adamantine_config::data_dir();
-    let snapshot_path = std::env::temp_dir().join(format!(
-        "adamantine-{}.tar.zst",
-        Utc::now().format("%Y%m%d-%H%M%S-debug")
-    ));
-    adamantine_core::archive::snapshot_data_dir(&data_dir, &snapshot_path, "backups")
-        .context("snapshot failed")?;
-    let entries = std::fs::read_dir(&data_dir)
-        .with_context(|| format!("failed to list {}", data_dir.display()))?;
-    for entry in entries {
-        let entry = entry.with_context(|| format!("failed to list {}", data_dir.display()))?;
-        let name = entry.file_name();
-        if name == ".lock" || name == ".lock.pid" {
-            continue;
-        }
-        let path = entry.path();
-        let kind = entry
-            .file_type()
-            .with_context(|| format!("failed to inspect {}", path.display()))?;
-        #[cfg(windows)]
-        let is_directory = kind.is_dir() || kind.is_symlink_dir();
-        #[cfg(not(windows))]
-        let is_directory = kind.is_dir();
-        if is_directory {
-            std::fs::remove_dir_all(&path)
-        } else {
-            std::fs::remove_file(&path)
-        }
-        .with_context(|| format!("failed to delete {}", path.display()))?;
-    }
-    eprintln!(
-        "Adamantine Chat data destroyed. Snapshot saved to: {}",
-        snapshot_path.display()
-    );
-    Ok(())
 }
 
 #[cfg(test)]
@@ -855,7 +793,7 @@ mod tests {
         for command in commands {
             let args = Args::try_parse_from(std::iter::once("admc").chain(command.iter().copied()))
                 .unwrap();
-            assert!(writes_data(&args, false, false), "{command:?}");
+            assert!(writes_data(&args, false), "{command:?}");
         }
     }
 
@@ -880,18 +818,16 @@ mod tests {
         for command in commands {
             let args = Args::try_parse_from(std::iter::once("admc").chain(command.iter().copied()))
                 .unwrap();
-            assert!(!writes_data(&args, false, false), "{command:?}");
-            assert!(!writes_data(&args, false, true), "{command:?}");
+            assert!(!writes_data(&args, false), "{command:?}");
+            assert!(!writes_data(&args, true), "{command:?}");
         }
     }
 
     #[test]
-    fn writer_classification_covers_interactive_recovery_and_debug_destroy() {
+    fn writer_classification_covers_interactive_recovery() {
         let args = Args::try_parse_from(["admc", "recover"]).unwrap();
-        assert!(!writes_data(&args, false, false));
-        assert!(writes_data(&args, false, true));
-        let args = Args::try_parse_from(["admc"]).unwrap();
-        assert!(writes_data(&args, true, false));
+        assert!(!writes_data(&args, false));
+        assert!(writes_data(&args, true));
     }
 
     #[test]

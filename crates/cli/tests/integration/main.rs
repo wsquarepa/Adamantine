@@ -9,7 +9,6 @@ mod characters;
 mod cli;
 mod configuration;
 mod content;
-mod danger_subprocess;
 mod data_dir_migration;
 mod db_subcommand;
 #[cfg(unix)]

@@ -526,7 +526,7 @@ fn writer_lock_refuses_writers_with_pid_but_allows_readers() {
     let guard = WriterLock::acquire(data_dir).unwrap();
     let pid = std::process::id();
 
-    let mut writers = vec![
+    let writers = vec![
         vec!["db", "sql", "--write", "SELECT 1;"],
         vec!["db", "shell", "--write", "--private"],
         vec!["db", "import", "--yes", "missing.db"],
@@ -537,9 +537,6 @@ fn writer_lock_refuses_writers_with_pid_but_allows_readers() {
         vec!["recover", "restore", "--yes", "missing-backup"],
         vec!["recover", "rebuild-index"],
     ];
-    if cfg!(debug_assertions) {
-        writers.push(vec!["--debug-trigger-destroy-all"]);
-    }
     for command in writers {
         let output = Command::new(client_bin())
             .arg("-d")
