@@ -161,14 +161,11 @@ fn listen_for_focus_requests(data_dir: &Path) -> Option<FocusRequests> {
 }
 
 fn dev_gate_failure() -> Failure {
-    Failure {
-        message: format!(
-            "This is a developer build, which refuses the default data directory ({}). \
-             Start it with --data <directory>, or set {DEV_DEFAULT_DATA_DIR_ENV}=1 to use the default.",
-            adamantine_config::default_data_dir().display()
-        ),
-        retry: None,
-    }
+    Failure::fatal(format!(
+        "This is a developer build, which refuses the default data directory ({}). \
+         Start it with --data <directory>, or set {DEV_DEFAULT_DATA_DIR_ENV}=1 to use the default.",
+        adamantine_config::default_data_dir().display()
+    ))
 }
 
 /// The error screen for a `config.toml` that `adamantine_config::load` refused: what is wrong in
@@ -280,8 +277,7 @@ mod tests {
     #[test]
     fn an_explicit_data_directory_passes_the_gate_and_is_opened() {
         let dir = tempfile::tempdir().unwrap();
-        let args = explicit(&dir);
-        let launch = prepare(&args, "unknown", None).unwrap();
+        let launch = prepare(&explicit(&dir), "unknown", None).unwrap();
         let Startup::Ready(opened) = launch.startup else {
             panic!("the directory was not opened");
         };

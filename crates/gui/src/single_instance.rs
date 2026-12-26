@@ -25,6 +25,8 @@ use tokio::sync::mpsc;
 use std::os::unix::{fs::PermissionsExt as _, net::SocketAddr};
 
 #[cfg(unix)]
+use adamantine_app::data_dir_validation::GUI_SOCKET;
+#[cfg(unix)]
 use interprocess::local_socket::GenericFilePath;
 #[cfg(windows)]
 use interprocess::local_socket::GenericNamespaced;
@@ -34,8 +36,6 @@ use interprocess::os::unix::local_socket::ListenerOptionsExt as _;
 use interprocess::os::windows::local_socket::ListenerOptionsExt as _;
 #[cfg(windows)]
 use interprocess::os::windows::security_descriptor::SecurityDescriptor;
-
-pub const SOCKET_FILE: &str = ".gui.sock";
 
 #[cfg(unix)]
 const SOCKET_MODE: u32 = 0o600;
@@ -103,7 +103,7 @@ pub enum FocusError {
 
 #[cfg(unix)]
 fn socket_name(data_dir: &Path) -> Result<Name<'static>, FocusError> {
-    let path = data_dir.join(SOCKET_FILE);
+    let path = data_dir.join(GUI_SOCKET);
     if let Err(source) = SocketAddr::from_pathname(&path) {
         return Err(if path.as_os_str().as_encoded_bytes().contains(&0) {
             FocusError::Name {
@@ -145,7 +145,7 @@ fn bind_listener(data_dir: &Path, name: Name<'_>) -> io::Result<Listener> {
     let mut listener = options.create_tokio()?;
     // The bound mode can be narrowed by umask. macOS also needs permissions set after bind.
     std::fs::set_permissions(
-        data_dir.join(SOCKET_FILE),
+        data_dir.join(GUI_SOCKET),
         std::fs::Permissions::from_mode(SOCKET_MODE),
     )?;
     // A retiring listener can outlive its window. Leave cleanup to the next lock holder,
@@ -232,7 +232,7 @@ pub fn listen(data_dir: &Path) -> Result<FocusRequests, FocusError> {
 /// Removes the socket that [`listen`] created in `directory`. A named pipe leaves no file.
 #[cfg(unix)]
 pub(crate) fn remove_socket(directory: &OpenedDataDir) {
-    let path = directory.path().join(SOCKET_FILE);
+    let path = directory.path().join(GUI_SOCKET);
     if let Err(error) = std::fs::remove_file(&path)
         && error.kind() != io::ErrorKind::NotFound
     {
@@ -394,7 +394,7 @@ mod tests {
     #[test]
     fn a_stale_socket_file_is_replaced_when_listening() {
         let dir = tempfile::tempdir().unwrap();
-        let socket = dir.path().join(super::SOCKET_FILE);
+        let socket = dir.path().join(super::GUI_SOCKET);
         drop(std::os::unix::net::UnixListener::bind(&socket).unwrap());
         assert!(socket.exists(), "the corpse socket is left behind");
         assert!(matches!(
@@ -415,7 +415,7 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let _requests = listen(dir.path()).unwrap();
-        let mode = std::fs::metadata(dir.path().join(super::SOCKET_FILE))
+        let mode = std::fs::metadata(dir.path().join(super::GUI_SOCKET))
             .unwrap()
             .permissions()
             .mode();

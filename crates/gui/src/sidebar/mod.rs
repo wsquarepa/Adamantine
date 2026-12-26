@@ -35,7 +35,7 @@ use crate::confirm;
 use crate::feedback_line::{FeedbackLine, Tone, feedback_line, kept_line};
 use crate::keyboard::{CursorDirection, NextItem, PreviousItem, SIDEBAR_CONTEXT, cursor_step};
 use crate::library::NewItem;
-use crate::panes::{SIDEBAR_HEADING, SIDEBAR_SELECTOR};
+use crate::panes::SIDEBAR_SELECTOR;
 use crate::row_menu::RowMenu;
 use crate::text_filter::matches_query;
 use crate::theme::type_scale::SECONDARY_SIZE;
@@ -627,7 +627,7 @@ impl Render for Sidebar {
             .id("sidebar-pane")
             .debug_selector(|| SIDEBAR_SELECTOR.to_owned())
             .role(gpui::Role::Navigation)
-            .aria_label(SIDEBAR_HEADING)
+            .aria_label("Sidebar")
             .key_context(SIDEBAR_CONTEXT)
             .size_full()
             .p(SIDEBAR_PADDING)
