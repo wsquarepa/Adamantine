@@ -758,9 +758,9 @@ impl Rebuild<'_> {
     /// The entry of `file`, which holds `stored`, without what only a base or a diff has.
     /// `plaintext` is the database it restores to, or `None` for one that cannot be read.
     ///
-    /// An unencrypted file can be damaged and still unpack. No id ever names two contents, so when
-    /// the old index has another content for this one, its hashes and sizes are kept: every check
-    /// then names the file as damaged, and takes a good copy that is put back.
+    /// An unencrypted file can be exchanged for one that unpacks. No id ever names two contents, so
+    /// when the old index has another content for this one, its hashes and sizes are kept: every
+    /// check then names the file as damaged, and takes a good copy that is put back.
     fn entry(&self, file: &BackupFile, stored: &[u8], plaintext: Option<&[u8]>) -> BackupEntry {
         let entry = BackupEntry {
             id: file.id.clone(),
@@ -1875,6 +1875,32 @@ mod tests {
             warning.starts_with("skipping 19700101T000000.001Z-base.bak: it cannot be read: "),
             "{warning}"
         );
+    }
+
+    #[test]
+    fn a_rebuild_without_an_index_skips_an_unencrypted_file_whose_content_changed() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let backups_dir = dir.path().join("backups");
+        std::fs::create_dir(&backups_dir).unwrap();
+        let rebuilt_from = |stored: &[u8]| {
+            std::fs::write(backups_dir.join("20260102T000000.000Z-base.bak"), stored).unwrap();
+            rebuild_index(dir.path(), None).unwrap()
+        };
+        let mut damaged = packed(ONE);
+        // Content this short is stored as it is, so the changed byte still unpacks.
+        let content = damaged.windows(ONE.len()).position(|bytes| bytes == ONE);
+        damaged[content.unwrap()] ^= 1;
+
+        let (index, warnings) = rebuilt_from(&damaged);
+
+        assert_eq!(index.unusable, ["20260102T000000.000Z"], "{index:?}");
+        assert!(
+            warnings[0].starts_with("skipping 20260102T000000.000Z-base.bak: it cannot be read: "),
+            "{warnings:?}"
+        );
+        let without_checksum = zstd::encode_all(ONE, 3).unwrap();
+        let (index, _) = rebuilt_from(&without_checksum);
+        assert_eq!(index.entries[0].plaintext_hash, hash_bytes(ONE));
     }
 
     #[test]

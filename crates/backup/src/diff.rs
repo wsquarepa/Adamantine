@@ -1,7 +1,7 @@
 //! Binary diff and zstd compression for incremental backup payloads.
 
 use std::collections::HashMap;
-use std::io::Read;
+use std::io::{Read, Write as _};
 
 use crate::error::{BackupError, Result};
 
@@ -159,11 +159,18 @@ pub(crate) fn check_patch(old: &[u8], compressed_patch: &[u8], new: &[u8], cap: 
     }
 }
 
-/// Compresses data with zstd at the default backup compression level (3).
+/// Compresses data with zstd at the default backup compression level (3), with a checksum that
+/// [`decompress`] checks. Without an index, nothing else tells that an unencrypted backup file was
+/// damaged. What an encrypted file holds is authenticated already, and has the checksum too so that
+/// there is one format.
 pub fn compress(data: &[u8]) -> Result<Vec<u8>> {
-    let compressed = zstd::encode_all(data, ZSTD_COMPRESSION_LEVEL)
-        .map_err(payload_error("failed to compress the backup"))?;
-    Ok(compressed)
+    let checksummed = || {
+        let mut encoder = zstd::stream::Encoder::new(Vec::new(), ZSTD_COMPRESSION_LEVEL)?;
+        encoder.include_checksum(true)?;
+        encoder.write_all(data)?;
+        encoder.finish()
+    };
+    checksummed().map_err(payload_error("failed to compress the backup"))
 }
 
 /// Whether `data` starts as what [`compress`] returns does. The rest may still be damaged.
@@ -174,7 +181,8 @@ pub(crate) fn is_compressed(data: &[u8]) -> bool {
 /// Decompresses zstd-compressed data back to its original form.
 ///
 /// Rejects payloads that decompress beyond `MAX_DECOMPRESSED_BYTES` to prevent
-/// zip-bomb attacks via crafted backup entries.
+/// zip-bomb attacks via crafted backup entries, and those that differ from the checksum they hold.
+/// One without a checksum is read all the same.
 pub fn decompress(data: &[u8]) -> Result<Vec<u8>> {
     decompress_with_cap(data, MAX_DECOMPRESSED_BYTES)
 }
