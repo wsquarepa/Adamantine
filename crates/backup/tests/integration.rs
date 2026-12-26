@@ -451,6 +451,7 @@ fn a_backup_removes_the_files_a_killed_one_was_writing_and_nothing_else() {
         format!(".20260101T000000.000Z-base.bak.{id}.tmp"),
         format!(".20260101T000001.000Z-diff-20260101T000000.000Z.bak.{id}.tmp"),
         format!(".index.json.{id}.tmp"),
+        format!(".index.json.20260101T000000.000Z.bak.{id}.tmp"),
         format!("..rekey.journal.{id}.tmp"),
     ];
     let others = [

@@ -18,7 +18,8 @@ use crate::hash::hash_bytes;
 use crate::index::{
     BackupEntry, BackupFileKind, BackupIndex, BackupType, FingerprintField, Point, WrappedDek,
     backup_file_id, backup_file_ids, backup_filename, backup_id_time, generate_backup_id,
-    is_safe_backup_filename, load_index, open_index, parse_backup_filename, save_index,
+    is_index_copy, is_safe_backup_filename, load_index, open_index, parse_backup_filename,
+    save_index,
 };
 use crate::rekey::JOURNAL_FILENAME;
 use crate::restore::{ChainReplayer, OpenedBase, check_content};
@@ -210,7 +211,10 @@ fn snapshot(
 /// one. A failure is logged and is no error: the files do no harm to the backup.
 fn remove_unfinished_writes(backups_dir: &Path) {
     let is_of_the_backups = |name: &str| {
-        name == "index.json" || name == JOURNAL_FILENAME || backup_file_id(name).is_some()
+        name == "index.json"
+            || name == JOURNAL_FILENAME
+            || is_index_copy(name)
+            || backup_file_id(name).is_some()
     };
     let looked_through = std::fs::read_dir(backups_dir).and_then(|mut entries| {
         entries.try_for_each(|entry| {

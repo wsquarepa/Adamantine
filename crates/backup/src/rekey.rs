@@ -182,10 +182,10 @@ pub fn prepare_rekey(data_dir: &Path, old_keys: &KeySet, new_keys: &KeySet) -> R
 /// `keys`. Does nothing when no change is pending. A kill part-way leaves a state this settles
 /// again.
 ///
-/// The copies of earlier indexes (see [`crate::index::index_copy_filename`]) get the wraps of the index too, so that
-/// none of them opens those chains with the other passkey. A copy keeps the wrap of a chain that the
-/// index does not have under `keys`, which may be the only one, and a copy that is no index of this
-/// version stays as it is.
+/// The copies of earlier indexes (see [`crate::index::index_copy_filename`]) get the wraps of the
+/// index too, so that none of them opens those chains with the other passkey. A copy keeps the wrap
+/// of a chain that the index does not have under `keys`, which may be the only one, and a copy that
+/// is no index of this version stays as it is.
 ///
 /// Which way to settle rests on which passkey opens the database, so `keys` are tried on it first.
 /// Without a database file, either passkey the journal names will do.

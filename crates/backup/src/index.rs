@@ -461,6 +461,11 @@ pub fn index_copy_filename(id: &str) -> String {
     format!("{INDEX_COPY_PREFIX}{id}{INDEX_COPY_SUFFIX}")
 }
 
+/// Whether `name` is one that [`index_copy_filename`] gives.
+pub(crate) fn is_index_copy(name: &str) -> bool {
+    name.starts_with(INDEX_COPY_PREFIX) && name.ends_with(INDEX_COPY_SUFFIX)
+}
+
 /// The regular files in `backups_dir` named as [`index_copy_filename`] does. Errors with
 /// [`BackupError::Io`] when the directory cannot be read.
 pub(crate) fn index_copies(backups_dir: &Path) -> Result<Vec<PathBuf>> {
@@ -468,10 +473,7 @@ pub(crate) fn index_copies(backups_dir: &Path) -> Result<Vec<PathBuf>> {
     let mut copies = Vec::new();
     for entry in std::fs::read_dir(backups_dir).map_err(&unreadable)? {
         let entry = entry.map_err(&unreadable)?;
-        let name = entry.file_name();
-        let name = name.to_string_lossy();
-        if name.starts_with(INDEX_COPY_PREFIX)
-            && name.ends_with(INDEX_COPY_SUFFIX)
+        if is_index_copy(&entry.file_name().to_string_lossy())
             && entry.file_type().map_err(&unreadable)?.is_file()
         {
             copies.push(entry.path());
