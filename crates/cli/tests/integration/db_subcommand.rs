@@ -944,8 +944,7 @@ fn dump_handles_output_path_with_tmp_extension() {
     let db_path = data_dir.join("data.db");
     let alice = common::seed_persona_db(&db_path);
 
-    // Output path that ends in `.tmp`, which would collide with the internal
-    // tmp-file name if the dump computed it via `with_extension`.
+    // The dump's own temporary file ends in `.tmp` too.
     let out = dir.path().join("backup.tmp");
 
     let output = Command::new(client_bin())

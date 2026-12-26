@@ -4,9 +4,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use rusqlite::{Connection, InterruptHandle};
+use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use adamantine_core::crypto::{DerivedKey, chmod_0600, with_suffix};
+use adamantine_core::crypto::{DerivedKey, chmod_0600, create_file_restricted, with_suffix};
 use adamantine_core::text::error_chain;
 
 use super::migrations::schema_version_in;
@@ -66,7 +67,7 @@ impl ExportCancel {
 /// Writes a plaintext SQLite copy of the database at `source`, unlocked with `key` (none for a
 /// plaintext database), to `destination`, replacing any file there.
 ///
-/// The copy is written to `<destination>.tmp`, cleared first if a failed run left it, with
+/// The copy is written to a new file with a name of its own in the folder of `destination`, with
 /// owner-only permissions, then renamed into place and restricted again. The source is attached
 /// read-only and copied with `sqlcipher_export` inside one read transaction, so a write another
 /// connection commits meanwhile is copied wholly or not at all. It takes no writer lock.
@@ -82,7 +83,7 @@ impl ExportCancel {
 ///   is copied;
 /// - [`DbError::Query`] when the source cannot be attached (missing file, wrong key) or read, or
 ///   the copy cannot be written;
-/// - [`DbError::Io`] when a file cannot be inspected, removed, restricted or renamed.
+/// - [`DbError::Io`] when a file cannot be inspected, created, restricted or renamed.
 pub fn export_database(
     source: &Path,
     key: Option<&DerivedKey>,
@@ -101,8 +102,7 @@ pub fn export_database(
         ; {
             refuse_source_as_destination(source, destination)?;
             refuse_before_opening(source, key)?;
-            let temp = temp_path(destination);
-            remove_stale(&temp)?;
+            let temp = create_temporary(destination)?;
             let copied = copy_to(source, key, &temp, cancel).and_then(|()| {
                 if cancel.is_cancelled() {
                     return Err(DbError::ExportCancelled);
@@ -189,18 +189,15 @@ fn is_absent_wal_slot(base: &Path, destination: &Path) -> bool {
         })
 }
 
-fn temp_path(destination: &Path) -> PathBuf {
-    with_suffix(destination, ".tmp")
-}
-
-fn remove_stale(temp: &Path) -> Result<()> {
-    match std::fs::remove_file(temp) {
-        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(DbError::Io {
-            context: format!("failed to remove stale temporary file: {}", temp.display()),
-            source: error,
-        }),
-        _ => Ok(()),
-    }
+/// Creates the empty file the copy is written to, in the folder of `destination`. It never takes the
+/// place of a file that is there, and its name says what it is when a killed run leaves it.
+fn create_temporary(destination: &Path) -> Result<PathBuf> {
+    let temp = destination.with_file_name(format!("adamantine-export-{}.tmp", Uuid::new_v4()));
+    create_file_restricted(&temp).map_err(|source| DbError::Io {
+        context: format!("failed to create the copy: {}", temp.display()),
+        source,
+    })?;
+    Ok(temp)
 }
 
 /// Removes the file a failed run wrote. The run's own error is the one returned, so a failed
@@ -232,7 +229,6 @@ fn copy_to(
         "failed to create the copy: {}",
         temp.display()
     )))?;
-    restrict(temp)?;
     cancel.start(conn.get_interrupt_handle())?;
     #[cfg(feature = "test-support")]
     hold::pause_if_held(temp);
@@ -326,30 +322,30 @@ pub mod hold {
         wake: Condvar,
     }
 
-    /// The holds in place, by the temporary file of the run they hold. The run happens on a
-    /// worker thread the test cannot hand anything to, so the holds are process-wide; keying
-    /// them by path keeps tests that run as threads of one process apart.
+    /// The holds in place, by the folder of the copy they hold. The run happens on a worker
+    /// thread the test cannot hand anything to, so the holds are process-wide; keying them by
+    /// folder keeps tests that run as threads of one process apart.
     static HOLDS: Mutex<Vec<(PathBuf, Arc<HoldState>)>> = Mutex::new(Vec::new());
 
     fn holds() -> MutexGuard<'static, Vec<(PathBuf, Arc<HoldState>)>> {
         HOLDS.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Holds every [`super::export_database`] run to a destination once it has created its
-    /// temporary file and started its connection, before it reads the database, until
+    /// Holds every [`super::export_database`] run into the folder of a destination once it has
+    /// created its temporary file and started its connection, before it reads the database, until
     /// [`ExportHold::release`] or the drop. A run held past [`HOLD_LIMIT`] goes on, so a test
     /// that never releases it fails on its own assertions instead of hanging.
     pub struct ExportHold {
-        temp: PathBuf,
+        folder: PathBuf,
         state: Arc<HoldState>,
     }
 
     impl ExportHold {
         pub fn new(destination: &Path) -> Self {
-            let temp = super::temp_path(destination);
+            let folder = destination.with_file_name("");
             let state = Arc::new(HoldState::default());
-            holds().push((temp.clone(), state.clone()));
-            Self { temp, state }
+            holds().push((folder.clone(), state.clone()));
+            Self { folder, state }
         }
 
         /// Whether a run has reached the hold.
@@ -371,15 +367,16 @@ pub mod hold {
     impl Drop for ExportHold {
         fn drop(&mut self) {
             self.release();
-            holds().retain(|(temp, _)| *temp != self.temp);
+            holds().retain(|(folder, _)| *folder != self.folder);
         }
     }
 
-    /// Waits at the hold on `temp`, if there is one.
+    /// Waits at the hold on the folder of `temp`, if there is one.
     pub(super) fn pause_if_held(temp: &Path) {
+        let folder = temp.with_file_name("");
         let Some(state) = holds()
             .iter()
-            .find(|(held, _)| held == temp)
+            .find(|(held, _)| *held == folder)
             .map(|(_, state)| state.clone())
         else {
             return;

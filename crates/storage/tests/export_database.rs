@@ -177,12 +177,6 @@ fn a_write_committed_during_the_export_is_copied_wholly_or_not_at_all() {
     assert_eq!(rows_up_to, sequence);
 }
 
-fn temp_file_of(destination: &Path) -> PathBuf {
-    let mut path = destination.as_os_str().to_owned();
-    path.push(".tmp");
-    PathBuf::from(path)
-}
-
 fn entries(dir: &Path) -> Vec<PathBuf> {
     std::fs::read_dir(dir)
         .unwrap()
@@ -205,7 +199,7 @@ fn an_export_cancelled_while_under_way_leaves_neither_the_copy_nor_its_temporary
         move || export_database(&source, Some(&key), &destination, &cancel)
     });
     wait_until("the export reached its hold", &run, || hold.reached());
-    assert!(temp_file_of(&destination).exists(), "the run is under way");
+    assert_eq!(entries(destination_dir.path()).len(), 1, "it is under way");
     cancel.cancel();
     hold.release();
 
@@ -236,18 +230,26 @@ fn an_export_cancelled_before_it_starts_writes_nothing() {
 }
 
 #[test]
-fn a_stale_temporary_file_is_cleared() {
+fn an_export_keeps_a_file_named_like_the_destination_with_tmp_after_it() {
     let source_dir = TempDir::new().unwrap();
     let source = seeded_source(source_dir.path(), None);
-    let destination_dir = TempDir::new().unwrap();
-    let destination = destination_dir.path().join("copy.sqlite");
-    std::fs::write(temp_file_of(&destination), b"left by a crashed run").unwrap();
+    let missing = source_dir.path().join("missing.db");
+    for (source, exports) in [(source, true), (missing, false)] {
+        let destination_dir = TempDir::new().unwrap();
+        let destination = destination_dir.path().join("notes");
+        let own = destination_dir.path().join("notes.tmp");
+        std::fs::write(&own, b"mine").unwrap();
 
-    export_database(&source, None, &destination, &ExportCancel::default()).unwrap();
+        let exported = export_database(&source, None, &destination, &ExportCancel::default());
 
-    assert_eq!(entries(destination_dir.path()), vec![destination.clone()]);
-    let copy = Database::open_for_reading(&destination, None).unwrap();
-    assert_eq!(copy.list_personas().unwrap().len(), 1);
+        assert_eq!(exported.is_ok(), exports, "{exported:?}");
+        assert_eq!(std::fs::read(&own).ok().as_deref(), Some(&b"mine"[..]));
+        assert_eq!(destination.exists(), exports);
+        assert_eq!(
+            entries(destination_dir.path()).len(),
+            1 + usize::from(exports)
+        );
+    }
 }
 
 #[test]

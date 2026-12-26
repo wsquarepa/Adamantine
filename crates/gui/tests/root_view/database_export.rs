@@ -68,12 +68,6 @@ fn entries(dir: &Path) -> Vec<PathBuf> {
         .collect()
 }
 
-fn temp_file_of(destination: &Path) -> PathBuf {
-    let mut path = destination.as_os_str().to_owned();
-    path.push(".tmp");
-    PathBuf::from(path)
-}
-
 /// The persona count of the plaintext copy at `path`, opened without a key.
 fn personas_in_plaintext_copy(path: &Path) -> usize {
     Database::open_for_reading(path, None)
@@ -223,7 +217,7 @@ async fn cancel_after_the_copy_starts_leaves_neither_the_copy_nor_its_temporary_
     });
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     wait_until(&mut visual, |_| hold.reached());
-    assert!(temp_file_of(&destination).exists(), "the copy is under way");
+    assert_eq!(entries(out.path()).len(), 1, "the copy is under way");
     assert_eq!(
         operation_progress(&view, &visual).as_deref(),
         Some("Exporting…")
@@ -438,7 +432,8 @@ async fn a_failure_after_settings_closed_is_a_sticky_toast_with_details(cx: &mut
     let shown = capture_feedback(cx);
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
     let out = tempfile::tempdir().expect("a folder to save in");
-    let destination = out.path().join("missing").join("copy.sqlite");
+    let missing = out.path().join("missing");
+    let destination = missing.join("copy.sqlite");
     open_data_security(&view, &mut visual);
 
     click(&mut visual, EXPORT_DATABASE_SELECTOR);
@@ -454,7 +449,7 @@ async fn a_failure_after_settings_closed_is_a_sticky_toast_with_details(cx: &mut
     assert_report_text(
         &shown,
         "Could not export the database",
-        &[&temp_file_of(&destination).display().to_string()],
+        &[&missing.display().to_string()],
     );
     assert_eq!(entries(out.path()), Vec::<PathBuf>::new());
 }
