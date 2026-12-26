@@ -182,7 +182,7 @@ fn attached_file(message: &&Message) -> Option<ExportAttachment> {
     let file = snapshot_file(message.role, &message.content)?;
     Some(ExportAttachment {
         name: file.name.to_owned(),
-        size: file.size() as u64,
+        size: file.text.len() as u64,
         stored: message.content.clone(),
         timestamp: message.timestamp.clone(),
     })

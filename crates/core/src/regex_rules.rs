@@ -9,7 +9,7 @@ use regex::{Captures, Regex};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::files::is_snapshot;
+use crate::files::snapshot_file;
 use crate::session::Role;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -174,7 +174,7 @@ pub fn compile_rules(rules: &[RegexRule]) -> CompiledRules {
 
 /// Yields compiled rules for `scope` and `role` in list order. The caller evaluates the patterns.
 ///
-/// A file snapshot (a system message [`is_snapshot`] accepts) is exempt at every
+/// A file snapshot (a message [`snapshot_file`] accepts) is exempt at every
 /// scope. Its delimiter lines were validated when the file was attached, and a rule could turn
 /// its content into a delimiter line or forge one.
 pub fn applicable_rules<'a>(
@@ -183,7 +183,7 @@ pub fn applicable_rules<'a>(
     role: Role,
     text: &str,
 ) -> impl Iterator<Item = &'a CompiledRule> + use<'a> {
-    let rules = if !rules.is_empty() && role == Role::System && is_snapshot(text) {
+    let rules = if !rules.is_empty() && snapshot_file(role, text).is_some() {
         &[]
     } else {
         rules

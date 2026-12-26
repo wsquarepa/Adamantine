@@ -6,7 +6,7 @@
 //! message's attachments, next to its first file snapshot; switching only moves the session's
 //! head and the branch choices along the way.
 
-use adamantine_core::files::{snapshot_basename, snapshot_inner_text};
+use adamantine_core::files::snapshot_file;
 use adamantine_core::session::{Message, NodeId, Role, Session, now_iso8601};
 use adamantine_storage::db::{Database, SessionChanges, Under};
 
@@ -199,11 +199,13 @@ pub(crate) fn user_edit(
     let run = snapshot_run(session, node_id);
     let kept = run.len() == attachments.len()
         && run.iter().zip(attachments).all(|(&id, attachment)| {
-            session.tree.node(id).is_some_and(|snapshot| {
-                let content = &snapshot.message.content;
-                snapshot_basename(content).as_deref() == Some(attachment.basename())
-                    && snapshot_inner_text(content) == attachment.text()
-            })
+            session
+                .tree
+                .node(id)
+                .and_then(|node| snapshot_file(node.message.role, &node.message.content))
+                .is_some_and(|file| {
+                    file.name == attachment.basename() && file.text == attachment.text()
+                })
         });
     let (replaced, mut messages) = if kept {
         (node_id, Vec::new())

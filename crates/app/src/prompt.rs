@@ -7,7 +7,7 @@ use adamantine_core::author_note::{AuthorNote, inject_author_notes};
 use adamantine_core::character::{CharacterCard, CharacterId};
 use adamantine_core::config::FilesConfig;
 use adamantine_core::context::{ContextManager, drop_oldest_non_summary, droppable_count};
-use adamantine_core::files::{is_snapshot, rewrite_user_message, snapshot_basename};
+use adamantine_core::files::{rewrite_user_message, snapshot_file};
 use adamantine_core::persona::PersonaFile;
 use adamantine_core::preset::{ContextPreset, InstructPreset, ReasoningPreset};
 use adamantine_core::regex_rules::{self, CompiledRule, RegexRule, Scope};
@@ -778,10 +778,10 @@ fn attached_basenames(messages: &[&Message]) -> Vec<Vec<String>> {
     for message in messages {
         match message.role {
             Role::User => per_user_message.push(std::mem::take(&mut run)),
-            Role::System if is_snapshot(&message.content) => {
-                run.extend(snapshot_basename(&message.content));
-            }
-            _ => run.clear(),
+            role => match snapshot_file(role, &message.content) {
+                Some(file) => run.push(file.name.to_owned()),
+                None => run.clear(),
+            },
         }
     }
     per_user_message

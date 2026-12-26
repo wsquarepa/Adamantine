@@ -16,10 +16,7 @@ pub use error::FileError;
 pub use fold::{FoldedRow, RowKind, fold_file_snapshots};
 pub use parse::{FileReference, expand_path, file_reference_ranges};
 pub use rewrite::rewrite_user_message;
-pub use snapshot::{
-    SnapshotFile, build_snapshot_body, is_snapshot, snapshot_basename, snapshot_file,
-    snapshot_inner_text,
-};
+pub use snapshot::{SnapshotFile, build_snapshot_body, snapshot_file};
 pub use summary::{FileSummary, FileToSummarize};
 
 /// The BLAKE3 hash of `bytes` as lowercase hex: the key under which `file_summaries` and
@@ -29,7 +26,7 @@ pub fn content_hash_hex(bytes: &[u8]) -> String {
     blake3::hash(bytes).to_hex().to_string()
 }
 
-/// Extract `FileToSummarize` inputs from the file snapshots in `messages`, as [`is_snapshot`]
+/// Extract `FileToSummarize` inputs from the file snapshots in `messages`, as [`snapshot_file`]
 /// recognises them, in order. Other messages, and file snapshots with no text, are skipped.
 pub fn files_to_summarize_from_messages(
     messages: &[crate::session::Message],

@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::ops::Range;
 
 use adamantine_core::character::CharacterId;
-use adamantine_core::files::{files_to_summarize_from_messages, is_snapshot};
+use adamantine_core::files::{files_to_summarize_from_messages, snapshot_file};
 use adamantine_core::session::{Message, Node, NodeId, Role, Session};
 use adamantine_protocol::ApiError;
 use adamantine_protocol::summarize::{MAX_CONVERSATION_SUMMARY_TOKENS, SAFETY_PAD, Summarizer};
@@ -373,7 +373,7 @@ fn condensed_span(branch: &[&Message], keep_last: usize) -> Range<usize> {
 
 /// Whether `message` is a file snapshot, as the core recogniser accepts one.
 pub(crate) fn is_file_snapshot(message: &Message) -> bool {
-    message.role == Role::System && is_snapshot(&message.content)
+    snapshot_file(message.role, &message.content).is_some()
 }
 
 impl CondensePlan {

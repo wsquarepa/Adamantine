@@ -6,8 +6,8 @@ use rusqlite::{Connection, Error as SqlError, OptionalExtension, params};
 
 use super::Database;
 use crate::error::{Result, query_error};
-use adamantine_core::files::{FileSummary, content_hash_hex, is_snapshot, snapshot_inner_text};
-use adamantine_core::session::now_iso8601;
+use adamantine_core::files::{FileSummary, content_hash_hex, snapshot_file};
+use adamantine_core::session::{Role, now_iso8601};
 
 const DONE: &str = "done";
 const FAILED: &str = "failed";
@@ -28,8 +28,9 @@ pub(crate) fn copy_for_fork(conn: &Connection, source_id: &str, fork_id: &str) -
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(failed)?
         .into_iter()
-        .filter(|content| is_snapshot(content))
-        .map(|content| content_hash_hex(snapshot_inner_text(&content).as_bytes()));
+        .filter_map(|content| {
+            snapshot_file(Role::System, &content).map(|file| content_hash_hex(file.text.as_bytes()))
+        });
     let mut copy = conn
         .prepare(
             "INSERT OR IGNORE INTO file_summaries

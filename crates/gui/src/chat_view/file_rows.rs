@@ -83,7 +83,7 @@ impl AttachedFile {
         let file = snapshot_file(message.role, &message.stored_text)?;
         Some(Self {
             name: file.name.to_owned(),
-            size: file.size(),
+            size: file.text.len(),
             text: file.text.into(),
             tokens: None,
             node_id: message.node_id,
