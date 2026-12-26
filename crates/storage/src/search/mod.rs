@@ -6,6 +6,7 @@ use rusqlite::types::Value;
 use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, UtcDateTime};
 
+use crate::db::listed_uuid;
 use crate::db::named_rows::{ListedText, listed_text};
 use crate::search::query::CompiledQuery;
 use adamantine_core::character::CharacterId;
@@ -31,7 +32,7 @@ pub struct SearchHit {
     pub session_name: String,
     pub message_id: i64,
     pub role: Role,
-    /// The character recorded as the message's author, if any.
+    /// The character recorded as the message's author, if any that can be read.
     pub speaker: Option<CharacterId>,
     pub timestamp: OffsetDateTime,
     /// At most 16 tokens around the best match, with `...` where the message was cut.
@@ -87,7 +88,8 @@ pub enum CorruptColumn {
 }
 
 /// Runs `query` against every stored message and returns at most `limit` hits, best first. A
-/// session name or message text that is not UTF-8 shows replacement characters.
+/// session name or message text that is not UTF-8 shows replacement characters, and a speaker that
+/// is no UUID is left out.
 ///
 /// # Errors
 ///
@@ -211,13 +213,15 @@ fn run(
     let rows = stmt.query_map(rusqlite::params_from_iter(params.iter()), |row| {
         let ListedText(snippet) = row.get(6)?;
         let ListedText(full_text) = row.get(7)?;
+        let session_id: String = row.get(0)?;
+        let speaker = listed_uuid(&session_id, row, 5).map(CharacterId::from_uuid);
         Ok(RawHit {
-            session_id: row.get(0)?,
+            session_id,
             session_name: listed_text(row, 1)?.unwrap_or_default(),
             message_id: row.get(2)?,
             role_raw: row.get(3)?,
             timestamp_raw: row.get(4)?,
-            speaker: crate::db::read_optional_uuid(row, 5)?.map(CharacterId::from_uuid),
+            speaker,
             snippet,
             full_text,
             score: row.get(8)?,
@@ -393,11 +397,12 @@ mod executor_tests {
     }
 
     #[test]
-    fn a_hit_with_a_damaged_name_or_text_is_found_with_the_others() {
+    fn a_hit_with_a_damaged_name_text_or_speaker_is_found_with_the_others() {
         let (db, _file) = seed();
         db.execute_batch(
-            "UPDATE sessions SET custom_name = CAST(X'FF' AS TEXT) WHERE id = 's2';
-             UPDATE messages SET content = CAST(X'72656461637420FF' AS TEXT)
+            "PRAGMA foreign_keys = OFF;
+             UPDATE sessions SET custom_name = CAST(X'FF' AS TEXT) WHERE id = 's2';
+             UPDATE messages SET content = CAST(X'72656461637420FF' AS TEXT), speaker_id = 'gone'
                  WHERE session_id = 's2';",
         )
         .unwrap();
@@ -408,6 +413,7 @@ mod executor_tests {
         assert_eq!(hits.len(), 3);
         let damaged = hits.iter().find(|hit| hit.session_id == "s2").unwrap();
         assert_eq!(damaged.session_name, "\u{fffd}");
+        assert_eq!(damaged.speaker, None);
         let texts = |segments: &[HighlightSegment]| -> String {
             segments
                 .iter()

@@ -2,11 +2,11 @@
 
 use std::collections::HashMap;
 
-use rusqlite::{Connection, OptionalExtension as _, Row, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehavior, params};
 use uuid::Uuid;
 
 use super::named_rows::{ListedText, listed_text};
-use super::{Database, author_note_columns, sampling_presets};
+use super::{Database, author_note_columns, listed_uuid, sampling_presets};
 use crate::error::{DbError, ObjectKind, Result, query_error};
 use adamantine_core::author_note::{AuthorNote, DEFAULT_DEPTH};
 use adamantine_core::character::CharacterId;
@@ -514,17 +514,6 @@ fn load_session_cast(conn: &Connection, id: &str) -> Result<Session> {
 /// The speaker mode a session's `chat_mode` column names, the default for none or an unknown one.
 fn stored_chat_mode(column: Option<&str>) -> ChatMode {
     ChatMode::from_db_str(column.unwrap_or("")).unwrap_or_default()
-}
-
-/// The UUID in column `index` of a row listed for the session `session_id`, if it has one. One
-/// that cannot be read is logged and left out, so that one damaged row does not take the whole
-/// listing with it.
-fn listed_uuid(session_id: &str, row: &Row<'_>, index: usize) -> Option<Uuid> {
-    super::read_optional_uuid(row, index).unwrap_or_else(|error| {
-        let column = row.as_ref().column_name(index).ok();
-        tracing::warn!(session_id, column, error = %error_chain(&error), "db.session.list.invalid_id");
-        None
-    })
 }
 
 /// The characters of every session that has any, in order, by session id.

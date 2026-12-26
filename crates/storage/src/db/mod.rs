@@ -106,11 +106,22 @@ fn read_uuid(row: &Row<'_>, index: usize) -> rusqlite::Result<Uuid> {
 }
 
 /// Reads the UUID stored as text in column `index` of `row`, if the column is not null.
-pub(crate) fn read_optional_uuid(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<Uuid>> {
+fn read_optional_uuid(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<Uuid>> {
     match row.get_ref(index)? {
         rusqlite::types::ValueRef::Null => Ok(None),
         _ => read_uuid(row, index).map(Some),
     }
+}
+
+/// The UUID in column `index` of a row listed for the session `session_id`, if it has one. One
+/// that cannot be read is logged and left out, so that one damaged row does not take the whole
+/// listing with it.
+pub(crate) fn listed_uuid(session_id: &str, row: &Row<'_>, index: usize) -> Option<Uuid> {
+    read_optional_uuid(row, index).unwrap_or_else(|error| {
+        let column = row.as_ref().column_name(index).ok();
+        tracing::warn!(session_id, column, error = %error_chain(&error), "db.session.list.invalid_id");
+        None
+    })
 }
 
 fn apply_key(conn: &Connection, key: &DerivedKey) -> Result<()> {
