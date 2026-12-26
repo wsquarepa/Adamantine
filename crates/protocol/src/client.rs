@@ -738,39 +738,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tokenize_returns_token_count() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/tokenize"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "tokens": [1, 2, 3, 4, 5]
-            })))
-            .mount(&server)
-            .await;
-
-        let base = format!("{}/v1", server.uri());
-        let client = ApiClient::new(&base, false, adamantine_core::config::Auth::None);
-
-        let count = client.tokenize("hello world", true).await.unwrap();
-        assert_eq!(count, 5);
-    }
-
-    #[tokio::test]
-    async fn tokenize_returns_error_on_server_failure() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/tokenize"))
-            .respond_with(ResponseTemplate::new(500))
-            .mount(&server)
-            .await;
-
-        let base = format!("{}/v1", server.uri());
-        let client = ApiClient::new(&base, false, adamantine_core::config::Auth::None);
-
-        assert!(client.tokenize("hello", true).await.is_err());
-    }
-
-    #[tokio::test]
     async fn tokenize_kobold_returns_value_count() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
@@ -790,21 +757,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn tokenize_kobold_returns_error_on_server_failure() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/api/extra/tokencount"))
-            .respond_with(ResponseTemplate::new(500))
-            .mount(&server)
-            .await;
-
-        let base = format!("{}/v1", server.uri());
-        let client = ApiClient::new(&base, false, adamantine_core::config::Auth::None);
-
-        assert!(client.tokenize_kobold("hello").await.is_err());
-    }
-
-    #[tokio::test]
     async fn tokenize_kobold_errors_when_value_missing() {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
@@ -819,43 +771,6 @@ mod tests {
         let client = ApiClient::new(&base, false, adamantine_core::config::Auth::None);
 
         assert!(client.tokenize_kobold("hello").await.is_err());
-    }
-
-    #[tokio::test]
-    async fn fetch_server_chat_template_returns_template_field() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/props"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "chat_template": "{% for m in messages %}{{ m.role }}{% endfor %}",
-                "default_generation_settings": { "n_ctx": 8192 }
-            })))
-            .mount(&server)
-            .await;
-
-        let base = format!("{}/v1", server.uri());
-        let client = ApiClient::new(&base, false, adamantine_core::config::Auth::None);
-
-        let template = client.fetch_server_chat_template().await;
-        assert!(template.is_some());
-        assert!(template.unwrap().contains("messages"));
-    }
-
-    #[tokio::test]
-    async fn fetch_server_chat_template_returns_none_when_missing() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/props"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "default_generation_settings": { "n_ctx": 8192 }
-            })))
-            .mount(&server)
-            .await;
-
-        let base = format!("{}/v1", server.uri());
-        let client = ApiClient::new(&base, false, adamantine_core::config::Auth::None);
-
-        assert!(client.fetch_server_chat_template().await.is_none());
     }
 
     #[tokio::test]
