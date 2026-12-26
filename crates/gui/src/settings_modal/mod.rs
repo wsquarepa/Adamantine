@@ -5,7 +5,7 @@
 //! rows. Cancel or Escape returns to Data & security.
 //!
 //! The view owns its controls and what it displays and reports what the user asked for as a
-//! [`SettingsEvent`]. The saved settings are read from the [`SettingsStore`] wherever they are
+//! [`SettingsEvent`]. The saved settings are read from the `SettingsStore` wherever they are
 //! shown. [`AppView`](crate::app_view::AppView) opens it in a dialog, writes the change, has the
 //! store take up the file that results and calls `SettingsModal::show`, so the controls hold what
 //! was saved, except an input with text typed since it was last committed, or with text that was
