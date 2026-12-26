@@ -8,12 +8,13 @@ use std::time::Duration;
 
 use adamantine_app::data_operation::DataOperation;
 use adamantine_app::sessions_store::create_session;
-use adamantine_app::settings::Environment;
+use adamantine_app::settings::{Environment, SettingChange};
 use adamantine_core::config::{Config, ThemeChoice};
 use adamantine_gui::app_view::{
-    BackendState, FEEDBACK_CLOSE_SELECTOR, FEEDBACK_MESSAGE_SELECTOR, FEEDBACK_TOAST_SELECTOR,
-    ModelStatus, Quit, REMEMBERED_DEVICE_SETTINGS_SELECTOR, TOGGLE_SIDEBAR_KEYS,
-    TOGGLE_SIDEBAR_SELECTOR, ToggleSidebar, WORDMARK_SELECTOR,
+    BackendState, FEEDBACK_CLOSE_SELECTOR, FEEDBACK_DETAILS_SELECTOR, FEEDBACK_MESSAGE_SELECTOR,
+    FEEDBACK_REPORT_SELECTOR, FEEDBACK_TOAST_SELECTOR, ModelStatus, Quit,
+    REMEMBERED_DEVICE_SETTINGS_SELECTOR, TOGGLE_SIDEBAR_KEYS, TOGGLE_SIDEBAR_SELECTOR,
+    ToggleSidebar, WORDMARK_SELECTOR,
 };
 use adamantine_gui::chat_view::{SEND_SELECTOR, START_CHARACTER_SELECTOR};
 use adamantine_gui::confirm::UNSAVED_DISCARD_SELECTOR;
@@ -202,6 +203,62 @@ async fn a_notification_leaves_the_sidebar_free_in_a_narrow_window(cx: &mut Test
         assert!(!card.intersects(&new_chat), "{card:?}, {new_chat:?}");
         click(&mut visual, NEW_CHAT_SELECTOR);
         assert_eq!(open_id(&view, &visual), None, "the start screen opens");
+    }
+}
+
+#[gpui::test]
+async fn a_notification_that_stays_is_out_of_sight_while_its_details_are_open(
+    cx: &mut TestAppContext,
+) {
+    const OPEN_THEMES: &str = "theme-fallback-open-themes";
+    for (window, with_another) in [
+        (NARROWEST, false),
+        (NARROWEST, true),
+        (WIDE, false),
+        (WIDE, true),
+    ] {
+        let case = format!("{window:?}, {with_another}");
+        let _data_dir = isolated_data_dir();
+        let mut config = Config::default();
+        if with_another {
+            config.appearance.theme = custom("Missing");
+        }
+        let (view, mut visual) = open_visual_app_with_config(cx, config, plaintext_startup());
+        wait_for_layout(&view, &mut visual);
+        resize(&mut visual, window);
+        let refused = SettingChange::ApiUrl("localhost 8080".to_owned());
+        view.update_in(&mut visual, |view, window, cx| {
+            view.change_setting(refused, window, cx);
+        });
+        settle_stored_work(&mut visual);
+        // A toast takes its clicks once it has finished appearing.
+        advance_feedback_clock(&visual, Duration::from_secs(1));
+        let behind = [SEND_SELECTOR, NEW_CHAT_SELECTOR, SETTINGS_BUTTON_SELECTOR];
+        let before = behind.map(|selector| bounds_of(&mut visual, selector));
+        hover(&mut visual, FEEDBACK_DETAILS_SELECTOR);
+        let toast = bounds_of(&mut visual, FEEDBACK_TOAST_SELECTOR);
+
+        click(&mut visual, FEEDBACK_DETAILS_SELECTOR);
+        advance_feedback_clock(&visual, Duration::from_secs(1));
+
+        assert!(rendered(&mut visual, FEEDBACK_REPORT_SELECTOR).is_some());
+        for selector in [FEEDBACK_TOAST_SELECTOR, OPEN_THEMES] {
+            assert_eq!(rendered(&mut visual, selector), None, "{case}");
+        }
+        assert_eq!(
+            behind.map(|selector| bounds_of(&mut visual, selector)),
+            before
+        );
+
+        press(&mut visual, "escape");
+        advance_feedback_clock(&visual, Duration::from_secs(1));
+        draw_again(&mut visual);
+
+        assert_eq!(rendered(&mut visual, FEEDBACK_REPORT_SELECTOR), None);
+        assert_eq!(rendered(&mut visual, OPEN_THEMES).is_some(), with_another);
+        assert_eq!(bounds_of(&mut visual, FEEDBACK_TOAST_SELECTOR), toast);
+        click(&mut visual, FEEDBACK_DETAILS_SELECTOR);
+        assert!(rendered(&mut visual, FEEDBACK_REPORT_SELECTOR).is_some());
     }
 }
 

@@ -4,10 +4,10 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    Anchor, AnyWindowHandle, App, AppContext as _, ClickEvent, Context, FocusHandle, Global,
-    InteractiveElement as _, IntoElement, ParentElement as _, Rems, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, WeakEntity, Window, div,
-    prelude::FluentBuilder as _, px, rems,
+    Anchor, AnyWindowHandle, App, AppContext as _, ClickEvent, Context, Display, Entity, EntityId,
+    FocusHandle, Global, InteractiveElement as _, IntoElement, ParentElement as _, Rems,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, WeakEntity, Window,
+    div, prelude::FluentBuilder as _, px, rems,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::dialog::DialogId;
@@ -21,7 +21,7 @@ use super::AppView;
 use crate::confirm::scroll_by_key;
 use crate::copy_feedback::CopyTextButton;
 use crate::library::Kind;
-use crate::open_dialogs::{close_top_dialog, open_dialog};
+use crate::open_dialogs::{close_top_dialog, is_open, open_dialog};
 use crate::panes::CHAT_MIN_WIDTH;
 use crate::settings_modal::Section;
 use crate::theme::{Fallback, FallbackCause};
@@ -133,6 +133,44 @@ type Arrived = Rc<dyn Fn(&App) -> bool>;
 /// toast, or `None` when the toast stays: it could not begin, or the text is still needed.
 type Press = Rc<dyn Fn(&mut Window, &mut App) -> Option<Arrived>>;
 
+/// The reports opened from a toast that may still be open, each with the toasts shown as it opened.
+/// Those lie over it, so they are not drawn while it is open.
+#[derive(Default)]
+struct ReportsUnderToasts(Vec<(DialogId, Vec<EntityId>)>);
+
+impl Global for ReportsUnderToasts {}
+
+/// [`show_report`] for a toast's Details.
+fn show_report_under_toasts(
+    title: &'static str,
+    report: SharedString,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let toasts = window.notifications(cx);
+    let toasts = toasts.iter().map(Entity::entity_id).collect();
+    let dialog = open_report(title, report, None, None, window, cx);
+    let mut reports = std::mem::take(cx.default_global::<ReportsUnderToasts>());
+    reports.0.retain(|(dialog, _)| is_open(*dialog, window, cx));
+    reports.0.push((dialog, toasts));
+    cx.set_global(reports);
+}
+
+/// Whether a report that `toast` lies over is open.
+fn lies_over_report(toast: EntityId, window: &Window, cx: &mut App) -> bool {
+    let Some(ReportsUnderToasts(reports)) = cx.try_global() else {
+        return false;
+    };
+    let beneath: Vec<DialogId> = reports
+        .iter()
+        .filter(|(_, toasts)| toasts.contains(&toast))
+        .map(|(dialog, _)| *dialog)
+        .collect();
+    beneath
+        .into_iter()
+        .any(|dialog| is_open(dialog, window, cx))
+}
+
 /// The one button of a toast.
 struct ToastAction {
     selector: &'static str,
@@ -146,7 +184,7 @@ impl ToastAction {
             selector: FEEDBACK_DETAILS_SELECTOR,
             label: "Details",
             on_click: Rc::new(move |window, cx| {
-                show_report(title, report.clone(), window, cx);
+                show_report_under_toasts(title, report.clone(), window, cx);
                 Some(Rc::new(|_| true))
             }),
         }
@@ -279,7 +317,8 @@ impl ToastAction {
 /// A toast goes once its action has opened what it leads to, over which it would lie, unless its
 /// text is needed after that. An error or a warning stays until then or until it is closed. Any
 /// other toast hides by itself: after the toolkit's few seconds when it only says something, after
-/// [`ACTION_STAYS`] when it has an action.
+/// [`ACTION_STAYS`] when it has an action. While the report that a toast's Details opened is open,
+/// neither that toast nor those shown with it are drawn.
 pub(crate) struct Toast {
     level: Level,
     message: SharedString,
@@ -371,7 +410,9 @@ impl Toast {
         let leads_to: LeadsTo = Rc::default();
         let scroll = ScrollHandle::new();
         window.push_notification(
-            notification.content(move |_, window, cx| {
+            notification.content(move |toast, window, cx| {
+                toast.style().display =
+                    lies_over_report(cx.entity_id(), window, cx).then_some(Display::None);
                 // Asked as the card is drawn, which it is in each frame of the window, so also in
                 // the first one of what the action opened.
                 let arrived = leads_to.borrow().clone();
