@@ -6,6 +6,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use adamantine_backup::BackupError;
+use adamantine_backup::index::refuse_other_version;
 use adamantine_backup::restore::replace_live_database;
 use adamantine_backup::snapshot::{Snapshot, create_snapshot, holds_database};
 use adamantine_core::config::BackupConfig;
@@ -198,10 +199,12 @@ fn has_database(live: &Path) -> Result<bool, DatabaseReplaceError> {
 }
 
 /// The checks [`replace_database`] starts with, for a caller that asks before it replaces: that of
-/// the copy ([`check_copy_version`]), then that of the live database, whose file may be missing or
-/// empty. It is refused with [`DatabaseReplaceError::OlderDatabase`] when a version before 4.0.0
-/// made it, and with [`DatabaseReplaceError::ReadDatabase`] when `keys` do not open it or it is
-/// damaged. The caller holds the writer lock.
+/// the copy ([`check_copy_version`]), then those of the live database, whose file may be missing or
+/// empty. It is refused with [`DatabaseReplaceError::Backup`] when the backup index is of another
+/// version, with [`DatabaseReplaceError::OlderDatabase`] when a version before 4.0.0 made it, and
+/// with [`DatabaseReplaceError::ReadDatabase`] when `keys` do not open it or it is damaged. The
+/// index comes first, because opening the database can change its file. The caller holds the writer
+/// lock.
 pub fn check_replacement(
     data_dir: &Path,
     keys: Option<&KeySet>,
@@ -210,6 +213,8 @@ pub fn check_replacement(
     check_copy_version(copy)?;
     let live = data_dir.join(DATABASE_FILE);
     if has_database(&live)? {
+        refuse_other_version(&data_dir.join("backups/index.json"))
+            .map_err(DatabaseReplaceError::Backup)?;
         refuse_older_database(&live, keys.map(KeySet::db_key))?;
     }
     Ok(())

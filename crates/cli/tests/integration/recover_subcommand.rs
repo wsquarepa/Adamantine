@@ -7,6 +7,7 @@ use std::process::{Command, Output};
 
 use adamantine_app::backup_rebuild::{Rebuild, rebuild_backup_index};
 use adamantine_app::data_dir::cli_command;
+use adamantine_app::database_replace::replace_database;
 use adamantine_app::operation_progress::OperationProgress;
 use adamantine_app::writer_lock::WriterLock;
 use adamantine_backup::index::{BackupEntry, SCHEMA_VERSION, load_index};
@@ -1664,10 +1665,11 @@ fn a_backup_index_of_another_version_is_refused_by_every_command_and_left_as_it_
     let copies = common::temp_dir();
     let copy = copies.path().join("copy.db");
     common::seed_persona_db(&copy);
-    let copy = copy.to_str().unwrap();
     let dir = common::temp_dir();
     common::seed_persona_db(&dir.path().join("data.db"));
-    create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
+    // Leaves a database without a write-ahead log, which any open by a writer would turn on.
+    replace_database(dir.path(), None, &copy, &BackupConfig::default()).unwrap();
+    let copy = copy.to_str().unwrap();
     let path = dir.path().join("backups/index.json");
     let index = load_index(&path).unwrap();
     let point = &index.entries[0].id;
@@ -1683,7 +1685,8 @@ fn a_backup_index_of_another_version_is_refused_by_every_command_and_left_as_it_
             &["recover", "verify"],
             &["recover", "restore", point, "--yes"],
             &["recover", "rebuild-index"],
-            &["db", "import", "--yes", copy],
+            // Refused before the question, which would be answered no here.
+            &["db", "import", copy],
         ] {
             let output = Command::new(client_bin())
                 .arg("-d")
