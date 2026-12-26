@@ -863,13 +863,8 @@ fn a_replys_buttons_stay_put_as_it_ends_and_those_that_wait_say_so_at(
 #[gpui::test]
 async fn the_streaming_row_is_headed_by_the_character(cx: &mut TestAppContext) {
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Partial"])]);
-    adamantine_config::save(&Config {
-        api_url: Some(stream.api_url.clone()),
-        ..Config::default()
-    })
-    .expect("config is saved");
     let (startup, _) = store_cast_session(&["Ada Lovelace"], None, &[]);
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
 
     type_message(&mut visual, "Go");
     press_enter(&mut visual);

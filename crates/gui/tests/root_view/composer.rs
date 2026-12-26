@@ -223,12 +223,7 @@ fn start_a_reply_from_ada(
     stream: &ScriptedStream,
 ) -> (Entity<AppView>, VisualTestContext) {
     let (startup, _) = startup_with_chosen_roles(&[], Some("Ada Lovelace"), None);
-    adamantine_config::save(&Config {
-        api_url: Some(stream.api_url.clone()),
-        ..Config::default()
-    })
-    .expect("config is saved");
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
     type_message(&mut visual, "Say hello");
     press_enter(&mut visual);
     wait_for_draft(&view, &mut visual, "Once");

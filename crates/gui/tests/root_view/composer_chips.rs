@@ -369,12 +369,7 @@ async fn review_roles_opens_the_library_and_no_chip_menu(cx: &mut TestAppContext
 async fn escape_closes_a_chip_menu_without_stopping_the_reply(cx: &mut TestAppContext) {
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Once"])]);
     let (startup, _) = startup_with_roles(&[]);
-    adamantine_config::save(&Config {
-        api_url: Some(stream.api_url.clone()),
-        ..Config::default()
-    })
-    .expect("config is saved");
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
     type_message(&mut visual, "Tell me a story");
     press_enter(&mut visual);
     wait_for_draft(&view, &mut visual, "Once");

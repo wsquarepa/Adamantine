@@ -310,13 +310,7 @@ async fn a_display_rule_stored_while_the_app_runs_shows_from_the_next_turn(
     cx: &mut TestAppContext,
 ) {
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["the colour red"])]);
-    let config = Config {
-        api_url: Some(stream.api_url.clone()),
-        ..Config::default()
-    };
-    adamantine_config::save(&config).expect("config is saved");
-    let (startup, _) = startup_with_roles(&[]);
-    let (view, mut visual) = open_visual_app_with_config(cx, config, startup);
+    let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
     store_rules(&[display_rule("colour", "color", RuleTarget::Assistant)]);
 
     type_message(&mut visual, "Go");
@@ -595,12 +589,6 @@ fn reasoning_label(
 async fn a_reply_that_thought_in_this_run_says_for_how_long(cx: &mut TestAppContext) {
     let (_runtime, stream, _data_dir) =
         stream_fixture(vec![phase(&["plan"]), phase(&["\n</think>\n\n", "Done."])]);
-    let config = Config {
-        api_url: Some(stream.api_url.clone()),
-        ..reasoning_config()
-    };
-    adamantine_config::save(&config).expect("config is saved");
-    let (startup, id) = startup_with_roles(&[]);
     let started = Instant::now();
     let elapsed_seconds = Arc::new(AtomicU64::new(0));
     let read_elapsed = elapsed_seconds.clone();
@@ -609,7 +597,7 @@ async fn a_reply_that_thought_in_this_run_says_for_how_long(cx: &mut TestAppCont
             started + Duration::from_secs(read_elapsed.load(Ordering::SeqCst))
         })));
     });
-    let (view, mut visual) = open_visual_app_with_config(cx, config, startup);
+    let (view, mut visual, id) = open_chat_configured(cx, reasoning_config(), &stream.api_url, &[]);
 
     type_message(&mut visual, "Why?");
     press_enter(&mut visual);
@@ -713,14 +701,6 @@ async fn with_show_thinking_saved_the_streaming_reasoning_starts_open_and_a_reco
     cx: &mut TestAppContext,
 ) {
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["plan"])]);
-    let config = Config {
-        api_url: Some(stream.api_url.clone()),
-        messages: MessagesConfig {
-            show_thinking: true,
-        },
-        ..reasoning_config()
-    };
-    adamantine_config::save(&config).expect("config is saved");
     let (startup, id) = startup_with_roles(&[]);
     let mut db = stored_database();
     let question = Message::new(Role::User, "Before".to_owned());
@@ -735,7 +715,13 @@ async fn with_show_thinking_saved_the_streaming_reasoning_starts_open_and_a_reco
     )
     .expect("the messages are stored");
     drop(db);
-    let (view, mut visual) = open_visual_app_with_config(cx, config, startup);
+    let config = Config {
+        messages: MessagesConfig {
+            show_thinking: true,
+        },
+        ..reasoning_config()
+    };
+    let (view, mut visual) = open_chatting_configured(cx, config, &stream.api_url, startup);
 
     assert_eq!(
         reasoning_label(&view, &visual, 1).as_deref(),
@@ -762,13 +748,7 @@ async fn a_focused_reasoning_toggle_is_still_focused_once_the_reply_is_stored(
     cx: &mut TestAppContext,
 ) {
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["<think>plan</think>Done"])]);
-    let config = Config {
-        api_url: Some(stream.api_url.clone()),
-        ..reasoning_config()
-    };
-    adamantine_config::save(&config).expect("config is saved");
-    let (startup, _) = startup_with_roles(&[]);
-    let (view, mut visual) = open_visual_app_with_config(cx, config, startup);
+    let (view, mut visual, _) = open_chat_configured(cx, reasoning_config(), &stream.api_url, &[]);
     type_message(&mut visual, "Why?");
     press_enter(&mut visual);
     wait_for_draft(&view, &mut visual, "Done");
@@ -881,13 +861,7 @@ async fn reasoning_streams_into_a_collapsed_section_above_the_reply(cx: &mut Tes
         phase(&["plan", " the answer"]),
         phase(&["\n</think>\n\n", "Done."]),
     ]);
-    let config = Config {
-        api_url: Some(stream.api_url.clone()),
-        ..reasoning_config()
-    };
-    adamantine_config::save(&config).expect("config is saved");
-    let (startup, id) = startup_with_roles(&[]);
-    let (view, mut visual) = open_visual_app_with_config(cx, config, startup);
+    let (view, mut visual, id) = open_chat_configured(cx, reasoning_config(), &stream.api_url, &[]);
 
     type_message(&mut visual, "Why?");
     press_enter(&mut visual);
@@ -937,13 +911,7 @@ async fn reasoning_streams_into_a_collapsed_section_above_the_reply(cx: &mut Tes
 #[gpui::test]
 async fn the_reasoning_of_a_stopped_reply_stays_open(cx: &mut TestAppContext) {
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["plan\n</think>\n\n", "Do"])]);
-    let config = Config {
-        api_url: Some(stream.api_url.clone()),
-        ..reasoning_config()
-    };
-    adamantine_config::save(&config).expect("config is saved");
-    let (startup, _) = startup_with_roles(&[]);
-    let (view, mut visual) = open_visual_app_with_config(cx, config, startup);
+    let (view, mut visual, _) = open_chat_configured(cx, reasoning_config(), &stream.api_url, &[]);
     type_message(&mut visual, "Why?");
     press_enter(&mut visual);
     wait_until(&mut visual, |visual| {
@@ -1403,18 +1371,9 @@ async fn a_streaming_reply_is_shown_the_way_it_will_be_once_stored(cx: &mut Test
         phase(&["plan", " it"]),
         phase(&["\n</think>\n\n", "Done."]),
     ]);
-    let config = Config {
-        api_url: Some(stream.api_url.clone()),
-        ..reasoning_config()
-    };
-    adamantine_config::save(&config).expect("config is saved");
-    let (startup, id) = startup_with_roles(&[]);
-    store_rules(&[display_rule(
-        r"(?s)<think>.*?</think>\s*",
-        "",
-        RuleTarget::Assistant,
-    )]);
-    let (view, mut visual) = open_visual_app_with_config(cx, config, startup);
+    let hidden = display_rule(r"(?s)<think>.*?</think>\s*", "", RuleTarget::Assistant);
+    let (view, mut visual, id) =
+        open_chat_configured_with_rules(cx, reasoning_config(), &stream.api_url, &[], &[hidden]);
 
     type_message(&mut visual, "Why?");
     press_enter(&mut visual);
@@ -1460,12 +1419,7 @@ async fn a_streaming_reply_has_the_names_filled_in_like_a_stored_one(cx: &mut Te
     let (_runtime, stream, _data_dir) =
         stream_fixture(vec![phase(&["Hi {{user}}", ", I am {{char}}"])]);
     let (startup, _) = startup_with_chosen_roles(&[], Some(ADA), Some("Charles"));
-    adamantine_config::save(&Config {
-        api_url: Some(stream.api_url.clone()),
-        ..Config::default()
-    })
-    .expect("config is saved");
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
 
     type_message(&mut visual, "Who are you?");
     press_enter(&mut visual);
