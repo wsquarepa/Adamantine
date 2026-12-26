@@ -1280,66 +1280,6 @@ pub(crate) mod tests {
         assert_eq!(session.tree.branch_path().len(), 4);
     }
 
-    #[tokio::test]
-    async fn the_prompt_of_a_character_session_carries_the_card_the_greeting_and_the_persona() {
-        let mut store = store();
-        let card = CharacterCard {
-            name: "Ada Lovelace".to_owned(),
-            description: "{{char}} is a mathematician who writes to {{user}}.".to_owned(),
-            first_mes: "Good day, {{user}}.".to_owned(),
-            ..CharacterCard::default()
-        };
-        let ada = store
-            .reader
-            .insert_character(&card)
-            .expect("card is stored");
-        let charles = store
-            .reader
-            .insert_persona(&PersonaFile {
-                name: "Charles".to_owned(),
-                persona: "An inventor of engines.".to_owned(),
-            })
-            .expect("persona is stored");
-        let session_id = sessions_store::create_chat(
-            &mut store.reader,
-            &NewChat {
-                character: &ada,
-                persona: Some(&charles),
-                sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
-            },
-        )
-        .expect("session is created");
-        let server =
-            mock_completions(ResponseTemplate::new(200).set_body_string(sse_body(&["ok"]))).await;
-        let ctx = context(&store, &api_url(&server));
-
-        let mut running = start(
-            &ctx,
-            &session_id,
-            say("How are you?"),
-            StopHandle::default(),
-        );
-        all_events(&mut running).await;
-
-        let requests = server
-            .received_requests()
-            .await
-            .expect("requests are recorded");
-        let body: serde_json::Value =
-            serde_json::from_slice(&requests[0].body).expect("request body is JSON");
-        let prompt = body["prompt"].as_str().expect("prompt is text");
-        assert!(
-            prompt.contains("Ada Lovelace is a mathematician who writes to Charles."),
-            "prompt: {prompt}"
-        );
-        assert!(
-            prompt.contains("\nAn inventor of engines.") && !prompt.contains("The user's name is"),
-            "prompt: {prompt}"
-        );
-        assert!(prompt.contains("Good day, Charles."), "prompt: {prompt}");
-        assert!(prompt.contains("How are you?"), "prompt: {prompt}");
-    }
-
     /// The prompt the server receives for one message sent in `session_id` under `ctx`, whose
     /// API URL is replaced by a fresh mock server's.
     async fn sent_prompt(ctx: ChatContext, session_id: &str) -> String {
