@@ -334,6 +334,57 @@ mod tests {
     }
 
     #[test]
+    fn a_rewrap_that_fails_at_the_second_chain_puts_the_first_back() {
+        let (dir, mut db, keys) = encrypted_dir();
+        let config = BackupConfig {
+            rebase_hard_ceiling: 0,
+            ..BACKUP
+        };
+        for table in ["one", "two"] {
+            db.execute_batch(&format!("CREATE TABLE {table}(x)"))
+                .unwrap();
+            create_snapshot(dir.path(), Some(&keys), &config).unwrap();
+        }
+        // Its file can be read, but the name of the temporary file of a write is too long.
+        let backups = dir.path().join("backups");
+        let mut index = load_index(&backups.join("index.json")).unwrap();
+        let [_, second] = index.entries.as_mut_slice() else {
+            panic!("two full backups: {index:?}");
+        };
+        let long = format!("{}-base.bak", "x".repeat(220));
+        std::fs::rename(backups.join(&second.filename), backups.join(&long)).unwrap();
+        second.filename = long;
+        save_index(&backups.join("index.json"), &index).unwrap();
+
+        let (error, states) = states_during(dir.path(), || {
+            change_passkey(dir.path(), &mut db, &keys, passkey(NEW), &BACKUP)
+                .err()
+                .expect("the second chain cannot be re-wrapped")
+        });
+
+        assert!(
+            matches!(error, PasskeyChangeError::BackupRewrap(_)),
+            "{error}"
+        );
+        assert!(
+            changes(&states).ends_with(&[
+                "journal",
+                "base header",
+                "base header",
+                "journal removed"
+            ]),
+            "one chain is re-wrapped and put back"
+        );
+        assert!(!journal_path(&backups).exists());
+        let verified = verify_chain(dir.path(), Some(&keys), None, true).unwrap();
+        // The two chains and the point taken before the change.
+        assert_eq!(verified.checked_count, 3);
+        assert_eq!(verified.errors, Vec::<String>::new());
+        drop(db);
+        assert!(data_dir::unlock(dir.path(), passkey(OLD)).is_ok());
+    }
+
+    #[test]
     fn a_database_that_opens_with_neither_key_afterwards_is_not_said_to_keep_the_old_passkey() {
         let (dir, mut db, keys) = encrypted_dir();
         // No version of the app opens a database of a newer one, whatever the key.
