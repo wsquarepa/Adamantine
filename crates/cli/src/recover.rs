@@ -339,15 +339,15 @@ impl Recovery<'_> {
                 if !interactive || !confirm_replacing(&rebuilt)? {
                     let copy = rebuilt.copy_old()?;
                     let refusal = refuse_replacing(&rebuilt, copy.as_deref());
-                    return Err(if interactive {
-                        anyhow::anyhow!(refusal)
-                    } else {
-                        anyhow::anyhow!(
-                            "{refusal}; to replace it anyway, run `{} recover rebuild-index` in a \
-                             terminal, where it asks first",
-                            cli_command(self.data_dir)
-                        )
-                    });
+                    if interactive {
+                        eprintln!("Error: {refusal}");
+                        return Err(ExitError::Declined.into());
+                    }
+                    bail!(
+                        "{refusal}; to replace it anyway, run `{} recover rebuild-index` in a \
+                         terminal, where it asks first",
+                        cli_command(self.data_dir)
+                    );
                 }
             }
             let points = rebuilt.points();

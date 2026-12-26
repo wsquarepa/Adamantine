@@ -1471,6 +1471,31 @@ fn a_declined_restore_ends_the_recover_menu_with_2_and_changes_nothing() {
 
 #[cfg(target_os = "linux")]
 #[test]
+fn a_declined_index_replacement_exits_with_2_and_says_what_was_kept() {
+    let dir = common::temp_dir();
+    common::seed_persona_db(&dir.path().join("data.db"));
+    create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
+    let index = dir.path().join("backups/index.json");
+    let before = std::fs::read(&index).unwrap();
+    let file = &load_index(&index).unwrap().entries[0].filename;
+    std::fs::write(dir.path().join("backups").join(file), "damaged").unwrap();
+
+    let (code, screen) = recover_at_terminal(
+        dir.path(),
+        &["rebuild-index"],
+        &[("Replace the index", "n")],
+    );
+
+    assert_eq!(code, Some(2), "{screen}");
+    assert!(
+        screen.contains("Error: the index was not changed: "),
+        "{screen}"
+    );
+    assert_eq!(std::fs::read(&index).unwrap(), before);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn leaving_the_pickers_of_the_recover_menu_exits_with_0() {
     let (dir, _) = directory_changed_since_its_backup();
 
