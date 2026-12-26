@@ -1593,6 +1593,14 @@ pub(crate) fn open_chat(
     open_chat_configured(cx, Config::default(), api_url, messages)
 }
 
+/// [`open_chat`] on a question and its answer, with no server to reach.
+pub(crate) fn open_question_and_answer(
+    cx: &mut TestAppContext,
+) -> (Entity<AppView>, VisualTestContext, String) {
+    let messages = [(Role::User, "Question"), (Role::Assistant, "Answer")];
+    open_chat(cx, CLOSED_API_URL, &messages)
+}
+
 /// [`open_chat`] launched with `config`.
 pub(crate) fn open_chat_configured(
     cx: &mut TestAppContext,

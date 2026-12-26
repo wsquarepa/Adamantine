@@ -170,11 +170,7 @@ async fn an_edit_that_is_being_stored_or_fails_keeps_its_editor_and_nothing_move
 ) {
     for window in [size(px(520.), px(400.)), size(px(1200.), px(800.))] {
         let _data_dir = isolated_data_dir();
-        let (view, mut visual, id) = open_chat(
-            cx,
-            "http://127.0.0.1:9/v1",
-            &[(Role::User, "Question"), (Role::Assistant, "Answer")],
-        );
+        let (view, mut visual, id) = open_question_and_answer(cx);
         visual.simulate_resize(window);
         edit_row(&mut visual, 1, ", edited");
         let place = bounds_of(&mut visual, EDITOR_SELECTOR);

@@ -466,11 +466,7 @@ async fn a_display_rule_changes_the_shown_text_but_not_the_stored_text_or_the_ne
 #[gpui::test]
 async fn during_an_edit_no_command_runs(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, id) = open_chat(
-        cx,
-        "http://127.0.0.1:9/v1",
-        &[(Role::User, "Question"), (Role::Assistant, "Answer")],
-    );
+    let (view, mut visual, id) = open_question_and_answer(cx);
     click(&mut visual, leak(edit_selector(0)));
 
     for typed in ["/retry", "/macro", "/mac", "/macro greet Ada"] {

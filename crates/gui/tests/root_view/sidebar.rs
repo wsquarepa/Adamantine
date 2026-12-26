@@ -682,11 +682,7 @@ async fn down_on_the_last_session_hands_the_key_on(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn down_on_the_last_message_hands_the_key_on(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (_view, mut visual, _) = open_chat(
-        cx,
-        "http://127.0.0.1:9/v1",
-        &[(Role::User, "Question"), (Role::Assistant, "Answer")],
-    );
+    let (_view, mut visual, _) = open_question_and_answer(cx);
     press(&mut visual, PANE_FOCUS_KEYS[1]);
     let handed_on = count_downs_handed_on(&mut visual);
 

@@ -922,11 +922,7 @@ async fn the_action_pill_shows_on_hover_and_while_the_message_has_the_focus(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (_view, mut visual, _) = open_chat(
-        cx,
-        "http://127.0.0.1:9/v1",
-        &[(Role::User, "Question"), (Role::Assistant, "Answer")],
-    );
+    let (_view, mut visual, _) = open_question_and_answer(cx);
     assert_eq!(rows_showing_actions(&mut visual, 2), Vec::<usize>::new());
 
     hover(&mut visual, leak(message_selector(1)));
@@ -1022,11 +1018,7 @@ async fn shift_f10_and_the_menu_key_open_the_focused_messages_menu_and_closing_i
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_chat(
-        cx,
-        "http://127.0.0.1:9/v1",
-        &[(Role::User, "Question"), (Role::Assistant, "Answer")],
-    );
+    let (view, mut visual, _) = open_question_and_answer(cx);
 
     // A reply's entries are Retry, Copy, Edit, Fork and Raw.
     for opener in ["shift-f10", "menu"] {
@@ -1171,11 +1163,7 @@ async fn the_menu_keys_work_from_a_message_button_and_leave_text_fields_alone(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_chat(
-        cx,
-        "http://127.0.0.1:9/v1",
-        &[(Role::User, "Question"), (Role::Assistant, "Answer")],
-    );
+    let (view, mut visual, _) = open_question_and_answer(cx);
     focus_message(&mut visual, 1);
     press(&mut visual, "tab tab");
 
@@ -1460,11 +1448,7 @@ async fn an_open_message_menu_gives_way_to_the_command_drawer_and_to_a_chip_menu
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_chat(
-        cx,
-        "http://127.0.0.1:9/v1",
-        &[(Role::User, "Question"), (Role::Assistant, "Answer")],
-    );
+    let (view, mut visual, _) = open_question_and_answer(cx);
     activate_window(&mut visual);
 
     focus_message(&mut visual, 1);
@@ -1516,11 +1500,7 @@ async fn a_right_clicked_message_takes_over_from_the_command_drawer_and_a_chip_m
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_chat(
-        cx,
-        "http://127.0.0.1:9/v1",
-        &[(Role::User, "Question"), (Role::Assistant, "Answer")],
-    );
+    let (view, mut visual, _) = open_question_and_answer(cx);
     activate_window(&mut visual);
 
     open_drawer_with_keys(&view, &mut visual);
@@ -1623,11 +1603,7 @@ async fn the_pill_of_a_row_being_edited_offers_save_and_cancel_and_stays_shown(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_chat(
-        cx,
-        "http://127.0.0.1:9/v1",
-        &[(Role::User, "Question"), (Role::Assistant, "Answer")],
-    );
+    let (view, mut visual, _) = open_question_and_answer(cx);
     click(&mut visual, leak(edit_selector(1)));
     draw_again(&mut visual);
     // The pointer is nowhere over the row, and the focus is in the editor.
