@@ -279,13 +279,9 @@ fn switch(
         .into_any_element()
 }
 
-fn button(selector: impl Into<SharedString>, button: Button) -> AnyElement {
+pub(super) fn button(selector: impl Into<SharedString>) -> Button {
     let selector = selector.into();
-    div()
-        .debug_selector(move || selector.to_string())
-        .flex_shrink_0()
-        .child(button)
-        .into_any_element()
+    Button::new(selector.clone()).debug_selector(move || selector.to_string())
 }
 
 /// The Edit… button of the select in the row titled `title`, with `tooltip` on hover.
@@ -470,16 +466,12 @@ impl SettingsModal {
             ),
             Row::TestConnection => (
                 None,
-                button(
-                    TEST_CONNECTION_SELECTOR,
-                    Button::new(TEST_CONNECTION_SELECTOR)
-                        .label("Test")
-                        .accessibility_label(title)
-                        .disabled(self.test == ConnectionTest::Running)
-                        .on_click(
-                            cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::TestConnection)),
-                        ),
-                ),
+                button(TEST_CONNECTION_SELECTOR)
+                    .label("Test")
+                    .accessibility_label(title)
+                    .disabled(self.test == ConnectionTest::Running)
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::TestConnection)))
+                    .into_any_element(),
             ),
             Row::DefaultPreset(kind) => {
                 // The kind's locked preset has no editor.
@@ -514,16 +506,13 @@ impl SettingsModal {
             ),
             Row::DismissedTemplates => {
                 let shown_title = dismissed_templates_title(self.dismissed_templates);
-                let forget = button(
-                    FORGET_DISMISSED_TEMPLATES_SELECTOR,
-                    Button::new(FORGET_DISMISSED_TEMPLATES_SELECTOR)
-                        .label("Forget")
-                        .accessibility_label(format!("Forget the {title}"))
-                        .disabled(self.dismissed_templates.unwrap_or_default() == 0)
-                        .on_click(cx.listener(|_, _, _, cx| {
-                            cx.emit(SettingsEvent::ForgetDismissedTemplates);
-                        })),
-                );
+                let forget = button(FORGET_DISMISSED_TEMPLATES_SELECTOR)
+                    .label("Forget")
+                    .accessibility_label(format!("Forget the {title}"))
+                    .disabled(self.dismissed_templates.unwrap_or_default() == 0)
+                    .on_click(cx.listener(|_, _, _, cx| {
+                        cx.emit(SettingsEvent::ForgetDismissedTemplates);
+                    }));
                 return line(shown_title, description, None, None, forget, divider, cx)
                     .debug_selector(move || settings_row_selector(row))
                     .into_any_element();
@@ -564,26 +553,20 @@ impl SettingsModal {
             ),
             Row::Passkey => (
                 locked_note,
-                button(
-                    OPEN_PASSKEY_DIALOG_SELECTOR,
-                    Button::new(OPEN_PASSKEY_DIALOG_SELECTOR)
-                        .label("Change passkey")
-                        .track_focus(&self.passkey_button_focus)
-                        .disabled(disabled)
-                        .on_click(cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::ChangePasskey))),
-                ),
+                button(OPEN_PASSKEY_DIALOG_SELECTOR)
+                    .label("Change passkey")
+                    .track_focus(&self.passkey_button_focus)
+                    .disabled(disabled)
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::ChangePasskey)))
+                    .into_any_element(),
             ),
             Row::RememberedDevice => (
                 None,
-                button(
-                    FORGET_DEVICE_SELECTOR,
-                    Button::new(FORGET_DEVICE_SELECTOR)
-                        .label("Forget this device")
-                        .disabled(!self.os_sign_in.can_forget())
-                        .on_click(
-                            cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::ForgetThisDevice)),
-                        ),
-                ),
+                button(FORGET_DEVICE_SELECTOR)
+                    .label("Forget this device")
+                    .disabled(!self.os_sign_in.can_forget())
+                    .on_click(cx.listener(|_, _, _, cx| cx.emit(SettingsEvent::ForgetThisDevice)))
+                    .into_any_element(),
             ),
             Row::OsSignIn => (
                 None,
@@ -753,22 +736,20 @@ impl SettingsModal {
         let is_default = entry.text(cx) == kind.default_text();
         h_flex()
             .gap(CONTROL_GAP)
-            .child(button(
-                prompt_expand_selector(kind),
-                Button::new(prompt_expand_selector(kind))
+            .child(
+                button(prompt_expand_selector(kind))
                     .w(EXPAND_WIDTH)
                     .label(if expanded { "Collapse" } else { "Expand" })
                     .on_click(cx.listener(move |view, _, _, cx| view.toggle_prompt(kind, cx))),
-            ))
-            .child(button(
-                prompt_reset_selector(kind),
-                Button::new(prompt_reset_selector(kind))
+            )
+            .child(
+                button(prompt_reset_selector(kind))
                     .label("Reset to default")
                     .disabled(disabled || is_default)
                     .on_click(cx.listener(move |view, _, window, cx| {
                         view.reset_prompt(kind, window, cx);
                     })),
-            ))
+            )
     }
 
     fn connection_status(&self) -> Option<RowStatus> {

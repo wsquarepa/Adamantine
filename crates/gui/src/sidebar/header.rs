@@ -4,7 +4,7 @@ use gpui::{
     Context, InteractiveElement as _, IntoElement, ParentElement as _, Pixels,
     StatefulInteractiveElement as _, Styled as _, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::button::ButtonVariants as _;
 use gpui_component::input::MoveDown;
 use gpui_component::{IconName, h_flex, v_flex};
 use gpui_kit_assets::IconName as ExtraIcon;
@@ -20,13 +20,6 @@ use super::{
 
 const ACTION_GAP: Pixels = px(6.);
 
-fn named(selector: &'static str, button: Button) -> impl IntoElement {
-    div()
-        .debug_selector(|| selector.to_owned())
-        .flex_shrink_0()
-        .child(button)
-}
-
 /// What the search field finds, then what a query can hold, one to a line.
 fn search_help() -> impl IntoElement {
     v_flex()
@@ -40,11 +33,13 @@ fn search_help() -> impl IntoElement {
 impl Sidebar {
     pub(super) fn header(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let library = icon_button("open-library", ExtraIcon::LibraryBig, "Library")
+            .debug_selector(|| LIBRARY_BUTTON_SELECTOR.to_owned())
             .tooltip("Library")
             .secondary()
             .border_1()
             .on_click(cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::OpenLibrary)));
         let new_chat = icon_button("new-chat", IconName::Plus, "New session")
+            .debug_selector(|| NEW_CHAT_SELECTOR.to_owned())
             .tooltip("New session")
             .primary()
             .on_click(cx.listener(|_, _, _, cx| cx.emit(SidebarEvent::OpenStartScreen)));
@@ -68,8 +63,8 @@ impl Sidebar {
                 h_flex()
                     .flex_shrink_0()
                     .gap(ACTION_GAP)
-                    .child(named(LIBRARY_BUTTON_SELECTOR, library))
-                    .child(named(NEW_CHAT_SELECTOR, new_chat)),
+                    .child(library)
+                    .child(new_chat),
             )
     }
 }

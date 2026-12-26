@@ -2,11 +2,11 @@
 //! progress, why the last change failed and why the switch is locked, with what can be done
 //! about a missing polkit action.
 
-use gpui::{AnyElement, Context, div, prelude::*};
-use gpui_component::button::{Button, ButtonVariants as _};
+use gpui::{AnyElement, Context, prelude::*};
+use gpui_component::button::ButtonVariants as _;
 use gpui_component::{Disableable as _, Sizable as _};
 
-use super::rows::RowStatus;
+use super::rows::{RowStatus, button};
 use super::{
     OS_SIGN_IN_INSTALL_SELECTOR, OS_SIGN_IN_MANUAL_STEPS_SELECTOR, OsSignInActivity, PolkitInstall,
     SettingsEvent, SettingsModal,
@@ -41,30 +41,18 @@ impl SettingsModal {
     /// "Set up OS sign-in…" while the polkit action is missing, or the link to the manual steps
     /// when there is no `pkexec` to install it.
     pub(super) fn polkit_install_control(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (selector, button) = match self.os_sign_in.install() {
+        let button = match self.os_sign_in.install() {
             PolkitInstall::NotOffered => return None,
-            PolkitInstall::Offered => (
-                OS_SIGN_IN_INSTALL_SELECTOR,
-                Button::new(OS_SIGN_IN_INSTALL_SELECTOR)
-                    .label("Set up OS sign-in…")
-                    .disabled(!self.os_sign_in.can_install())
-                    .on_click(cx.listener(|_, _, _, cx| {
-                        cx.emit(SettingsEvent::InstallPolkitAction);
-                    })),
-            ),
-            PolkitInstall::ManualSteps => (
-                OS_SIGN_IN_MANUAL_STEPS_SELECTOR,
-                Button::new(OS_SIGN_IN_MANUAL_STEPS_SELECTOR)
-                    .label("Open the manual steps")
-                    .on_click(|_, _, cx| cx.open_url(MANUAL_STEPS_URL)),
-            ),
+            PolkitInstall::Offered => button(OS_SIGN_IN_INSTALL_SELECTOR)
+                .label("Set up OS sign-in…")
+                .disabled(!self.os_sign_in.can_install())
+                .on_click(cx.listener(|_, _, _, cx| {
+                    cx.emit(SettingsEvent::InstallPolkitAction);
+                })),
+            PolkitInstall::ManualSteps => button(OS_SIGN_IN_MANUAL_STEPS_SELECTOR)
+                .label("Open the manual steps")
+                .on_click(|_, _, cx| cx.open_url(MANUAL_STEPS_URL)),
         };
-        Some(
-            div()
-                .debug_selector(move || selector.to_owned())
-                .flex_shrink_0()
-                .child(button.link().xsmall())
-                .into_any_element(),
-        )
+        Some(button.link().xsmall().into_any_element())
     }
 }
