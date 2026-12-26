@@ -428,7 +428,7 @@ pub struct Args {
     pub note_top: bool,
 
     /// API base URL (without /completions suffix)
-    #[arg(long, env = "ADAMANTINE_API_URL")]
+    #[arg(long, env = "ADAMANTINE_API_URL", hide_env_values = true)]
     pub api_url: Option<String>,
 
     /// Instruct preset name, matched exactly, including case (e.g. "Mistral V3-Tekken", "ChatML", "Raw")

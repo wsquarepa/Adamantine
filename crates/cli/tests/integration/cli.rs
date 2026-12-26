@@ -52,6 +52,19 @@ fn cli_without_action_prints_help_and_exits_zero() {
 }
 
 #[test]
+fn help_leaves_out_the_url_of_the_environment_which_can_hold_a_password() {
+    let output = std::process::Command::new(common::client_bin())
+        .arg("--help")
+        .env("ADAMANTINE_API_URL", "http://ann:hunter2@host:5001/v1")
+        .output()
+        .expect("spawn client");
+
+    let stdout = String::from_utf8(output.stdout).expect("help is UTF-8");
+    assert!(stdout.contains("[env: ADAMANTINE_API_URL"), "{stdout}");
+    assert!(!stdout.contains("hunter2"), "{stdout}");
+}
+
+#[test]
 fn no_summarize_is_a_visible_flag_that_sets_the_override() {
     let with_flag = Args::try_parse_from(["admc", "--no-summarize", "-m", "hello"]).unwrap();
     let without = Args::try_parse_from(["admc", "-m", "hello"]).unwrap();
