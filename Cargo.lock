@@ -84,7 +84,7 @@ dependencies = [
 
 [[package]]
 name = "adamantine-app"
-version = "3.1.5"
+version = "4.0.0"
 dependencies = [
  "adamantine-backup",
  "adamantine-config",
@@ -123,7 +123,7 @@ dependencies = [
 
 [[package]]
 name = "adamantine-backup"
-version = "3.1.5"
+version = "4.0.0"
 dependencies = [
  "adamantine-backup",
  "adamantine-core",
@@ -147,7 +147,7 @@ dependencies = [
 
 [[package]]
 name = "adamantine-cli"
-version = "3.1.5"
+version = "4.0.0"
 dependencies = [
  "adamantine-app",
  "adamantine-backup",
@@ -181,7 +181,7 @@ dependencies = [
 
 [[package]]
 name = "adamantine-config"
-version = "3.1.5"
+version = "4.0.0"
 dependencies = [
  "adamantine-core",
  "dirs",
@@ -194,7 +194,7 @@ dependencies = [
 
 [[package]]
 name = "adamantine-core"
-version = "3.1.5"
+version = "4.0.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -222,7 +222,7 @@ dependencies = [
 
 [[package]]
 name = "adamantine-diagnostics"
-version = "3.1.5"
+version = "4.0.0"
 dependencies = [
  "adamantine-core",
  "chrono",
@@ -236,7 +236,7 @@ dependencies = [
 
 [[package]]
 name = "adamantine-gui"
-version = "3.1.5"
+version = "4.0.0"
 dependencies = [
  "adamantine-app",
  "adamantine-backup",
@@ -280,7 +280,7 @@ dependencies = [
 
 [[package]]
 name = "adamantine-protocol"
-version = "3.1.5"
+version = "4.0.0"
 dependencies = [
  "adamantine-core",
  "futures-util",
@@ -299,7 +299,7 @@ dependencies = [
 
 [[package]]
 name = "adamantine-storage"
-version = "3.1.5"
+version = "4.0.0"
 dependencies = [
  "adamantine-core",
  "adamantine-storage",
@@ -9641,7 +9641,7 @@ checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
 
 [[package]]
 name = "xtask"
-version = "3.1.5"
+version = "4.0.0"
 dependencies = [
  "tempfile",
  "toml 1.1.2+spec-1.1.0",
