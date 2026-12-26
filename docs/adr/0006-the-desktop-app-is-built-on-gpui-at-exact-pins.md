@@ -1,7 +1,5 @@
 # The desktop app is built on GPUI at exact pins
 
-Supersedes ADR-0001 and ADR-0004.
-
 The desktop app is built on the official standalone `gpui` (crates.io, `github.com/zed-industries/gpui`) and its platform crate `gpui_platform`, which supplies `application()` and the Linux, macOS and Windows backends. The widgets come from gpui-component with `gpui-base` and `gpui-kit-assets`, because the text area, virtualized list and markdown renderer the chat needs would otherwise have to be built by hand. Every gpui-family crate the app names (`gpui`, `gpui_platform`, and `gpui_renderer_wgpu` for the Linux text-shaping test) carries the same exact `=` pin, and all are upgraded together and only deliberately. The graph holds exactly one `gpui`; a toolkit that pulled in another copy, or the `gpui-pre` snapshot, would not compile against the app's views.
 
 The toolkit crates (`gpui-component`, `gpui-base` and `gpui-kit-assets`) are pinned to one exact `=` version of their crates.io release, 1.1.0, which is built on this official gpui. They are published together, so they move together. A new release is accepted after its changes are read, the code copied from it is synced (ADR-0017), and the app's own tests pass. Widgets sit behind the app's own views, and the GUI holds no domain logic: every behaviour lives in the application crate.

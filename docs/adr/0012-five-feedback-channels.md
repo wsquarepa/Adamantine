@@ -10,4 +10,4 @@ The desktop app tells the user about outcomes and conditions through exactly fiv
 
 An error that can lose data or needs a decision is never toast-only.
 
-The v4-core notice bar is removed. It sat above the whole window and mixed session-scoped and app-scoped conditions, so it became the place every new message went, which is how the TUI statusbar degraded before ADR-0001 fenced it. A new kind of message picks one of these five channels by the rules above; adding a sixth needs a new ADR.
+The v4-core notice bar is removed. It sat above the whole window and mixed session-scoped and app-scoped conditions, so it became the place every new message went. A new kind of message picks one of these five channels by the rules above; adding a sixth needs a new ADR.
