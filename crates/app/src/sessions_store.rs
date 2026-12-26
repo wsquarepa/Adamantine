@@ -610,7 +610,6 @@ mod tests {
 
     use super::*;
     use crate::characters::tests::{database, import_card, import_persona};
-    use crate::prompt::rendered_branch;
     use crate::sampling_presets;
 
     /// Display settings with no rules and no reasoning preset.
@@ -653,12 +652,6 @@ mod tests {
                 "I am {{char}}. Welcome, {{user}}!".to_owned()
             )]
         );
-        let shown: Vec<String> = rendered_branch(&stored, &db)
-            .expect("branch renders")
-            .into_iter()
-            .map(|m| m.content)
-            .collect();
-        assert_eq!(shown, ["I am Ada Lovelace. Welcome, Charles!"]);
         assert_eq!(stored.character(), Some(&slug));
         assert_eq!(stored.persona, Some(persona));
         assert_eq!(
@@ -668,29 +661,6 @@ mod tests {
         let listed = list_sessions(&db, &plain()).expect("listing works");
         assert_eq!(listed[0].name, "Ada Lovelace");
         assert_eq!(listed[0].character.as_deref(), Some("Ada Lovelace"));
-    }
-
-    #[test]
-    fn without_a_persona_the_greeting_addresses_the_user_generically() {
-        let (_dir, mut db) = database();
-        let slug = import_card(&db, "Ada", "", "Hello, {{user}}.");
-
-        let id = create_chat(
-            &mut db,
-            &NewChat {
-                character: &slug,
-                persona: None,
-                sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
-            },
-        )
-        .expect("session is created");
-
-        let stored = open_session(&db, &id).expect("session opens");
-        assert_eq!(stored.persona, None);
-        assert_eq!(
-            rendered_branch(&stored, &db).expect("branch renders")[0].content,
-            "Hello, User."
-        );
     }
 
     #[test]

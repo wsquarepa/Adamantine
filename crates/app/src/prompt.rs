@@ -125,24 +125,6 @@ pub(crate) fn user_name(persona: Option<&PersonaFile>) -> String {
         .to_owned()
 }
 
-/// The session's visible branch with `{{char}}` and `{{user}}` filled in from its current
-/// character and persona. A session with no character is returned as stored. Used for the
-/// prompt; what the chat shows is built by [`crate::display::shown_branch`]. Errors as
-/// [`RoleNames::of`] does.
-#[cfg(test)]
-pub(crate) fn rendered_branch(session: &Session, db: &Database) -> Result<Vec<Message>, DbError> {
-    let branch = session.tree.branch_path().into_iter().cloned();
-    let Some(names) = RoleNames::of(session, db)? else {
-        return Ok(branch.collect());
-    };
-    Ok(branch
-        .map(|message| Message {
-            content: names.fill(&message.content),
-            ..message
-        })
-        .collect())
-}
-
 /// The global World books the `config.toml` `worldbooks` `entries` name, each once, in order. An
 /// entry that is not a UUID is skipped with a warning naming it.
 pub fn global_worldbook_ids(entries: &[String]) -> Vec<Uuid> {

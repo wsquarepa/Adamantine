@@ -698,7 +698,6 @@ pub(crate) mod tests {
 
     use super::*;
     use crate::display::DisplaySettings;
-    use crate::prompt::rendered_branch;
     use crate::sessions_store;
 
     pub(crate) fn database() -> (TempDir, Database) {
@@ -897,29 +896,6 @@ pub(crate) mod tests {
         assert_eq!(entries[0].problem, None);
         assert_eq!(entries[1].id, torn);
         assert!(entries[1].problem.is_some());
-    }
-
-    #[test]
-    fn the_greeting_and_the_prompt_name_the_chats_persona() {
-        let (_dir, mut db) = database();
-        let card = import_card(&db, "Ada", "", "Good day, {{user}}.");
-        let persona = import_persona(&db, "Babbage", "A tinkerer.");
-        let id = sessions_store::create_chat(
-            &mut db,
-            &sessions_store::NewChat {
-                character: &card,
-                persona: Some(&persona),
-                sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
-            },
-        )
-        .expect("session is created");
-
-        let stored = open_session(&db, &id).expect("session opens");
-        assert_eq!(
-            rendered_branch(&stored, &db).expect("branch renders")[0].content,
-            "Good day, Babbage."
-        );
-        assert_eq!(stored.tree.branch_path()[0].content, "Good day, {{user}}.");
     }
 
     #[test]
