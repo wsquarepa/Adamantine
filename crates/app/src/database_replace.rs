@@ -10,13 +10,13 @@ use adamantine_backup::snapshot::{Snapshot, create_snapshot, holds_database};
 use adamantine_core::config::BackupConfig;
 use adamantine_core::crypto::{DerivedKey, KeySet, chmod_0600, with_suffix};
 use adamantine_core::text::error_chain;
-use adamantine_storage::OlderDatabase;
-use adamantine_storage::db::{BASE_VERSION, CURRENT_VERSION, connect_without_a_trace};
+use adamantine_storage::db::{BASE_VERSION, CURRENT_VERSION, Database, connect_without_a_trace};
+use adamantine_storage::{DbError, OlderDatabase};
 use rusqlite::{Connection, OpenFlags};
 use thiserror::Error;
 
 use crate::backup_points::IndexUnavailable;
-use crate::data_dir::{DATABASE_FILE, sidecar_paths};
+use crate::data_dir::{DATABASE_FILE, is_not_a_database, sidecar_paths};
 
 const REPLACEMENT_SUFFIX: &str = ".import.tmp";
 
@@ -33,13 +33,20 @@ pub enum DatabaseReplaceError {
          cannot replace the database"
     )]
     SchemaMismatch { found: i64, expected: i64 },
+    /// The copy, or the database it was to replace.
     #[error(transparent)]
-    OlderCopy(#[from] OlderDatabase),
+    OlderDatabase(#[from] OlderDatabase),
     #[error("failed to look for the database {}", .path.display())]
     FindDatabase {
         path: PathBuf,
         #[source]
         source: io::Error,
+    },
+    #[error("failed to read the database {} that is to be replaced", .path.display())]
+    ReadDatabase {
+        path: PathBuf,
+        #[source]
+        source: DbError,
     },
     #[error("the mandatory backup failed")]
     Backup(#[source] BackupError),
@@ -131,9 +138,9 @@ fn copy_schema_version(copy: &Path) -> Result<i64, DatabaseReplaceError> {
     .map_err(unreadable)
 }
 
-/// Errors with [`DatabaseReplaceError::OlderCopy`] when a version before 4.0.0 made the plaintext
-/// copy at `copy`, and with [`DatabaseReplaceError::SchemaMismatch`] when it was not written at this
-/// build's schema version for another reason. The version is the highest row of the copy's
+/// Errors with [`DatabaseReplaceError::OlderDatabase`] when a version before 4.0.0 made the
+/// plaintext copy at `copy`, and with [`DatabaseReplaceError::SchemaMismatch`] when it was not
+/// written at this build's schema version for another reason. The version is the highest row of the copy's
 /// `schema_version` table, read without writing to the copy; a file that is missing, is not a
 /// plaintext `SQLite` database or has no such table errors with
 /// [`DatabaseReplaceError::ReadCopyVersion`].
@@ -152,17 +159,38 @@ pub fn check_copy_version(copy: &Path) -> Result<(), DatabaseReplaceError> {
     }
 }
 
+/// Refuses to replace the database at `live` when a version before 4.0.0 made it: no version of the
+/// app restores the backup that would be taken of it. Errors as well when `key` does not open it,
+/// because the backup would then fail only after it changed the file. Any other database that
+/// cannot be opened here, such as one of a newer build, is left to the backup.
+fn refuse_older_database(
+    live: &Path,
+    key: Option<&DerivedKey>,
+) -> Result<(), DatabaseReplaceError> {
+    match Database::open_read_only_allowing_older(live, key) {
+        Err(DbError::OlderDatabase(older)) => Err(older.into()),
+        Err(source) if is_not_a_database(&source) => Err(DatabaseReplaceError::ReadDatabase {
+            path: live.to_path_buf(),
+            source,
+        }),
+        _ => Ok(()),
+    }
+}
+
 /// Replaces the database of `data_dir` with the plaintext copy at `copy`, stored under `keys`
 /// (`None` keeps a plaintext data directory plaintext). The caller holds the writer lock and has
 /// no connection to the database open.
 ///
-/// In order: the copy's schema version is checked ([`check_copy_version`]); a backup of the live
-/// database is taken with `backup_config`, whatever its `enabled` says (ADR-0003), unless the file
-/// is missing or empty, which fails with [`DatabaseReplaceError::IndexUnavailable`] when a journal
-/// that matches neither passkey keeps the backup index from opening; the copy is exported into a
-/// new file beside the live database; the live database's WAL and SHM files are removed; and the
-/// new file is renamed over the live one. An error at any step before the rename leaves the live
-/// database as it was, the WAL and SHM aside, which hold nothing the backup does not.
+/// In order: the copy's schema version is checked ([`check_copy_version`]); the live database is
+/// refused with [`DatabaseReplaceError::OlderDatabase`] when a version before 4.0.0 made it, and
+/// with [`DatabaseReplaceError::ReadDatabase`] when `keys` do not open it; a backup of it is taken
+/// with `backup_config`, whatever its `enabled` says (ADR-0003), which fails with
+/// [`DatabaseReplaceError::IndexUnavailable`] when a journal that matches neither passkey keeps the
+/// backup index from opening; the copy is exported into a new file beside the live database; the
+/// live database's WAL and SHM files are removed; and the new file is renamed over the live one. A
+/// live database whose file is missing or empty is neither checked nor backed up. An error at any
+/// step before the rename leaves the live database as it was, the WAL and SHM aside, which hold
+/// nothing the backup does not.
 ///
 /// Returns the backup, or `None` when there was no database to back up.
 pub fn replace_database(
@@ -178,6 +206,9 @@ pub fn replace_database(
             path: live.clone(),
             source,
         })?;
+    if has_database {
+        refuse_older_database(&live, keys.map(KeySet::db_key))?;
+    }
     let backup = has_database
         .then(|| create_snapshot(data_dir, keys, backup_config))
         .transpose()
@@ -273,7 +304,7 @@ fn discard_replacement(replacement: &Path) {
 mod tests {
     use adamantine_backup::index::load_index;
     use adamantine_core::persona::PersonaFile;
-    use adamantine_storage::db::Database;
+    use adamantine_storage::db::migrations::rewind::stamp_newer_schema;
 
     use super::*;
 
@@ -359,6 +390,24 @@ mod tests {
 
         let live = std::fs::metadata(dir.path().join(DATABASE_FILE)).expect("the live database");
         assert_eq!(live.permissions().mode() & 0o777, 0o600);
+    }
+
+    #[test]
+    fn a_newer_database_is_backed_up_and_replaced() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let source = tempfile::tempdir().expect("temp dir");
+        let copy = plaintext_copy(source.path(), "from-the-copy");
+        let live = dir.path().join(DATABASE_FILE);
+        drop(Database::open(&live, None).expect("a live database"));
+        Connection::open(&live)
+            .and_then(|database| stamp_newer_schema(&database))
+            .expect("the version is stored");
+
+        let backup = replace_database(dir.path(), None, &copy, &BackupConfig::default())
+            .expect("the database is replaced");
+
+        assert!(backup.is_some());
+        drop(Database::open(&live, None).expect("it opens"));
     }
 
     #[test]

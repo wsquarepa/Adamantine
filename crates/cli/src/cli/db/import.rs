@@ -54,7 +54,9 @@ pub fn run(data_dir: &Path, keys: Option<&KeySet>, yes: bool, path: &Path) -> Re
         .backup;
     let backup = database_replace::replace_database(data_dir, keys, path, &backup_config).map_err(
         |error| match error {
-            DatabaseReplaceError::Backup(_) => head_with_the_way_back(data_dir, error.into()),
+            DatabaseReplaceError::Backup(_) | DatabaseReplaceError::ReadDatabase { .. } => {
+                head_with_the_way_back(data_dir, error.into())
+            }
             other => other.into(),
         },
     )?;

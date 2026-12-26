@@ -226,6 +226,49 @@ fn import_refuses_an_older_copy_as_an_older_database() {
     );
 }
 
+/// The older version is still in the write-ahead log, which the backup before an import would move
+/// into the database.
+#[test]
+fn import_does_not_replace_an_older_database_whatever_the_passkey() {
+    let copies = common::temp_dir();
+    let copy = copies.path().join("copy.db");
+    common::seed_persona_db(&copy);
+    let running = common::temp_dir();
+    let key = common::test_key(running.path());
+    drop(Database::open(&running.path().join("data.db"), Some(&key)).unwrap());
+    let connection = rusqlite::Connection::open(running.path().join("data.db")).unwrap();
+    connection.execute_batch(&key.key_pragma()).unwrap();
+    stamp_older_schema(&connection).unwrap();
+    let dir = common::temp_dir();
+    for file in [".salt", "data.db", "data.db-wal"] {
+        std::fs::copy(running.path().join(file), dir.path().join(file)).unwrap();
+    }
+    let before = common::files_below(dir.path());
+    let import = |passkey| {
+        Command::new(client_bin())
+            .args(["-d", dir.path().to_str().unwrap(), "--passkey", passkey])
+            .args(["db", "import", "--yes", copy.to_str().unwrap()])
+            .output()
+            .expect("spawn client")
+    };
+
+    let refused = import("test-passkey");
+
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert_eq!(stderr, made_before_4_0_0(&dir.path().join("data.db")));
+    assert_eq!(refused.status.code(), Some(3));
+    let after = common::files_below(dir.path());
+    assert!(after == before, "{:?}", after.keys());
+
+    let mistyped = import("a typo");
+
+    assert_eq!(mistyped.status.code(), Some(1));
+    let after = common::files_below(dir.path());
+    for (path, file) in &before {
+        assert!(after.get(path) == Some(file), "{} changed", path.display());
+    }
+}
+
 #[test]
 fn import_round_trip_unencrypted() {
     let dir = common::temp_dir();

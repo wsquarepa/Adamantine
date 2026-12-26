@@ -375,7 +375,7 @@ pub fn made_before_4_0_0<'a>(
         matches!(cause.downcast_ref(), Some(DbError::OlderDatabase(_)))
             || matches!(
                 cause.downcast_ref(),
-                Some(DatabaseReplaceError::OlderCopy(_))
+                Some(DatabaseReplaceError::OlderDatabase(_))
             )
             || matches!(cause.downcast_ref(), Some(RestoreError::OlderBackup))
             || matches!(cause.downcast_ref(), Some(DataDirError::OlderDatabase(_)))

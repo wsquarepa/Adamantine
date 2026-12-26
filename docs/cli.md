@@ -239,7 +239,7 @@ Characters and personas are keyed by UUID (`id`); their `name_key` is the trimme
 
 `dump` writes a **decrypted** SQLite copy, and `import` replaces the live database from such a file after it takes a backup, with your `[backup]` settings. Both ask before they replace something; `--yes` skips the question.
 
-Every command that opens the database refuses one that was made by a version before 4.0.0 or written by a newer version of the app, and leaves it unchanged. For a newer one it asks you to update. A one-off `-m` without `--data` prints the refusal as a warning and goes on with the built-in presets. `db import` and `recover restore` replace such a database instead of opening it, so they still run.
+Every command that opens the database refuses one that was made by a version before 4.0.0 or written by a newer version of the app, and leaves it unchanged. For a newer one it asks you to update. A one-off `-m` without `--data` prints the refusal as a warning and goes on with the built-in presets. `recover restore` replaces the live database instead of opening it, so it still runs, and keeps the one it replaces in `pre_restore/`. `db import` replaces a newer one, but not one from before 4.0.0, because no version could restore the backup it takes first.
 
 ## Writer Lock
 
