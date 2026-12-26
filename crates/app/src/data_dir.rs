@@ -918,8 +918,11 @@ mod tests {
         drop(set_up_passkey(dir.path(), passkey(PASSKEY)).unwrap());
         unlock(dir.path(), passkey(PASSKEY)).unwrap();
 
-        for lost in [fs::write(&database, ""), fs::remove_file(&database)] {
-            lost.unwrap();
+        for left in [Some(Vec::new()), None] {
+            match &left {
+                Some(empty) => fs::write(&database, empty).unwrap(),
+                None => fs::remove_file(&database).unwrap(),
+            }
             for text in [PASSKEY, "a typo", ""] {
                 let Err(error) = unlock(dir.path(), passkey(text)) else {
                     panic!("{text:?} unlocked a directory without a database");
@@ -936,7 +939,7 @@ mod tests {
                     "{message}"
                 );
             }
-            assert!(!fs::exists(&database).unwrap() || fs::read(&database).unwrap().is_empty());
+            assert_eq!(fs::read(&database).ok(), left, "nothing was created");
         }
         assert!(dir.path().join(".salt").exists());
     }
