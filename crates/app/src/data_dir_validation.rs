@@ -3,10 +3,13 @@
 //!
 //! The marker rules depend on `no_encrypt`. Encrypted mode (`false`) needs both `.salt` and
 //! `data.db`, so a lone marker cannot bless a random directory. Plaintext mode (`true`) takes
-//! `data.db` alone. In either mode a `.salt` alone is refused as [`SaltWithoutDatabase`], one that
-//! lost its database and still has backups ([`DatabaseLost`]) qualifies, so that opening it can name
-//! the way back, and one whose `.salt` is lost with the database is refused as [`SaltLost`].
-//! `.lock`, `.lock.pid` and `.gui.sock` never make a directory non-empty.
+//! `data.db` alone. In either mode a `.salt` alone is refused as [`SaltWithoutDatabase`], a directory
+//! that lost its database and still has backups ([`DatabaseLost`]) qualifies, so that opening it can
+//! name the way back, and one whose `.salt` is lost with the database is refused as [`SaltLost`].
+//!
+//! An empty `data.db` counts as no database. It still marks the directory as one of ours, because a
+//! first set-up that is killed can leave it. `.lock`, `.lock.pid` and `.gui.sock` never make a
+//! directory non-empty.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -15,6 +18,7 @@ use thiserror::Error;
 
 use crate::data_dir::{
     DATABASE_FILE, DatabaseLost, InspectError, SALT_FILE, SaltLost, SaltWithoutDatabase, data_flag,
+    has_database,
 };
 use crate::writer_lock::{self, WriterLockError};
 
@@ -53,17 +57,6 @@ pub enum DataDirCheckError {
     Lock(#[from] WriterLockError),
 }
 
-/// Whether a non-empty directory looks like an Adamantine Chat data directory under the marker
-/// rules for `no_encrypt`.
-pub fn is_adamantine_data_dir(path: &Path, no_encrypt: bool) -> bool {
-    let has_db = path.join(DATABASE_FILE).exists();
-    if no_encrypt {
-        has_db
-    } else {
-        has_db && path.join(SALT_FILE).exists()
-    }
-}
-
 /// Checks a candidate directory before its writer lock is taken, creating and writing nothing,
 /// so a directory that [`validate_data_dir`] refuses never receives lock files.
 ///
@@ -93,7 +86,7 @@ pub fn validate_before_lock(data_path: &Path, no_encrypt: bool) -> Result<(), Da
 /// Whether the directory already contains Adamantine Chat data.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DataDirContents {
-    /// The directory is missing or has no data.
+    /// The directory is missing or holds no data yet.
     Fresh,
     /// The directory already contains data.
     Existing,
@@ -102,7 +95,7 @@ pub enum DataDirContents {
 /// Refuses a directory whose keys are asked for when nothing in it is encrypted, or its `.salt` is
 /// lost. Errors with [`DataDirCheckError::DatabaseWithoutSalt`].
 pub fn require_salt(data_path: &Path) -> Result<(), DataDirCheckError> {
-    if data_path.join(DATABASE_FILE).exists() && !data_path.join(SALT_FILE).exists() {
+    if has_database(data_path)? && !data_path.join(SALT_FILE).exists() {
         tracing::warn!(result = "error", reason = "db_without_salt", path = %data_path.display(), "validation.data_dir");
         return Err(DataDirCheckError::DatabaseWithoutSalt {
             path: data_path.to_path_buf(),
@@ -131,37 +124,45 @@ pub fn validate_data_dir(
             tracing::warn!(phase = "summary", result = "error", reason = "salt_lost", path = %data_path.display(), "validation.data_dir");
             return Err(lost.into());
         }
-        let is_empty = std::fs::read_dir(data_path)
-            .and_then(|mut entries| {
-                entries.try_fold(true, |is_empty, entry| {
-                    let entry = entry?;
-                    let name = entry.file_name();
-                    let name = name.to_str();
-                    Ok(is_empty
-                        && (name == Some(GUI_SOCKET)
-                            || matches!(name, Some(".lock" | ".lock.pid")) && entry.file_type()?.is_file()))
-                })
-            })
-            .map_err(|source| DataDirCheckError::Read { path: data_path.to_path_buf(), source })?;
-        let is_adamantine = is_adamantine_data_dir(data_path, no_encrypt)
-            || DatabaseLost::find(data_path)?.is_some();
-        if !is_empty && !is_adamantine {
-            let has_db = data_path.join(DATABASE_FILE).exists();
-            let has_salt = data_path.join(SALT_FILE).exists();
-            let path = data_path.to_path_buf();
+        let contents = if has_database(data_path)? {
             if !no_encrypt {
                 require_salt(data_path)?;
             }
-            if has_salt && !has_db {
-                tracing::warn!(phase = "summary", result = "error", reason = "salt_without_db", path = %data_path.display(), "validation.data_dir");
-                return Err(SaltWithoutDatabase { path }.into());
-            }
+            DataDirContents::Existing
+        } else if DatabaseLost::find(data_path)?.is_some() {
+            DataDirContents::Existing
+        } else if data_path.join(SALT_FILE).exists() {
+            tracing::warn!(phase = "summary", result = "error", reason = "salt_without_db", path = %data_path.display(), "validation.data_dir");
+            return Err(SaltWithoutDatabase { path: data_path.to_path_buf() }.into());
+        } else if data_path.join(DATABASE_FILE).exists() || holds_only_housekeeping(data_path)? {
+            DataDirContents::Fresh
+        } else {
             tracing::warn!(phase = "summary", result = "error", reason = "not_adamantine_dir", path = %data_path.display(), no_encrypt = no_encrypt, "validation.data_dir");
-            return Err(DataDirCheckError::NotADataDirectory { path });
-        }
-        tracing::info!(phase = "summary", result = "ok", existed = true, is_empty = is_empty, is_adamantine_dir = is_adamantine, created = false, "validation.data_dir");
-        Ok(if is_empty { DataDirContents::Fresh } else { DataDirContents::Existing })
+            return Err(DataDirCheckError::NotADataDirectory { path: data_path.to_path_buf() });
+        };
+        tracing::info!(phase = "summary", result = "ok", existed = true, contents = ?contents, created = false, "validation.data_dir");
+        Ok(contents)
     })
+}
+
+/// Whether nothing is in `data_path` but the files that a running writer keeps there.
+fn holds_only_housekeeping(data_path: &Path) -> Result<bool, DataDirCheckError> {
+    std::fs::read_dir(data_path)
+        .and_then(|mut entries| {
+            entries.try_fold(true, |only_housekeeping, entry| {
+                let entry = entry?;
+                let name = entry.file_name();
+                let name = name.to_str();
+                Ok(only_housekeeping
+                    && (name == Some(GUI_SOCKET)
+                        || matches!(name, Some(".lock" | ".lock.pid"))
+                            && entry.file_type()?.is_file()))
+            })
+        })
+        .map_err(|source| DataDirCheckError::Read {
+            path: data_path.to_path_buf(),
+            source,
+        })
 }
 
 #[cfg(test)]
@@ -240,7 +241,7 @@ mod tests {
     #[test]
     fn a_database_alone_is_plaintext_data_only_when_plaintext_is_allowed() {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("data.db"), "").unwrap();
+        fs::write(dir.path().join("data.db"), "a database").unwrap();
         assert_eq!(
             validate_data_dir(dir.path(), true).unwrap(),
             DataDirContents::Existing
@@ -249,6 +250,26 @@ mod tests {
             validate_data_dir(dir.path(), false),
             Err(DataDirCheckError::DatabaseWithoutSalt { .. })
         ));
+    }
+
+    #[test]
+    fn an_empty_database_file_counts_as_none() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("data.db"), "").unwrap();
+        for no_encrypt in [false, true] {
+            assert_eq!(
+                validate_data_dir(dir.path(), no_encrypt).unwrap(),
+                DataDirContents::Fresh
+            );
+        }
+
+        fs::write(dir.path().join(".salt"), [0; 16]).unwrap();
+        for no_encrypt in [false, true] {
+            assert!(matches!(
+                validate_data_dir(dir.path(), no_encrypt),
+                Err(DataDirCheckError::SaltWithoutDatabase(_))
+            ));
+        }
     }
 
     #[cfg(unix)]

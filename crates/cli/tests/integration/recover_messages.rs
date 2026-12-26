@@ -694,9 +694,11 @@ fn a_lost_salt_names_commands_that_bring_back_a_backup_that_is_not_encrypted() {
     }
 }
 
+/// Nothing there says whether the passkey is mistyped, and it would become that of a new database. A
+/// copy says itself what the database is to hold.
 #[cfg(target_os = "linux")]
 #[test]
-fn a_default_directory_with_no_backup_files_takes_an_import() {
+fn a_default_directory_with_a_salt_and_no_backup_files_takes_only_a_database_import() {
     let base = common::temp_dir();
     let data_dir = base.path().join(adamantine_config::DATA_DIR_NAME);
     std::fs::create_dir_all(data_dir.join("backups")).unwrap();
@@ -705,14 +707,37 @@ fn a_default_directory_with_no_backup_files_takes_an_import() {
     save_index(&data_dir.join("backups/index.json"), &BackupIndex::new()).unwrap();
     let persona = base.path().join("persona.txt");
     std::fs::write(&persona, "a keeper").unwrap();
+    let copy = base.path().join("copy.db");
+    drop(Database::open(&copy, None).unwrap());
+    let database = data_dir.join("data.db");
+    let in_default =
+        |arguments: &[&str]| admc_in_the_default_directory(base.path(), "a-passkey", arguments);
 
-    let output = admc_in_the_default_directory(
-        base.path(),
-        "a-passkey",
-        &["import", "--type", "persona", persona.to_str().unwrap()],
-    );
+    for damage in [None, Some(Damage::Emptied)] {
+        if let Some(damage) = damage {
+            damage.inflict(&data_dir);
+        }
+        for arguments in [
+            &["import", "--type", "persona", persona.to_str().unwrap()][..],
+            &["search", "lighthouse"],
+        ] {
+            let output = in_default(arguments);
 
-    assert!(output.status.success(), "{output:?}");
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.code(), Some(1), "{arguments:?}: {stderr}");
+            assert!(
+                stderr.contains("To start fresh, use another, empty data directory"),
+                "{arguments:?}: {stderr}"
+            );
+            assert!(
+                std::fs::read(&database).unwrap_or_default().is_empty(),
+                "{arguments:?}"
+            );
+        }
+    }
+
+    let imported = in_default(&["db", "import", "--yes", copy.to_str().unwrap()]);
+    assert!(imported.status.success(), "{imported:?}");
 }
 
 /// A kill as the first `.salt` is written leaves it empty.

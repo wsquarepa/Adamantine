@@ -766,20 +766,14 @@ fn wait_without_window(cx: &mut TestAppContext, done: impl Fn() -> bool) {
     panic!("the app did not settle within {WAIT_STEPS} polls");
 }
 
-/// The length of the database file, which [`empty_the_database`] leaves for the next open to fill.
+/// Takes the encrypted database out of write-ahead mode, which the next open puts it back into, and
+/// returns its bytes: they stay as they are for as long as nothing opens it.
 #[cfg(unix)]
-fn database_length() -> u64 {
-    std::fs::metadata(adamantine_config::data_dir().join("data.db"))
-        .expect("the database file exists")
-        .len()
-}
-
-/// Empties the database file, which the next open then sets up. The salt, so the keys, stay as
-/// they were.
-#[cfg(unix)]
-fn empty_the_database() {
-    std::fs::write(adamantine_config::data_dir().join("data.db"), b"")
-        .expect("the database is emptied");
+fn database_that_an_open_changes() -> Vec<u8> {
+    mark_database(Some(derived_keys(PASSKEY).db_key()), |connection| {
+        connection.execute_batch("PRAGMA journal_mode = DELETE;")
+    });
+    stored_database()
 }
 
 /// Holds the unlock that has opened the database as it goes on to read `config.toml`.
@@ -806,7 +800,7 @@ async fn an_askpass_that_answers_after_the_user_typed_instead_changes_nothing(
     for late_answer in ["echo 'too late' >&2\nexit 1", &format!("echo '{PASSKEY}'")] {
         let _data_dir = isolated_data_dir();
         let startup = encrypted_dir_startup();
-        empty_the_database();
+        let unopened = database_that_an_open_changes();
         let askpass = HungAskpass::then(late_answer);
         let (window, view, mut visual) = open_visual_authenticating(
             cx,
@@ -843,11 +837,15 @@ async fn an_askpass_that_answers_after_the_user_typed_instead_changes_nothing(
         assert!(is_idle(&view, &mut visual));
         assert_eq!(unlock_error(&view, &visual), None, "{late_answer}");
         assert!(!showing_layout(&view, &visual));
-        assert_eq!(database_length(), 0, "the late answer opened the database");
+        assert!(
+            stored_database() == unopened,
+            "the late answer opened the database"
+        );
 
         visual.simulate_input(PASSKEY);
         visual.simulate_keystrokes("enter");
         wait_for_layout(&view, &mut visual);
+        assert!(stored_database() != unopened, "an open changes the file");
         close_app(window, view, visual, cx);
     }
 }
@@ -859,7 +857,7 @@ async fn an_askpass_that_answers_after_the_window_closed_leaves_the_directory_to
 ) {
     let data_dir = isolated_data_dir();
     let startup = encrypted_dir_startup();
-    empty_the_database();
+    let unopened = database_that_an_open_changes();
     let askpass = HungAskpass::then(&format!("echo '{PASSKEY}'"));
     let (window, view, visual) = open_visual_authenticating(
         cx,
@@ -877,9 +875,8 @@ async fn an_askpass_that_answers_after_the_window_closed_leaves_the_directory_to
     askpass.answer();
     wait_without_window(cx, || Arc::strong_count(&turns) == 1);
 
-    assert_eq!(
-        database_length(),
-        0,
+    assert!(
+        stored_database() == unopened,
         "the database was opened without the lock"
     );
 }

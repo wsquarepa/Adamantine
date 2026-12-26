@@ -306,9 +306,9 @@ pub fn read_salt(path: &Path) -> Result<[u8; SALT_LEN], CryptoError> {
 /// Reads an existing 16-byte salt from `path`, or generates a cryptographically random one and writes it.
 ///
 /// Returns an error if the file exists but has the wrong length, if I/O fails, or
-/// if a sibling `data.db` exists without a salt (which would signal that a prior
-/// encrypted database has lost its salt: silently minting a new one would render
-/// that database undecryptable). Never replaces a salt that another process
+/// if a sibling `data.db` holds a database (see [`holds_database`]) without a salt (which would
+/// signal that a prior encrypted database has lost its salt: silently minting a new one would
+/// render that database undecryptable). Never replaces a salt that another process
 /// created meanwhile: that is a [`CryptoError::WriteSaltFile`]. The directory of
 /// `path` must exist. Only for a directory that may be set up now: everything else reads the salt
 /// with [`read_salt`].
@@ -319,7 +319,8 @@ pub fn load_or_create_salt(path: &Path) -> Result<[u8; SALT_LEN], CryptoError> {
 
     if let Some(parent) = path.parent() {
         let db_path = parent.join("data.db");
-        if db_path.exists() {
+        // One that cannot be inspected may hold a database.
+        if holds_database(&db_path).unwrap_or(true) {
             tracing::error!(
                 phase = "create",
                 result = "error",
@@ -438,6 +439,16 @@ pub fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
     name.push(suffix);
     PathBuf::from(name)
+}
+
+/// Whether there is a database in the file `path`. An empty file counts as none: a database in use
+/// holds at least its first page, and `SQLite` would start a new one in it.
+pub fn holds_database(path: &Path) -> std::io::Result<bool> {
+    match std::fs::metadata(path) {
+        Ok(file) => Ok(file.len() > 0),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
 }
 
 /// The files `SQLite` may keep beside the database at `database`: the write-ahead log, the index of

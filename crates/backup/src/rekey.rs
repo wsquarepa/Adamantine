@@ -8,7 +8,7 @@
 //! so whichever passkey opens the database, the other copy can be rebuilt from the one that
 //! passkey opens. Each stage is flushed to disk before the next one starts.
 
-use adamantine_core::crypto::{KeySet, sync_dir, write_atomic};
+use adamantine_core::crypto::{KeySet, holds_database, sync_dir, write_atomic};
 use rusqlite::{ErrorCode, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -23,7 +23,6 @@ use crate::index::{
 };
 use crate::kill_point;
 use crate::restore::read_backup_file;
-use crate::snapshot::holds_database;
 
 const JOURNAL_FILENAME: &str = ".rekey.journal";
 

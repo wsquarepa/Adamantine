@@ -136,6 +136,8 @@ Without a subcommand, `recover` opens an interactive menu on a terminal. It come
 
 No encrypted backup opens without the directory's `.salt` file, whatever the passkey. When it is missing, the commands that need a key say so and create no new one, and `rebuild-index` does not offer to replace the index: put the file back from a copy of the data directory. When `data.db` is missing or empty too, the desktop app and the commands that open the database refuse the directory in the same way. Backups that are not encrypted still open: `recover list` and `recover restore`, with `--no-encrypt`, bring one back. Without a copy of the file you can start fresh in another, empty data directory, or after moving the `backups` folder out of this one.
 
+A directory with a `.salt`, a missing or empty `data.db` and no backups is refused too, because any passkey would then open a new database. Put `data.db` back if you still have it. To start fresh, use another, empty data directory, or move `.salt` and `data.db` out of this one first.
+
 `list` and `verify` do not take the writer lock, so they run while the desktop app is open. They write nothing, and create neither a missing directory nor a `.salt`.
 
 When a passkey change is unfinished or still running, `verify` says that the backup index needs maintenance and exits non-zero. `list` shows the points and warns on stderr, because `restore` needs an id from it. The desktop app finishes the change when it unlocks the directory. So do `restore`, `rebuild-index` and the interactive menu.

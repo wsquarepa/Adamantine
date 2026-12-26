@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use adamantine_app::data_dir::{DatabaseLost, SaltLost, cli_command, damage_advice};
+use adamantine_app::data_dir::{classify, cli_command, damage_advice};
 use adamantine_core::crypto::DerivedKey;
 use adamantine_storage::db::Database;
 use anyhow::{Context, Result};
@@ -26,17 +26,14 @@ pub(crate) fn open_for_reading(data_dir: &Path, key: Option<&DerivedKey>) -> Res
         .map_err(|error| head_with_the_way_back(data_dir, error.into()))
 }
 
-/// Errors with [`DatabaseLost`] when only backups of the database remain in `data_dir`, or with
-/// [`SaltLost`] when their `.salt` is gone too. A writing open would start an empty one there.
+/// Errors as [`classify`] does when `data_dir` lost its database or its `.salt`, where a writing open
+/// would start an empty database, encrypted with whatever passkey was typed.
 pub(crate) fn require_not_lost(data_dir: &Path) -> Result<()> {
-    if let Some(lost) = DatabaseLost::find(data_dir)? {
-        return Err(lost.into());
-    }
-    SaltLost::find(data_dir)?.map_or(Ok(()), |lost| Err(lost.into()))
+    classify(data_dir)?;
+    Ok(())
 }
 
-/// Errors as [`require_not_lost`] does, and with [`adamantine_storage::DbError::Missing`] when
-/// `data_dir` has no database for another reason.
+/// Errors as [`require_not_lost`] and [`Database::require_existing`] do.
 pub(crate) fn require_database(data_dir: &Path) -> Result<()> {
     require_not_lost(data_dir)?;
     Ok(Database::require_existing(&data_dir.join("data.db"))?)

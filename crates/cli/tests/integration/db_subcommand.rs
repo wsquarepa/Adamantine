@@ -104,16 +104,24 @@ fn read_only_commands_refuse_a_database_that_was_never_written() {
     ];
 
     for command in commands {
-        let output = plaintext_output(dir.path(), command);
+        for flags in [["--passkey", "pw"].as_slice(), &["--no-encrypt"]] {
+            let output = Command::new(client_bin())
+                .args(["-d", dir.path().to_str().unwrap()])
+                .args(flags)
+                .args(command)
+                .stdin(Stdio::null())
+                .output()
+                .expect("spawn client");
 
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(5), "{command:?}: {stderr}");
-        assert!(
-            stderr.contains("run any writing admc command or open the desktop app"),
-            "{command:?}: {stderr}"
-        );
-        assert!(std::fs::read(&db_path).unwrap().is_empty(), "{command:?}");
-        assert!(!dump_path.exists(), "{command:?}");
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.code(), Some(5), "{command:?}: {stderr}");
+            assert!(
+                stderr.contains("run any writing admc command or open the desktop app"),
+                "{command:?}: {stderr}"
+            );
+            assert!(std::fs::read(&db_path).unwrap().is_empty(), "{command:?}");
+            assert!(!dump_path.exists(), "{command:?}");
+        }
     }
 }
 
@@ -1057,7 +1065,7 @@ fn a_directory_of_files_without_a_database_is_refused_and_left_unchanged() {
 
             let stderr = String::from_utf8_lossy(&output.stderr);
             let reason = if has_salt {
-                "has .salt but no data.db"
+                "has .salt, but data.db is missing or empty"
             } else {
                 "does not appear to be an Adamantine Chat data directory"
             };
@@ -1105,7 +1113,10 @@ fn writer_rechecks_incomplete_initialization_after_acquiring_lock() {
         .expect("spawn writer with orphaned initialization markers");
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("has .salt but no data.db"), "{stderr}");
+    assert!(
+        stderr.contains("has .salt, but data.db is missing or empty"),
+        "{stderr}"
+    );
     assert!(!dir.path().join("data.db").exists());
     let _guard = WriterLock::acquire(dir.path()).unwrap();
 }

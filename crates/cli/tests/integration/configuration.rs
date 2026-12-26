@@ -87,7 +87,7 @@ fn validate_data_dir_rejects_salt_without_data_db_in_encrypted_mode() {
 #[test]
 fn validate_data_dir_rejects_data_db_without_salt_in_encrypted_mode() {
     let dir = common::temp_dir();
-    std::fs::write(dir.path().join("data.db"), "").unwrap();
+    std::fs::write(dir.path().join("data.db"), "a database").unwrap();
 
     let err = validate_data_dir(dir.path(), false).unwrap_err();
     let msg = format!("{err}");

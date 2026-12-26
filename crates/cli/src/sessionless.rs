@@ -8,7 +8,7 @@ use adamantine_app::presets::{self, PresetLibrary, StoredPresets, StoredRead};
 use adamantine_app::regex_rules;
 use adamantine_app::remembered_device;
 use adamantine_core::config::Config;
-use adamantine_core::crypto::DerivedKey;
+use adamantine_core::crypto::{DerivedKey, holds_database};
 use adamantine_core::sampling::{
     DEFAULT_SAMPLING_PRESET_ID, DEFAULT_SAMPLING_PRESET_NAME, SamplingParams,
 };
@@ -98,11 +98,15 @@ fn sessionless(lookup: Lookup) -> Result<Sessionless> {
 
 fn look_up(sources: UnlockSources<'_>, data_dir: &Path, remember_device: bool) -> Result<Lookup> {
     let database = data_dir.join("data.db");
-    if !exists(&database)? {
+    if !holds_database(&database).with_context(|| failed_to_inspect(&database))? {
         return Ok(Lookup::Unavailable);
     }
     // A salt marks the directory as encrypted.
-    if !exists(&data_dir.join(".salt"))? {
+    let salt = data_dir.join(".salt");
+    if !salt
+        .try_exists()
+        .with_context(|| failed_to_inspect(&salt))?
+    {
         return Ok(match read_with_key(&database, None)? {
             StoredRead::Presets(stored) => Lookup::Read(stored),
             StoredRead::NotMigrated | StoredRead::WrongKey => Lookup::Unavailable,
@@ -163,9 +167,8 @@ fn read_with_askpass(
     }
 }
 
-fn exists(path: &Path) -> Result<bool> {
-    path.try_exists()
-        .with_context(|| format!("failed to inspect {}", path.display()))
+fn failed_to_inspect(path: &Path) -> String {
+    format!("failed to inspect {}", path.display())
 }
 
 fn read_with_key(database: &Path, key: Option<&DerivedKey>) -> Result<StoredRead> {

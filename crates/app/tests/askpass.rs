@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use adamantine_app::askpass::{AskpassError, run_askpass};
-use adamantine_app::data_dir::{read_salt, set_up_passkey};
+use adamantine_app::data_dir::{derive_keys, read_salt, set_up_passkey};
 use adamantine_app::os_reauth::{OsAuthenticator, ScriptedAuthenticator};
 use adamantine_app::passkey_sources::{
     AutomaticUnlock, AutomaticUnlockError, AutomaticUnlockFailure, KeySource, key_sources,
@@ -266,7 +266,18 @@ fn a_stale_entry_is_reported_as_skipped_when_askpass_then_unlocks() {
 #[test]
 fn an_attempt_no_longer_wanted_asks_no_further_source_and_opens_nothing() {
     let data = encrypted_dir();
-    std::fs::write(data.path().join("data.db"), b"").unwrap();
+    let database = data.path().join("data.db");
+    let keys = derive_keys(data.path(), Zeroizing::new(PASSKEY.to_owned())).unwrap();
+    let connection = rusqlite::Connection::open(&database).unwrap();
+    connection
+        .execute_batch(&keys.db_key().key_pragma())
+        .unwrap();
+    // The app opens a database in write-ahead mode, which would change the file.
+    connection
+        .execute_batch("PRAGMA journal_mode = DELETE;")
+        .unwrap();
+    drop(connection);
+    let unopened = std::fs::read(&database).unwrap();
     let tools = tempfile::tempdir().unwrap();
     let ran = tools.path().join("ran");
     let program = askpass_printing(
@@ -281,5 +292,7 @@ fn an_attempt_no_longer_wanted_asks_no_further_source_and_opens_nothing() {
 
     assert!(outcome.is_err());
     assert_eq!(std::fs::read_to_string(ran).unwrap(), "run\n");
-    assert_eq!(std::fs::read(data.path().join("data.db")).unwrap(), b"");
+    assert!(std::fs::read(&database).unwrap() == unopened);
+    assert!(unlock_automatically(data.path(), &sources, || Some(())).is_ok());
+    assert!(std::fs::read(&database).unwrap() != unopened);
 }

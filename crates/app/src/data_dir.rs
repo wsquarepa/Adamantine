@@ -3,9 +3,12 @@
 //! A data directory is one of three kinds, told apart by its marker files: no `data.db` and no
 //! `.salt` is a first run, unless encrypted backups show that both are lost ([`SaltLost`]);
 //! `data.db` with a `.salt` is encrypted; `data.db` alone is plaintext. A `.salt` without a
-//! `data.db` is a half-finished set-up or, beside backups, a lost database ([`DatabaseLost`]), and
-//! is refused. Opening a directory takes the writer lock, which the returned [`OpenedDataDir`]
-//! keeps until dropped.
+//! `data.db` is a half-finished set-up ([`SaltWithoutDatabase`]) or, beside backups, a lost database
+//! ([`DatabaseLost`]), and is refused. An empty `data.db`, which `SQLite` leaves when it is killed
+//! before its first write, counts as none: it would open with any passkey.
+//!
+//! Opening a directory takes the writer lock, which the returned [`OpenedDataDir`] keeps until
+//! dropped.
 //!
 //! The operations that touch the database take the directory path rather than the
 //! [`OpenedDataDir`], so a caller can move them onto a worker thread: passkey derivation is
@@ -18,9 +21,9 @@ use adamantine_backup::BackupError;
 use adamantine_backup::index::{
     BackupIndex, backup_file_ids, holds_encrypted_base, load_index, refuse_other_version,
 };
-use adamantine_backup::snapshot::holds_database;
 use adamantine_core::crypto::{
-    self, CryptoError, DerivedKey, KeySet, SALT_LEN, derive_key_set, sqlite_sidecars,
+    self, CryptoError, DerivedKey, KeySet, SALT_LEN, derive_key_set, holds_database,
+    sqlite_sidecars,
 };
 use adamantine_core::text::error_chain;
 use adamantine_storage::db::Database;
@@ -142,8 +145,9 @@ pub(crate) fn has_database(path: &Path) -> Result<bool, InspectError> {
 /// or a database that was moved away and opens only with that `.salt`.
 #[derive(Debug, Error)]
 #[error(
-    "the data directory {} has .salt but no data.db and no backups; put data.db back if you still \
-     have it. To start fresh, use another, empty data directory, or move .salt out of this one first",
+    "the data directory {} has .salt, but data.db is missing or empty and there are no backups. \
+     Put data.db back if you still have it. To start fresh, use another, empty data directory, or \
+     move .salt and data.db out of this one first",
     .path.display()
 )]
 pub struct SaltWithoutDatabase {
@@ -549,7 +553,7 @@ pub fn open_data_dir(path: &Path) -> Result<OpenedDataDir, DataDirError> {
 
 /// Reads the marker files of `path`.
 pub fn classify(path: &Path) -> Result<DataDirState, DataDirError> {
-    let database_file_exists = exists(&path.join(DATABASE_FILE))?;
+    let has_database = has_database(path)?;
     let has_salt = exists(&path.join(SALT_FILE))?;
     if let Some(lost) = DatabaseLost::find(path)? {
         return Err(lost.into());
@@ -557,7 +561,7 @@ pub fn classify(path: &Path) -> Result<DataDirState, DataDirError> {
     if let Some(lost) = SaltLost::find(path)? {
         return Err(lost.into());
     }
-    match (database_file_exists, has_salt) {
+    match (has_database, has_salt) {
         (false, false) => Ok(DataDirState::FirstRun),
         (true, true) => Ok(DataDirState::Encrypted),
         (true, false) => Ok(DataDirState::Plaintext),
@@ -756,7 +760,7 @@ fn database_open_error(path: &Path, key: Option<&DerivedKey>, source: DbError) -
 }
 
 /// Removes the salt and database files of a set-up that failed. Only called on a directory that
-/// was a first run, so nothing removed here was there before. A file that cannot be removed is
+/// was a first run, so nothing removed here was there before, but for a `data.db` that was empty. A file that cannot be removed is
 /// logged; the directory then reports `SaltWithoutDatabase` or an existing database next launch.
 fn discard_partial_setup(path: &Path) {
     let database = path.join(DATABASE_FILE);
@@ -865,31 +869,42 @@ mod tests {
     }
 
     #[test]
-    fn a_database_without_a_salt_is_plaintext() {
+    fn a_database_is_encrypted_only_with_a_salt_beside_it() {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("data.db"), "").unwrap();
+        fs::write(dir.path().join("data.db"), "a database").unwrap();
         assert_eq!(classify(dir.path()).unwrap(), DataDirState::Plaintext);
-    }
-
-    #[test]
-    fn a_database_with_a_salt_is_encrypted() {
-        let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join("data.db"), "").unwrap();
         fs::write(dir.path().join(".salt"), "").unwrap();
         assert_eq!(classify(dir.path()).unwrap(), DataDirState::Encrypted);
     }
 
+    /// A first set-up that is killed just after SQLite made its file leaves an empty one.
     #[test]
-    fn a_salt_without_a_database_is_refused_and_names_the_directory() {
+    fn beside_an_empty_database_file_a_directory_is_set_up_and_never_unlocked() {
         let dir = tempfile::tempdir().unwrap();
-        fs::write(dir.path().join(".salt"), "").unwrap();
-        let error = classify(dir.path()).unwrap_err();
-        assert!(matches!(error, DataDirError::SaltWithoutDatabase(_)));
-        assert!(
-            error
-                .to_string()
-                .contains(&dir.path().display().to_string())
-        );
+        let database = dir.path().join("data.db");
+        fs::write(&database, "").unwrap();
+        assert_eq!(classify(dir.path()).unwrap(), DataDirState::FirstRun);
+        drop(set_up_passkey(dir.path(), passkey(PASSKEY)).unwrap());
+        unlock(dir.path(), passkey(PASSKEY)).unwrap();
+
+        for lost in [fs::write(&database, ""), fs::remove_file(&database)] {
+            lost.unwrap();
+            for text in [PASSKEY, "a typo", ""] {
+                let Err(error) = unlock(dir.path(), passkey(text)) else {
+                    panic!("{text:?} unlocked a directory without a database");
+                };
+                assert!(matches!(
+                    error,
+                    UnlockError::Directory(DataDirError::SaltWithoutDatabase(_))
+                ));
+                let message = error.to_string();
+                let directory = dir.path().display().to_string();
+                assert!(message.contains(&directory), "{message}");
+                assert!(message.contains("move .salt and data.db out"), "{message}");
+            }
+            assert!(!fs::exists(&database).unwrap() || fs::read(&database).unwrap().is_empty());
+        }
+        assert!(dir.path().join(".salt").exists());
     }
 
     #[test]

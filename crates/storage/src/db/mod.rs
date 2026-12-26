@@ -403,18 +403,21 @@ impl Database {
         )
     }
 
-    /// Checks whether a database file exists before obtaining its key.
-    /// Returns [`DbError::Missing`] when absent or [`DbError::Io`] when it cannot be inspected.
+    /// Checks whether there is a database to read before obtaining its key. Returns
+    /// [`DbError::Missing`] when the file is absent, [`DbError::SchemaOutdated`] when it is empty, or
+    /// [`DbError::Io`] when it cannot be inspected.
     pub fn require_existing(path: &Path) -> Result<()> {
-        if !path.try_exists().map_err(|source| DbError::Io {
-            context: format!("failed to inspect database: {}", path.display()),
-            source,
-        })? {
-            return Err(DbError::Missing {
+        match std::fs::metadata(path) {
+            Ok(file) if file.len() == 0 => require_current_schema(None, path),
+            Ok(_) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(DbError::Missing {
                 path: path.to_path_buf(),
-            });
+            }),
+            Err(source) => Err(DbError::Io {
+                context: format!("failed to inspect database: {}", path.display()),
+                source,
+            }),
         }
-        Ok(())
     }
 
     #[cfg(test)]
