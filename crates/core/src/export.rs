@@ -715,15 +715,17 @@ fn html_escape(s: &str) -> String {
 /// be parsed is only escaped, and that is logged.
 fn html_format_content(content: &str) -> String {
     let text = content.lines().collect::<Vec<_>>().join("\n");
-    let mut tags = Vec::new();
-    match markdown::parse(&text) {
+    let mut tags = match markdown::parse(&text) {
         Ok(root) => {
-            let mut quotes = Vec::new();
-            collect_emphasis(&text, &root, &mut tags, &mut quotes);
+            let (mut tags, quotes) = emphasis_and_quotes(&text, root);
             collect_speech(&text, &quotes, &mut tags);
+            tags
         }
-        Err(error) => tracing::warn!(%error, "export.html_unformatted"),
-    }
+        Err(error) => {
+            tracing::warn!(%error, "export.html_unformatted");
+            Vec::new()
+        }
+    };
     tags.sort_by_key(|(mark, _)| mark.start);
 
     let mut out = String::with_capacity(text.len());
@@ -740,30 +742,35 @@ fn html_format_content(content: &str) -> String {
 /// A part of a text and the HTML tag that replaces it.
 type TagEdit = (Range<usize>, &'static str);
 
-/// Adds to `tags` the marks of all emphasis under `node`, and to `quotes` the place of each `"` in
-/// its text that is in no emphasis, in order.
-fn collect_emphasis(text: &str, node: &Node, tags: &mut Vec<TagEdit>, quotes: &mut Vec<usize>) {
-    let children = node.children().into_iter().flatten();
-    let (open, close, width) = match node {
-        Node::Emphasis(_) => ("<em>", "</em>", "*".len()),
-        Node::Strong(_) => ("<strong>", "</strong>", "**".len()),
-        Node::Text(_) => {
-            if let Some(Range { start, end }) = markdown::source_of(node) {
+/// The marks of all emphasis under `root`, the tree of `text`, and the place of each `"` in its text
+/// that is in no emphasis, in order.
+///
+/// Emphasis nests as deep as a message has marks, and a tree is dropped by a call for each level.
+/// So this neither calls itself nor leaves any of the tree to drop.
+fn emphasis_and_quotes(text: &str, root: Node) -> (Vec<TagEdit>, Vec<usize>) {
+    let mut tags = Vec::new();
+    let mut quotes = Vec::new();
+    let mut unread = vec![(root, false)];
+    while let Some((mut node, in_emphasis)) = unread.pop() {
+        let mark = match node {
+            Node::Emphasis(_) => Some(("<em>", "</em>", "*".len())),
+            Node::Strong(_) => Some(("<strong>", "</strong>", "**".len())),
+            _ => None,
+        };
+        if let Some(Range { start, end }) = markdown::source_of(&node) {
+            if let Some((open, close, width)) = mark {
+                tags.push((start..start + width, open));
+                tags.push((end - width..end, close));
+            } else if !in_emphasis && matches!(node, Node::Text(_)) {
                 let found = text[start..end].match_indices('"');
                 quotes.extend(found.map(|(offset, _)| start + offset));
             }
-            return;
         }
-        _ => {
-            children.for_each(|child| collect_emphasis(text, child, tags, quotes));
-            return;
-        }
-    };
-    if let Some(Range { start, end }) = markdown::source_of(node) {
-        tags.push((start..start + width, open));
-        tags.push((end - width..end, close));
+        let children = node.children_mut().map(std::mem::take);
+        let in_emphasis = in_emphasis || mark.is_some();
+        unread.extend((children.into_iter().flatten().rev()).map(|child| (child, in_emphasis)));
     }
-    children.for_each(|child| collect_emphasis(text, child, tags, &mut Vec::new()));
+    (tags, quotes)
 }
 
 /// Adds to `tags` each two of `quotes` that follow each other on one line of `text`.
@@ -1342,6 +1349,25 @@ mod tests {
         ] {
             assert_eq!(html_format_content(text), expected, "{text:?}");
         }
+    }
+
+    #[test]
+    fn html_formats_emphasis_nested_deeper_than_the_stack_could_follow() {
+        const LEVELS: usize = 2000;
+        const STACK_BYTES: usize = 256 * 1024;
+        let text = format!("{}b{}", "*a ".repeat(LEVELS), " c*".repeat(LEVELS));
+
+        let formatted = std::thread::Builder::new()
+            .stack_size(STACK_BYTES)
+            .spawn(move || html_format_content(&text))
+            .expect("the thread starts")
+            .join()
+            .expect("the text is formatted");
+
+        assert_eq!(
+            formatted,
+            format!("{}b{}", "<em>a ".repeat(LEVELS), " c</em>".repeat(LEVELS))
+        );
     }
 
     #[test]
