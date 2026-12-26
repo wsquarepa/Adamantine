@@ -57,13 +57,6 @@ use wiremock::{Match, Mock, ResponseTemplate};
 use crate::fake_servers::*;
 use crate::support::*;
 
-/// What the row itself says of a refused text.
-fn refusal_in_row(view: &Entity<AppView>, visual: &VisualTestContext, row: Row) -> Option<String> {
-    settings_modal(view, visual).read_with(visual, |settings, _| {
-        settings.refusal_in_row(row).map(str::to_owned)
-    })
-}
-
 fn current_client(view: &Entity<AppView>, visual: &VisualTestContext) -> ApiClient {
     view.read_with(visual, |view, cx| {
         view.client(cx).cloned().expect("a client is built")
@@ -1279,10 +1272,8 @@ async fn a_refused_value_does_not_keep_the_others_typed_with_it_from_being_saved
 
     click(&mut visual, TEST_CONNECTION_SELECTOR);
 
-    let error = refusal(&view, &visual, Row::ApiUrl).expect("the refusal is shown");
-    assert_eq!(error, "API URL must start with http:// or https://");
     assert_eq!(
-        refusal_in_row(&view, &visual, Row::ApiUrl).as_deref(),
+        refusal(&view, &visual, Row::ApiUrl).as_deref(),
         Some("Must start with http:// or https://"),
         "the title stands right above"
     );
@@ -1670,25 +1661,15 @@ async fn max_consecutive_replies_shows_and_saves_the_group_chat_cap_from_1_to_50
     for refused in ["0", "51", "-1", "many", ""] {
         type_into(&mut visual, cap, refused);
 
-        let error = refusal(
-            &view,
-            &visual,
-            Row::Number(NumberSetting::MaxConsecutiveReplies),
-        )
-        .expect("the refusal is shown");
         assert_eq!(
-            error,
-            format!("Max consecutive replies must be a whole number from 1 to 50, not {refused:?}")
-        );
-        assert_eq!(
-            refusal_in_row(
+            refusal(
                 &view,
                 &visual,
                 Row::Number(NumberSetting::MaxConsecutiveReplies)
             )
             .as_deref(),
             Some("Must be a whole number from 1 to 50"),
-            "the field shows what was typed"
+            "{refused:?}: the field shows what was typed"
         );
         assert_eq!(saved_config().group_chat.max_consecutive_turns, 12);
     }
@@ -1815,10 +1796,7 @@ async fn the_session_prompt_is_saved_reset_and_refused_when_blank(cx: &mut TestA
     press(&mut visual, filter_shortcut());
     let error =
         refusal(&view, &visual, Row::Prompt(PromptKind::Session)).expect("the refusal is shown");
-    assert!(
-        error.starts_with("Session summary prompt cannot be empty"),
-        "{error}"
-    );
+    assert!(error.starts_with("Cannot be empty"), "{error}");
     let status = leak(settings_status_selector(Row::Prompt(PromptKind::Session)));
     assert!(rendered(&mut visual, status).is_some());
     assert_eq!(saved_config().summarization.prompt, "Be terse.");
@@ -2646,8 +2624,7 @@ async fn a_refused_text_stays_in_its_field_with_the_reason_beside_it_and_moves_n
         &mut visual,
         leak(settings_status_details_selector(Row::ApiUrl)),
     );
-    let in_row = refusal_in_row(&view, &visual, Row::ApiUrl).expect("the row says it");
-    assert_report_text(&shown, "API URL", &[&in_row]);
+    assert_report_text(&shown, "API URL", &[&reason]);
 }
 
 /// Types `text` into the input at `selector` in place of its text, without committing it and
@@ -2942,19 +2919,18 @@ async fn a_text_whose_whole_write_failed_is_marked_in_its_row_until_it_is_saved(
 
     click(&mut visual, TLS_SELECTOR);
 
-    let refusal = |view, visual: &VisualTestContext| {
-        settings_modal(view, visual).read_with(visual, |settings, _| {
-            settings.refusal(Row::ApiUrl).map(str::to_owned)
-        })
-    };
-    let reason = refusal(&view, &visual).expect("the row says that the text is not saved");
-    assert!(reason.starts_with("API URL: failed to parse "), "{reason}");
+    let reason =
+        refusal(&view, &visual, Row::ApiUrl).expect("the row says that the text is not saved");
+    assert!(
+        reason.starts_with("Not saved: failed to parse "),
+        "{reason}"
+    );
     assert_eq!(shown_field(&view, &visual, Field::ApiUrl), url);
     assert_eq!(places(&mut visual), before, "no row moves");
 
     click(&mut visual, Field::ApiUrl.selector());
     press(&mut visual, "tab");
-    assert_eq!(refusal(&view, &visual), None);
+    assert_eq!(refusal(&view, &visual, Row::ApiUrl), None);
     assert_eq!(saved_config().api_url.as_deref(), Some(url));
 }
 

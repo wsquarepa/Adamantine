@@ -152,12 +152,10 @@ fn chosen_settings() -> impl Iterator<Item = (SettingChange, Row)> {
     .chain(presets)
 }
 
-/// Why a text is not saved, as said where the row of its input is in view and where it is not.
+/// Why a text is not saved, as the row of its input says it.
 #[derive(Clone)]
 pub(super) struct Refusal {
-    /// With the row's title and the typed text, for where the message stands alone.
-    pub(super) full: SharedString,
-    /// Without either, both of which the row shows beside it.
+    /// Without the row's title and the typed text, both of which the row shows beside it.
     pub(super) in_row: SharedString,
     /// What the row's line reads out, which does not read the title above it along.
     pub(super) spoken: SharedString,
@@ -169,7 +167,6 @@ impl Refusal {
     pub(super) fn of(refusal: &SettingRefusal) -> Self {
         let requirement = refusal.requirement();
         Self {
-            full: refusal_text(refusal).into(),
             in_row: sentence_case(&requirement).into(),
             spoken: format!("{} {requirement}", setting_title(refusal.field())).into(),
             worth_retrying: false,
@@ -180,7 +177,6 @@ impl Refusal {
     pub(super) fn of_failed_write(setting: TextSetting, error: &anyhow::Error) -> Self {
         let reason = write_failure_text(error);
         Self {
-            full: unsaved_report(&unsaved_settings(&[setting.name()], error)).into(),
             in_row: format!("Not saved: {reason}").into(),
             spoken: format!("{} is not saved: {reason}", setting.row().title()).into(),
             worth_retrying: true,

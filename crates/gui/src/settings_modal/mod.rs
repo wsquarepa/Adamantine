@@ -1262,11 +1262,6 @@ impl SettingsModal {
         }
     }
 
-    /// Why the last change of the setting of `row` was not saved, until it is written again.
-    pub fn refusal(&self, row: Row) -> Option<&str> {
-        Some(&self.row_refusal(row)?.full)
-    }
-
     /// Why the action of `row` was not started, as the row says it, until it is tried again or a
     /// setting it reads is changed.
     pub fn not_started(&self, row: Row) -> Option<&str> {
@@ -1280,7 +1275,8 @@ impl SettingsModal {
         self.not_started = Some((row, reason.into()));
     }
 
-    /// [`Self::refusal`] as the row itself says it.
+    /// Why the last change of the setting of `row` was not saved, as the row says it, until it
+    /// is written again.
     pub fn refusal_in_row(&self, row: Row) -> Option<&str> {
         Some(&self.row_refusal(row)?.in_row)
     }

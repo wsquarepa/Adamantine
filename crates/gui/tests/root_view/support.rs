@@ -3430,13 +3430,13 @@ pub(crate) fn corrupt_the_default_instruct_preset() {
         .expect("the preset is corrupted");
 }
 
-/// Why the last change of the setting of `row` was refused.
+/// What the row itself says of why the last change of its setting was refused.
 pub(crate) fn refusal(
     view: &Entity<AppView>,
     visual: &VisualTestContext,
     row: Row,
 ) -> Option<String> {
-    settings_modal(view, visual).read_with(visual, |s, _| s.refusal(row).map(str::to_owned))
+    settings_modal(view, visual).read_with(visual, |s, _| s.refusal_in_row(row).map(str::to_owned))
 }
 
 /// What the backup points' heading says of the last restore.
