@@ -51,6 +51,10 @@ fn write_ahead_log(database: &Path) -> PathBuf {
     database.with_extension("db-wal")
 }
 
+fn rollback_journal(database: &Path) -> PathBuf {
+    database.with_extension("db-journal")
+}
+
 fn connect(path: &Path, key: Option<&DerivedKey>) -> Connection {
     let connection = Connection::open(path).unwrap();
     if let Some(key) = key {
@@ -96,8 +100,7 @@ fn interrupt(path: &Path, key: Option<&DerivedKey>, stamp: Stamp) {
     stamp(&connection).unwrap();
     connection.cache_flush().unwrap();
     fs::copy(&running, path).unwrap();
-    let journal = |database: &Path| database.with_extension("db-journal");
-    fs::copy(journal(&running), journal(path)).unwrap();
+    fs::copy(rollback_journal(&running), rollback_journal(path)).unwrap();
 }
 
 /// Every file of `dir` with its permissions and bytes.
@@ -278,6 +281,37 @@ fn a_writer_judges_a_database_by_what_its_rollback_journal_restores() {
                 assert!(restored == committed, "{case}: a file was changed");
             }
         }
+    }
+}
+
+/// A database in `dir` whose file says it is older, by a transaction that never ended and that the
+/// rollback journal beside it undoes.
+fn interrupted(dir: &Path, key: Option<&DerivedKey>) -> PathBuf {
+    let path = closed(dir, key, |_| Ok(()));
+    connect(&path, key)
+        .execute_batch("PRAGMA journal_mode = DELETE;")
+        .unwrap();
+    interrupt(&path, key, stamp_older_schema);
+    path
+}
+
+#[test]
+fn a_database_is_not_judged_past_a_rollback_journal_that_cannot_be_read() {
+    for (opener, open) in OPENERS {
+        let dir = tempfile::tempdir().unwrap();
+        let path = interrupted(dir.path(), None);
+        let journal = rollback_journal(&path);
+        fs::remove_file(&journal).unwrap();
+        fs::create_dir(&journal).unwrap();
+        let before = fs::read(&path).unwrap();
+
+        let error = open(&path, None).expect_err(opener);
+
+        assert!(
+            !matches!(error, DbError::OlderDatabase(_)),
+            "{opener}: {error:?}"
+        );
+        assert!(fs::read(&path).unwrap() == before, "{opener}");
     }
 }
 

@@ -76,12 +76,16 @@ pub fn connect_without_a_trace(path: &Path, key: Option<&DerivedKey>) -> Result<
 
 /// Whether the database `file` may hold part of a transaction that never ended, which SQLite undoes
 /// on the next open that may write. Its writer clears the start of the journal, or removes it, once
-/// a transaction is over.
+/// a transaction is over. A journal that cannot be read counts as one to undo, as it does for
+/// SQLite.
 fn rollback_is_pending(file: &Path) -> bool {
-    let mut start = [0];
-    std::fs::File::open(with_suffix(file, "-journal"))
-        .and_then(|mut journal| journal.read_exact(&mut start))
-        .is_ok_and(|()| start != [0])
+    let mut start = Vec::new();
+    match std::fs::File::open(with_suffix(file, "-journal"))
+        .and_then(|journal| journal.take(1).read_to_end(&mut start))
+    {
+        Ok(_) => start.first().is_some_and(|&first| first != 0),
+        Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+    }
 }
 
 /// Connects to the database file by itself, which holds everything while its log is empty: SQLite
