@@ -211,7 +211,7 @@ fn is_known_lost(backups_dir: &Path, entry: &BackupEntry) -> bool {
     match FileState::of(&backups_dir.join(&entry.filename)) {
         Ok(state) => entry.found_damaged == Some(state),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            tracing::info!(id = %entry.id, "backup.retention.file_missing");
+            tracing::debug!(id = %entry.id, "backup.retention.file_missing");
             true
         }
         Err(_) => false,
