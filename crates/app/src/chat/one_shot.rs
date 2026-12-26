@@ -127,6 +127,11 @@ pub enum OneShotError {
          reply in a session with one character or none"
     )]
     SpeakerOutsideGroup { name: String },
+    /// `flag` gives a setting that only a group has, for a chat that is not one.
+    #[error(
+        "{flag} is for a new group chat, and this session has one character or none. Leave it out"
+    )]
+    SettingOutsideGroup { flag: &'static str },
     /// A speaker was named whom the group's cast does not hold.
     #[error("{name:?} is not in this group's cast: {cast}")]
     SpeakerNotInCast { name: String, cast: String },
@@ -235,7 +240,8 @@ pub enum OneShotError {
 /// a failed reply names the session. In Directed mode no member replies, and a hint goes to
 /// `diagnostics`, as it does when no member is eligible. A continued group keeps its
 /// scenario, speaker mode and talkativeness: a flag for one is refused with
-/// [`OneShotError::GroupSettingLocked`].
+/// [`OneShotError::GroupSettingLocked`]. A flag for either of the last two is refused with
+/// [`OneShotError::SettingOutsideGroup`] when the chat is not a group.
 ///
 /// With `request.speaker` the turn is a forced group turn: that cast member replies once, with
 /// no action value changed. It is refused with [`OneShotError::SpeakerOutsideGroup`] when the
@@ -297,6 +303,13 @@ pub async fn send_one_shot(
                 flag,
             });
         }
+    }
+    let is_group = match overrides.characters.as_slice() {
+        [] => session.is_group(),
+        characters => characters.len() > 1,
+    };
+    if !is_group && let Some((_, flag)) = cast_setting_flag(&overrides) {
+        return Err(OneShotError::SettingOutsideGroup { flag });
     }
     let instruct = match overrides.template.as_deref() {
         Some(name) => presets.instruct_named(name)?,
@@ -650,10 +663,19 @@ fn keep_continued_roles(
     Ok(())
 }
 
-/// The first group setting that `overrides` gives, with the `admc` flag that gives it.
+/// The first setting that `overrides` gives and that a group is created with, with the `admc` flag
+/// that gives it.
 fn group_setting_flag(overrides: &CliOverrides) -> Option<(&'static str, &'static str)> {
+    let scenario = overrides
+        .scenario
+        .is_some()
+        .then_some(("scenario", "--scenario"));
+    scenario.or_else(|| cast_setting_flag(overrides))
+}
+
+/// [`group_setting_flag`] for the settings that only a group has.
+fn cast_setting_flag(overrides: &CliOverrides) -> Option<(&'static str, &'static str)> {
     [
-        (overrides.scenario.is_some(), "scenario", "--scenario"),
         (overrides.chat_mode.is_some(), "speaker mode", "--chat-mode"),
         (
             !overrides.talkativeness.is_empty(),

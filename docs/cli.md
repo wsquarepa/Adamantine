@@ -21,8 +21,8 @@ These go before a subcommand, as in `admc -d ./data recover list`, and override 
 | `--note <TEXT>` | Override the session author's note for this run. Blank text clears it for the run |
 | `--note-depth <N>` | Place the author's note near the Nth message from the end; requires `--note` |
 | `--note-top` | Put the author's note just below the system prompt, as `--note-depth 0` does; requires `--note` |
-| `--chat-mode <MODE>` | Speaker mode of a new group chat, how the next speaker is picked: `action-value` (the default, By talkativeness in the app), `round-robin`, `weighted-random`, or `directed` |
-| `--talkativeness <VALUES>` | Per-character weights of a new group chat, such as `alice=0.7,bob=0.3` |
+| `--chat-mode <MODE>` | Speaker mode of a new group chat, how the next speaker is picked: `action-value` (the default, By talkativeness in the app), `round-robin`, `weighted-random`, or `directed`; exits with code 2 in a chat that is not a group |
+| `--talkativeness <VALUES>` | Per-character weights of a new group chat, such as `alice=0.7,bob=0.3`; exits with code 2 in a chat that is not a group |
 | `--speaker <NAME>` | Make this member of a group chat's cast reply, printed as `Name: text`; exits with code 2 outside a group or for a name not in the cast |
 | `--no-summarize` | Do not condense the session for this run, even when condensing is on |
 | `-t`, `--template <NAME>` | Instruct preset by its exact, case-sensitive name, such as `Mistral V3-Tekken`, `ChatML`, or `Raw`; an unknown name fails and lists the valid ones |

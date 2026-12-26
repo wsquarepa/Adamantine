@@ -239,6 +239,31 @@ async fn speaker_outside_the_cast_or_in_a_solo_chat_exits_2() {
 }
 
 #[tokio::test]
+async fn a_setting_of_a_group_exits_2_in_a_chat_that_is_none_and_nothing_is_sent() {
+    let ws = workspace_with(&[("alice", "Alice")], Some("me"));
+    let server = replying("Hi.").await;
+    let alone = ["-c", "alice", "-p", "me"];
+    let solo =
+        started_session(&run(ws.path(), &server, &[&alone[..], &["-m", "hello"]].concat()).await);
+    let sent = server.received_requests().await.unwrap().len();
+
+    for chat in [&alone[..], &["--continue", &solo], &[]] {
+        for [flag, value] in [
+            ["--chat-mode", "directed"],
+            ["--talkativeness", "alice=0.5"],
+        ] {
+            let args = [chat, &[flag, value, "-m", "hello"]].concat();
+            let output = run(ws.path(), &server, &args).await;
+
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.code(), Some(2), "{args:?}: {stderr}");
+            assert!(stderr.contains(flag), "{args:?}: {stderr}");
+        }
+    }
+    assert_eq!(server.received_requests().await.unwrap().len(), sent);
+}
+
+#[tokio::test]
 async fn a_group_reply_is_sent_once_after_its_speakers_name_also_when_that_member_was_deleted() {
     let ws = temp_dir();
     let mut db = adamantine_storage::db::Database::open(&ws.path().join("data.db"), None).unwrap();
