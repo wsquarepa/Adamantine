@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-use adamantine_app::data_dir::{UnlockError, read_salt, set_up_passkey};
+use adamantine_app::data_dir::{DataDirError, UnlockError, read_salt, set_up_passkey};
 use adamantine_app::os_reauth::{OsAuthenticator, OsReauthError, ScriptedAuthenticator};
 use adamantine_app::passkey_sources::key_sources;
 #[cfg(unix)]
@@ -271,7 +271,7 @@ fn a_directory_that_cannot_be_opened_is_reported_as_the_remembered_devices_failu
     assert!(
         matches!(
             error,
-            RememberedDeviceError::Unlock(UnlockError::Storage { .. })
+            RememberedDeviceError::Unlock(UnlockError::Directory(DataDirError::Storage { .. }))
         ),
         "{error:?}"
     );

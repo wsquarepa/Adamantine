@@ -117,8 +117,7 @@ pub enum InspectError {
     /// The database is lost (see [`DatabaseLost`]), and no backup of it can be restored, because
     /// `index` refuses the backup index for its version.
     #[error(
-        "the database in {} is missing or empty, and {index}. Keep the .salt file, because no \
-         backup opens without it",
+        "the database in {} is missing or empty, and {index}. {KEEP_THE_SALT}",
         .path.display()
     )]
     DatabaseLost {
@@ -191,7 +190,7 @@ impl DatabaseLost {
         // Encrypted backups open only with keys derived from the `.salt`, so nothing may suggest
         // removing it.
         let advice = if exists(&path.join(SALT_FILE))? {
-            "Keep the .salt file, because no backup opens without it".to_owned()
+            KEEP_THE_SALT.to_owned()
         } else {
             format!("To start fresh, {}", start_elsewhere(BACKUPS_FOLDER))
         };
@@ -202,6 +201,9 @@ impl DatabaseLost {
         }))
     }
 }
+
+/// What not to do about a lost database whose encrypted backups remain.
+const KEEP_THE_SALT: &str = "Keep the .salt file, because no backup opens without it";
 
 const BACKUPS_FOLDER: &str = "the backups folder";
 
@@ -502,12 +504,6 @@ pub enum UnlockError {
     Directory(#[from] DataDirError),
     #[error("failed to derive the encryption keys")]
     KeyDerivation(#[source] CryptoError),
-    #[error("failed to open the database in {}", .path.display())]
-    Storage {
-        path: PathBuf,
-        #[source]
-        source: Box<DbError>,
-    },
 }
 
 /// A data directory whose writer lock this process holds.
@@ -692,7 +688,7 @@ pub(crate) fn is_not_a_database(error: &DbError) -> bool {
 /// Slow by design (Argon2): call it off the UI thread.
 ///
 /// Errors with [`UnlockError::WrongPasskey`] when the key does not decrypt the database, which
-/// is kept apart from [`UnlockError::Storage`] so a typo is not reported as damage.
+/// is kept apart from [`DataDirError::Storage`] so a typo is not reported as damage.
 pub fn unlock(path: &Path, passkey: Zeroizing<String>) -> Result<(Database, KeySet), UnlockError> {
     unlock_with_keys(path, derive_keys(path, passkey)?)
 }
@@ -720,7 +716,6 @@ pub fn unlock_with_keys(path: &Path, keys: KeySet) -> Result<(Database, KeySet),
         Err(DataDirError::Storage { source, .. }) if is_not_a_database(&source) => {
             Err(UnlockError::WrongPasskey)
         }
-        Err(DataDirError::Storage { path, source }) => Err(UnlockError::Storage { path, source }),
         Err(error) => Err(error.into()),
     }
 }
