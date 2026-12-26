@@ -590,7 +590,7 @@ fn write_appended(
         parent = Some(write_message(tx, session_id, parent, message)?);
     }
     let id = write_message(tx, session_id, parent, message)?;
-    update_head(tx, session_id, Some(id))?;
+    update_head(tx, session_id, id)?;
     Ok(id)
 }
 
@@ -666,33 +666,15 @@ fn stored_head(tx: &Transaction<'_>, session_id: &str) -> Result<Option<NodeId>>
     Ok(head.map(|head| head as NodeId))
 }
 
-fn update_head(conn: &Connection, session_id: &str, head_id: Option<NodeId>) -> Result<()> {
-    let now = now_iso8601();
-    let head_id_display = head_id
-        .map(|h| h.to_string())
-        .unwrap_or_else(|| "none".to_owned());
-    let result = conn
+fn update_head(conn: &Connection, session_id: &str, head_id: NodeId) -> Result<()> {
+    let affected = conn
         .execute(
             "UPDATE sessions SET head_id = ?1, updated_at = ?2 WHERE id = ?3",
-            params![head_id.map(|h| h as i64), now, session_id],
+            params![head_id as i64, now_iso8601(), session_id],
         )
-        .map_err(query_error("failed to update session head"));
-    match &result {
-        Ok(affected) => tracing::debug!(
-            session_id = session_id,
-            head_id = head_id_display,
-            result = "ok",
-            affected = affected,
-            "db.session.head"
-        ),
-        Err(err) => tracing::error!(
-            session_id = session_id,
-            result = "error",
-            error = %error_chain(&err),
-            "db.session.head"
-        ),
-    }
-    result.map(|_| ())
+        .map_err(query_error("failed to update session head"))?;
+    tracing::debug!(session_id, head_id, affected, "db.session.head");
+    Ok(())
 }
 
 fn update_preferred_child(
@@ -701,31 +683,20 @@ fn update_preferred_child(
     parent_id: NodeId,
     child_id: NodeId,
 ) -> Result<usize> {
-    let result = conn
+    let affected = conn
         .execute(
             "UPDATE messages SET preferred_child_id = ?1 WHERE session_id = ?2 AND id = ?3",
             params![child_id as i64, session_id, parent_id as i64],
         )
-        .map_err(query_error("failed to update preferred_child"));
-    match &result {
-        Ok(affected) => tracing::debug!(
-            session_id = session_id,
-            parent_id = parent_id,
-            child_id = child_id,
-            result = "ok",
-            affected = affected,
-            "db.session.preferred_child"
-        ),
-        Err(err) => tracing::error!(
-            session_id = session_id,
-            parent_id = parent_id,
-            child_id = child_id,
-            result = "error",
-            error = %error_chain(&err),
-            "db.session.preferred_child"
-        ),
-    }
-    result
+        .map_err(query_error("failed to update preferred_child"))?;
+    tracing::debug!(
+        session_id,
+        parent_id,
+        child_id,
+        affected,
+        "db.session.preferred_child"
+    );
+    Ok(affected)
 }
 
 impl Database {
@@ -1016,7 +987,6 @@ impl Database {
             let affected = self.conn
                 .execute("DELETE FROM sessions WHERE id = ?1", params![id])
                 .map_err(query_error("failed to delete session"))?;
-            tracing::debug!(session_id = id, affected = affected, "db.session.delete");
             if affected == 0 {
                 return Err(DbError::SessionNotFound { id: id.to_owned() });
             }
@@ -1155,7 +1125,7 @@ impl Database {
         for &(parent, child) in choices {
             update_preferred_child(&tx, session_id, parent, child)?;
         }
-        update_head(&tx, session_id, Some(head))?;
+        update_head(&tx, session_id, head)?;
         tx.commit()
             .map_err(query_error("failed to commit select_branch"))
     }
