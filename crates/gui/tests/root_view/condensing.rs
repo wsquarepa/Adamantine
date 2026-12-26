@@ -2061,8 +2061,8 @@ async fn identical_file_content_is_summarized_once_per_session_across_a_restart(
             (Role::System, &notes),
             (Role::User, &long("five")),
             (Role::Assistant, &long("six")),
-            (Role::User, &long("seven")),
-            (Role::Assistant, &long("eight")),
+            (Role::User, &long("nine")),
+            (Role::Assistant, &long("ten")),
         ],
     );
 

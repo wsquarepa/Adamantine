@@ -192,9 +192,13 @@ impl InstructPreset {
             }
         }
 
-        if messages.last().is_some_and(|m| {
-            m.role == Role::User || m.role == Role::System || m.role == Role::Summary
-        }) {
+        let opens_a_reply = match mode {
+            RenderMode::Complete => !messages.is_empty(),
+            RenderMode::Continuation => messages
+                .last()
+                .is_some_and(|msg| msg.role != Role::Assistant),
+        };
+        if opens_a_reply {
             let seq = self.select_output_sequence(is_first_assistant, false);
             prompt.push_preset(seq);
         }
@@ -451,14 +455,11 @@ mod tests {
             user_msg("Turn 2"),
             assistant_msg("Reply 2"),
             user_msg("Turn 3"),
-            assistant_msg("Reply 3"),
         ];
         let refs: Vec<&_> = msgs.iter().collect();
         let output = preset.render(&refs, None);
 
-        for content in &[
-            "Turn 1", "Reply 1", "Turn 2", "Reply 2", "Turn 3", "Reply 3",
-        ] {
+        for content in &["Turn 1", "Reply 1", "Turn 2", "Reply 2", "Turn 3"] {
             assert!(output.contains(content), "missing content: {content}");
         }
 
@@ -492,9 +493,10 @@ mod tests {
     }
 
     #[test]
-    fn render_continuation_omits_output_suffix() {
+    fn after_a_reply_a_new_one_gets_its_header_and_a_continued_one_stays_open() {
         let preset = InstructPreset {
             name: "test".to_owned(),
+            output_sequence: "A:".to_owned(),
             output_suffix: "\n".to_owned(),
             input_suffix: "\n".to_owned(),
             ..Default::default()
@@ -506,11 +508,11 @@ mod tests {
         let continuation = preset.render_continuation(&refs, None);
 
         assert!(
-            complete.ends_with("Hi\n"),
-            "complete render should end with output_suffix, got: {complete:?}"
+            complete.ends_with("A:Hi\nA:"),
+            "the reply is closed and a new header follows, got: {complete:?}"
         );
         assert!(
-            continuation.ends_with("Hi"),
+            continuation.ends_with("A:Hi"),
             "continuation render should not append output_suffix on last assistant msg, got: {continuation:?}"
         );
     }
