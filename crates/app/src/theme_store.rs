@@ -20,11 +20,13 @@ use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
 use serde_json::{Map, Value};
 use tokio::sync::mpsc::error::TrySendError;
 
-use crate::export_file::not_a_windows_device;
+use crate::export_file::{ExportFile, not_a_windows_device};
 
 /// The folder of custom themes inside a data directory.
 const THEMES_DIR: &str = "themes";
 const THEME_FILE_EXTENSION: &str = "json";
+/// What the file of a theme is named where its name leaves no file name.
+const FALLBACK_STEM: &str = "theme";
 const THEMES_KEY: &str = "themes";
 const NAME_KEY: &str = "name";
 const MODE_KEY: &str = "mode";
@@ -1004,12 +1006,17 @@ fn pretty_json(set: Map<String, Value>) -> Vec<u8> {
     contents
 }
 
+/// The export of the theme called `name`, whose file holds `contents`.
+pub fn export(name: String, contents: Vec<u8>) -> ExportFile {
+    ExportFile::new(name, contents, FALLBACK_STEM)
+}
+
 /// The slug the file of a theme called `name` is named with: its ASCII letters and digits in
-/// lowercase, runs of anything else as one hyphen, or "theme" when that leaves nothing, and a `_`
+/// lowercase, runs of anything else as one hyphen, or [`FALLBACK_STEM`] when that leaves nothing, and a `_`
 /// after a name Windows reserves for a device. The file name is never used to find a theme.
 fn theme_file_slug(name: &str) -> String {
     match slugify(name) {
-        slug if slug.is_empty() => "theme".to_owned(),
+        slug if slug.is_empty() => FALLBACK_STEM.to_owned(),
         slug => not_a_windows_device(&slug),
     }
 }
@@ -1259,6 +1266,22 @@ mod tests {
             ("Console", "console.json"),
         ] {
             assert_eq!(theme_file_name(&theme_file_slug(name), 1), file, "{name}");
+        }
+    }
+
+    #[test]
+    fn an_export_suggests_a_file_name_as_every_library_export_does() {
+        for (name, file_name) in [
+            ("CON", "CON_.json"),
+            ("Night Ink", "Night Ink.json"),
+            ("..", "theme.json"),
+        ] {
+            let exported = export(name.to_owned(), b"{}".to_vec());
+            assert_eq!(exported.file_name, file_name);
+            assert_eq!(
+                (exported.name.as_str(), exported.contents.as_slice()),
+                (name, b"{}".as_slice())
+            );
         }
     }
 

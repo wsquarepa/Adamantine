@@ -4,13 +4,11 @@ use std::convert::Infallible;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use adamantine_app::export_file::{ExportFile, WriteMode};
 use adamantine_app::theme_store::{
-    LeftoverThemeFile, SavedTheme, ThemeChanges, ThemeListing, ThemeStore, ThemeStoreError,
+    self, LeftoverThemeFile, SavedTheme, ThemeChanges, ThemeListing, ThemeStore, ThemeStoreError,
     ThemeWatchError, ThemeWriteError, same_theme_name,
 };
 use adamantine_config::ConfigError;
-use adamantine_core::character::slugify;
 use adamantine_core::config::{Config, RESERVED_THEME_NAMES, ThemeChoice};
 use adamantine_core::text::error_chain;
 use anyhow::Context as _;
@@ -527,12 +525,6 @@ impl AppView {
     /// Reads the theme's bytes off the foreground, then saves them through
     /// [`Self::save_export`].
     fn export_theme(&mut self, name: String, source: ThemeSource, cx: &mut Context<Self>) {
-        let stem = slugify(&name);
-        let file_name = if stem.is_empty() {
-            "theme.json".to_owned()
-        } else {
-            format!("{stem}.json")
-        };
         self.read_files(
             Read::Export(Exported::Theme(name.clone())),
             move || -> anyhow::Result<Vec<u8>> {
@@ -544,12 +536,7 @@ impl AppView {
             },
             move |view, read, window, cx| match read {
                 Ok(contents) => {
-                    let export = ExportFile {
-                        name,
-                        file_name,
-                        contents,
-                        mode: WriteMode::Shared,
-                    };
+                    let export = theme_store::export(name, contents);
                     view.save_export(export, THEME_EXPORT_FAILED, window, cx);
                 }
                 Err(error) => report_export_failure(THEME_EXPORT_FAILED, &error, window, cx),

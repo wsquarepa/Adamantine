@@ -31,11 +31,11 @@ pub struct ExportFile {
 impl ExportFile {
     /// The shared `.json` file of a Library item named `name` holding `json`. A name that leaves
     /// no file name takes `fallback_stem`.
-    pub fn new(name: String, json: String, fallback_stem: &str) -> Self {
+    pub fn new(name: String, json: impl Into<Vec<u8>>, fallback_stem: &str) -> Self {
         Self {
             file_name: export_file_name(&name, fallback_stem, JSON_EXTENSION),
             name,
-            contents: json.into_bytes(),
+            contents: json.into(),
             mode: WriteMode::Shared,
         }
     }
