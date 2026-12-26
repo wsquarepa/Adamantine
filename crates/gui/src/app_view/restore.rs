@@ -86,15 +86,6 @@ fn report_of(error: &RestoreError) -> RowReport {
 }
 
 impl AppView {
-    /// Says why a restore did not start, beside the backup points.
-    fn report_not_run(&self, reason: String, window: &mut Window, cx: &mut Context<Self>) {
-        let report = RowReport::Failed {
-            title: NOT_RUN,
-            reason,
-        };
-        self.finish_row_operation(Row::BackupPoints, report, window, cx);
-    }
-
     /// Asks whether to restore `point`, over Settings, or says inline why it cannot be restored
     /// now.
     pub(super) fn ask_to_restore(
@@ -104,8 +95,12 @@ impl AppView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(note) = self.loan_refusal(STREAMING_NOTE, cx) {
-            self.report_not_run(note, window, cx);
+        if let Some(reason) = self.loan_refusal(STREAMING_NOTE, cx) {
+            let report = RowReport::Failed {
+                title: NOT_RUN,
+                reason,
+            };
+            self.finish_row_operation(Row::BackupPoints, report, window, cx);
             return;
         }
         let this = cx.weak_entity();
