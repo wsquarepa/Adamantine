@@ -343,12 +343,10 @@ impl SettingsModal {
         // Under "Backups" the heading already says why, with the steps that fix it.
         let said_by_heading = row.heading() == Some(BACKUPS_HEADING)
             && self.backups.index_unavailable_note().is_some();
-        // The Passkey row says why in place of its description, so that it keeps its height.
-        let (in_place, below) = match row {
-            Row::Passkey => (locked, None),
-            _ => (None, locked.filter(|_| !said_by_heading)),
-        };
-        let locked_note = below.map(|reason| note(reason, cx));
+        let locked_note = locked
+            .clone()
+            .filter(|_| !said_by_heading)
+            .map(|reason| note(reason, cx));
         let (extra, control) = match row {
             Row::SendWithEnter => (
                 None,
@@ -431,13 +429,11 @@ impl SettingsModal {
                 ),
             ),
             Row::Authentication => (
-                locked_note,
+                None,
                 select_box(
                     AUTH_SELECTOR,
                     SELECT_WIDTH,
-                    Select::new(&self.auth_select)
-                        .disabled(disabled)
-                        .accessibility_label(AUTHENTICATION_HEADING),
+                    Select::new(&self.auth_select).accessibility_label(AUTHENTICATION_HEADING),
                 ),
             ),
             Row::ApiUrl => (
@@ -454,12 +450,12 @@ impl SettingsModal {
                 self.text_control(TextSetting::Field(field), FIELD_WIDTH, title, disabled),
             ),
             Row::TlsSkipVerify => (
-                locked_note,
+                None,
                 switch(
                     TLS_SELECTOR,
                     title,
                     self.settings.read(cx).connection().tls_skip_verify,
-                    disabled,
+                    false,
                     |on| SettingsEvent::Change(SettingChange::TlsSkipVerify(on)),
                     cx,
                 ),
@@ -518,41 +514,38 @@ impl SettingsModal {
                     .into_any_element();
             }
             Row::FilesEnabled => (
-                locked_note,
+                None,
                 switch(
                     FILES_ENABLED_SELECTOR,
                     title,
                     self.saved(cx).files.enabled,
-                    disabled,
+                    false,
                     |on| SettingsEvent::Change(SettingChange::FilesEnabled(on)),
                     cx,
                 ),
             ),
             Row::CondensingEnabled => (
-                locked_note,
+                None,
                 switch(
                     CONDENSING_ENABLED_SELECTOR,
                     title,
                     self.saved(cx).summarization.enabled,
-                    disabled,
+                    false,
                     |on| SettingsEvent::Change(SettingChange::CondensingEnabled(on)),
                     cx,
                 ),
             ),
             Row::Number(number) => (
-                locked_note,
-                self.text_control(TextSetting::Number(number), NUMBER_WIDTH, title, disabled),
+                None,
+                self.text_control(TextSetting::Number(number), NUMBER_WIDTH, title, false),
             ),
             Row::SummaryApiUrl => (
-                locked_note,
-                self.text_control(TextSetting::SummaryUrl, FIELD_WIDTH, title, disabled),
+                None,
+                self.text_control(TextSetting::SummaryUrl, FIELD_WIDTH, title, false),
             ),
-            Row::Prompt(kind) => (
-                locked_note,
-                self.prompt_buttons(kind, disabled, cx).into_any_element(),
-            ),
+            Row::Prompt(kind) => (None, self.prompt_buttons(kind, cx).into_any_element()),
             Row::Passkey => (
-                locked_note,
+                None,
                 button(OPEN_PASSKEY_DIALOG_SELECTOR)
                     .label("Change passkey")
                     .track_focus(&self.passkey_button_focus)
@@ -619,7 +612,7 @@ impl SettingsModal {
                 ),
             ),
             Row::ExportDatabase => (
-                locked_note,
+                None,
                 // The export needs no backup index, so only a running data operation disables it.
                 self.operation_button(
                     row,
@@ -639,12 +632,12 @@ impl SettingsModal {
                     .into_any_element();
             }
             Row::BackupsEnabled => (
-                locked_note,
+                None,
                 switch(
                     BACKUPS_ENABLED_SELECTOR,
                     title,
                     self.saved(cx).backup.enabled,
-                    disabled,
+                    false,
                     |on| SettingsEvent::Change(SettingChange::BackupsEnabled(on)),
                     cx,
                 ),
@@ -655,7 +648,8 @@ impl SettingsModal {
         let status = match row {
             // Why OS sign-in is locked is read after Settings opens, so it is said here too.
             Row::OsSignIn => self.os_sign_in_status(),
-            Row::Passkey => in_place.map(RowStatus::quiet),
+            // Said in place of the description, so that the row keeps its height.
+            Row::Passkey => locked.map(RowStatus::quiet),
             // How an operation ended stays, also when it is the index that now locks the row.
             Row::BackUpNow
             | Row::Verify
@@ -690,7 +684,7 @@ impl SettingsModal {
         let area = match row {
             Row::Prompt(kind) => {
                 let setting = TextSetting::Prompt(kind);
-                let area = self.text_control(setting, relative(1.), title, disabled);
+                let area = self.text_control(setting, relative(1.), title, false);
                 // Under a title alone, the gap between lines also gives back the lift.
                 let below_title = title_stands_alone(description.as_ref());
                 Some(
@@ -725,12 +719,7 @@ impl SettingsModal {
     }
 
     /// Expand and Reset to default, which sit beside a prompt's title.
-    fn prompt_buttons(
-        &self,
-        kind: PromptKind,
-        disabled: bool,
-        cx: &mut Context<Self>,
-    ) -> gpui::Div {
+    fn prompt_buttons(&self, kind: PromptKind, cx: &mut Context<Self>) -> gpui::Div {
         let entry = self.entry(TextSetting::Prompt(kind));
         let expanded = entry.expanded;
         let is_default = entry.text(cx) == kind.default_text();
@@ -745,7 +734,7 @@ impl SettingsModal {
             .child(
                 button(prompt_reset_selector(kind))
                     .label("Reset to default")
-                    .disabled(disabled || is_default)
+                    .disabled(is_default)
                     .on_click(cx.listener(move |view, _, window, cx| {
                         view.reset_prompt(kind, window, cx);
                     })),
