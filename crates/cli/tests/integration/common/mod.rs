@@ -381,31 +381,23 @@ pub fn persona_named(db: &adamantine_storage::db::Database, name: &str) -> Perso
         .0
 }
 
-/// Import a character card (minimal JSON) into `data_dir` using the CLI binary.
-///
-/// Creates a temporary JSON file named `{stem}.json` whose card is named `name`, spawns the
-/// `import` subcommand, and asserts that it succeeds.
+/// Stores a card that has only the name `name` in the plaintext data directory `data`.
 #[track_caller]
-pub fn import_card(data_dir: &std::path::Path, stem: &str, name: &str) {
-    let tmp = temp_dir();
-    let card_path = tmp.path().join(format!("{stem}.json"));
-    let json = format!(
-        r#"{{"name":"{name}","description":"","personality":"","scenario":"","first_mes":"","mes_example":""}}"#
-    );
-    std::fs::write(&card_path, json).unwrap();
-    plaintext_ok(data_dir, &["import", card_path.to_str().unwrap()]);
+pub fn store_character(data: &Path, name: &str) {
+    adamantine_storage::db::Database::open(&data.join("data.db"), None)
+        .expect("open plain db")
+        .insert_character(&simple_character(name, ""))
+        .expect("insert the card");
 }
 
-/// Import a persona (plain-text file) into `data_dir` using the CLI binary.
-///
-/// Creates a temporary `.txt` file named `{name}.txt`, spawns `import --type persona`, and
-/// asserts success, which stores a persona named `name`. The persona text is minimal; only the
-/// name matters for CLI validation tests.
+/// Stores a persona named `name` in the plaintext data directory `data`.
 #[track_caller]
-pub fn import_persona(data_dir: &std::path::Path, name: &str) {
-    let tmp = temp_dir();
-    let persona_path = tmp.path().join(format!("{name}.txt"));
-    std::fs::write(&persona_path, format!("Name: {name}\nA test persona.\n")).unwrap();
-    let path = persona_path.to_str().unwrap();
-    plaintext_ok(data_dir, &["import", "--type", "persona", path]);
+pub fn store_persona(data: &Path, name: &str) {
+    adamantine_storage::db::Database::open(&data.join("data.db"), None)
+        .expect("open plain db")
+        .insert_persona(&PersonaFile {
+            name: name.to_owned(),
+            persona: "A test persona.".to_owned(),
+        })
+        .expect("insert the persona");
 }

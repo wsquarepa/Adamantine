@@ -77,7 +77,7 @@ fn an_edit_stores_an_authors_note_no_deeper_than_the_character_editor_takes() {
 #[test]
 fn continuing_a_chat_whose_character_was_deleted_is_refused_naming_it() {
     let data = common::temp_dir();
-    common::import_card(data.path(), "ada", "Ada");
+    common::store_character(data.path(), "Ada");
     let session = chat_with_the_only_card(data.path());
     let mut db = Database::open(&data.path().join("data.db"), None).unwrap();
     let ada = common::character_named(&db, "Ada");

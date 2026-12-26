@@ -11,15 +11,15 @@ use std::process::Output;
 
 use adamantine_core::group_chat::{CharacterAttachment, ChatMode};
 use adamantine_core::session::{Message, Role, Session};
-use common::{import_card, import_persona, temp_dir};
+use common::{store_character, store_persona, temp_dir};
 
-fn workspace_with(chars: &[(&str, &str)], persona: Option<&str>) -> tempfile::TempDir {
+fn workspace_with(chars: &[&str], persona: Option<&str>) -> tempfile::TempDir {
     let ws = temp_dir();
-    for (stem, name) in chars {
-        import_card(ws.path(), stem, name);
+    for name in chars {
+        store_character(ws.path(), name);
     }
     if let Some(name) = persona {
-        import_persona(ws.path(), name);
+        store_persona(ws.path(), name);
     }
     ws
 }
@@ -55,7 +55,7 @@ fn started_session(output: &Output) -> String {
 
 #[tokio::test]
 async fn speaker_makes_that_member_reply_and_prints_the_reply_after_their_name() {
-    let ws = workspace_with(&[("alice", "Alice"), ("bob", "Bob")], Some("me"));
+    let ws = workspace_with(&["Alice", "Bob"], Some("me"));
     let server = replying("Grr.").await;
     let group = started_session(&start_group(ws.path(), &server, &["-m", "hello"]).await);
 
@@ -72,10 +72,7 @@ async fn speaker_makes_that_member_reply_and_prints_the_reply_after_their_name()
 
 #[tokio::test]
 async fn speaker_outside_the_cast_or_in_a_solo_chat_exits_2() {
-    let ws = workspace_with(
-        &[("alice", "Alice"), ("bob", "Bob"), ("carol", "Carol")],
-        Some("me"),
-    );
+    let ws = workspace_with(&["Alice", "Bob", "Carol"], Some("me"));
     let server = replying("Hi.").await;
     let group = started_session(&start_group(ws.path(), &server, &["-m", "hello"]).await);
     let solo = started_session(
@@ -119,7 +116,7 @@ async fn speaker_outside_the_cast_or_in_a_solo_chat_exits_2() {
 
 #[tokio::test]
 async fn a_setting_of_a_group_exits_2_in_a_chat_that_is_none_and_nothing_is_sent() {
-    let ws = workspace_with(&[("alice", "Alice")], Some("me"));
+    let ws = workspace_with(&["Alice"], Some("me"));
     let server = replying("Hi.").await;
     let alone = ["-c", "alice", "-p", "me"];
     let solo =
@@ -211,7 +208,7 @@ fn stored(data: &std::path::Path, id: &str) -> Session {
 
 #[tokio::test]
 async fn a_message_to_a_new_group_runs_the_chain_and_prints_each_reply_after_its_speaker() {
-    let ws = workspace_with(&[("alice", "Alice"), ("bob", "Bob")], Some("me"));
+    let ws = workspace_with(&["Alice", "Bob"], Some("me"));
     let server = replying("Grr.").await;
 
     let output = start_group(
@@ -238,7 +235,7 @@ async fn a_message_to_a_new_group_runs_the_chain_and_prints_each_reply_after_its
 
 #[tokio::test]
 async fn an_empty_first_reply_in_a_new_group_names_the_session_that_keeps_the_message() {
-    let ws = workspace_with(&[("alice", "Alice"), ("bob", "Bob")], Some("me"));
+    let ws = workspace_with(&["Alice", "Bob"], Some("me"));
     let server = replying("").await;
 
     let output = start_group(ws.path(), &server, &["-m", "hello"]).await;
@@ -262,7 +259,7 @@ async fn an_empty_first_reply_in_a_new_group_names_the_session_that_keeps_the_me
 
 #[tokio::test]
 async fn a_group_reply_that_breaks_off_is_stored_and_the_error_names_its_session() {
-    let ws = workspace_with(&[("alice", "Alice"), ("bob", "Bob")], Some("me"));
+    let ws = workspace_with(&["Alice", "Bob"], Some("me"));
     let server = streaming("Half a", "{\"error\":{\"message\":\"model failed\"}}").await;
 
     let output = start_group(ws.path(), &server, &["-m", "hello"]).await;
@@ -296,7 +293,7 @@ async fn a_group_reply_that_breaks_off_is_stored_and_the_error_names_its_session
 
 #[tokio::test]
 async fn continuing_a_round_robin_group_runs_the_chain_from_the_next_member() {
-    let ws = workspace_with(&[("alice", "Alice"), ("bob", "Bob")], Some("me"));
+    let ws = workspace_with(&["Alice", "Bob"], Some("me"));
     let server = replying("Hi.").await;
     let group = started_session(
         &start_group(
@@ -320,7 +317,7 @@ async fn continuing_a_round_robin_group_runs_the_chain_from_the_next_member() {
 
 #[tokio::test]
 async fn continuing_an_empty_group_uses_and_stores_the_default_persona() {
-    let ws = workspace_with(&[("alice", "Alice"), ("bob", "Bob")], Some("me"));
+    let ws = workspace_with(&["Alice", "Bob"], Some("me"));
     let persona = {
         let mut db =
             adamantine_storage::db::Database::open(&ws.path().join("data.db"), None).unwrap();
@@ -355,7 +352,7 @@ async fn continuing_an_empty_group_uses_and_stores_the_default_persona() {
 
 #[tokio::test]
 async fn speaker_on_a_newly_launched_group_forces_that_member() {
-    let ws = workspace_with(&[("alice", "Alice"), ("bob", "Bob")], Some("me"));
+    let ws = workspace_with(&["Alice", "Bob"], Some("me"));
     let server = replying("Me first.").await;
 
     let output = start_group(
@@ -371,7 +368,7 @@ async fn speaker_on_a_newly_launched_group_forces_that_member() {
 
 #[tokio::test]
 async fn directed_mode_without_a_speaker_posts_the_message_prints_no_reply_and_hints() {
-    let ws = workspace_with(&[("alice", "Alice"), ("bob", "Bob")], Some("me"));
+    let ws = workspace_with(&["Alice", "Bob"], Some("me"));
     let server = replying("Hi.").await;
 
     let output = start_group(
@@ -404,11 +401,8 @@ async fn directed_mode_without_a_speaker_posts_the_message_prints_no_reply_and_h
 
 #[tokio::test]
 async fn continuing_a_group_with_another_cast_persona_or_setting_exits_2_and_changes_nothing() {
-    let ws = workspace_with(
-        &[("alice", "Alice"), ("bob", "Bob"), ("carol", "Carol")],
-        Some("me"),
-    );
-    import_persona(ws.path(), "you");
+    let ws = workspace_with(&["Alice", "Bob", "Carol"], Some("me"));
+    store_persona(ws.path(), "you");
     let server = replying("Hi.").await;
     let group = started_session(
         &start_group(
@@ -474,7 +468,7 @@ async fn continuing_a_group_with_another_cast_persona_or_setting_exits_2_and_cha
 
 #[tokio::test]
 async fn an_invalid_group_cast_exits_2_naming_the_problem() {
-    let ws = workspace_with(&[("alice", "Alice"), ("bob", "Bob")], Some("me"));
+    let ws = workspace_with(&["Alice", "Bob"], Some("me"));
     let server = replying("Hi.").await;
     let group = |extra: &[&'static str]| {
         let mut args = vec!["-p", "me", "-m", "hello"];
@@ -500,7 +494,7 @@ async fn an_invalid_group_cast_exits_2_naming_the_problem() {
 
 #[tokio::test]
 async fn a_run_system_prompt_and_note_reach_every_group_turn_and_the_note_is_not_stored() {
-    let ws = workspace_with(&[("alice", "Alice"), ("bob", "Bob")], Some("me"));
+    let ws = workspace_with(&["Alice", "Bob"], Some("me"));
     let server = replying("Grr.").await;
 
     let output = start_group(
