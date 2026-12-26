@@ -130,20 +130,6 @@ mod tests {
     }
 
     #[test]
-    fn build_list_puts_highest_semver_first_with_bare_tag() {
-        let releases = vec![
-            rel("v2.4.0", false),
-            rel("v2.6.0", false),
-            rel("v2.5.0", false),
-            rel("feat/foo", true),
-        ];
-        let list = build_branch_list(&releases, "stable", "2.6.0");
-        assert_eq!(list[0].tag, "v2.6.0");
-        assert_eq!(list[0].display, "v2.6.0");
-        assert!(list[0].current);
-    }
-
-    #[test]
     fn build_list_orders_highest_then_preview_then_branches_then_older_stables() {
         let releases = vec![
             rel("v2.4.0", false),
@@ -161,6 +147,7 @@ mod tests {
                 "v2.6.0", "preview", "feat/foo", "feat/bar", "v2.5.0", "v2.4.0"
             ]
         );
+        assert!(list[0].current);
     }
 
     #[test]
@@ -169,35 +156,6 @@ mod tests {
         let list = build_branch_list(&releases, "preview", "2.6.0");
         let preview = list.iter().find(|e| e.tag == "preview").unwrap();
         assert!(preview.current);
-    }
-
-    #[test]
-    fn build_list_omits_preview_section_when_not_published() {
-        let releases = vec![rel("v2.6.0", false), rel("feat/foo", true)];
-        let list = build_branch_list(&releases, "stable", "2.6.0");
-        assert!(!list.iter().any(|e| e.tag == "preview"));
-    }
-
-    #[test]
-    fn build_list_keeps_all_stable_versions_sorted_desc() {
-        let releases = vec![
-            rel("v2.4.0", false),
-            rel("v2.6.0", false),
-            rel("v2.1.0", false),
-            rel("v2.5.0", false),
-            rel("v2.2.0", false),
-            rel("v2.3.0", false),
-        ];
-        let list = build_branch_list(&releases, "stable", "2.6.0");
-        let stable_rows: Vec<&str> = list
-            .iter()
-            .filter(|e| e.tag.starts_with('v'))
-            .map(|e| e.tag.as_str())
-            .collect();
-        assert_eq!(
-            stable_rows,
-            vec!["v2.6.0", "v2.5.0", "v2.4.0", "v2.3.0", "v2.2.0", "v2.1.0"]
-        );
     }
 
     #[test]

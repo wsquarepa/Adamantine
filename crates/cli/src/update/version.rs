@@ -65,32 +65,20 @@ mod tests {
     }
 
     #[test]
-    fn warn_downgrade_fires_when_target_older() {
-        assert!(should_warn_downgrade("stable", "v2.4.0", "2.6.0"));
-    }
-
-    #[test]
-    fn warn_downgrade_silent_when_target_same() {
-        assert!(!should_warn_downgrade("stable", "v2.6.0", "2.6.0"));
-    }
-
-    #[test]
-    fn warn_downgrade_silent_when_target_newer() {
-        assert!(!should_warn_downgrade("stable", "v2.7.0", "2.6.0"));
-    }
-
-    #[test]
-    fn warn_downgrade_silent_when_source_is_branch() {
-        assert!(!should_warn_downgrade("feat/foo", "v2.4.0", "2.6.0"));
-    }
-
-    #[test]
-    fn warn_downgrade_silent_when_target_is_branch() {
-        assert!(!should_warn_downgrade("stable", "feat/foo", "2.6.0"));
-    }
-
-    #[test]
-    fn warn_downgrade_silent_when_current_version_is_unparseable() {
-        assert!(!should_warn_downgrade("stable", "v2.4.0", "unknown"));
+    fn warns_only_of_an_older_stable_target_on_the_stable_channel() {
+        for (channel, target, current, warns) in [
+            ("stable", "v2.4.0", "2.6.0", true),
+            ("stable", "v2.6.0", "2.6.0", false),
+            ("stable", "v2.7.0", "2.6.0", false),
+            ("feat/foo", "v2.4.0", "2.6.0", false),
+            ("stable", "feat/foo", "2.6.0", false),
+            ("stable", "v2.4.0", "unknown", false),
+        ] {
+            assert_eq!(
+                should_warn_downgrade(channel, target, current),
+                warns,
+                "channel {channel}, target {target}, current {current}"
+            );
+        }
     }
 }
