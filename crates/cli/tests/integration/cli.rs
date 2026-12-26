@@ -1,7 +1,5 @@
 use crate::common;
 
-use std::io::Write as _;
-
 use adamantine_app::sampling_presets;
 use adamantine_app::sessions_store::NewChat;
 use adamantine_cli::cli::{Args, Command};
@@ -926,42 +924,6 @@ fn search_full_prints_highlight_text() {
     assert!(
         stdout.contains("**redact**"),
         "expected ** delimiters around 'redact', got: {stdout}"
-    );
-}
-
-#[test]
-fn cli_dash_m_still_reads_stdin_as_prompt_with_no_attachment() {
-    let data_dir = tempfile::tempdir().expect("data-dir");
-
-    let mut child = std::process::Command::new(common::client_bin())
-        .arg("-d")
-        .arg(data_dir.path())
-        .arg("--no-encrypt")
-        .arg("--api-url")
-        .arg("http://127.0.0.1:1/v1")
-        .arg("-m")
-        .arg("-")
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .expect("spawn client");
-    child
-        .stdin
-        .as_mut()
-        .expect("stdin handle")
-        .write_all(b"prompt text")
-        .expect("write stdin");
-    let output = child.wait_with_output().expect("wait");
-
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        !stderr.contains("file not found") && !stderr.contains("@stdin"),
-        "expected no file-pipeline activity for -m -; stderr: {stderr}"
-    );
-    assert!(
-        !output.status.success(),
-        "expected streaming to fail against unreachable API"
     );
 }
 
