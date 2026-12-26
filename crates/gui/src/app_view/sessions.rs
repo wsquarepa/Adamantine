@@ -5,12 +5,12 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
+use adamantine_app::branches;
 use adamantine_app::chat::Direction;
 use adamantine_app::display::{DisplaySettings, shown_branch};
 use adamantine_app::message_header::MessageAuthors;
 use adamantine_app::sessions::next_speaker;
 use adamantine_app::sessions_store::{self, SessionStoreError, SessionSummary};
-use adamantine_app::{branches, characters};
 use adamantine_core::author_note::AuthorNote;
 use adamantine_core::character::CharacterId;
 use adamantine_core::session::NodeId;
@@ -30,8 +30,8 @@ use crate::portrait::PortraitId;
 
 /// Reads the stored session `listed` and renders its visible branch as the chat shows it, without
 /// the portraits. A card or persona that exists but cannot be read leaves the messages' macros as
-/// stored and gives the chat the reason to show above the composer, as does a character whose
-/// deletion cannot be read; a send then fails with that reason.
+/// stored and gives the chat the reason to show above the composer; a send then fails with that
+/// reason.
 fn load_open_session(
     db: &Database,
     listed: &SessionSummary,
@@ -39,7 +39,7 @@ fn load_open_session(
 ) -> Result<ShownSession, SessionStoreError> {
     let id = &listed.id;
     let session = sessions_store::open_session(db, id)?;
-    let (authors, mut role_problem) = match MessageAuthors::of(&session, db) {
+    let (authors, role_problem) = match MessageAuthors::of(&session, db) {
         Ok(authors) => (authors, None),
         Err(error) => {
             tracing::error!(session_id = %id, error = %error_chain(&error), "app_view.session_names");
@@ -52,24 +52,10 @@ fn load_open_session(
             )
         }
     };
-    let deleted = match characters::deleted_character(&session, db) {
-        Ok(character) => character.is_some(),
-        Err(error) => {
-            tracing::error!(session_id = %id, error = %error_chain(&error), "app_view.session_deleted_character");
-            role_problem.get_or_insert_with(|| {
-                format!(
-                    "The characters of this session could not be read: {}",
-                    error_chain(&error)
-                )
-            });
-            false
-        }
-    };
     let shown = shown_branch(&session, &authors, display);
     Ok(ShownSession {
         id: id.clone(),
         name: listed.name.clone(),
-        character_deleted: deleted,
         next_speaker: next_speaker(&session),
         message_count: session.tree.node_count(),
         messages: visible_messages(&session, shown),

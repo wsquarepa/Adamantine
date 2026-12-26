@@ -194,6 +194,11 @@ impl MessageAuthors {
             .map(|character| character.name.as_str())
     }
 
+    /// Whether the solo character is a deleted character. `false` for a session without one.
+    pub fn character_deleted(&self) -> bool {
+        self.character_deleted
+    }
+
     /// The name of the solo character while it is live. `None` for a session without one or with
     /// a deleted character.
     pub fn live_character_name(&self) -> Option<&str> {

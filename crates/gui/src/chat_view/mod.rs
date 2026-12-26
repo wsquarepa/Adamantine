@@ -461,7 +461,6 @@ pub struct ShownSession {
     pub(crate) speaker_mode: Option<ChatMode>,
     /// Who speaks first in a new round of the group's turn chain.
     pub(crate) next_speaker: NextSpeaker,
-    pub(crate) character_deleted: bool,
     pub(crate) role_problem: Option<SharedString>,
 }
 
@@ -1437,7 +1436,7 @@ impl ChatView {
                 shown.is_some(),
                 shown
                     .as_ref()
-                    .is_some_and(|session| session.character_deleted),
+                    .is_some_and(|session| session.authors.character_deleted()),
                 window,
                 cx,
             );
@@ -2648,7 +2647,6 @@ mod tests {
             portraits: HashMap::new(),
             speaker_mode: None,
             next_speaker: NextSpeaker::Nobody,
-            character_deleted: false,
             role_problem: None,
         }
     }
