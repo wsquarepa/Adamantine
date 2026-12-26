@@ -1,7 +1,7 @@
 //! What Enter does now. [`ChatView::enter_does`] is the one place that decides it: the key that
 //! sends, Ctrl/Cmd+Enter, the Send button and the hint under the composer all read it, so that none
 //! of them says or does anything else. What it decides on is refused with the reason, what was typed
-//! stays, and nothing is queued (D-81).
+//! stays, and nothing is queued.
 //!
 //! The rows' Retry, the Retry of a failed reply and the "Who speaks next?" banner's buttons ask for
 //! a reply without the composer. They are held by [`ChatView::holds_request`], as the commands are.

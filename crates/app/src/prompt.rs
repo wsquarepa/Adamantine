@@ -1153,7 +1153,7 @@ mod tests {
     }
 
     /// The prompt for `session` as a turn builds it, with the reply prefix `<think>` and no system
-    /// block, so only the post-history instructions and that prefix follow the branch path.
+    /// block, so only what follows the branch path is left.
     fn turn_prompt(session: &Session, db: &Database, card: Option<&CharacterCard>) -> TurnPrompt {
         let context = ContextPreset {
             story_string: String::new(),

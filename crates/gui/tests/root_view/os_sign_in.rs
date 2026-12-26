@@ -75,7 +75,6 @@ fn locked_reason(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<S
     row(view, visual).lock.map(|lock| lock.reason)
 }
 
-/// Opens Settings at Data & security and waits for the row to have read the entry.
 /// How tall the OS sign-in row is laid out.
 fn row_height(visual: &mut VisualTestContext) -> Pixels {
     bounds_of(visual, leak(settings_row_selector(Row::OsSignIn)))
@@ -88,6 +87,7 @@ fn says_something(visual: &mut VisualTestContext) -> bool {
     rendered(visual, leak(settings_status_selector(Row::OsSignIn))).is_some()
 }
 
+/// Opens Settings at Data & security and waits for the row to have read the entry.
 fn open_data_and_security(view: &Entity<AppView>, visual: &mut VisualTestContext) {
     open_settings_at(visual, Section::DataSecurity);
     wait_until(visual, |visual| !row(view, visual).busy());

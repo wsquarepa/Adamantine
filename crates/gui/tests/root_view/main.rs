@@ -1,6 +1,5 @@
-//! Seam 3: the GUI root view under GPUI's headless test context, against a mocked completions
-//! server. Proves a tokio-based future from the application crate runs under the GUI's runtime
-//! integration and that the view state reflects its result.
+//! The headless root view suite: the desktop app under GPUI's test context, against a mocked
+//! completions server.
 #![expect(
     clippy::expect_used,
     reason = "test helpers: a failed setup step should panic at its call site"
