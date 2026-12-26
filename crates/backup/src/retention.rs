@@ -8,7 +8,7 @@ use adamantine_core::config::BackupConfig;
 use adamantine_core::text::error_chain;
 use chrono::{DateTime, Datelike, Duration, IsoWeek, Utc};
 
-use crate::error::{BackupError, Result};
+use crate::error::Result;
 use crate::index::{BackupEntry, BackupIndex, Point, save_index};
 use crate::verify::check_point_file;
 
@@ -96,30 +96,61 @@ fn compute_prunable_entries(
         .collect()
 }
 
-/// Saves the index before unlinking files so an interrupted pass can only leave orphans.
+/// Saves the index without the entries of `prunable_ids`, then deletes their files, so an interrupted
+/// pass can only leave orphans.
+///
+/// The index is saved again with an entry whose file could not be deleted, and with the base that
+/// entry needs, so that a later pass tries again. That is logged and is no error: the points that are
+/// kept are safe either way.
 fn apply_prune(mut index: BackupIndex, prunable_ids: &[String], index_path: &Path) -> Result<()> {
-    let id_set: HashSet<&str> = prunable_ids.iter().map(String::as_str).collect();
-    let mut prunable_files = Vec::new();
-    index.entries.retain(|entry| {
-        if id_set.contains(entry.id.as_str()) {
-            prunable_files.push(index_path.with_file_name(&entry.filename));
-            false
-        } else {
-            true
-        }
-    });
+    let prunable: HashSet<&str> = prunable_ids.iter().map(String::as_str).collect();
+    let before = index.entries.clone();
+    index
+        .entries
+        .retain(|entry| !prunable.contains(entry.id.as_str()));
     save_index(index_path, &index)?;
 
-    for path in prunable_files {
-        match std::fs::remove_file(&path) {
-            Ok(()) => {}
-            Err(source) if source.kind() == std::io::ErrorKind::NotFound => {}
-            Err(source) => {
-                return Err(BackupError::io("an old backup could not be deleted", &path)(source));
-            }
+    let mut undeleted: HashSet<&str> = HashSet::new();
+    // A point is listed after its base, so the reverse order meets the points that need a base first.
+    for entry in before.iter().rev() {
+        let id = entry.id.as_str();
+        if !prunable.contains(id) {
+            continue;
+        }
+        if undeleted.contains(id)
+            || !delete_backup_file(&index_path.with_file_name(&entry.filename))
+        {
+            undeleted.insert(id);
+            undeleted.extend(entry.base_id.as_deref());
         }
     }
+    if undeleted.is_empty() {
+        return Ok(());
+    }
+
+    index.entries = before
+        .iter()
+        .filter(|entry| {
+            let id = entry.id.as_str();
+            !prunable.contains(id) || undeleted.contains(id)
+        })
+        .cloned()
+        .collect();
+    if let Err(error) = save_index(index_path, &index) {
+        tracing::warn!(error = %error_chain(&error), "backup.retention.undeleted_files_not_listed");
+    }
     Ok(())
+}
+
+/// Whether the file at `path` is gone.
+fn delete_backup_file(path: &Path) -> bool {
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            tracing::warn!(path = %path.display(), error = %error, "backup.retention.file_not_deleted");
+            false
+        }
+        _ => true,
+    }
 }
 
 /// Prunes `index` as [`compute_prunable_entries`] says and saves it in `backups_dir`. A point is
@@ -464,29 +495,50 @@ mod tests {
         assert_eq!(remaining[0].id, "kept");
     }
 
+    /// A folder stands in for a file that cannot be deleted.
     #[test]
-    fn apply_prune_persists_index_before_trying_to_delete_files() {
+    fn a_file_that_cannot_be_deleted_stays_listed_with_its_base_and_the_others_are_pruned() {
         let dir = TempDir::new().unwrap();
         let index_path = dir.path().join("index.json");
-        let mut index = BackupIndex::new();
-        for id in ["first", "fails", "third"] {
-            index.entries.push(make_entry(id, None, Utc::now()));
+        let now = Utc::now();
+        let index = index_of(&[
+            ("first", None, now),
+            ("base", None, now),
+            ("held", Some("base"), now),
+            ("kept", None, now),
+            ("last", Some("base"), now),
+        ]);
+        let deletable = ["first-base.bak", "last-diff.bak"].map(|name| dir.path().join(name));
+        for file in &deletable {
+            std::fs::write(file, b"data").unwrap();
         }
-        save_index(&index_path, &index).unwrap();
+        let base = dir.path().join("base-base.bak");
+        std::fs::write(&base, b"data").unwrap();
+        std::fs::create_dir(dir.path().join("held-diff.bak")).unwrap();
 
-        let first = dir.path().join("first-base.bak");
-        let fails = dir.path().join("fails-base.bak");
-        let third = dir.path().join("third-base.bak");
-        std::fs::write(&first, b"data").unwrap();
-        std::fs::create_dir(&fails).unwrap();
-        std::fs::write(&third, b"data").unwrap();
+        let prunable = ["first", "base", "held", "last"].map(String::from);
+        let pruned = apply_prune(index, &prunable, &index_path);
 
-        let prunable = ["first", "fails", "third"].map(String::from);
-        let result = apply_prune(index, &prunable, &index_path);
+        assert!(pruned.is_ok(), "{pruned:?}");
+        assert!(deletable.iter().all(|file| !file.exists()));
+        assert!(base.exists());
+        let listed = load_index(&index_path).unwrap().entries;
+        let listed: Vec<_> = listed.iter().map(|entry| entry.id.as_str()).collect();
+        assert_eq!(listed, ["base", "held", "kept"]);
+    }
 
-        assert!(matches!(result, Err(BackupError::Io { path, .. }) if path == fails));
-        assert!(!first.exists());
-        assert!(third.exists());
-        assert!(load_index(&index_path).unwrap().entries.is_empty());
+    #[test]
+    fn no_file_is_deleted_while_the_index_that_lists_it_is_not_replaced() {
+        let dir = TempDir::new().unwrap();
+        let index_path = dir.path().join("index.json");
+        std::fs::create_dir(&index_path).unwrap();
+        let pruned = dir.path().join("pruned-base.bak");
+        std::fs::write(&pruned, b"data").unwrap();
+
+        let index = index_of(&[("pruned", None, Utc::now())]);
+        let result = apply_prune(index, &["pruned".to_owned()], &index_path);
+
+        assert!(result.is_err());
+        assert!(pruned.exists());
     }
 }
