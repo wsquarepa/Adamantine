@@ -137,28 +137,14 @@ pub fn validate_cast(
 mod tests {
     use std::collections::HashMap;
 
-    use adamantine_core::character::{CharacterCard, CharacterId};
+    use adamantine_core::character::CharacterId;
     use adamantine_storage::db::Database;
 
     use super::*;
-
-    struct Library {
-        _dir: tempfile::TempDir,
-        db: Database,
-    }
-
-    fn library() -> Library {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::open(&dir.path().join("data.db"), None).unwrap();
-        Library { _dir: dir, db }
-    }
+    use crate::characters::tests::{database, import_card};
 
     fn card(db: &Database, name: &str) -> CharacterId {
-        db.insert_character(&CharacterCard {
-            name: name.to_owned(),
-            ..CharacterCard::default()
-        })
-        .unwrap()
+        import_card(db, name, "", "")
     }
 
     fn talkativeness(pairs: &[(&str, f32)]) -> HashMap<String, f32> {
@@ -170,7 +156,7 @@ mod tests {
 
     #[test]
     fn a_valid_cast_is_returned_in_order_with_talkativeness_clamped_and_fresh_action_values() {
-        let Library { _dir, db } = library();
+        let (_dir, db) = database();
         let members = [card(&db, "Alice"), card(&db, "Bob"), card(&db, "Carol")];
 
         let cast = validate_cast(
@@ -196,7 +182,7 @@ mod tests {
 
     #[test]
     fn a_cast_of_fewer_than_two_or_more_than_eight_is_refused() {
-        let Library { _dir, db } = library();
+        let (_dir, db) = database();
         let nine: Vec<CharacterId> = (0..9).map(|i| card(&db, &format!("C{i}"))).collect();
 
         for members in [&nine[..1], &nine[..]] {
@@ -210,7 +196,7 @@ mod tests {
 
     #[test]
     fn a_member_that_is_not_a_live_card_is_refused() {
-        let Library { _dir, mut db } = library();
+        let (_dir, mut db) = database();
         let alice = card(&db, "Alice");
         let gone = card(&db, "Gone");
         db.delete_character(&gone).unwrap();
@@ -231,7 +217,7 @@ mod tests {
 
     #[test]
     fn two_members_sharing_a_name_in_any_case_are_refused() {
-        let Library { _dir, db } = library();
+        let (_dir, db) = database();
         let alice = card(&db, "Alice");
 
         let error = validate_cast(&db, &[alice.clone(), alice], &HashMap::new()).unwrap_err();
@@ -244,7 +230,7 @@ mod tests {
 
     #[test]
     fn talkativeness_for_a_name_outside_the_cast_or_not_finite_is_refused() {
-        let Library { _dir, db } = library();
+        let (_dir, db) = database();
         let members = [card(&db, "Alice"), card(&db, "Bob")];
 
         let ghost = validate_cast(&db, &members, &talkativeness(&[("ghost", 0.5)])).unwrap_err();
@@ -266,7 +252,7 @@ mod tests {
 
     #[test]
     fn talkativeness_given_twice_for_one_member_in_different_cases_is_refused() {
-        let Library { _dir, db } = library();
+        let (_dir, db) = database();
         let members = [card(&db, "Alice"), card(&db, "Bob")];
 
         let error = validate_cast(&db, &members, &talkativeness(&[("bob", 0.2), ("BOB", 0.9)]))

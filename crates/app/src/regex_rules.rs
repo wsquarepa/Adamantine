@@ -61,17 +61,11 @@ mod tests {
     use std::collections::BTreeSet;
 
     use adamantine_core::regex_rules::{Scope, Target};
-    use tempfile::TempDir;
 
     use adamantine_core::regex_rules::StoredRegexRule;
 
     use super::*;
-
-    fn database() -> (TempDir, Database) {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::open(&dir.path().join("data.db"), None).unwrap();
-        (dir, db)
-    }
+    use crate::characters::tests::database;
 
     fn rule(name: &str) -> RegexRule {
         RegexRule {

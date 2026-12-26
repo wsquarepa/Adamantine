@@ -102,11 +102,10 @@ pub fn copy_name<'a>(source: &str, taken: impl IntoIterator<Item = &'a str>) -> 
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::characters::tests::database;
     use adamantine_core::macros::Macro;
     use adamantine_storage::DbError;
-    use tempfile::TempDir;
-
-    use super::*;
 
     #[test]
     fn a_macro_copy_takes_the_first_copy_name_free_ignoring_case() {
@@ -115,12 +114,6 @@ mod tests {
             copy_name("Greet", ["GREET-COPY", "greet-COPY-2", "Greet-copy-4"]),
             "Greet-copy-3",
         );
-    }
-
-    fn database() -> (TempDir, Database) {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::open(&dir.path().join("data.db"), None).unwrap();
-        (dir, db)
     }
 
     fn stored(name: &str, template: &str) -> Macro {

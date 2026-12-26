@@ -729,6 +729,24 @@ pub(crate) mod tests {
         .expect("persona is stored")
     }
 
+    /// A stored chat with `character` under `persona` and the default sampling preset.
+    #[track_caller]
+    pub(crate) fn chat_with(
+        db: &mut Database,
+        character: &CharacterId,
+        persona: Option<&PersonaId>,
+    ) -> String {
+        sessions_store::create_chat(
+            db,
+            &sessions_store::NewChat {
+                character,
+                persona,
+                sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
+            },
+        )
+        .expect("session is created")
+    }
+
     #[test]
     fn chosen_pictures_are_reencoded_as_uncropped_png() {
         let original = image::RgbImage::from_fn(4, 2, |x, y| {
@@ -758,15 +776,7 @@ pub(crate) mod tests {
         let ada = import_card(&db, "Ada", "", "");
         let zed = import_card(&db, "Zed", "", "");
         let me = import_persona(&db, "Me", "Mine.");
-        sessions_store::create_chat(
-            &mut db,
-            &sessions_store::NewChat {
-                character: &ada,
-                persona: Some(&me),
-                sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
-            },
-        )
-        .expect("a solo session is created");
+        chat_with(&mut db, &ada, Some(&me));
         db.insert_session(
             "group",
             &Session {
@@ -862,15 +872,7 @@ pub(crate) mod tests {
 
     /// A one-character chat whose character was deleted, with a message in it.
     fn chat_that_lost_its_character(db: &mut Database, lost: &CharacterId) -> String {
-        let id = sessions_store::create_chat(
-            db,
-            &sessions_store::NewChat {
-                character: lost,
-                persona: None,
-                sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
-            },
-        )
-        .expect("session is created");
+        let id = chat_with(db, lost, None);
         let message = Message::new(Role::User, "Hi".to_owned());
         db.append_message(&id, Under::Head, &[], &message, &SessionChanges::default())
             .expect("message is stored");
@@ -899,50 +901,34 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_character_that_still_exists_is_locked_to_its_chat() {
+    fn a_chat_that_did_not_lose_its_character_takes_no_replacement() {
         let (_dir, mut db) = database();
-        let ada = import_card(&db, "Ada", "A mathematician.", "");
-        let bob = import_card(&db, "Bob", "", "");
-        let id = sessions_store::create_chat(
-            &mut db,
-            &sessions_store::NewChat {
-                character: &ada,
-                persona: None,
-                sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
-            },
-        )
-        .expect("session is created");
+        let [ada, bob, cy] = ["Ada", "Bob", "Cy"].map(|name| import_card(&db, name, "", ""));
+        let solo = chat_with(&mut db, &ada, None);
+        let blank = sessions_store::create_session(&mut db).expect("session is created");
+        let group = store_group(&mut db, [ada, bob].map(CharacterAttachment::new).into());
 
-        let error =
-            replace_deleted_character(&mut db, &id, &bob).expect_err("a live character is locked");
+        for (case, id) in [
+            ("a live character", solo),
+            ("no character", blank),
+            ("a live group", group),
+        ] {
+            let before = open_session(&db, &id).expect("opens").characters;
 
-        assert!(matches!(
-            error,
-            SessionStoreError::RoleLocked { id: locked, role: ChatRole::Character } if locked == id
-        ));
-        assert_eq!(
-            open_session(&db, &id).expect("opens").character(),
-            Some(&ada)
-        );
-    }
+            let error =
+                replace_deleted_character(&mut db, &id, &cy).expect_err("nothing is replaced");
 
-    #[test]
-    fn a_chat_created_without_a_character_stays_without_one() {
-        let (_dir, mut db) = database();
-        let ada = import_card(&db, "Ada", "", "");
-        let id = sessions_store::create_session(&mut db).expect("session is created");
-
-        let error =
-            replace_deleted_character(&mut db, &id, &ada).expect_err("there is nothing to replace");
-
-        assert!(matches!(
-            error,
-            SessionStoreError::RoleLocked {
-                role: ChatRole::Character,
-                ..
-            }
-        ));
-        assert_eq!(open_session(&db, &id).expect("opens").character(), None);
+            assert!(
+                matches!(
+                    &error,
+                    SessionStoreError::RoleLocked { id: locked, role: ChatRole::Character }
+                        if *locked == id
+                ),
+                "{case}: {error:?}"
+            );
+            let after = open_session(&db, &id).expect("opens").characters;
+            assert_eq!(after, before, "{case}");
+        }
     }
 
     #[test]
@@ -959,30 +945,6 @@ pub(crate) mod tests {
         assert_eq!(
             open_session(&db, &id).expect("opens").character(),
             Some(&lost)
-        );
-    }
-
-    #[test]
-    fn a_group_with_a_live_member_is_not_replaced_by_one_character() {
-        let (_dir, mut db) = database();
-        let ada = import_card(&db, "Ada", "", "");
-        let group = Session {
-            characters: vec![
-                CharacterAttachment::new(import_card(&db, "A", "", "")),
-                CharacterAttachment::new(import_card(&db, "B", "", "")),
-            ],
-            ..Session::default()
-        };
-        db.insert_session("group", &group, None)
-            .expect("group is stored");
-
-        let error =
-            replace_deleted_character(&mut db, "group", &ada).expect_err("a group is refused");
-
-        assert!(matches!(error, SessionStoreError::RoleLocked { .. }));
-        assert_eq!(
-            open_session(&db, "group").expect("opens").characters.len(),
-            2
         );
     }
 
@@ -1042,15 +1004,7 @@ pub(crate) mod tests {
                 })
                 .into(),
         );
-        let solo = sessions_store::create_chat(
-            &mut db,
-            &sessions_store::NewChat {
-                character: &ada,
-                persona: None,
-                sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
-            },
-        )
-        .expect("a solo session is created");
+        let solo = chat_with(&mut db, &ada, None);
         assert_eq!(
             character_usage(&db, &ada).expect("usage is read"),
             CharacterUsage {
@@ -1427,17 +1381,7 @@ pub(crate) mod tests {
         .expect("config is saved");
         let chats: Vec<String> = [&me, &me, &other]
             .into_iter()
-            .map(|persona| {
-                sessions_store::create_chat(
-                    &mut db,
-                    &sessions_store::NewChat {
-                        character: &ada,
-                        persona: Some(persona),
-                        sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
-                    },
-                )
-                .expect("a chat is created")
-            })
+            .map(|persona| chat_with(&mut db, &ada, Some(persona)))
             .collect();
         assert_eq!(
             persona_usage(&db, &config_path, &me).expect("usage is read"),

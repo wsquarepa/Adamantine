@@ -794,6 +794,8 @@ mod tests {
     use adamantine_core::worldinfo::{Entry, parse_worldbook_json};
     use adamantine_storage::DbError;
 
+    use crate::characters::tests::database;
+
     #[test]
     fn the_global_books_are_the_configured_uuids_each_once_in_order() {
         let [first, second] = [
@@ -822,6 +824,22 @@ mod tests {
         builtin_context_presets().remove(0).preset
     }
 
+    /// `session`'s prompt with the default presets and no books, rules or system block inputs.
+    fn load_default(session: &Session, db: &Database) -> Result<TurnPrompt, DbError> {
+        TurnPrompt::load(
+            session,
+            db,
+            &[],
+            &[],
+            &TurnPresets {
+                instruct: &InstructPreset::default(),
+                reasoning: None,
+                context: &default_context(),
+            },
+            &SystemBlockInputs::default(),
+        )
+    }
+
     /// A file snapshot of notes.md under a user message that names it, a reply, and a second
     /// user message, with no attachments, that names it again.
     fn session_with_an_attachment(first: &str, second: &str) -> Session {
@@ -838,22 +856,11 @@ mod tests {
     }
 
     fn rendered_with(session: &Session, files: &FilesConfig) -> String {
-        TurnPrompt::load(
-            session,
-            &Database::open_in_memory().unwrap(),
-            &[],
-            &[],
-            &TurnPresets {
-                instruct: &InstructPreset::default(),
-                reasoning: None,
-                context: &default_context(),
-            },
-            &SystemBlockInputs::default(),
-        )
-        .expect("prompt loads")
-        .with_files(files)
-        .render(0)
-        .text
+        load_default(session, &Database::open_in_memory().unwrap())
+            .expect("prompt loads")
+            .with_files(files)
+            .render(0)
+            .text
     }
 
     #[test]
@@ -890,31 +897,14 @@ mod tests {
     #[test]
     fn a_token_whose_snapshot_was_left_out_to_fit_is_sent_as_typed() {
         let session = session_with_an_attachment("read @notes.md", "again");
-        let prompt = TurnPrompt::load(
-            &session,
-            &Database::open_in_memory().unwrap(),
-            &[],
-            &[],
-            &TurnPresets {
-                instruct: &InstructPreset::default(),
-                reasoning: None,
-                context: &default_context(),
-            },
-            &SystemBlockInputs::default(),
-        )
-        .expect("prompt loads")
-        .with_files(&FilesConfig::default());
+        let prompt = load_default(&session, &Database::open_in_memory().unwrap())
+            .expect("prompt loads")
+            .with_files(&FilesConfig::default());
 
         let fitted = prompt.render(1).text;
 
         assert!(!fitted.contains("<<<FILE notes.md>>>"), "{fitted}");
         assert!(fitted.contains("read @notes.md"), "{fitted}");
-    }
-
-    fn database() -> (tempfile::TempDir, Database) {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let db = Database::open(&dir.path().join("data.db"), None).expect("database opens");
-        (dir, db)
     }
 
     fn character_session(character: &CharacterId, persona: Option<&PersonaId>) -> Session {
@@ -1019,20 +1009,9 @@ mod tests {
             .expect("personas table is dropped");
         let session = character_session(&ada, Some(&PersonaId::generate()));
 
-        let error = TurnPrompt::load(
-            &session,
-            &db,
-            &[],
-            &[],
-            &TurnPresets {
-                instruct: &InstructPreset::default(),
-                reasoning: None,
-                context: &default_context(),
-            },
-            &SystemBlockInputs::default(),
-        )
-        .err()
-        .expect("the unreadable persona is reported");
+        let error = load_default(&session, &db)
+            .err()
+            .expect("the unreadable persona is reported");
 
         assert!(matches!(error, DbError::Query { .. }), "{error:?}");
     }
@@ -1181,22 +1160,11 @@ mod tests {
             session.tree.push(session.tree.head(), message);
         }
 
-        let prompt = TurnPrompt::load(
-            &session,
-            &db,
-            &[],
-            &[],
-            &TurnPresets {
-                instruct: &InstructPreset::default(),
-                reasoning: None,
-                context: &default_context(),
-            },
-            &SystemBlockInputs::default(),
-        )
-        .expect("prompt loads")
-        .with_files(&FilesConfig::default())
-        .render(0)
-        .text;
+        let prompt = load_default(&session, &db)
+            .expect("prompt loads")
+            .with_files(&FilesConfig::default())
+            .render(0)
+            .text;
 
         let note = prompt.find("NOTE").expect("the note is injected");
         let lore = prompt.find("Between-LORE").expect("the entry is injected");
