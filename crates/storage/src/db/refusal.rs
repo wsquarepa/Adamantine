@@ -106,8 +106,10 @@ pub(super) fn name_interrupted_change(error: DbError, path: &Path) -> DbError {
 }
 
 /// Connects to the database file by itself, which holds everything while its log is empty: SQLite
-/// neither looks for the log nor creates it for a file it is told cannot change.
-fn connect_to_file_alone(file: &Path, key: Option<&DerivedKey>) -> Result<Connection> {
+/// neither looks for the log nor creates it for a file it is told cannot change. It does not look for
+/// a rollback journal either, so while one waits the content is not to be trusted, only that `key`
+/// decrypts it.
+pub fn connect_to_file_alone(file: &Path, key: Option<&DerivedKey>) -> Result<Connection> {
     let conn = Connection::open_with_flags(
         file_uri(file, "immutable=1")?.as_str(),
         OpenFlags::SQLITE_OPEN_READ_ONLY

@@ -41,7 +41,7 @@ pub use library::LibraryEntry;
 pub use migrations::{BASE_VERSION, CURRENT_VERSION};
 pub use pictures::StoredPicture;
 pub use presets::PresetRow;
-pub use refusal::connect_without_a_trace;
+pub use refusal::{connect_to_file_alone, connect_without_a_trace};
 pub use sessions::{CharacterBinding, LastMessage, SessionChanges, SessionListEntry, Under};
 pub use worldbooks::{WorldBookCounts, WorldBookListing};
 

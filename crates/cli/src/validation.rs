@@ -17,7 +17,9 @@ use adamantine_core::crypto::{DerivedKey, KeySet, SALT_LEN, derive_key, derive_k
 use adamantine_core::text::error_chain;
 use adamantine_storage::DbError;
 use adamantine_storage::db::migrations::schema_version;
-use adamantine_storage::db::{Database, connect_without_a_trace, suppress_sqlcipher_log};
+use adamantine_storage::db::{
+    Database, connect_to_file_alone, connect_without_a_trace, suppress_sqlcipher_log,
+};
 use anyhow::{Context, Result};
 use clap::{CommandFactory, error::ErrorKind, parser::ValueSource};
 use zeroize::Zeroizing;
@@ -313,6 +315,7 @@ fn consult_remembered(
         Ok(database) => Ok(Remembered::Keys(Box::new(ResolvedKeys { keys, database }))),
         Err(
             error @ (DbError::SchemaOutdated { .. }
+            | DbError::InterruptedChange { .. }
             | DbError::OlderDatabase(_)
             | DbError::SchemaNewer { .. }),
         ) => Err(error.into()),
@@ -325,13 +328,21 @@ fn consult_remembered(
 
 /// Reads the schema version of the database at `path`, which only the right `key` does. The ordinary
 /// open leaves the files of a write-ahead log behind, so it is used only when another program has the
-/// database open, and to say better why it cannot be read.
+/// database open, and to say better why it cannot be read. It says nothing of the key while an
+/// interrupted change waits to be undone, so the file is then read as it is.
 fn read_version(path: &Path, key: &DerivedKey) -> Result<(), DbError> {
     suppress_sqlcipher_log();
+    let version_in = |connection| schema_version(&connection).map(drop);
     connect_without_a_trace(path, Some(key))
-        .and_then(|connection| schema_version(&connection))
-        .map(drop)
-        .or_else(|_| Database::open_read_only_allowing_older(path, Some(key)).map(drop))
+        .and_then(version_in)
+        .or_else(
+            |_| match Database::open_read_only_allowing_older(path, Some(key)) {
+                Err(DbError::InterruptedChange { .. }) => {
+                    connect_to_file_alone(path, Some(key)).and_then(version_in)
+                }
+                opened => opened.map(drop),
+            },
+        )
 }
 
 /// The keys of `passkey` in `data_dir`, whose `.salt` is created when it is missing. Errors with
@@ -735,6 +746,54 @@ mod tests {
                 .to_bytes(),
             keys.to_bytes()
         );
+    }
+
+    /// No key helps a command that reads then, and one that writes undoes the change, so it needs the
+    /// keys that open the database, and no others.
+    #[test]
+    fn an_interrupted_change_stops_a_reader_and_leaves_a_writer_the_right_keys() {
+        let store = InMemoryCredentialStore::new();
+        let authenticator = ScriptedAuthenticator::passing();
+        let (dir, keys) = opted_in_directory(&store, Gate::Ungated);
+        let running = tempfile::tempdir().unwrap();
+        let path = |dir: &tempfile::TempDir, suffix| dir.path().join(format!("data.db{suffix}"));
+        std::fs::copy(path(&dir, ""), path(&running, "")).unwrap();
+        let writer = rusqlite::Connection::open(path(&running, "")).unwrap();
+        writer.execute_batch(&keys.db_key().key_pragma()).unwrap();
+        writer
+            .execute_batch(
+                "PRAGMA journal_mode = DELETE;
+                 BEGIN; CREATE TABLE never_committed AS SELECT 1;",
+            )
+            .unwrap();
+        writer.cache_flush().unwrap();
+        for suffix in ["", "-journal"] {
+            std::fs::copy(path(&running, suffix), path(&dir, suffix)).unwrap();
+        }
+        let consult =
+            |key_use| consult_remembered(sources(&store, &authenticator), dir.path(), key_use);
+
+        let reading = consult(KeyUse::ReadDatabase).err().expect("no reader can");
+        assert!(
+            matches!(
+                reading.downcast_ref(),
+                Some(DbError::InterruptedChange { .. })
+            ),
+            "{reading:?}"
+        );
+        let Remembered::Keys(resolved) = consult(KeyUse::KeysOnly).unwrap() else {
+            panic!("the keys open the database once the change is undone");
+        };
+        assert_eq!(resolved.keys.to_bytes(), keys.to_bytes());
+
+        let salt = read_salt(dir.path()).unwrap();
+        let earlier = derive_key_set(Zeroizing::new("an earlier passkey".to_owned()), &salt);
+        remembered_device::remember_directory(&store, dir.path(), &earlier.unwrap(), Gate::Ungated)
+            .unwrap();
+        assert!(matches!(
+            consult(KeyUse::KeysOnly).unwrap(),
+            Remembered::NotUsed(_)
+        ));
     }
 
     /// Writes an executable `/bin/sh` askpass program printing [`PASSKEY`] into `dir`. A child
