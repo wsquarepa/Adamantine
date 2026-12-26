@@ -26,8 +26,6 @@ pub struct LibraryEntry<Id> {
 
 impl Database {
     /// Lists live characters by name with their session counts and Library detail fields.
-    ///
-    /// Returns an error if the query fails.
     pub fn library_characters(&self) -> Result<Vec<LibraryEntry<CharacterId>>> {
         entries(
             &self.conn,
@@ -44,8 +42,6 @@ impl Database {
     }
 
     /// Lists personas by name with their session counts and Library detail fields.
-    ///
-    /// Returns an error if the query fails.
     pub fn library_personas(&self) -> Result<Vec<LibraryEntry<PersonaId>>> {
         entries(
             &self.conn,

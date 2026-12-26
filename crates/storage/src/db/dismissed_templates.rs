@@ -46,7 +46,6 @@ impl Database {
         })
     }
 
-    /// How many server templates are dismissed.
     pub fn count_dismissed_templates(&self) -> Result<u64> {
         let count: i64 = self
             .conn
