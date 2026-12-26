@@ -52,12 +52,15 @@ gpui-kit-assets = "=1.1.0"
 gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "runtime_shaders"] }
 gpui_renderer_wgpu = { version = "=0.3.0", features = ["font-kit"] }
 hkdf = "0.13"
+# html5ever and markup5ever_rcdom are the ones gpui-base reads HTML with.
+html5ever = "0.27"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 infer = "0.19"
 keyring = "4.2"
 interprocess = "2"
 lru = "0.18"
 markdown = "1"
+markup5ever_rcdom = "0.3"
 minijinja = { version = "3.1", default-features = false, features = ["builtins", "serde", "fuel", "macros"] }
 minijinja-contrib = { version = "3.1", default-features = false, features = ["pycompat"] }
 notify = "8.2"

@@ -714,7 +714,7 @@ fn html_escape(s: &str) -> String {
 /// be parsed is only escaped, and that is logged.
 fn html_format_content(content: &str) -> String {
     let text = content.lines().collect::<Vec<_>>().join("\n");
-    let mut tags = match markdown::parse(&text) {
+    let mut tags = match markdown::parse_at_any_depth(&text) {
         Ok(root) => {
             let (mut tags, quotes) = emphasis_and_quotes(&text, root);
             collect_speech(&text, &quotes, &mut tags);

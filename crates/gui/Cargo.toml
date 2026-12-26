@@ -28,9 +28,11 @@ gpui-base.workspace = true
 gpui-component.workspace = true
 gpui-kit-assets.workspace = true
 gpui_platform.workspace = true
+html5ever.workspace = true
 image.workspace = true
 interprocess = { workspace = true, features = ["tokio"] }
 markdown.workspace = true
+markup5ever_rcdom.workspace = true
 serde_json.workspace = true
 syntect.workspace = true
 thiserror.workspace = true

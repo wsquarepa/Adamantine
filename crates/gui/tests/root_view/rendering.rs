@@ -90,6 +90,41 @@ async fn a_reply_is_rendered_as_markdown(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_block_nested_too_deep_for_the_stack_is_text_and_the_others_stay_formatted(
+    cx: &mut TestAppContext,
+) {
+    const LEVELS: usize = 400;
+    let runtime = Runtime::new().expect("test runtime starts");
+    let server = chat_server(&runtime);
+    let _data_dir = isolated_data_dir();
+    let cases = [
+        ("*a ", " b*"),
+        ("[*a ", " b*](u)"),
+        ("> ", ""),
+        ("- ", ""),
+        ("<b>*a ", " b*</b>"),
+        ("<ul><li>", "</li></ul>"),
+    ];
+    let deep =
+        cases.map(|(open, close)| format!("{}deep{}", open.repeat(LEVELS), close.repeat(LEVELS)));
+    let reply = format!("*before*\n\n{}\n\n*after*", deep.join("\n\n"));
+    let messages = [(Role::Assistant, reply.as_str())];
+
+    let (view, visual, _) = open_chat_showing(cx, &server, Config::default(), &messages);
+    visual.run_until_parked();
+
+    let shown = rendered_text(&view, &visual, 0).expect("the reply is rendered");
+    let shown: Vec<_> = shown.lines().filter(|line| !line.is_empty()).collect();
+    let deep = deep.iter().map(String::as_str);
+    let expected: Vec<_> = ["before"]
+        .into_iter()
+        .chain(deep)
+        .chain(["after"])
+        .collect();
+    assert_eq!(shown, expected);
+}
+
+#[gpui::test]
 async fn inline_tags_the_toolkit_draws_are_formatting_and_all_others_are_text(
     cx: &mut TestAppContext,
 ) {

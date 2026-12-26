@@ -1300,6 +1300,25 @@ mod tests {
     }
 
     #[test]
+    fn marks_nested_deeper_than_the_stack_could_follow_are_shown_as_written() {
+        const LEVELS: usize = 2000;
+        const STACK_BYTES: usize = 256 * 1024;
+        let text = format!("{}b{}", "*a ".repeat(LEVELS), " c*".repeat(LEVELS));
+
+        let shown = std::thread::Builder::new()
+            .stack_size(STACK_BYTES)
+            .spawn({
+                let text = text.clone();
+                move || shown_line(&text)
+            })
+            .expect("the thread starts")
+            .join()
+            .expect("the text is read");
+
+        assert_eq!(shown.as_deref(), text.get(..PREVIEW_CHARS));
+    }
+
+    #[test]
     fn a_preview_stops_at_its_character_limit() {
         let long = "\u{e9}".repeat(PREVIEW_CHARS + 50);
 

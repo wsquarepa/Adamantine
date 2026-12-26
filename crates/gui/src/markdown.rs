@@ -1,15 +1,19 @@
 //! Read-only Markdown shared by the chat, Library, and new-chat wizard.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::ops::{Range, RangeInclusive};
 use std::sync::LazyLock;
 
-use adamantine_core::markdown::{self, source_of};
+use adamantine_core::markdown::{self, MAX_NESTING, MarkdownError, source_of};
 use gpui::{App, Context, Entity, Window};
 use gpui_component::text::{
     InlineElement, InlineRenderContext, MarkdownExtensions, MarkdownNode, MarkdownParseContext,
     MarkdownPlugin, TextView, TextViewState, TextViewStyle, markdown_ast::Node,
 };
+use html5ever::ParseOpts;
+use html5ever::tendril::TendrilSink;
+use markup5ever_rcdom::RcDom;
 
 use crate::code_block_header::{CodeBlockHeader, below_the_header};
 use crate::line_breaks::keep_line_breaks;
@@ -373,19 +377,73 @@ pub(crate) struct PreparedMarkdown {
     pub(crate) has_table: bool,
 }
 
-/// Prepares `text` for the renderer from one parse of it. An inline tag that is shown as
-/// written is escaped into ordinary text, which wraps in a narrow column where the toolkit would
-/// shrink a kept tag to fit.
+/// Prepares `text` for the renderer. An inline tag that is shown as written is escaped into
+/// ordinary text, which wraps in a narrow column where the toolkit would shrink a kept tag to fit.
+///
+/// The toolkit calls itself for each level that blocks, marks and tags nest, and a stack that
+/// overflows ends the app. So a top-level block that nests deeper than [`MAX_NESTING`] is shown as
+/// written.
+///
+/// Ceiling: the toolkit also reads inline math, which cannot be turned off, so a backtick between
+/// two dollar signs opens no code there while it can here. Marks that this reads as code are not
+/// counted. A toolkit that bounds its own calls would remove the limit.
 pub(crate) fn prepare(text: &str) -> PreparedMarkdown {
-    let root = parse(text);
-    let mut literal = Vec::new();
-    if let Some(root) = &root {
-        collect_literal_inline_html(root, &mut literal);
-    }
+    let mut text = Cow::Borrowed(text);
+    // Without a deep block's link definitions, marks in another block may pair up and nest deeper.
+    let read = loop {
+        match read_shallow(&text) {
+            Ok(read) => break Some(read),
+            Err(MarkdownError::TooDeep { blocks }) => {
+                text = Cow::Owned(with_blocks_as_written(&text, &blocks));
+            }
+            Err(error) => {
+                tracing::warn!(%error, "markdown.parse");
+                break None;
+            }
+        }
+    };
+    let (root, literal) = read.unzip();
     PreparedMarkdown {
-        markdown: keep_line_breaks(text, root.as_ref(), &literal).into_owned(),
+        markdown: keep_line_breaks(&text, root.as_ref(), literal.as_deref().unwrap_or_default())
+            .into_owned(),
         has_table: root.as_ref().is_some_and(contains_table),
     }
+}
+
+/// The syntax tree of `text` and the spans of its inline tags that are shown as written, in order.
+///
+/// Errors as [`markdown::parse`] does, but counts the levels that HTML adds as well.
+fn read_shallow(text: &str) -> Result<(Node, Vec<Range<usize>>), MarkdownError> {
+    let root = markdown::parse(text)?;
+    let mut literal = Vec::new();
+    let blocks: Vec<_> = (children_of(&root).iter())
+        .filter(|block| collect_literal_inline_html(block, 1, &mut literal) > MAX_NESTING)
+        .filter_map(source_of)
+        .collect();
+    if blocks.is_empty() {
+        Ok((root, literal))
+    } else {
+        Err(MarkdownError::TooDeep { blocks })
+    }
+}
+
+/// `text` with each of `blocks`, the bytes of top-level blocks in order, made into paragraphs that
+/// show it as written but for its indentation.
+fn with_blocks_as_written(text: &str, blocks: &[Range<usize>]) -> String {
+    let mut output = String::with_capacity(text.len() * 2);
+    let mut written = 0;
+    for block in blocks {
+        output.push_str(&text[written..block.start]);
+        output.push_str("\n\n");
+        for line in text[block.clone()].lines() {
+            output.push_str(&literal_markdown(line.trim()));
+            output.push('\n');
+        }
+        output.push('\n');
+        written = block.end;
+    }
+    output.push_str(&text[written..]);
+    output
 }
 
 /// `text`, a reply still streaming in, without the line endings it stops at for now.
@@ -397,23 +455,23 @@ pub(crate) fn without_trailing_line_endings(text: &str) -> &str {
     text.trim_end_matches(['\r', '\n'])
 }
 
-/// Adds the spans of the inline tags under `node` that are shown as written, in order.
-fn collect_literal_inline_html(node: &Node, spans: &mut Vec<Range<usize>>) {
+/// Adds the spans of the inline tags under `node`, which is at `level`, that are shown as written,
+/// in order. Returns the deepest level under it, those of its HTML included.
+fn collect_literal_inline_html(node: &Node, level: usize, spans: &mut Vec<Range<usize>>) -> usize {
     match node {
-        // An HTML block is the toolkit's, or drawn as written by `literal_html_block`.
-        Node::Html(_) => {}
+        // An HTML block is the toolkit's, or drawn as written by `literal_html_block`. The toolkit
+        // reads that one's elements as well, before it is first drawn with this app's extensions.
+        Node::Html(html) => level + html_levels(&html.value),
         Node::Paragraph(_) | Node::Heading(_) | Node::TableCell(_) => {
-            collect_inline_html(node, spans);
+            collect_inline_html(node, level, spans)
         }
-        _ => {
-            for child in node.children().into_iter().flatten() {
-                collect_literal_inline_html(child, spans);
-            }
-        }
+        _ => (children_of(node).iter())
+            .map(|child| collect_literal_inline_html(child, level + 1, spans))
+            .fold(level, usize::max),
     }
 }
 
-fn collect_inline_html(node: &Node, spans: &mut Vec<Range<usize>>) {
+fn collect_inline_html(node: &Node, level: usize, spans: &mut Vec<Range<usize>>) -> usize {
     match node {
         Node::Html(html) => {
             if let Some(position) = &html.position
@@ -421,18 +479,22 @@ fn collect_inline_html(node: &Node, spans: &mut Vec<Range<usize>>) {
             {
                 spans.push(position.start.offset..position.end.offset);
             }
+            level
         }
-        _ => collect_sibling_html(children_of(node), spans),
+        _ => collect_sibling_html(children_of(node), level, spans),
     }
 }
 
-/// Adds the spans of the tags among `siblings` that are shown as written. A formatting mark the
-/// toolkit pairs with its closing tag among the same siblings is drawn as formatting, so its two
-/// tags are left alone; one it cannot pair is drawn as written, as one item that cannot wrap.
-fn collect_sibling_html(siblings: &[Node], spans: &mut Vec<Range<usize>>) {
+/// Adds the spans of the tags among `siblings`, the children of a node at `level`, that are shown
+/// as written, and returns the deepest level among them. A formatting mark the toolkit pairs with
+/// its closing tag among the same siblings is drawn as formatting, so its two tags are left alone
+/// and what is between them is a level deeper; one it cannot pair is drawn as written, as one item
+/// that cannot wrap.
+fn collect_sibling_html(siblings: &[Node], level: usize, spans: &mut Vec<Range<usize>>) -> usize {
     let closing = closing_tags(siblings, |tag| tag.opens_formatting());
     // Where the marks around the current sibling close, the innermost last.
     let mut ends = Vec::new();
+    let mut deepest = level;
     for (index, sibling) in siblings.iter().enumerate() {
         let end = ends.last().copied().unwrap_or(siblings.len());
         if index == end {
@@ -440,9 +502,24 @@ fn collect_sibling_html(siblings: &[Node], spans: &mut Vec<Range<usize>>) {
         } else if let Some(close) = closing[index].filter(|close| *close < end) {
             ends.push(close);
         } else {
-            collect_inline_html(sibling, spans);
+            deepest = deepest.max(collect_inline_html(sibling, level + ends.len() + 1, spans));
         }
     }
+    deepest
+}
+
+/// How many levels the elements of `html` nest, read with the parser that the toolkit reads it with.
+fn html_levels(html: &str) -> usize {
+    let page = html5ever::parse_document(RcDom::default(), ParseOpts::default()).one(html);
+    let mut deepest = 0;
+    // `page` keeps the document: the first of its nodes to be dropped empties all those under it.
+    let mut unread = vec![(page.document.clone(), 0)];
+    while let Some((node, level)) = unread.pop() {
+        deepest = deepest.max(level);
+        let children = node.children.borrow();
+        unread.extend(children.iter().map(|child| (child.clone(), level + 1)));
+    }
+    deepest
 }
 
 /// For each of `siblings` the position of the tag among them that closes it, paired as gpui-base
@@ -722,6 +799,28 @@ mod tests {
                 .map(|stops| (stops.source.map(|source| &text[source]), stops.count))
                 .collect();
             assert_eq!(found, expected, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_block_is_escaped_once_its_marks_and_tags_nest_past_the_limit() {
+        for (open, close, most) in [
+            ("*a ", " b*", 48),
+            ("> ", "", 48),
+            ("- ", "", 24),
+            ("a <b>", "</b>", 48),
+            ("a <sub>*b ", " c*</sub>", 24),
+            ("<div>", "</div>", 46),
+            ("<x>\n", "</x>\n", 46),
+        ] {
+            let nested = |times: usize| format!("{}y{}", open.repeat(times), close.repeat(times));
+
+            assert_eq!(prepare(&nested(most)).markdown, nested(most), "{open:?}");
+            assert_ne!(
+                prepare(&nested(most + 1)).markdown,
+                nested(most + 1),
+                "{open:?}"
+            );
         }
     }
 
