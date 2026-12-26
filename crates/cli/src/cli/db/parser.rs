@@ -4,7 +4,9 @@
 //! user has finished typing one: `rusqlite` offers no safe call of `sqlite3_complete`, and
 //! preparing SQL does not answer it, because a table that does not exist is reported before an end
 //! that is missing. So this module follows the rules of `sqlite3_complete`: a statement ends with
-//! its `;`, and a trigger with the `;` after the `END` that closes its body.
+//! its `;`, and a trigger with the `;` after the `END` that closes its body. It departs from
+//! them for a byte order mark before a token, which SQLite skips when it prepares the SQL and
+//! `sqlite3_complete` takes for part of a word.
 
 /// Where in the statements read so far the next token comes.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -36,12 +38,12 @@ impl Place {
     }
 }
 
-/// The first token of `sql` after any whitespace and comments, and what follows it. A quoted name
-/// or string keeps its quotes, and one that is not closed, like such a comment, is a token up to
-/// the end.
+/// The first token of `sql` after any whitespace, byte order marks and comments, and what follows
+/// it. A quoted name or string keeps its quotes, and one that is not closed, like such a comment,
+/// is a token up to the end.
 fn next_token(mut sql: &str) -> Option<(&str, &str)> {
     loop {
-        sql = sql.trim_ascii_start();
+        sql = sql.trim_start_matches(|c: char| c.is_ascii_whitespace() || c == '\u{feff}');
         if let Some(comment) = sql.strip_prefix("--") {
             sql = comment.split_once('\n').map_or("", |(_, rest)| rest);
         } else if let Some((_, rest)) = sql
@@ -103,6 +105,10 @@ mod tests {
             ("-- nothing", true),
             ("CREATE TABLE trigger_log(x);", true),
             ("CREATE TRIGGER t DELETE ON a BEGIN SELECT 1;", false),
+            (
+                "\u{feff}CREATE TRIGGER t DELETE ON a BEGIN SELECT 1;",
+                false,
+            ),
             (
                 "create temp trigger t DELETE ON a BEGIN SELECT 1; END",
                 false,
