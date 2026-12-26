@@ -2,13 +2,10 @@
 
 use std::path::{Path, PathBuf};
 
-/// Byte range of one `@<path>` token within the raw multi-line input,
-/// expressed as (`line`, `start`..`end`) where offsets index into the
-/// line returned by `raw.split('\n')`. `end` is exclusive and points one
-/// past the final path byte.
+/// One `@<path>` token at `start..end` in the text it was found in, in bytes. `end` is exclusive
+/// and points one past the final path byte.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileReference {
-    pub line: usize,
     pub start: usize,
     pub end: usize,
     pub raw: String,
@@ -44,89 +41,61 @@ impl FileReference {
 /// Empty tokens (`@` alone, `@""`) are ignored.
 pub fn file_reference_ranges(raw: &str) -> Vec<FileReference> {
     let mut out: Vec<FileReference> = Vec::new();
-    for (line_idx, line) in raw.split('\n').enumerate() {
-        let bytes = line.as_bytes();
-        let mut i = 0usize;
-        while i < bytes.len() {
-            if bytes[i] != b'@' {
-                i += 1;
-                continue;
-            }
-            let is_boundary = i == 0 || bytes[i - 1].is_ascii_whitespace();
-            if !is_boundary {
-                i += 1;
-                continue;
-            }
-            let start = i;
-            let after_at = start + 1;
-            let end_opt = if after_at < bytes.len() && bytes[after_at] == b'"' {
-                // Quoted form: find the closing quote on this line.
-                let search_from = after_at + 1;
-                line[search_from..]
-                    .find('"')
-                    .map(|rel| search_from + rel + 1)
-            } else {
-                // Bare form: scan to whitespace.
-                let mut e = after_at;
-                while e < bytes.len() && !bytes[e].is_ascii_whitespace() {
-                    e += 1;
-                }
-                Some(e)
-            };
-            let Some(end) = end_opt else {
-                i = after_at;
-                continue;
-            };
-            let raw_slice = &line[start..end];
-            if !is_empty_token(raw_slice) {
-                out.push(FileReference {
-                    line: line_idx,
-                    start,
-                    end,
-                    raw: raw_slice.to_owned(),
-                });
-            }
-            i = end.max(i + 1);
+    let bytes = raw.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] != b'@' {
+            i += 1;
+            continue;
         }
+        let is_boundary = i == 0 || bytes[i - 1].is_ascii_whitespace();
+        if !is_boundary {
+            i += 1;
+            continue;
+        }
+        let start = i;
+        let after_at = start + 1;
+        let end_opt = if bytes.get(after_at) == Some(&b'"') {
+            let search_from = after_at + 1;
+            raw[search_from..]
+                .find(['"', '\n'])
+                .map(|rel| search_from + rel)
+                .filter(|&stop| bytes[stop] == b'"')
+                .map(|quote| quote + 1)
+        } else {
+            let mut e = after_at;
+            while e < bytes.len() && !bytes[e].is_ascii_whitespace() {
+                e += 1;
+            }
+            Some(e)
+        };
+        let Some(end) = end_opt else {
+            i = after_at;
+            continue;
+        };
+        let raw_slice = &raw[start..end];
+        if !matches!(raw_slice, "@" | "@\"\"") {
+            out.push(FileReference {
+                start,
+                end,
+                raw: raw_slice.to_owned(),
+            });
+        }
+        i = end;
     }
     out
-}
-
-/// True for tokens whose path component is empty: `@` alone (bare, no
-/// chars after), or `@""` (quoted with no content).
-fn is_empty_token(raw: &str) -> bool {
-    let after_at = match raw.strip_prefix('@') {
-        Some(rest) => rest,
-        None => return true,
-    };
-    if after_at.is_empty() {
-        return true;
-    }
-    if after_at == "\"\"" {
-        return true;
-    }
-    false
 }
 
 /// Expands `~` and `~/...` against the home directory and joins a relative
 /// path onto `cwd`; absolute paths are returned unchanged.
 pub fn expand_path(raw: &str, cwd: &Path) -> PathBuf {
-    if let Some(rest) = raw.strip_prefix("~/")
+    let under_home = raw.strip_prefix("~/").or((raw == "~").then_some(""));
+    if let Some(rest) = under_home
         && let Some(home) = dirs::home_dir()
     {
         return home.join(rest);
     }
-    if raw == "~"
-        && let Some(home) = dirs::home_dir()
-    {
-        return home;
-    }
-    let p = Path::new(raw);
-    if p.is_absolute() {
-        p.to_path_buf()
-    } else {
-        cwd.join(p)
-    }
+    cwd.join(raw)
 }
 
 #[cfg(test)]
@@ -139,7 +108,6 @@ mod tests {
         assert_eq!(
             refs,
             vec![FileReference {
-                line: 0,
                 start: 0,
                 end: 9,
                 raw: "@notes.md".to_owned(),
@@ -152,8 +120,7 @@ mod tests {
     fn token_after_newline_is_word_boundary() {
         let refs = file_reference_ranges("line one\n@notes.md");
         assert_eq!(refs.len(), 1);
-        assert_eq!(refs[0].line, 1);
-        assert_eq!(refs[0].start, 0);
+        assert_eq!(refs[0].start, 9);
     }
 
     #[test]
@@ -171,8 +138,6 @@ mod tests {
     #[test]
     fn token_captures_trailing_punctuation() {
         // Tokenizer stops at whitespace, so `@file.md,` includes the comma.
-        // This test pins the current behaviour so a future refactor that
-        // strips trailing punctuation is caught explicitly.
         let refs = file_reference_ranges("see @file.md, here");
         assert_eq!(refs.len(), 1);
         assert_eq!(refs[0].raw, "@file.md,");

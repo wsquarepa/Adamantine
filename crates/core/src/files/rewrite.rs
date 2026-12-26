@@ -9,31 +9,17 @@ use super::parse::{FileReference, file_reference_ranges};
 /// message's own file snapshots, replaced by `[basename]`. Every other `@` text, including an
 /// e-mail address and a `\@` with its backslash, is returned as typed.
 pub fn rewrite_user_message(body: &str, attached: &[String]) -> String {
-    let refs: Vec<FileReference> = file_reference_ranges(body)
-        .into_iter()
-        .filter(|r| attached.iter().any(|name| *name == token_basename(r)))
-        .collect();
-    if refs.is_empty() {
-        return body.to_owned();
-    }
-
     let mut out = String::with_capacity(body.len());
-    let mut cursor_col = 0usize;
-    let mut ref_idx = 0usize;
-    for (line_idx, line) in body.split('\n').enumerate() {
-        if line_idx > 0 {
-            out.push('\n');
-            cursor_col = 0;
+    let mut cursor = 0;
+    for token in file_reference_ranges(body) {
+        let basename = token_basename(&token);
+        if attached.iter().any(|name| name == basename) {
+            out.push_str(&body[cursor..token.start]);
+            out.push_str(&format!("[{basename}]"));
+            cursor = token.end;
         }
-        while ref_idx < refs.len() && refs[ref_idx].line == line_idx {
-            let r = &refs[ref_idx];
-            out.push_str(&line[cursor_col..r.start]);
-            out.push_str(&format!("[{}]", token_basename(r)));
-            cursor_col = r.end;
-            ref_idx += 1;
-        }
-        out.push_str(&line[cursor_col..]);
     }
+    out.push_str(&body[cursor..]);
     out
 }
 
