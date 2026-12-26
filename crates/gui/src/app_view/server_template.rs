@@ -65,7 +65,7 @@ fn switched_message(name: &str) -> String {
 fn suggested_preset(suggestion: &TemplateSuggestion) -> Option<Uuid> {
     match suggestion.suggestion {
         Suggestion::Confident { preset, .. } | Suggestion::BestGuess { preset, .. } => Some(preset),
-        Suggestion::NoMatch => None,
+        Suggestion::NoMatch | Suggestion::Unreadable => None,
     }
 }
 

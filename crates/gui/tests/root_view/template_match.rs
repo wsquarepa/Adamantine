@@ -514,6 +514,24 @@ async fn a_template_like_no_preset_offers_the_instruct_presets(cx: &mut TestAppC
 }
 
 #[gpui::test]
+async fn a_template_that_cannot_be_read_is_not_called_unlike_every_preset(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let runtime = Runtime::new().expect("runtime starts");
+    let (view, mut visual, _server) = open_chat_against(
+        cx,
+        &runtime,
+        "{% for message in messages %}",
+        matching(ServerTemplateMatch::Ask),
+    );
+
+    assert_eq!(
+        wait_for_banner(&view, &mut visual),
+        "The loaded model's chat template could not be read."
+    );
+    assert!(rendered(&mut visual, TEMPLATE_OPEN_PRESETS_SELECTOR).is_some());
+}
+
+#[gpui::test]
 async fn dismiss_closes_the_banner_and_the_template_is_not_offered_again(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let runtime = Runtime::new().expect("runtime starts");

@@ -65,6 +65,8 @@ pub enum Suggestion {
     },
     /// No instruct preset comes close.
     NoMatch,
+    /// The template cannot be read, so it was compared with no preset.
+    Unreadable,
 }
 
 /// A suggestion about one Server template, made while `current` is the instruct preset in use.
@@ -135,6 +137,7 @@ pub fn decide(db: &Database, config: &Config, server_template: &str) -> Result<T
             percent: similarity_percent(score),
         },
         MatchOutcome::NoMatch { .. } => Suggestion::NoMatch,
+        MatchOutcome::Unreadable => Suggestion::Unreadable,
     };
     let hash = template_hash(server_template);
     if db.is_template_dismissed(&hash)? {

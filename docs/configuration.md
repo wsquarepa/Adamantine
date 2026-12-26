@@ -76,8 +76,8 @@ A setting that is absent, or that holds no stored preset's UUID, gives the defau
 
 `server_template_match`, set in Settings › Generation as **When the server's template matches another preset**, decides what the desktop app does when the chat template the server reports for its loaded model matches an instruct preset other than `instruct_preset`:
 
-- `"ask"` (the default, **Suggest it** in Settings): a banner above the composer names the match and offers to switch.
-- `"always"` (**Switch to it**): a confident match becomes `instruct_preset` on its own, announced in a notification; a closest match or no match is offered as under `"ask"`.
+- `"ask"` (the default, **Suggest it** in Settings): a banner above the composer names the match and offers to switch, or says that no preset matches or that the template could not be read.
+- `"always"` (**Switch to it**): a confident match becomes `instruct_preset` on its own, announced in a notification; a closest match, no match or a template that could not be read is shown as under `"ask"`.
 - `"never"` (**Do nothing**): the server is never asked for its chat template.
 
 The template is compared at startup, after a Connection setting is saved, and when the server reports a different model. A dismissed suggestion is not offered again; `admc preset forget-dismissals` or Settings › Generation forgets every dismissal. `admc` itself never compares templates.

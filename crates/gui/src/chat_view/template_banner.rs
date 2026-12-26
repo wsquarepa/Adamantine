@@ -1,6 +1,6 @@
 //! The docked banner about the Server template: the loaded model's chat template matches an
-//! instruct preset other than the one in use, is closest to one, or matches none. The owner
-//! decides what it says and acts on its buttons.
+//! instruct preset other than the one in use, is closest to one, matches none, or cannot be read.
+//! The owner decides what it says and acts on its buttons.
 
 use std::ops::Range;
 
@@ -58,6 +58,10 @@ fn sentence(suggestion: &TemplateSuggestion) -> (String, Vec<Range<usize>>) {
             text.push_str("matches no instruct preset.");
             return (text, bold);
         }
+        Suggestion::Unreadable => {
+            text.push_str("could not be read.");
+            return (text, bold);
+        }
     }
     text.push_str("; you are using ");
     push_bold(&mut text, &suggestion.current);
@@ -113,14 +117,18 @@ impl ChatView {
         let switch = match &suggestion.suggestion {
             Suggestion::Confident { name, .. } => Some(switch_to(name).primary()),
             Suggestion::BestGuess { name, .. } => Some(switch_to(name).outline()),
-            Suggestion::NoMatch => None,
+            Suggestion::NoMatch | Suggestion::Unreadable => None,
         };
         let compare = matches!(suggestion.suggestion, Suggestion::BestGuess { .. }).then(|| {
             banner_button(TEMPLATE_COMPARE_SELECTOR, COMPARE_LABEL)
                 .outline()
                 .on_click(action(TemplateBannerAction::Compare))
         });
-        let open_presets = matches!(suggestion.suggestion, Suggestion::NoMatch).then(|| {
+        let open_presets = matches!(
+            suggestion.suggestion,
+            Suggestion::NoMatch | Suggestion::Unreadable
+        )
+        .then(|| {
             banner_button(TEMPLATE_OPEN_PRESETS_SELECTOR, OPEN_PRESETS_LABEL)
                 .outline()
                 .on_click(action(TemplateBannerAction::OpenInstructPresets))

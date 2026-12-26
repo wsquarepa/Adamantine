@@ -127,7 +127,7 @@ const MAX_TEMPLATE_SOURCE_BYTES: usize = 256 * 1024;
 
 /// Render a server-supplied Jinja `chat_template` string against the canonical context.
 /// Uses `UndefinedBehavior::Lenient` so missing variables (`tools`, `documents`, etc.)
-/// render as empty rather than raising.
+/// render as empty rather than raising. Python's string and dict methods can be called on values.
 ///
 /// A template whose work and data need more than `RENDER_FUEL` is refused.
 /// Source size is rejected before parse when it exceeds `MAX_TEMPLATE_SOURCE_BYTES`.
@@ -141,6 +141,7 @@ fn render_jinja(template: &str, ctx: &CanonicalContext) -> Result<String, Render
     let mut env = Environment::new();
     env.set_undefined_behavior(UndefinedBehavior::Lenient);
     env.set_fuel(Some(RENDER_FUEL));
+    env.set_unknown_method_callback(minijinja_contrib::pycompat::unknown_method_callback);
     let tmpl = env
         .template_from_str(template)
         .map_err(RenderTemplateError::Parse)?;
@@ -174,14 +175,24 @@ pub const BEST_GUESS_THRESHOLD: f64 = 0.85;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum MatchOutcome {
-    Confident { preset: Uuid, score: f64 },
-    BestGuess { preset: Uuid, score: f64 },
-    NoMatch { best_score: f64 },
+    Confident {
+        preset: Uuid,
+        score: f64,
+    },
+    BestGuess {
+        preset: Uuid,
+        score: f64,
+    },
+    NoMatch {
+        best_score: f64,
+    },
+    /// The server template cannot be parsed or rendered, so no preset was compared with it.
+    Unreadable,
 }
 
 /// Render `server_template` and each preset against the canonical context, normalize,
-/// score, and return the best outcome. Skips presets that fail to render. Returns
-/// `NoMatch { best_score: 0.0 }` if every preset fails or `presets` is empty.
+/// score, and return the best outcome. Returns `NoMatch { best_score: 0.0 }` if `presets` is
+/// empty, and `Unreadable`, with a warning in the log, if the template cannot be rendered.
 ///
 /// `current` is the preset currently active in the caller. When it
 /// appears in the tie set, spec edge case 3 applies: the current preset wins so the caller's
@@ -200,7 +211,7 @@ pub fn pick_best_match(
         Ok(s) => s,
         Err(err) => {
             tracing::warn!(error = %error_chain(&err), "preset.matching.jinja_render_failed");
-            return MatchOutcome::NoMatch { best_score: 0.0 };
+            return MatchOutcome::Unreadable;
         }
     };
     let server_norm = normalize(&server_rendered);
@@ -407,11 +418,7 @@ mod tests {
             MatchOutcome::Confident { preset, .. } | MatchOutcome::BestGuess { preset, .. } => {
                 assert_eq!(preset, id_of("Llama 3 Instruct"));
             }
-            MatchOutcome::NoMatch { best_score } => {
-                panic!(
-                    "expected match for Llama-3 template, got NoMatch (best_score={best_score})"
-                );
-            }
+            other => panic!("expected match for Llama-3 template, got {other:?}"),
         }
     }
 
@@ -423,9 +430,7 @@ mod tests {
             MatchOutcome::Confident { preset, .. } | MatchOutcome::BestGuess { preset, .. } => {
                 assert_eq!(preset, id_of("ChatML"));
             }
-            MatchOutcome::NoMatch { best_score } => {
-                panic!("expected match for ChatML template, got NoMatch (best_score={best_score})");
-            }
+            other => panic!("expected match for ChatML template, got {other:?}"),
         }
     }
 
@@ -437,11 +442,7 @@ mod tests {
             MatchOutcome::Confident { preset, .. } | MatchOutcome::BestGuess { preset, .. } => {
                 assert_eq!(preset, id_of("Mistral V3-Tekken"));
             }
-            MatchOutcome::NoMatch { best_score } => {
-                panic!(
-                    "expected match for Mistral V3 template, got NoMatch (best_score={best_score})"
-                );
-            }
+            other => panic!("expected match for Mistral V3 template, got {other:?}"),
         }
     }
 
@@ -458,16 +459,38 @@ mod tests {
     }
 
     #[test]
+    fn a_template_with_string_methods_or_a_macro_is_matched() {
+        let presets = builtin_instruct_presets();
+        let chatml = MatchOutcome::Confident {
+            preset: id_of("ChatML"),
+            score: 1.0,
+        };
+        for template in [
+            "{% for m in messages %}{% if not m.content.startswith('<tool_response>') %}\
+             <|im_start|>{{ m.role }}\n{{ m.content.strip() }}<|im_end|>\n{% endif %}{% endfor %}\
+             <|im_start|>assistant\n",
+            "{% macro turn(m) %}<|im_start|>{{ m.role }}\n{{ m.content }}<|im_end|>\n{% endmacro %}\
+             {% for m in messages %}{{ turn(m) }}{% endfor %}<|im_start|>assistant\n",
+        ] {
+            assert_eq!(
+                pick_best_match(template, &presets, Uuid::nil()),
+                chatml,
+                "{template}"
+            );
+        }
+    }
+
+    #[test]
     fn pick_best_match_empty_preset_list_returns_no_match() {
         let outcome = pick_best_match(LLAMA3_JINJA, &[], Uuid::nil());
         assert_eq!(outcome, MatchOutcome::NoMatch { best_score: 0.0 });
     }
 
     #[test]
-    fn pick_best_match_invalid_jinja_returns_no_match() {
+    fn pick_best_match_reports_invalid_jinja_as_unreadable() {
         let presets = builtin_instruct_presets();
         let outcome = pick_best_match("{% for m in messages %}{{ m.role }}", &presets, Uuid::nil());
-        assert_eq!(outcome, MatchOutcome::NoMatch { best_score: 0.0 });
+        assert_eq!(outcome, MatchOutcome::Unreadable);
     }
 
     #[test]
