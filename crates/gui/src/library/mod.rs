@@ -572,8 +572,8 @@ impl Library {
     }
 
     /// Shows the stored characters and personas, or why they could not be read. The list on show
-    /// stays where it is scrolled to, with the cursor on the same card. When that card is gone, the
-    /// one that took its place is scrolled into view.
+    /// stays where it is scrolled to, with the cursor on the same card. When that card is no longer
+    /// listed, the one that took its place is scrolled into view.
     fn load(&mut self, entries: anyhow::Result<LibraryEntries>, cx: &mut Context<Self>) {
         let selected = self.selected_target();
         self.entries = entries
@@ -599,10 +599,7 @@ impl Library {
         let kept = matching_positions(self.all_cards(), &self.filter.read(cx).value());
         self.grid.relist(kept);
         let position = selected.as_ref().and_then(|id| self.listed_position(id));
-        let removed = selected
-            .as_ref()
-            .is_some_and(|id| self.all_cards().iter().all(|card| card.id != *id));
-        let cursor = relisted_cursor(self.grid.cursor(), position, removed, self.grid.len());
+        let cursor = relisted_cursor(self.grid.cursor(), position, self.grid.len());
         self.grid.place_cursor(cursor);
         if position.is_none() {
             // A menu is only open for the card at the cursor.

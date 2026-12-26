@@ -927,8 +927,8 @@ fn wheel_cards(visual: &mut VisualTestContext, position: Point<Pixels>, delta_y:
     draw_again(visual);
 }
 
-/// Opens the Library at 120 cards of `kind` in a window of `window` and scrolls it to the 41st with
-/// the wheel. Returns where that card is drawn.
+/// Opens the Library at 120 cards of `kind` in a window of `window`, filters it by "card", which they
+/// all match, and scrolls it to the 41st with the wheel. Returns where that card is drawn.
 fn scrolled_to_the_41st_card(
     cx: &mut TestAppContext,
     kind: Kind,
@@ -937,6 +937,8 @@ fn scrolled_to_the_41st_card(
     let (_window, view, mut visual) = open_library(cx, many_cards_startup(kind, 120), WIDE_WINDOW);
     resize(&mut visual, window);
     click(&mut visual, leak(rail_selector(kind)));
+    click(&mut visual, LIBRARY_FILTER_SELECTOR);
+    type_text(&mut visual, "card");
     let wheeled = bounds_of(&mut visual, leak(library_card(kind, "Card 000"))).center();
     let card = leak(library_card(kind, "Card 040"));
     for _ in 0..200 {
@@ -966,6 +968,25 @@ async fn deleting_a_card_selects_the_one_that_takes_its_place(cx: &mut TestAppCo
         click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
 
         assert_eq!(card_labels(&view, &visual).len(), 119);
+        assert_eq!(selected_card(&view, &visual).as_deref(), Some("Card 041"));
+        assert_eq!(rendered(&mut visual, next), Some(place), "{kind:?}");
+    }
+}
+
+#[gpui::test]
+async fn a_card_saved_under_a_name_the_filter_drops_gives_its_place_to_the_next(
+    cx: &mut TestAppContext,
+) {
+    for (kind, window) in KIND_AND_WINDOW {
+        let _data_dir = isolated_data_dir();
+        let (view, mut visual, place) = scrolled_to_the_41st_card(cx, kind, window);
+        let next = leak(library_card(kind, "Card 041"));
+        click(&mut visual, leak(library_card(kind, "Card 040")));
+
+        click(&mut visual, action(kind, Act::Edit));
+        type_anew(&mut visual, "Zoe");
+        save(&mut visual);
+
         assert_eq!(selected_card(&view, &visual).as_deref(), Some("Card 041"));
         assert_eq!(rendered(&mut visual, next), Some(place), "{kind:?}");
     }
@@ -1017,9 +1038,9 @@ async fn a_saved_card_stays_in_place_or_is_shown_where_its_new_name_puts_it(
         assert_eq!(selected_card(&view, &visual).as_deref(), Some("Card 040 b"));
         assert_eq!(rendered(&mut visual, card), Some(place), "{kind:?}");
 
-        rename(&mut visual, "Last");
+        rename(&mut visual, "Last card");
 
-        assert_eq!(selected_card(&view, &visual).as_deref(), Some("Last"));
+        assert_eq!(selected_card(&view, &visual).as_deref(), Some("Last card"));
         let list = bounds_of(&mut visual, LIBRARY_SELECTOR);
         let shown = rendered(&mut visual, card).expect("the card is drawn");
         assert!(shown.bottom() <= list.bottom(), "{kind:?}: {shown:?}");

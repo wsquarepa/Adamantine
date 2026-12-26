@@ -33,17 +33,16 @@ pub(super) struct Renaming {
 }
 
 /// Where the cursor goes in a list of `count` read again, from `former`: with the object it was on,
-/// when that is now at `kept`, or to what took its place when it was `removed`. Else it starts at
-/// the first.
+/// when that is now at `kept`, or to what took its place. Without a former place it starts at the
+/// first.
 pub(super) fn relisted_cursor(
     former: Option<usize>,
     kept: Option<usize>,
-    removed: bool,
     count: usize,
 ) -> Option<usize> {
     kept.or_else(|| {
         let last = count.checked_sub(1)?;
-        Some(former.filter(|_| removed).map_or(0, |at| at.min(last)))
+        Some(former.unwrap_or(0).min(last))
     })
 }
 
@@ -172,8 +171,8 @@ impl Browser {
     }
 
     /// Lists `items` as the objects of `kind`, or why they could not be read. The kind on show
-    /// keeps its selection: if the selected object was removed, the cursor stays at its former
-    /// position, clamped to the list and scrolled into view.
+    /// keeps its selection: if the selected object is no longer listed, the cursor stays at its
+    /// former position, clamped to the list and scrolled into view.
     pub(super) fn relist(&mut self, kind: Kind, items: Result<Vec<Item>, String>, cx: &mut App) {
         if kind != self.kind {
             self.lists.insert(kind, items);
@@ -183,9 +182,8 @@ impl Browser {
         let former = self.cursor;
         self.lists.insert(kind, items);
         self.refilter();
-        let position = selected.as_ref().and_then(|id| self.position_of(id));
-        let removed = selected.is_some_and(|id| self.get(&id).is_none());
-        self.cursor = relisted_cursor(former, position, removed, self.shown.len());
+        let position = selected.and_then(|id| self.position_of(&id));
+        self.cursor = relisted_cursor(former, position, self.shown.len());
         if position.is_none()
             && let Some(cursor) = self.cursor
         {
