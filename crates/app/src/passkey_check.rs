@@ -69,7 +69,7 @@ pub fn require_right_passkey(
         return Ok(());
     }
     if !has_database(data_dir)? {
-        return if points.iter().any(|point| point.key_status.is_archived()) {
+        return if lists_an_encrypted_backup(index) {
             Err(PasskeyCheckError::OpensNoBackup)
         } else {
             Ok(())
@@ -105,11 +105,18 @@ pub fn can_check_passkey(data_dir: &Path) -> Result<bool, InspectError> {
     }
     let backups_dir = data_dir.join("backups");
     match load_index(&data_dir.join(BACKUP_INDEX_FILE)) {
-        Ok(index) if !index.lost_its_entries(&backups_dir)? => Ok(backup_points(&index, None)
-            .iter()
-            .any(|point| point.key_status.is_archived())),
+        Ok(index) if !index.lost_its_entries(&backups_dir)? => {
+            Ok(lists_an_encrypted_backup(&index))
+        }
         _ => Ok(holds_encrypted_base(&backups_dir)?),
     }
+}
+
+/// Whether `index` lists an encrypted backup whose base it knows, which only the right passkey opens.
+fn lists_an_encrypted_backup(index: &BackupIndex) -> bool {
+    backup_points(index, None)
+        .iter()
+        .any(|point| point.key_status.is_archived())
 }
 
 /// Reads the schema version of the database at `path`, which only the right `key` does. The ordinary
