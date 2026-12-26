@@ -383,7 +383,7 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
 }
 
 fn refuse_request(error: &dyn std::error::Error) -> anyhow::Error {
-    ExitError::InvalidRequest(format!("error: {}", error_chain(error))).into()
+    ExitError::refused(error_chain(error)).into()
 }
 
 /// The message `-m` gives, and the bytes piped to stdin when there are any to attach. `-m -`

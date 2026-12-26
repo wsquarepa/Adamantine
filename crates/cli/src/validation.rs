@@ -380,7 +380,7 @@ pub(crate) fn derive_database_key(
 /// Every passkey that keys are derived from passes here, whichever source it came from.
 fn salt_for(data_dir: &Path, passkey: &str) -> Result<[u8; SALT_LEN]> {
     if passkey.is_empty() {
-        return Err(ExitError::InvalidRequest("error: the passkey is empty".to_owned()).into());
+        return Err(ExitError::refused("the passkey is empty").into());
     }
     Ok(crypto::load_or_create_salt(&data_dir.join(".salt"))?)
 }

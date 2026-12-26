@@ -23,6 +23,13 @@ pub enum ExitError {
     SchemaMismatch(String),
 }
 
+impl ExitError {
+    /// The refusal of a request that is not valid because of `reason`.
+    pub(crate) fn refused(reason: impl std::fmt::Display) -> Self {
+        Self::InvalidRequest(format!("error: {reason}"))
+    }
+}
+
 /// The exit code of an `error` that has one of its own, and what is still to be said about it on
 /// stderr.
 pub fn code_and_message(error: &anyhow::Error) -> Option<(i32, Option<String>)> {

@@ -14,6 +14,7 @@ use tokio::process::Command;
 use tracing::Instrument as _;
 
 use crate::cli::EditKind;
+use crate::exit::ExitError;
 
 /// Opens the character card or World book `name` of `kind` in `$EDITOR` as JSON and saves what
 /// the editor leaves. Either is found by its name in any capitalisation and saved in place under
@@ -35,7 +36,7 @@ async fn edit_character(name: &str, db: &mut Database) -> Result<()> {
     tracing::debug!(phase = "start", kind = "character", "edit.run");
     let (id, _) = db
         .find_character(name)?
-        .ok_or_else(|| anyhow::anyhow!("no character is named {name:?}"))?;
+        .ok_or_else(|| ExitError::refused(format!("no character is named {name:?}")))?;
     let card = db.load_character(&id)?;
     let json = serde_json::to_string_pretty(&card)?;
     edit_in_editor(&id.to_string(), &json, |edited| {
@@ -65,7 +66,7 @@ async fn edit_worldbook(name: &str, db: &Database) -> Result<()> {
     tracing::debug!(phase = "start", kind = "worldbook", "edit.run");
     let found = db
         .find_worldbook(name)?
-        .ok_or_else(|| anyhow::anyhow!("no World book is named {name:?}"))?;
+        .ok_or_else(|| ExitError::refused(format!("no World book is named {name:?}")))?;
     let book = db.get_worldbook(found.id)?;
     let json = serde_json::to_string_pretty(&book)?;
     edit_in_editor(&found.id.to_string(), &json, |edited| {

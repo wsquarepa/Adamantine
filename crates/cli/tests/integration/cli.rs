@@ -297,6 +297,39 @@ fn an_argument_that_is_not_valid_exits_with_2_before_the_data_directory_is_made(
 }
 
 #[test]
+fn a_name_or_an_id_that_nothing_has_exits_with_2() {
+    let data = directory_with_my_template();
+    let cases: [(&[&str], &str); 3] = [
+        (
+            &["edit", "character", "ghost"],
+            "no character is named \"ghost\"",
+        ),
+        (
+            &["edit", "worldbook", "ghost"],
+            "no World book is named \"ghost\"",
+        ),
+        (
+            &["preset", "show", "--kind", "instruct", "ghost"],
+            "no instruct preset is named \"ghost\"",
+        ),
+    ];
+    for (arguments, expected) in cases {
+        let output = plaintext_run(data.path())
+            .args(arguments)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .expect("spawn client");
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{arguments:?}: {stderr}");
+        assert!(
+            stderr.starts_with(&format!("error: {expected}")),
+            "{arguments:?}: {stderr}"
+        );
+    }
+}
+
+#[test]
 fn parse_no_encrypt_without_data_errors() {
     let result = Args::try_parse_from(["admc", "--no-encrypt"]);
     assert!(

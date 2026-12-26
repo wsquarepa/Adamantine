@@ -27,6 +27,7 @@ use thiserror::Error;
 use uuid::Uuid;
 
 use crate::cli::{PresetCommand, PresetKindArg};
+use crate::exit::ExitError;
 
 /// Whether `command` only reads the database, so that it runs on a read-only open without the
 /// writer lock. Such an open never upgrades the directory: `list`, `show` and `export` on one
@@ -140,11 +141,11 @@ fn resolve(library: &dyn Library, db: &Database, name: &str) -> anyhow::Result<E
     let mut entries = library.entries(db)?;
     match entries.iter().position(|entry| entry.name == name) {
         Some(position) => Ok(entries.swap_remove(position)),
-        None => Err(UnknownPreset {
+        None => Err(ExitError::refused(UnknownPreset {
             kind: library.kind(),
             name: name.to_owned(),
             valid: entries.into_iter().map(|entry| entry.name).collect(),
-        }
+        })
         .into()),
     }
 }
