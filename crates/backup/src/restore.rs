@@ -729,7 +729,7 @@ mod tests {
     use super::*;
     use crate::index::load_index;
     use crate::kill_point::recording::{doing_after, states_during};
-    use crate::test_support::key_set;
+    use crate::test_support::{assert_not_locked_out, key_set, open_database};
 
     fn setup_test_db(
         dir: &Path,
@@ -917,7 +917,7 @@ mod tests {
             let index = load_index(&dir.path().join("backups/index.json")).unwrap();
             let point = &index.entries[0].id;
             restore_to_point(dir.path(), point, keys, None).unwrap();
-            let live = open_live(&db_path, keys);
+            let live = open_database(&db_path, keys);
             live.execute_batch(
                 "PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;
                  INSERT INTO test (value) VALUES ('only in the wal');",
@@ -975,26 +975,6 @@ mod tests {
             .collect()
     }
 
-    /// Checks that the passkey of `keys` can take a backup, restore it and change the passkey.
-    fn assert_not_locked_out(dir: &Path, keys: &KeySet, state: &str) {
-        let back_up_and_restore = |keys: &KeySet| {
-            crate::snapshot::create_snapshot(dir, Some(keys), &BackupConfig::default())
-                .unwrap_or_else(|error| panic!("{state}: no backup: {error:?}"));
-            let index = load_index(&dir.join("backups/index.json")).unwrap();
-            restore_to_point(dir, &index.entries.last().unwrap().id, Some(keys), None)
-                .unwrap_or_else(|error| panic!("{state}: no restore: {error:?}"));
-        };
-        let next = key_set(dir, "the next passkey");
-        back_up_and_restore(keys);
-        crate::rekey::prepare_rekey(dir, keys, &next)
-            .unwrap_or_else(|error| panic!("{state}: no passkey change: {error:?}"));
-        let conn = rusqlite::Connection::open(dir.join("data.db")).unwrap();
-        conn.execute_batch(&keys.db_key().key_pragma()).unwrap();
-        conn.execute_batch(&next.db_key().rekey_pragma()).unwrap();
-        drop(conn);
-        back_up_and_restore(&next);
-    }
-
     fn assert_no_plaintext_database(dir: &Path, state: &str) {
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
@@ -1021,7 +1001,7 @@ mod tests {
         let running_dir = tempfile::TempDir::new().unwrap();
         let running = running_dir.path().join("data.db");
         std::fs::copy(db_path, &running).unwrap();
-        let writer = open_live(&running, keys);
+        let writer = open_database(&running, keys);
         writer
             .execute_batch(
                 "INSERT INTO test (value) VALUES ('after the backup');
@@ -1035,14 +1015,6 @@ mod tests {
         }
         let index = load_index(&dir.join("backups/index.json")).unwrap();
         index.entries[0].id.clone()
-    }
-
-    fn open_live(database: &Path, keys: Option<&KeySet>) -> rusqlite::Connection {
-        let conn = rusqlite::Connection::open(database).unwrap();
-        if let Some(keys) = keys {
-            conn.execute_batch(&keys.db_key().key_pragma()).unwrap();
-        }
-        conn
     }
 
     #[test]
@@ -1086,7 +1058,7 @@ mod tests {
 
                 restore_to_point(dir.path(), &point, keys, None).unwrap();
 
-                let restored = open_live(&db_path, keys);
+                let restored = open_database(&db_path, keys);
                 assert_eq!(row_values(&restored), RESTORED);
                 let checked: String = restored
                     .query_row("PRAGMA integrity_check", [], |row| row.get(0))
@@ -1110,7 +1082,7 @@ mod tests {
             let keys = passkey.map(|passkey| key_set(running.path(), passkey));
             let keys = keys.as_ref();
             let running_db = setup_test_db(running.path(), keys.map(KeySet::db_key));
-            let writer = open_live(&running_db, keys);
+            let writer = open_database(&running_db, keys);
             writer
                 .execute_batch(
                     "PRAGMA journal_mode = WAL;

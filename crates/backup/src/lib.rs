@@ -18,5 +18,5 @@ pub mod verify;
 
 pub use error::BackupError;
 
-#[cfg(test)]
-mod test_support;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;

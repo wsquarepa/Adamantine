@@ -17,20 +17,15 @@ use adamantine_backup::restore::restore_to_point;
 use adamantine_backup::snapshot::{
     Snapshot, Taken, create_snapshot, create_snapshot_if_changed, rebuild_index,
 };
+use adamantine_backup::test_support::{assert_not_locked_out, key_set, rekey_database};
 use adamantine_backup::verify::verify_chain;
 use adamantine_core::config::BackupConfig;
-use adamantine_core::crypto::{KeySet, derive_key_set, load_or_create_salt};
-use zeroize::Zeroizing;
-
-fn keys(dir: &Path, passkey: &str) -> KeySet {
-    let salt = load_or_create_salt(&dir.join(".salt")).unwrap();
-    derive_key_set(Zeroizing::new(passkey.to_owned()), &salt).unwrap()
-}
+use adamantine_core::crypto::KeySet;
 
 /// A directory with one backup point, a base, and the keys of its passkey "old-passkey".
 fn directory_with_a_base() -> (tempfile::TempDir, KeySet) {
     let dir = tempfile::tempdir().unwrap();
-    let old_keys = keys(dir.path(), "old-passkey");
+    let old_keys = key_set(dir.path(), "old-passkey");
     let conn = rusqlite::Connection::open(dir.path().join("data.db")).unwrap();
     conn.execute_batch(&old_keys.db_key().key_pragma()).unwrap();
     conn.execute_batch("CREATE TABLE notes (value TEXT); INSERT INTO notes VALUES ('preserved');")
@@ -61,7 +56,7 @@ fn a_passkey_change_leaves_a_damaged_base_named_until_a_good_copy_is_back() {
     for (case, damage) in damages {
         let (dir, old) = directory_with_a_base();
         let dir = dir.path();
-        let [new, third] = ["new-passkey", "third-passkey"].map(|passkey| keys(dir, passkey));
+        let [new, third] = ["new-passkey", "third-passkey"].map(|passkey| key_set(dir, passkey));
         let base = load_index(&dir.join("backups/index.json")).unwrap().entries[0].clone();
         let file = dir.join("backups").join(&base.filename);
         let good = std::fs::read(&file).unwrap();
@@ -103,7 +98,7 @@ fn a_passkey_change_leaves_a_damaged_base_named_until_a_good_copy_is_back() {
 fn a_passkey_change_repairs_a_base_with_only_a_damaged_header_key() {
     let (dir, old) = directory_with_a_base();
     let dir = dir.path();
-    let new = keys(dir, "new-passkey");
+    let new = key_set(dir, "new-passkey");
     let base = load_index(&dir.join("backups/index.json")).unwrap().entries[0].clone();
     let file = dir.join("backups").join(&base.filename);
     let mut bytes = std::fs::read(&file).unwrap();
@@ -141,7 +136,7 @@ fn directory_with_three_points() -> (tempfile::TempDir, KeySet, KeySet) {
         types,
         [BackupType::Base, BackupType::Diff, BackupType::Base]
     );
-    let new = keys(dir.path(), "new-passkey");
+    let new = key_set(dir.path(), "new-passkey");
     (dir, old, new)
 }
 
@@ -149,36 +144,6 @@ fn note_count(dir: &Path, keys: &KeySet) -> rusqlite::Result<i64> {
     let conn = rusqlite::Connection::open(dir.join("data.db"))?;
     conn.execute_batch(&keys.db_key().key_pragma())?;
     conn.query_row("SELECT count(*) FROM notes", [], |row| row.get(0))
-}
-
-/// Re-keys the database of `dir` the way the app does, after `prepare_rekey`.
-fn rekey_database(dir: &Path, old: &KeySet, new: &KeySet) {
-    let conn = rusqlite::Connection::open(dir.join("data.db")).unwrap();
-    conn.execute_batch(&old.db_key().key_pragma()).unwrap();
-    conn.execute_batch(&new.db_key().rekey_pragma()).unwrap();
-}
-
-/// Checks that `opening`, the keys of the passkey that opens the database of `dir`, can take a
-/// backup, restore it and change the passkey, after which the next passkey can do so too.
-fn assert_not_locked_out(dir: &Path, opening: &KeySet, state: &str) {
-    // Continues the newest chain however small the database is, unless the chain is not usable.
-    let continuing = BackupConfig {
-        rebase_threshold_percent: u32::MAX,
-        ..BackupConfig::default()
-    };
-    let back_up_and_restore = |keys: &KeySet| {
-        create_snapshot(dir, Some(keys), &continuing)
-            .unwrap_or_else(|error| panic!("{state}: no backup: {error:?}"));
-        let index = load_index(&dir.join("backups/index.json")).unwrap();
-        restore_to_point(dir, &index.entries.last().unwrap().id, Some(keys), None)
-            .unwrap_or_else(|error| panic!("{state}: no restore: {error:?}"));
-    };
-    let next = keys(dir, "the next passkey");
-    back_up_and_restore(opening);
-    prepare_rekey(dir, opening, &next)
-        .unwrap_or_else(|error| panic!("{state}: no passkey change: {error:?}"));
-    rekey_database(dir, opening, &next);
-    back_up_and_restore(&next);
 }
 
 fn rebuild_and_save(dir: &Path, keys: &KeySet) -> Result<(), BackupError> {
@@ -301,7 +266,7 @@ fn a_damaged_database_settles_a_pending_change_only_while_it_shows_its_passkey()
     for passkey in ["old-passkey", "new-passkey"] {
         let (dir, ..) = pending();
         std::fs::write(dir.path().join("data.db"), "").unwrap();
-        let given = keys(dir.path(), passkey);
+        let given = key_set(dir.path(), passkey);
         assert_points_restore(dir.path(), &given, None, passkey);
         assert_not_locked_out(dir.path(), &given, passkey);
     }
@@ -322,7 +287,7 @@ fn a_damaged_database_settles_a_pending_change_only_while_it_shows_its_passkey()
         assert_eq!(backup_files(dir.path()), before);
         std::fs::remove_file(database).unwrap();
 
-        let given = keys(dir.path(), passkey);
+        let given = key_set(dir.path(), passkey);
         assert_points_restore(dir.path(), &given, None, passkey);
         assert_not_locked_out(dir.path(), &given, passkey);
     }
@@ -343,7 +308,7 @@ fn directory_with_a_wrong_key_in_the_index() -> (tempfile::TempDir, KeySet) {
 #[test]
 fn unchanged_data_is_backed_up_again_when_only_another_passkey_opens_its_point() {
     let (dir, old) = directory_with_a_base();
-    let new = keys(dir.path(), "new-passkey");
+    let new = key_set(dir.path(), "new-passkey");
     let backups = dir.path().join("backups");
     prepare_rekey(dir.path(), &old, &new).unwrap();
     for lost in [journal_path(&backups), backups.join("index.json")] {

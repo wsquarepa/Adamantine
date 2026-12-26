@@ -3,10 +3,6 @@
     reason = "test helpers: a failed setup step should panic at its call site"
 )]
 
-mod common;
-
-use common::key_set;
-
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -15,73 +11,59 @@ use chrono::Utc;
 use adamantine_backup::index::{self, BackupType};
 use adamantine_backup::restore;
 use adamantine_backup::snapshot;
+use adamantine_backup::test_support::{key_set, open_database};
 use adamantine_backup::verify;
 use adamantine_core::config::BackupConfig;
 
-fn setup_db(dir: &Path) -> std::path::PathBuf {
-    let db_path = dir.join("data.db");
-    let conn = rusqlite::Connection::open(&db_path).unwrap();
-    conn.execute_batch(
-        "CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT NOT NULL);",
-    )
-    .unwrap();
-    conn.execute("INSERT INTO notes (content) VALUES (?1)", ["first note"])
-        .unwrap();
-    drop(conn);
-    db_path
+/// Opens the database of `dir`, encrypted with `passkey` if one is given.
+#[track_caller]
+fn open_db(dir: &Path, passkey: Option<&str>) -> rusqlite::Connection {
+    let keys = passkey.map(|passkey| key_set(dir, passkey));
+    open_database(&dir.join("data.db"), keys.as_ref())
 }
 
-fn setup_encrypted_db(dir: &Path, passkey: &str) -> std::path::PathBuf {
-    let db_path = dir.join("data.db");
-    let conn = common::open_encrypted_conn(&db_path, &dir.join(".salt"), passkey);
-    conn.execute_batch(
-        "CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT NOT NULL);",
-    )
-    .unwrap();
-    conn.execute("INSERT INTO notes (content) VALUES (?1)", ["first note"])
-        .unwrap();
-    drop(conn);
-    db_path
-}
-
-fn insert_note(db_path: &Path, content: &str) {
-    let conn = rusqlite::Connection::open(db_path).unwrap();
-    conn.execute("INSERT INTO notes (content) VALUES (?1)", [content])
+#[track_caller]
+fn setup_db(dir: &Path, passkey: Option<&str>) {
+    open_db(dir, passkey)
+        .execute_batch(
+            "CREATE TABLE notes (id INTEGER PRIMARY KEY AUTOINCREMENT, content TEXT NOT NULL);
+             INSERT INTO notes (content) VALUES ('first note');",
+        )
         .unwrap();
 }
 
-fn insert_note_encrypted(db_path: &Path, content: &str, passkey: &str) {
-    let salt_path = db_path.parent().unwrap().join(".salt");
-    let conn = common::open_encrypted_conn(db_path, &salt_path, passkey);
-    conn.execute("INSERT INTO notes (content) VALUES (?1)", [content])
+#[track_caller]
+fn insert_note(dir: &Path, passkey: Option<&str>, content: &str) {
+    open_db(dir, passkey)
+        .execute("INSERT INTO notes (content) VALUES (?1)", [content])
         .unwrap();
 }
 
-fn count_notes(db_path: &Path) -> i64 {
-    let conn = rusqlite::Connection::open(db_path).unwrap();
-    conn.query_row("SELECT count(*) FROM notes", [], |row| row.get(0))
+#[track_caller]
+fn count_notes(dir: &Path, passkey: Option<&str>) -> i64 {
+    open_db(dir, passkey)
+        .query_row("SELECT count(*) FROM notes", [], |row| row.get(0))
         .unwrap()
 }
 
-fn count_notes_encrypted(db_path: &Path, passkey: &str) -> i64 {
-    let salt_path = db_path.parent().unwrap().join(".salt");
-    let conn = common::open_encrypted_conn(db_path, &salt_path, passkey);
-    conn.query_row("SELECT count(*) FROM notes", [], |row| row.get(0))
-        .unwrap()
+#[track_caller]
+fn snapshot_encrypted(dir: &Path, passkey: &str) {
+    let keys = key_set(dir, passkey);
+    snapshot::create_snapshot(dir, Some(&keys), &BackupConfig::default()).unwrap();
 }
 
 #[test]
 fn full_backup_restore_cycle_unencrypted() {
     let dir = tempfile::TempDir::new().unwrap();
-    let db_path = setup_db(dir.path());
+    setup_db(dir.path(), None);
     let config = BackupConfig::default();
 
     snapshot::create_snapshot(dir.path(), None, &config).unwrap();
 
-    insert_note(&db_path, "second note");
+    insert_note(dir.path(), None, "second note");
     snapshot::create_snapshot(dir.path(), None, &config).unwrap();
 
-    insert_note(&db_path, "third note");
+    insert_note(dir.path(), None, "third note");
     snapshot::create_snapshot(dir.path(), None, &config).unwrap();
 
     let index_path = dir.path().join("backups").join("index.json");
@@ -98,38 +80,27 @@ fn full_backup_restore_cycle_unencrypted() {
         verify_result.errors
     );
 
-    insert_note(&db_path, "fourth note");
-    assert_eq!(count_notes(&db_path), 4);
+    insert_note(dir.path(), None, "fourth note");
+    assert_eq!(count_notes(dir.path(), None), 4);
 
     let second_id = idx.entries[1].id.clone();
     restore::restore_to_point(dir.path(), &second_id, None, None).unwrap();
 
-    assert_eq!(count_notes(&db_path), 2);
+    assert_eq!(count_notes(dir.path(), None), 2);
 }
 
 #[test]
 fn encrypted_backup_restore_cycle() {
     let dir = tempfile::TempDir::new().unwrap();
-    let config = BackupConfig::default();
-    let db_path = setup_encrypted_db(dir.path(), "test-passkey");
+    setup_db(dir.path(), Some("test-passkey"));
 
-    snapshot::create_snapshot(
-        dir.path(),
-        Some(&key_set(dir.path(), "test-passkey")),
-        &config,
-    )
-    .unwrap();
+    snapshot_encrypted(dir.path(), "test-passkey");
 
-    insert_note_encrypted(&db_path, "second note", "test-passkey");
-    snapshot::create_snapshot(
-        dir.path(),
-        Some(&key_set(dir.path(), "test-passkey")),
-        &config,
-    )
-    .unwrap();
+    insert_note(dir.path(), Some("test-passkey"), "second note");
+    snapshot_encrypted(dir.path(), "test-passkey");
 
-    insert_note_encrypted(&db_path, "third note", "test-passkey");
-    assert_eq!(count_notes_encrypted(&db_path, "test-passkey"), 3);
+    insert_note(dir.path(), Some("test-passkey"), "third note");
+    assert_eq!(count_notes(dir.path(), Some("test-passkey")), 3);
 
     let index_path = dir.path().join("backups").join("index.json");
     let idx = index::load_index(&index_path).unwrap();
@@ -152,9 +123,9 @@ fn encrypted_backup_restore_cycle() {
     )
     .unwrap();
 
-    assert_eq!(count_notes_encrypted(&db_path, "test-passkey"), 2);
+    assert_eq!(count_notes(dir.path(), Some("test-passkey")), 2);
 
-    let conn_no_key = rusqlite::Connection::open(&db_path).unwrap();
+    let conn_no_key = open_db(dir.path(), None);
     let unkeyed_result: rusqlite::Result<i64> =
         conn_no_key.query_row("SELECT count(*) FROM notes", [], |row| row.get(0));
     assert!(
@@ -166,15 +137,9 @@ fn encrypted_backup_restore_cycle() {
 #[test]
 fn restore_with_wrong_passkey_fails() {
     let dir = tempfile::TempDir::new().unwrap();
-    let config = BackupConfig::default();
-    let db_path = setup_encrypted_db(dir.path(), "correct-passkey");
+    setup_db(dir.path(), Some("correct-passkey"));
 
-    snapshot::create_snapshot(
-        dir.path(),
-        Some(&key_set(dir.path(), "correct-passkey")),
-        &config,
-    )
-    .unwrap();
+    snapshot_encrypted(dir.path(), "correct-passkey");
 
     let index_path = dir.path().join("backups").join("index.json");
     let idx = index::load_index(&index_path).unwrap();
@@ -191,22 +156,22 @@ fn restore_with_wrong_passkey_fails() {
         "expected restore with wrong passkey to fail"
     );
 
-    assert_eq!(count_notes_encrypted(&db_path, "correct-passkey"), 1);
+    assert_eq!(count_notes(dir.path(), Some("correct-passkey")), 1);
 }
 
 #[test]
 fn corrupted_backup_file_fails_restore() {
     let dir = tempfile::TempDir::new().unwrap();
-    let db_path = setup_db(dir.path());
+    setup_db(dir.path(), None);
     let config = BackupConfig::default();
 
     snapshot::create_snapshot(dir.path(), None, &config).unwrap();
 
-    insert_note(&db_path, "second note");
+    insert_note(dir.path(), None, "second note");
     snapshot::create_snapshot(dir.path(), None, &config).unwrap();
 
     // 2 rows in the live DB before attempting restore.
-    assert_eq!(count_notes(&db_path), 2);
+    assert_eq!(count_notes(dir.path(), None), 2);
 
     let backups_dir = dir.path().join("backups");
     let index_path = backups_dir.join("index.json");
@@ -234,37 +199,21 @@ fn corrupted_backup_file_fails_restore() {
         "expected restore with corrupted base to fail"
     );
 
-    assert_eq!(count_notes(&db_path), 2);
+    assert_eq!(count_notes(dir.path(), None), 2);
 }
 
 #[test]
 fn verify_full_replay_encrypted_chain_with_passkey_passes() {
     let dir = tempfile::TempDir::new().unwrap();
-    let config = BackupConfig::default();
-    let db_path = setup_encrypted_db(dir.path(), "test-passkey");
+    setup_db(dir.path(), Some("test-passkey"));
 
-    snapshot::create_snapshot(
-        dir.path(),
-        Some(&key_set(dir.path(), "test-passkey")),
-        &config,
-    )
-    .unwrap();
+    snapshot_encrypted(dir.path(), "test-passkey");
 
-    insert_note_encrypted(&db_path, "second note", "test-passkey");
-    snapshot::create_snapshot(
-        dir.path(),
-        Some(&key_set(dir.path(), "test-passkey")),
-        &config,
-    )
-    .unwrap();
+    insert_note(dir.path(), Some("test-passkey"), "second note");
+    snapshot_encrypted(dir.path(), "test-passkey");
 
-    insert_note_encrypted(&db_path, "third note", "test-passkey");
-    snapshot::create_snapshot(
-        dir.path(),
-        Some(&key_set(dir.path(), "test-passkey")),
-        &config,
-    )
-    .unwrap();
+    insert_note(dir.path(), Some("test-passkey"), "third note");
+    snapshot_encrypted(dir.path(), "test-passkey");
 
     let index_path = dir.path().join("backups").join("index.json");
     let idx = index::load_index(&index_path).unwrap();
@@ -292,23 +241,12 @@ fn verify_full_replay_encrypted_chain_with_passkey_passes() {
 #[test]
 fn verify_full_replay_encrypted_chain_without_passkey_reports_single_clear_error() {
     let dir = tempfile::TempDir::new().unwrap();
-    let config = BackupConfig::default();
-    let db_path = setup_encrypted_db(dir.path(), "test-passkey");
+    setup_db(dir.path(), Some("test-passkey"));
 
-    snapshot::create_snapshot(
-        dir.path(),
-        Some(&key_set(dir.path(), "test-passkey")),
-        &config,
-    )
-    .unwrap();
+    snapshot_encrypted(dir.path(), "test-passkey");
 
-    insert_note_encrypted(&db_path, "second note", "test-passkey");
-    snapshot::create_snapshot(
-        dir.path(),
-        Some(&key_set(dir.path(), "test-passkey")),
-        &config,
-    )
-    .unwrap();
+    insert_note(dir.path(), Some("test-passkey"), "second note");
+    snapshot_encrypted(dir.path(), "test-passkey");
 
     // Full replay without a passkey must not feed ciphertext into zstd; it must report
     // one actionable error naming the passkey requirement rather than N zstd failures.
@@ -329,15 +267,9 @@ fn verify_full_replay_encrypted_chain_without_passkey_reports_single_clear_error
 #[test]
 fn restore_encrypted_chain_without_passkey_fails_with_clear_error() {
     let dir = tempfile::TempDir::new().unwrap();
-    let config = BackupConfig::default();
-    setup_encrypted_db(dir.path(), "test-passkey");
+    setup_db(dir.path(), Some("test-passkey"));
 
-    snapshot::create_snapshot(
-        dir.path(),
-        Some(&key_set(dir.path(), "test-passkey")),
-        &config,
-    )
-    .unwrap();
+    snapshot_encrypted(dir.path(), "test-passkey");
 
     let index_path = dir.path().join("backups").join("index.json");
     let idx = index::load_index(&index_path).unwrap();
@@ -357,21 +289,20 @@ fn restore_encrypted_chain_without_passkey_fails_with_clear_error() {
 #[test]
 fn a_small_edit_that_moves_the_pictures_stays_a_small_diff() {
     let dir = tempfile::TempDir::new().unwrap();
-    let db_path = setup_encrypted_db(dir.path(), "secret");
-    let conn = common::open_encrypted_conn(&db_path, &dir.path().join(".salt"), "secret");
-    conn.execute_batch(
-        "CREATE TABLE pictures (png BLOB);
-         INSERT INTO pictures VALUES (randomblob(300000)), (randomblob(300000));",
-    )
-    .unwrap();
-    drop(conn);
+    setup_db(dir.path(), Some("secret"));
+    open_db(dir.path(), Some("secret"))
+        .execute_batch(
+            "CREATE TABLE pictures (png BLOB);
+             INSERT INTO pictures VALUES (randomblob(300000)), (randomblob(300000));",
+        )
+        .unwrap();
     let keys = key_set(dir.path(), "secret");
     let config = BackupConfig::default();
 
     snapshot::create_snapshot(dir.path(), Some(&keys), &config).unwrap();
-    insert_note_encrypted(&db_path, &"a long note ".repeat(1000), "secret");
+    insert_note(dir.path(), Some("secret"), &"a long note ".repeat(1000));
     snapshot::create_snapshot(dir.path(), Some(&keys), &config).unwrap();
-    insert_note_encrypted(&db_path, "undone by the restore", "secret");
+    insert_note(dir.path(), Some("secret"), "undone by the restore");
 
     let idx = index::load_index(&dir.path().join("backups/index.json")).unwrap();
     let diff = &idx.entries[1];
@@ -383,13 +314,13 @@ fn a_small_edit_that_moves_the_pictures_stays_a_small_diff() {
         diff.plaintext_size
     );
     restore::restore_to_point(dir.path(), &diff.id, Some(&keys), None).unwrap();
-    assert_eq!(count_notes_encrypted(&db_path, "secret"), 2);
+    assert_eq!(count_notes(dir.path(), Some("secret")), 2);
 }
 
 #[test]
 fn rebase_threshold_triggers_new_base() {
     let dir = tempfile::TempDir::new().unwrap();
-    let db_path = setup_db(dir.path());
+    setup_db(dir.path(), None);
     // A very low threshold forces a new base whenever the diff exceeds 10% of the base size.
     let config = BackupConfig {
         rebase_threshold_percent: 10,
@@ -399,7 +330,7 @@ fn rebase_threshold_triggers_new_base() {
     snapshot::create_snapshot(dir.path(), None, &config).unwrap();
 
     {
-        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        let conn = open_db(dir.path(), None);
         conn.execute_batch("DROP TABLE notes;").unwrap();
         conn.execute_batch(
             "CREATE TABLE big_data (id INTEGER PRIMARY KEY AUTOINCREMENT, payload TEXT NOT NULL);",
@@ -431,7 +362,7 @@ fn rebase_threshold_triggers_new_base() {
 #[test]
 fn a_backup_removes_the_files_a_killed_one_was_writing_and_nothing_else() {
     let dir = tempfile::TempDir::new().unwrap();
-    setup_db(dir.path());
+    setup_db(dir.path(), None);
     let backups = dir.path().join("backups");
     std::fs::create_dir(&backups).unwrap();
     let id = "9f0c2c1e-6b1f-4a55-9d2c-0f5f0c1d2e3a";
@@ -468,7 +399,7 @@ fn a_backup_removes_the_files_a_killed_one_was_writing_and_nothing_else() {
 #[test]
 fn pruning_leaves_every_remaining_point_restorable() {
     let dir = tempfile::TempDir::new().unwrap();
-    let db_path = setup_db(dir.path());
+    setup_db(dir.path(), None);
     let config = BackupConfig {
         rebase_hard_ceiling: 2,
         ..BackupConfig::default()
@@ -478,7 +409,7 @@ fn pruning_leaves_every_remaining_point_restorable() {
     // Two chains of a base and two diffs: the notes table holds 1 to 6 rows at those points.
     snapshot::create_snapshot(dir.path(), None, &config).unwrap();
     for note in 2..=6 {
-        insert_note(&db_path, &format!("note {note}"));
+        insert_note(dir.path(), None, &format!("note {note}"));
         snapshot::create_snapshot(dir.path(), None, &config).unwrap();
     }
     let mut idx = index::load_index(&index_path).unwrap();
@@ -521,7 +452,7 @@ fn pruning_leaves_every_remaining_point_restorable() {
         .collect();
     index::save_index(&index_path, &idx).unwrap();
 
-    insert_note(&db_path, "note 7");
+    insert_note(dir.path(), None, "note 7");
     snapshot::create_snapshot(dir.path(), None, &config).unwrap();
 
     let remaining = index::load_index(&index_path).unwrap();
@@ -536,7 +467,7 @@ fn pruning_leaves_every_remaining_point_restorable() {
     for entry in &remaining.entries {
         restore::restore_to_point(dir.path(), &entry.id, None, None).unwrap();
         assert_eq!(
-            count_notes(&db_path),
+            count_notes(dir.path(), None),
             rows_at[&entry.id],
             "restoring {}",
             entry.id
