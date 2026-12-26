@@ -12,8 +12,8 @@ What deletion does to references is decided per kind in its spec. Presets move t
 
 ## Consequences
 
-- Renaming can no longer orphan a session. In 3.x and 4.0, renaming a card deleted its row and re-inserted it under a new slug, leaving every reference behind.
-- Names made only of non-ASCII characters, which all slugified to the same empty slug, become ordinary distinct names.
+- Renaming cannot orphan a session.
+- Names made only of non-ASCII characters are ordinary distinct names.
 - `slugify` is not a storage key. Only the file names of custom themes use it.
 - A backup holds the UUIDs of its rows, so `config.toml` references (the default persona, global World books, preset defaults) still resolve after a restore.
 
