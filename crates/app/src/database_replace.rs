@@ -115,11 +115,10 @@ impl DatabaseReplaceError {
 const OWN_TABLE: &str = "session_worldbooks";
 
 /// The schema version of the database `connection` reads, or `None` when it is another program's:
-/// many have a `schema_version` table, so a version too low for a copy says nothing by itself.
+/// many have a `schema_version` table, so a version says nothing by itself.
 fn own_schema_version(connection: &Connection) -> Result<Option<i64>, DbError> {
     let found = schema_version(connection)?.unwrap_or(0);
-    let is_own = found >= BASE_VERSION || connection.table_exists(None, OWN_TABLE)?;
-    Ok(is_own.then_some(found))
+    Ok(connection.table_exists(None, OWN_TABLE)?.then_some(found))
 }
 
 /// The [`own_schema_version`] of the copy, which is opened read-only, so a missing file is an error
@@ -217,10 +216,10 @@ pub fn check_replacement(
 /// live one is taken with `backup_config`, whatever its `enabled` says (ADR-0003), which fails with
 /// [`DatabaseReplaceError::IndexUnavailable`] when a journal that matches neither passkey keeps the
 /// backup index from opening; the copy is exported into a new file beside the live database; the
-/// live database's WAL, SHM and rollback journal are removed; and the new file is renamed over the live one. A
-/// live database whose file is missing or empty is neither checked nor backed up. An error at any
-/// step before the rename leaves the live database as it was, those three files aside, which hold
-/// nothing the backup does not.
+/// live database's WAL, SHM and rollback journal are removed; and the new file is renamed over the
+/// live one. A live database whose file is missing or empty is neither checked nor backed up. An
+/// error at any step before the rename leaves the live database as it was, those three files aside,
+/// which hold nothing the backup does not.
 ///
 /// Returns the backup, or `None` when there was no database to back up.
 pub fn replace_database(
@@ -364,6 +363,13 @@ mod tests {
                 )
             })
             .expect("another database");
+        let other_as_new = dir.path().join("other-as-new.db");
+        std::fs::copy(&other_versioned, &other_as_new).expect("another database");
+        Connection::open(&other_as_new)
+            .and_then(|database| {
+                database.execute("UPDATE schema_version SET version = ?1", [CURRENT_VERSION])
+            })
+            .expect("the version is stored");
         let encrypted = dir.path().join("encrypted.db");
         Connection::open(&encrypted)
             .and_then(|database| {
@@ -377,6 +383,7 @@ mod tests {
             (encrypted, Some(NotACopy::EncryptedOrNoDatabase)),
             (other, Some(NotACopy::AnotherDatabase)),
             (other_versioned, Some(NotACopy::AnotherDatabase)),
+            (other_as_new, Some(NotACopy::AnotherDatabase)),
             (missing, None),
         ] {
             let error = check_copy_version(&copy).expect_err("it cannot replace the database");
@@ -425,6 +432,22 @@ mod tests {
 
         let live = std::fs::metadata(dir.path().join(DATABASE_FILE)).expect("the live database");
         assert_eq!(live.permissions().mode() & 0o777, 0o600);
+    }
+
+    #[test]
+    fn a_copy_from_a_newer_build_is_refused_for_its_version() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let copy = plaintext_copy(dir.path(), "from-a-newer-build");
+        Connection::open(&copy)
+            .and_then(|database| stamp_newer_schema(&database))
+            .expect("the version is stored");
+
+        let error = check_copy_version(&copy).expect_err("the copy is newer");
+
+        assert!(
+            matches!(error, DatabaseReplaceError::SchemaMismatch { .. }),
+            "{error:?}"
+        );
     }
 
     /// Another connection stands in for the full disk: neither lets SQLite move a write-ahead log

@@ -18,15 +18,8 @@ fn import_rejects_schema_version_mismatch() {
     common::seed_persona_db(&db_path);
 
     let bad = dir.path().join("bad.db");
-    {
-        let bad_conn = rusqlite::Connection::open(&bad).unwrap();
-        bad_conn
-            .execute_batch(
-                "CREATE TABLE schema_version (version INTEGER NOT NULL); \
-                 INSERT INTO schema_version (version) VALUES (999);",
-            )
-            .unwrap();
-    }
+    common::seed_persona_db(&bad);
+    stamp_newer_schema(&rusqlite::Connection::open(&bad).unwrap()).unwrap();
     let before = common::files_below(data_dir);
 
     let output = Command::new(client_bin())

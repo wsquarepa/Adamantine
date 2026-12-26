@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 #[cfg(unix)]
 use std::ops::ControlFlow;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -1013,6 +1014,16 @@ async fn a_replace_whose_sessions_cannot_be_listed_says_so_and_lists_none_of_the
     );
 }
 
+/// A copy with a schema version of 999.
+fn newer_copy(dir: &Path) -> PathBuf {
+    let copy = dir.join("newer.db");
+    drop(Database::open(&copy, None).expect("the copy is created"));
+    rusqlite::Connection::open(&copy)
+        .and_then(|copy| copy.execute("UPDATE schema_version SET version = 999", []))
+        .expect("the version is stored");
+    copy
+}
+
 #[gpui::test]
 async fn a_copy_of_another_schema_version_is_refused_inline_before_anything_happens(
     cx: &mut TestAppContext,
@@ -1021,14 +1032,7 @@ async fn a_copy_of_another_schema_version_is_refused_inline_before_anything_happ
     let shown = capture_feedback(cx);
     let (startup, _) = seeded_startup(&[("kept", 1)]);
     let copy_dir = tempfile::tempdir().expect("temp dir");
-    let copy = copy_dir.path().join("newer.db");
-    rusqlite::Connection::open(&copy)
-        .expect("the copy is created")
-        .execute_batch(
-            "CREATE TABLE schema_version (version INTEGER NOT NULL);
-             INSERT INTO schema_version (version) VALUES (999);",
-        )
-        .expect("the copy is written");
+    let copy = newer_copy(copy_dir.path());
     let (view, mut visual) = open_visual_app_with(cx, startup);
     open_settings_at(&mut visual, Section::DataSecurity);
 
@@ -1084,14 +1088,7 @@ fn a_refused_copy_moves_no_row(cx: &mut TestAppContext, window: Size<Pixels>) {
     let _data_dir = isolated_data_dir();
     let (startup, _) = seeded_startup(&[("kept", 1)]);
     let copy_dir = tempfile::tempdir().expect("temp dir");
-    let copy = copy_dir.path().join("newer.db");
-    rusqlite::Connection::open(&copy)
-        .expect("the copy is created")
-        .execute_batch(
-            "CREATE TABLE schema_version (version INTEGER NOT NULL);
-             INSERT INTO schema_version (version) VALUES (999);",
-        )
-        .expect("the copy is written");
+    let copy = newer_copy(copy_dir.path());
     let (view, mut visual) = open_visual_app_with(cx, startup);
     visual.simulate_resize(window);
     open_settings_at(&mut visual, Section::DataSecurity);
