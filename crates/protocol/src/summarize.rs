@@ -35,8 +35,6 @@ impl Summarizer {
         }
     }
 
-    /// Formats messages into a summarization prompt.
-    ///
     /// The conversation is rendered first inside a delimited block, then the instruction,
     /// ending with a `Summary:` cue. This ordering is load-bearing: if the instruction
     /// precedes the conversation, the model treats the trailing `Assistant:` line as an

@@ -53,11 +53,11 @@ pub enum ApiError {
         field: &'static str,
     },
 
-    /// Reading a response or writing the reply failed.
+    /// Reading a response failed.
     #[error(transparent)]
     Io(#[from] std::io::Error),
 
-    /// A server probe timed out (used during tokenizer backend selection).
+    /// The server's tokenizer did not answer in time.
     #[error("{0}")]
     Timeout(String),
 

@@ -75,8 +75,7 @@ pub fn drop_oldest_non_summary<'a>(messages: &[&'a Message], k: usize) -> Vec<&'
         .collect()
 }
 
-/// Counts droppable (non-Summary) messages in a path. Needed by the binary-search
-/// upper bound in `streaming::start`.
+/// Counts the droppable (non-Summary) messages in a path.
 pub fn droppable_count(messages: &[&Message]) -> usize {
     messages.iter().filter(|m| m.role != Role::Summary).count()
 }

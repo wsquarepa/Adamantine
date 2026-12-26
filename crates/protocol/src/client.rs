@@ -69,7 +69,7 @@ pub fn validate_header_name(name: &str) -> std::result::Result<(), AuthError> {
         .map_err(AuthError::InvalidHeaderName)
 }
 
-/// HTTP client for the llama.cpp `/completions` and `/models` endpoints.
+/// HTTP client for a llama.cpp or KoboldCPP server.
 #[derive(Clone)]
 pub struct ApiClient {
     client: reqwest::Client,
