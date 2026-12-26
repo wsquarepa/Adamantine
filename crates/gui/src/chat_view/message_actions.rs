@@ -3,7 +3,7 @@
 
 use adamantine_app::chat::Direction;
 use adamantine_app::condensing::Wanted;
-use adamantine_core::session::Role;
+use adamantine_core::session::{NodeId, Role};
 use gpui::{
     AnyElement, App, Context, Div, Focusable as _, InteractiveElement as _, IntoElement as _,
     KeyContext, ParentElement as _, Pixels, Point, SharedString, Stateful, Styled as _, Window,
@@ -124,6 +124,14 @@ pub(super) struct Pill {
     pub(super) element: Div,
     /// Whether it is to be seen. One that is not is still laid out, transparent.
     pub(super) shown: bool,
+}
+
+/// The row a menu was opened on, and what it showed then.
+#[derive(Clone, Copy)]
+pub(super) struct MenuRow {
+    pub(super) index: usize,
+    node: Option<NodeId>,
+    message: RowMessage,
 }
 
 /// What a row is, as far as its actions care.
@@ -510,6 +518,11 @@ impl ChatView {
         let Some(message) = self.row_message(index) else {
             return;
         };
+        let opened = MenuRow {
+            index,
+            node: self.message_node(index),
+            message,
+        };
         let view = cx.weak_entity();
         let raw_shown = self.raw_state(index).is_some();
         let mut actions = self.message_actions(index);
@@ -532,7 +545,7 @@ impl ChatView {
                     .on_click(move |_, window, cx| {
                         // A chat view that is gone has no message left to act on.
                         view.update(cx, |view, cx| {
-                            if let Some(index) = view.menu_row(&message, cx) {
+                            if let Some(index) = view.menu_row(opened, cx) {
                                 view.run_message_action(index, action, window, cx);
                             }
                         })
@@ -565,7 +578,7 @@ impl ChatView {
                 PopupMenuItem::new(name).on_click(move |_, window, cx| {
                     // A chat view that is gone has no file left to show.
                     view.update(cx, |view, cx| {
-                        if let Some(index) = view.menu_row(&message, cx) {
+                        if let Some(index) = view.menu_row(opened, cx) {
                             view.open_menu_attachment(index, chip, window, cx);
                         }
                     })
@@ -574,7 +587,7 @@ impl ChatView {
             }));
         }
         let after_code = items.split_off(code_at);
-        let code_entries = self.code_copy_entries(index, message, cx);
+        let code_entries = self.code_copy_entries(opened, cx);
         self.row_menu.update(cx, |menu, cx| {
             menu.open_with(
                 position,
@@ -589,16 +602,16 @@ impl ChatView {
         });
     }
 
-    /// The row that the entries of a menu opened on `message` act on. There is none once the
+    /// The row that the entries of a menu `opened` on a message act on. There is none once the
     /// message is no longer shown, which a note says.
-    pub(super) fn menu_row(
-        &mut self,
-        message: &RowMessage,
-        cx: &mut Context<Self>,
-    ) -> Option<usize> {
-        let row = self.row_showing(message, cx);
+    pub(super) fn menu_row(&mut self, opened: MenuRow, cx: &mut Context<Self>) -> Option<usize> {
+        let row = self.row_showing(opened.message, cx);
         if row.is_none() {
-            tracing::warn!("chat_view.menu_message_gone");
+            tracing::warn!(
+                row = opened.index,
+                node_id = opened.node,
+                "chat_view.menu_message_gone"
+            );
             self.show_note(MESSAGE_GONE, cx);
         }
         row

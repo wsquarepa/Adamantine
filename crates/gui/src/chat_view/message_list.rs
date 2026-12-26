@@ -394,14 +394,11 @@ impl ChatView {
     /// The row that shows `message` now, if one does.
     pub(super) fn row_showing(
         &mut self,
-        message: &RowMessage,
+        message: RowMessage,
         cx: &mut Context<Self>,
     ) -> Option<usize> {
         self.sync_rows(cx);
-        self.open
-            .rows
-            .iter()
-            .position(|row| row.message == *message)
+        self.open.rows.iter().position(|row| row.message == message)
     }
 
     /// For each row to draw, which of the rows there are now it goes on as, or `None` when these
