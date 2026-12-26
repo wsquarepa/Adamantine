@@ -43,7 +43,7 @@ Every Linux package needs a Wayland or X11 session and these libraries from the 
 - Linked at start-up: `libxcb`, `libxkbcommon` and `libxkbcommon-x11`.
 - Loaded at run time: the Wayland client libraries (`libwayland-client` and `libwayland-egl`, package `wayland` on Arch) and the Vulkan loader (`libvulkan`, package `vulkan-icd-loader`) together with a Vulkan driver for your GPU. `libEGL` (`libglvnd`) is only used as an OpenGL ES fallback when no Vulkan driver is usable.
 
-Fontconfig and FreeType are not needed at run time. Release binaries are built on Ubuntu and need a glibc at least as new as the build runner's.
+Fontconfig and FreeType are not needed at run time. Release binaries are built on Ubuntu 24.04 and need glibc 2.39 or newer.
 
 **Tarball** (`adamantine-<version>-<target>.tar.gz`): holds both binaries, the desktop entry, the icons, `LICENSE`, `README.md`, `NotoSans-OFL.txt` (the licence of the bundled Noto Sans font), the polkit policy file for [OS sign-in](configuration.md#linux-polkit), and `install.sh`, which installs under your home directory and never needs root.
 

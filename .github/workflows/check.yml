@@ -37,7 +37,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: ${{ matrix.target }}
+          shared-key: ${{ matrix.target }}-${{ matrix.os }}
           save-if: false
       # Without this, the C dependencies are built for the macOS version of the runner's SDK.
       # release.yml sets the same, or the caches it saved would not fit this build.
