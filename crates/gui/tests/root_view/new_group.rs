@@ -1,10 +1,7 @@
 //! Creating a group chat in the new chat wizard.
 
-use adamantine_app::sampling_presets;
 use adamantine_app::sessions_store;
-use adamantine_core::config::Config;
 use adamantine_core::group_chat::ChatMode;
-use adamantine_core::sampling::SamplingParams;
 use adamantine_gui::app_view::AppView;
 use adamantine_gui::group_settings::{
     GroupSettings, SCENARIO_SELECTOR, TALKATIVENESS_OFF_SELECTOR, speaker_mode_selector,
@@ -20,6 +17,7 @@ use std::time::Duration;
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, point, px};
 use uuid::Uuid;
 
+use crate::new_chat::open_wizard_app_with;
 use crate::support::*;
 
 /// Characters named "C1" to "C`characters`", the persona Charles and one open session.
@@ -140,24 +138,14 @@ async fn two_characters_sharing_a_name_are_refused_on_step_one(cx: &mut TestAppC
 
 const CAROL_NAME: &str = "Carol Shaw";
 
-/// Ada (who has a first message), Bob, Carol, the persona Charles, the sampling preset "Warm"
-/// and one open session, with Charles as the default persona. Returns Warm's id.
+/// The wizard fixture with Carol and with Charles as the default persona. Returns the sampling
+/// preset "Warm"'s id.
+#[track_caller]
 fn open_cast_app(cx: &mut TestAppContext) -> (Entity<AppView>, VisualTestContext, Uuid) {
-    let mut db = plaintext_database();
-    import_card(&db, ANNOTATED_ADA_CARD);
-    import_card(&db, BOB_CARD);
-    import_card(&db, &BOB_CARD.replace(BOB, CAROL_NAME));
-    let charles = import_persona(&db, CHARLES, "An inventor of engines.");
-    let warm = sampling_presets::create(&db, "Warm", &SamplingParams::default())
-        .expect("the preset is stored");
-    sessions_store::create_session(&mut db).expect("a session is created");
-    drop(db);
-    adamantine_config::save(&Config {
-        default_persona: Some(charles),
-        ..Config::default()
-    })
-    .expect("config is saved");
-    let (view, visual) = open_visual_app_with(cx, acquire_startup());
+    let (view, visual, _, warm) = open_wizard_app_with(cx, || {
+        import_card(&stored_database(), &BOB_CARD.replace(BOB, CAROL_NAME));
+        Some(persona_id(CHARLES))
+    });
     (view, visual, warm)
 }
 

@@ -75,7 +75,7 @@ fn open_wizard_app(
 
 /// The wizard fixture opened with the id `default_persona` gives, read once the fixture is
 /// stored, as the saved config's default persona.
-fn open_wizard_app_with(
+pub(crate) fn open_wizard_app_with(
     cx: &mut TestAppContext,
     default_persona: impl FnOnce() -> Option<PersonaId>,
 ) -> (Entity<AppView>, VisualTestContext, String, Uuid) {
