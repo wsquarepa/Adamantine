@@ -289,11 +289,11 @@ enum PromptEnd {
 /// What the prompt of one chat turn is built from, read from the database once so it can be
 /// rendered again with fewer messages while it is fitted to the context.
 ///
-/// This is the 3.x chat's prompt: the visible branch from its last summary on, with the
-/// activated World book entries and the card's and session's author's notes placed at their
-/// depths, then the speaking character's post-history instructions, the names filled in, the
-/// regex rules for what is sent to the model applied, and, once [`Self::with_files`] allows it, `@` tokens that
-/// name a user message's own attachments rewritten.
+/// It is the visible branch from its last summary on, with the activated World book entries and the
+/// card's and session's author's notes placed at their depths, then the speaking character's
+/// post-history instructions, the names filled in, the regex rules for what is sent to the model
+/// applied, and, once [`Self::with_files`] allows it, `@` tokens that name a user message's own
+/// attachments rewritten.
 pub struct TurnPrompt {
     /// The visible branch from its last summary on, as stored.
     messages: Vec<Message>,
@@ -496,8 +496,8 @@ impl TurnPrompt {
     /// The prompt with as few of the oldest messages left out as makes it fit in `token_limit`
     /// tokens counted by `counter`. A summary is never left out, nor the newest message, so the
     /// prompt can still be over the limit. When the tokens cannot be counted the whole prompt is
-    /// sent, as 3.x did, and the failure is logged. Its Active entries are those of this render,
-    /// never of the renders tried while fitting it.
+    /// sent, and the failure is logged. Its Active entries are those of this render, never of the
+    /// renders tried while fitting it.
     ///
     /// This is the render a turn sends, so each applying World book UUID that names no book is
     /// warned about here: loading a prompt to count it or to decide on condensing warns nothing.

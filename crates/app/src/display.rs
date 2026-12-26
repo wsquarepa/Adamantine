@@ -2,11 +2,11 @@
 //! persona names, and the model's thinking split from its reply. Nothing here changes what is
 //! stored or what the prompt is built from.
 //!
-//! The order is the one the 3.x chat used: rules run on the whole text, thinking markers
-//! included, then the names are filled in, then an assistant message's thinking is split off.
-//! A reply that is still streaming is first rewritten by the rules for replies before saving, as
-//! storing it will rewrite it, then goes through the same steps, so it reads the way it will once
-//! it is stored. A file snapshot is never touched by a rule.
+//! Rules run on the whole text, thinking markers included, then the names are filled in, then an
+//! assistant message's thinking is split off. A reply that is still streaming is first
+//! rewritten by the rules for replies before saving, as storing it will rewrite it, then goes
+//! through the same steps, so it reads the way it will once it is stored. A file snapshot is never
+//! touched by a rule.
 
 use adamantine_core::preset::ReasoningPreset;
 use adamantine_core::regex_rules::{self, CompiledRule, RegexRule, Scope};
@@ -38,7 +38,7 @@ impl DisplaySettings {
     /// `{{char}}` and `{{user}}` when the session has a character.
     ///
     /// A thinking block that never closed (a reply stopped mid-thought) is shown as the reply,
-    /// as 3.x showed it, so it is not hidden behind a toggle.
+    /// so it is not hidden behind a toggle.
     pub fn shown(&self, role: Role, raw: &str, names: Option<&RoleNames>) -> ShownMessage {
         ShownMessage {
             matched_display_rules: self.matched_display_rules(role, raw),
@@ -259,8 +259,7 @@ mod tests {
         assert_eq!(message.matched_display_rules, ["Zulu", "Alpha"]);
     }
 
-    /// 3.x ran display rules on the stored text and filled the names afterwards, so a rule sees
-    /// `{{char}}` and not the character's name.
+    /// A rule sees `{{char}}` and not the character's name.
     #[test]
     fn display_rules_run_before_the_names_are_filled_in() {
         let names = RoleNames::new("Ada", "User");
@@ -334,8 +333,8 @@ mod tests {
         assert_eq!(streaming.text, "Done.");
     }
 
-    /// 3.x ran the rules on the whole buffer, markers included, so a rule that spans the thinking
-    /// block must hide it while streaming just as it does once the reply is stored.
+    /// The rules run on the whole text, markers included, so a rule that spans the thinking block
+    /// must hide it while streaming just as it does once the reply is stored.
     #[test]
     fn a_rule_spanning_the_thinking_block_applies_to_a_streaming_reply() {
         let display = DisplaySettings::new(

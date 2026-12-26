@@ -55,7 +55,7 @@ use crate::prompt::{TurnPresets, TurnPrompt, global_worldbook_ids, session_card}
 use crate::regex_rules;
 use crate::sessions::likely_next_speaker;
 
-/// A server context size below this is taken for a misreport and ignored, as 3.x did.
+/// A server context size below this is taken for a misreport and ignored.
 const MIN_SERVER_CONTEXT_SIZE: usize = 1024;
 
 /// Where a generation reads the time at which each fragment of a reply arrives, which is what

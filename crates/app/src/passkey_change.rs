@@ -1,8 +1,8 @@
 //! Changing the passkey of an encrypted data directory: re-keys the database and re-wraps the backup
 //! chain, in an order that keeps the directory openable.
 //!
-//! The directory's salt is not replaced (3.x kept it too): keys are derived from the new
-//! passkey and the existing salt, so `.salt` is never written here.
+//! The directory's salt is not replaced: keys are derived from the new passkey and the existing
+//! salt, so `.salt` is never written here.
 //!
 //! Steps, and what a kill or a power cut after each one leaves:
 //!

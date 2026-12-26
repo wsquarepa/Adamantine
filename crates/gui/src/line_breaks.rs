@@ -1,8 +1,8 @@
 //! Keeps a single newline in a message a visible line break when the message is rendered as
 //! markdown.
 //!
-//! CommonMark joins the lines of a paragraph with a space, while 3.x showed every line break the
-//! model or the user wrote. [`keep_line_breaks`] turns the newlines that CommonMark would join
+//! CommonMark joins the lines of a paragraph with a space, while the chat shows every line break
+//! the model or the user wrote. [`keep_line_breaks`] turns the newlines that CommonMark would join
 //! into hard breaks and leaves every other construct as written.
 //!
 //! The newlines come from the parsed syntax tree: a newline inside a `Text` node is a soft
