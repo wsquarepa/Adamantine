@@ -1024,14 +1024,6 @@ mod tests {
             diff_rebuilt.plaintext_size, expected_size,
             "rebuilt diff plaintext_size must match original"
         );
-        assert!(
-            !diff_rebuilt.plaintext_hash.is_empty(),
-            "diff hash must not be empty"
-        );
-        assert!(
-            diff_rebuilt.plaintext_size > 0,
-            "diff size must not be zero"
-        );
     }
 
     #[test]

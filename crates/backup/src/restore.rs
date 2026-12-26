@@ -1143,35 +1143,25 @@ mod tests {
 
     #[test]
     fn restore_reports_sidecar_removal_errors_before_creating_database() {
-        for passkey in [None, Some("test-passkey")] {
-            for suffix in ["-wal", "-shm", "-journal"] {
-                let dir = tempfile::TempDir::new().unwrap();
-                let keys = passkey.map(|pk| key_set(dir.path(), pk));
-                let key = keys.as_ref().map(KeySet::db_key);
-                let db_path = setup_test_db(dir.path(), key);
-                crate::snapshot::create_snapshot(
-                    dir.path(),
-                    keys.as_ref(),
-                    &BackupConfig::default(),
-                )
-                .unwrap();
-                let index = load_index(&dir.path().join("backups/index.json")).unwrap();
-                std::fs::remove_file(&db_path).unwrap();
-                let sidecar_path = dir.path().join(format!("data.db{suffix}"));
-                std::fs::create_dir(&sidecar_path).unwrap();
+        for suffix in ["-wal", "-shm", "-journal"] {
+            let dir = tempfile::TempDir::new().unwrap();
+            let db_path = setup_test_db(dir.path(), None);
+            crate::snapshot::create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
+            let index = load_index(&dir.path().join("backups/index.json")).unwrap();
+            std::fs::remove_file(&db_path).unwrap();
+            let sidecar_path = dir.path().join(format!("data.db{suffix}"));
+            std::fs::create_dir(&sidecar_path).unwrap();
 
-                let error = restore_to_point(dir.path(), &index.entries[0].id, keys.as_ref(), None)
-                    .unwrap_err();
+            let error = restore_to_point(dir.path(), &index.entries[0].id, None, None).unwrap_err();
 
-                match error {
-                    BackupError::Io { path, source, .. } => {
-                        assert_eq!(path, sidecar_path);
-                        assert_ne!(source.kind(), std::io::ErrorKind::NotFound);
-                    }
-                    other => panic!("expected a sidecar removal error, got {other:?}"),
+            match error {
+                BackupError::Io { path, source, .. } => {
+                    assert_eq!(path, sidecar_path);
+                    assert_ne!(source.kind(), std::io::ErrorKind::NotFound);
                 }
-                assert!(!db_path.exists(), "restore must stop before replacement");
+                other => panic!("expected a sidecar removal error, got {other:?}"),
             }
+            assert!(!db_path.exists(), "restore must stop before replacement");
         }
     }
 

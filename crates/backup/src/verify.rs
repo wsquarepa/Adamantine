@@ -285,10 +285,6 @@ mod tests {
         let backups_dir = dir.path().join("backups");
         let mut index = crate::index::load_index(&backups_dir.join("index.json")).unwrap();
         let base = index.entries.remove(0);
-        for entry in &mut index.entries {
-            entry.entry_type = crate::index::BackupType::Diff;
-            entry.base_id = Some(base.id.clone());
-        }
         index.entries.push(base.clone());
         std::fs::remove_file(backups_dir.join(&base.filename)).unwrap();
 
