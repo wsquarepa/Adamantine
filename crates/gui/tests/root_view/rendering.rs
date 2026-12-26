@@ -25,7 +25,6 @@ use adamantine_storage::db::{Database, SessionChanges, Under};
 use gpui::{
     Entity, KeyUpEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext, point, px, size,
 };
-use tokio::runtime::Runtime;
 
 use crate::fake_servers::*;
 use crate::support::*;
@@ -42,9 +41,7 @@ fn rendered_text(
 
 #[gpui::test]
 async fn a_reply_is_rendered_as_markdown(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, visual, _) = open_chat_configured(
         cx,
         Config::default(),
@@ -104,9 +101,7 @@ fn a_block_nested_too_deep_for_the_stack_is_text_and_the_others_stay_formatted(
     cx: &mut TestAppContext,
 ) {
     const LEVELS: usize = 600;
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let cases = [
         ("*a ", " b*"),
         ("[*a ", " b*](u)"),
@@ -145,7 +140,6 @@ fn a_reply_that_nests_too_deep_only_from_its_last_block_on_is_drawn_as_a_whole(
     cx: &mut TestAppContext,
 ) {
     const LEVELS: usize = 600;
-    let runtime = Runtime::new().expect("test runtime starts");
     let nested = format!("{}deep{}", "*a ".repeat(LEVELS), " b*".repeat(LEVELS));
     let links = format!(
         "{}deep{}",
@@ -156,8 +150,7 @@ fn a_reply_that_nests_too_deep_only_from_its_last_block_on_is_drawn_as_a_whole(
         ("[r]: u\n\nSee:", format!("\n\n{links}")),
         ("` a  \n***", format!("b {nested} `")),
     ] {
-        let _data_dir = isolated_data_dir();
-        let stream = ScriptedStream::start(&runtime, vec![phase(&[first]), phase(&[&rest])]);
+        let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&[first]), phase(&[&rest])]);
         let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
         type_message(&mut visual, "Go");
         press_enter(&mut visual);
@@ -252,16 +245,11 @@ async fn a_long_tag_kept_as_written_wraps_in_the_narrowest_chat(cx: &mut TestApp
 async fn a_streaming_code_block_stays_intact_when_its_fence_closes(cx: &mut TestAppContext) {
     const CODE: &str = "fn main() {\n    // **first**\n    // **second**\n}";
     const COMPLETE_REPLY: &str = "fn main() {\n    // **first**\n    // **second**\n}\nAfterward.";
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(
-        &runtime,
-        vec![
-            phase(&["```rust\nfn main() {\n    // **first**"]),
-            phase(&["\n    // **second**\n}"]),
-            phase(&["\n```\n\n**Afterward.**"]),
-        ],
-    );
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![
+        phase(&["```rust\nfn main() {\n    // **first**"]),
+        phase(&["\n    // **second**\n}"]),
+        phase(&["\n```\n\n**Afterward.**"]),
+    ]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
 
     type_message(&mut visual, "Go");
@@ -321,9 +309,7 @@ async fn a_streaming_code_block_stays_intact_when_its_fence_closes(cx: &mut Test
 async fn a_display_rule_stored_while_the_app_runs_shows_from_the_next_turn(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["the colour red"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["the colour red"])]);
     let config = Config {
         api_url: Some(stream.api_url.clone()),
         ..Config::default()
@@ -352,9 +338,7 @@ async fn a_display_rule_stored_while_the_app_runs_shows_from_the_next_turn(
 
 #[gpui::test]
 async fn a_user_messages_display_rule_badge_follows_its_mirrored_header(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (_view, mut visual, _) = open_chat_configured_with_rules(
         cx,
         Config::default(),
@@ -382,9 +366,7 @@ const RAW_REPLY: &str = "# Title\n\n- first\n- second  \n\n  indented *line*  \n
 
 #[gpui::test]
 async fn the_display_rule_badge_names_the_rules_and_toggles_raw_text(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, _) = open_chat_configured_with_rules(
         cx,
         Config::default(),
@@ -447,9 +429,7 @@ async fn the_display_rule_badge_names_the_rules_and_toggles_raw_text(cx: &mut Te
 async fn the_raw_toggle_shows_the_exact_stored_text_and_toggling_back_restores_the_rendered_view(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, _) = open_chat_configured_with_rules(
         cx,
         Config::default(),
@@ -502,10 +482,7 @@ async fn the_raw_toggle_shows_the_exact_stored_text_and_toggling_back_restores_t
 async fn the_raw_view_follows_the_message_to_its_new_row_when_the_branch_changes(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    mount_replies(&runtime, &server, &["second *answer*"]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = replies_fixture(&["second *answer*"]);
     let (view, mut visual, _) = open_chat_configured(
         cx,
         Config::default(),
@@ -544,9 +521,7 @@ fn thought_chevrons(visual: &mut VisualTestContext, index: usize) -> (bool, bool
 async fn the_thought_toggle_sits_under_the_name_and_opens_onto_ruled_thinking(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, _) = open_chat_configured(
         cx,
         reasoning_config(),
@@ -618,12 +593,8 @@ fn reasoning_label(
 
 #[gpui::test]
 async fn a_reply_that_thought_in_this_run_says_for_how_long(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(
-        &runtime,
-        vec![phase(&["plan"]), phase(&["\n</think>\n\n", "Done."])],
-    );
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) =
+        stream_fixture(vec![phase(&["plan"]), phase(&["\n</think>\n\n", "Done."])]);
     let config = Config {
         api_url: Some(stream.api_url.clone()),
         ..reasoning_config()
@@ -687,9 +658,7 @@ fn switch_show_thinking(visual: &mut VisualTestContext) {
 async fn show_thinking_by_default_is_off_and_sets_whether_reasoning_starts_open(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, _) = open_chat_configured(
         cx,
         reasoning_config(),
@@ -743,9 +712,7 @@ async fn show_thinking_by_default_is_off_and_sets_whether_reasoning_starts_open(
 async fn with_show_thinking_saved_the_streaming_reasoning_starts_open_and_a_recorded_duration_shows(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["plan"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["plan"])]);
     let config = Config {
         api_url: Some(stream.api_url.clone()),
         messages: MessagesConfig {
@@ -795,9 +762,7 @@ async fn with_show_thinking_saved_the_streaming_reasoning_starts_open_and_a_reco
 async fn a_focused_reasoning_toggle_is_still_focused_once_the_reply_is_stored(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["<think>plan</think>Done"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["<think>plan</think>Done"])]);
     let config = Config {
         api_url: Some(stream.api_url.clone()),
         ..reasoning_config()
@@ -825,9 +790,7 @@ async fn a_focused_reasoning_toggle_is_still_focused_once_the_reply_is_stored(
 async fn without_a_reasoning_preset_the_thinking_markers_stay_in_the_reply(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, _) = open_chat_configured(
         cx,
         Config::default(),
@@ -844,9 +807,7 @@ async fn without_a_reasoning_preset_the_thinking_markers_stay_in_the_reply(
 
 #[gpui::test]
 async fn reasoning_off_renders_thinking_tags_literally(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let config = Config {
         reasoning_preset: Some(OFF_REASONING_PRESET_ID.to_string()),
         ..Config::default()
@@ -881,9 +842,7 @@ async fn reasoning_off_renders_thinking_tags_literally(cx: &mut TestAppContext) 
 
 #[gpui::test]
 async fn reasoning_off_renders_multiline_thinking_tags_literally(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let config = Config {
         reasoning_preset: Some(OFF_REASONING_PRESET_ID.to_string()),
         ..Config::default()
@@ -919,15 +878,10 @@ async fn reasoning_off_renders_multiline_thinking_tags_literally(cx: &mut TestAp
 
 #[gpui::test]
 async fn reasoning_streams_into_a_collapsed_section_above_the_reply(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(
-        &runtime,
-        vec![
-            phase(&["plan", " the answer"]),
-            phase(&["\n</think>\n\n", "Done."]),
-        ],
-    );
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![
+        phase(&["plan", " the answer"]),
+        phase(&["\n</think>\n\n", "Done."]),
+    ]);
     let config = Config {
         api_url: Some(stream.api_url.clone()),
         ..reasoning_config()
@@ -983,9 +937,7 @@ async fn reasoning_streams_into_a_collapsed_section_above_the_reply(cx: &mut Tes
 
 #[gpui::test]
 async fn the_reasoning_of_a_stopped_reply_stays_open(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["plan\n</think>\n\n", "Do"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["plan\n</think>\n\n", "Do"])]);
     let config = Config {
         api_url: Some(stream.api_url.clone()),
         ..reasoning_config()
@@ -1010,9 +962,7 @@ async fn the_reasoning_of_a_stopped_reply_stays_open(cx: &mut TestAppContext) {
 async fn single_line_breaks_stay_visible_and_code_blocks_are_left_as_written(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let stored = "first line\nsecond line\n\nnew paragraph\n```\ncode a\ncode b\n```";
     let (view, visual, _) = open_chat_configured(
         cx,
@@ -1040,9 +990,7 @@ async fn single_line_breaks_stay_visible_and_code_blocks_are_left_as_written(
 
 #[gpui::test]
 async fn a_streaming_reply_keeps_its_single_line_breaks(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["one\n", "two\nthree"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["one\n", "two\nthree"])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
 
     type_message(&mut visual, "Go");
@@ -1064,12 +1012,8 @@ async fn a_streaming_reply_keeps_its_single_line_breaks(cx: &mut TestAppContext)
 async fn text_selected_in_a_streaming_reply_stays_selected_past_a_line_break(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(
-        &runtime,
-        vec![phase(&["one"]), phase(&["\n"]), phase(&["two"])],
-    );
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) =
+        stream_fixture(vec![phase(&["one"]), phase(&["\n"]), phase(&["two"])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
     type_message(&mut visual, "Go");
     press_enter(&mut visual);
@@ -1110,9 +1054,7 @@ fn click_start_of_message(visual: &mut VisualTestContext, index: usize) {
 
 #[gpui::test]
 async fn a_click_opens_a_web_link_and_never_a_file_link(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (_view, mut visual, _) = open_chat_configured(
         cx,
         Config::default(),
@@ -1148,9 +1090,7 @@ async fn a_click_opens_a_web_link_and_never_a_file_link(cx: &mut TestAppContext)
 /// Every link is a Tab stop, so the key must open no more than a click does.
 #[gpui::test]
 async fn the_keyboard_opens_a_web_link_and_never_a_file_link(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (_view, mut visual, _) = open_chat_configured(
         cx,
         Config::default(),
@@ -1399,13 +1339,12 @@ async fn tab_shows_a_link_clear_of_the_status_of_a_reply_still_being_written(
     cx: &mut TestAppContext,
 ) {
     const COUNT: usize = 161;
-    let runtime = Runtime::new().expect("test runtime starts");
     let line = "Line\n\n".repeat(COUNT / 2);
     let text = format!("{line}[link](https://example.com)\n\n{line}")
         .trim_end()
         .to_owned();
-    let stream = ScriptedStream::start(&runtime, vec![phase(&[&text]), phase(&[" The end."])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) =
+        stream_fixture(vec![phase(&[&text]), phase(&[" The end."])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
     type_message(&mut visual, "Go");
     press_enter(&mut visual);
@@ -1428,13 +1367,11 @@ async fn tab_shows_a_link_clear_of_the_status_of_a_reply_still_being_written(
 async fn a_link_that_a_reply_still_being_written_draws_anew_leaves_the_focus_on_its_message(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
     let first = format!("{}See [this](https://example.com", "Line\n\n".repeat(80));
-    let stream = ScriptedStream::start(
-        &runtime,
-        vec![phase(&[&first, ")"]), phase(&[" and more.\n\nThe end."])],
-    );
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![
+        phase(&[&first, ")"]),
+        phase(&[" and more.\n\nThe end."]),
+    ]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
     type_message(&mut visual, "Go");
     press_enter(&mut visual);
@@ -1463,12 +1400,10 @@ async fn a_link_that_a_reply_still_being_written_draws_anew_leaves_the_focus_on_
 
 #[gpui::test]
 async fn a_streaming_reply_is_shown_the_way_it_will_be_once_stored(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(
-        &runtime,
-        vec![phase(&["plan", " it"]), phase(&["\n</think>\n\n", "Done."])],
-    );
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![
+        phase(&["plan", " it"]),
+        phase(&["\n</think>\n\n", "Done."]),
+    ]);
     let config = Config {
         api_url: Some(stream.api_url.clone()),
         ..reasoning_config()
@@ -1523,9 +1458,8 @@ async fn a_streaming_reply_is_shown_the_way_it_will_be_once_stored(cx: &mut Test
 
 #[gpui::test]
 async fn a_streaming_reply_has_the_names_filled_in_like_a_stored_one(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Hi {{user}}", ", I am {{char}}"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) =
+        stream_fixture(vec![phase(&["Hi {{user}}", ", I am {{char}}"])]);
     let (startup, _) = startup_with_chosen_roles(&[], Some(ADA), Some("Charles"));
     adamantine_config::save(&Config {
         api_url: Some(stream.api_url.clone()),
@@ -1554,9 +1488,7 @@ async fn a_streaming_reply_has_the_names_filled_in_like_a_stored_one(cx: &mut Te
 
 #[gpui::test]
 async fn a_message_being_sent_is_shown_with_the_display_rules_applied(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Noted"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Noted"])]);
     let (view, mut visual, id) = open_chat_configured_with_rules(
         cx,
         Config::default(),

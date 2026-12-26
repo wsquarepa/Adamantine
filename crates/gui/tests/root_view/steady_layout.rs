@@ -87,7 +87,6 @@ fn places(visual: &mut VisualTestContext, count: usize) -> Vec<Option<[Bounds<Pi
 
 #[gpui::test]
 async fn a_reply_that_ends_moves_no_message(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
     let rules = [display_rule("reply", "answer", RuleTarget::Assistant)];
     for (window, name, fails) in [
         (NARROWEST, LONG_NAME, false),
@@ -99,8 +98,8 @@ async fn a_reply_that_ends_moves_no_message(cx: &mut TestAppContext) {
         } else {
             ScriptedStream::start
         };
-        let stream = start(&runtime, vec![phase(&["A short reply."])]);
-        let _data_dir = isolated_data_dir();
+        let (_runtime, stream, _data_dir) =
+            server_fixture(|runtime| start(runtime, vec![phase(&["A short reply."])]));
         let (view, mut visual) = open_chat_with(cx, &stream.api_url, &[name], &rules);
         resize(&mut visual, window);
         type_message(&mut visual, "Go on");
@@ -192,9 +191,7 @@ async fn the_action_pill_lies_over_no_chip_and_draws_no_badge_under_it(cx: &mut 
 
 #[gpui::test]
 async fn a_rule_that_first_matches_while_the_reply_streams_moves_nothing(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Wo"]), phase(&["rds"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Wo"]), phase(&["rds"])]);
     let rules = [display_rule("Words", "words", RuleTarget::Assistant)];
     let (view, mut visual) = open_tree(cx, &stream.api_url, &["Ada"], &rules, |tree| {
         tree.push(None, Message::new(Role::User, "Hi".to_owned()));
@@ -362,9 +359,7 @@ async fn the_shown_pill_half_covers_neither_the_name_nor_the_time(cx: &mut TestA
 
 #[gpui::test]
 async fn the_status_line_cuts_the_name_and_never_what_its_owner_does(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Once"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Once"])]);
     let (view, mut visual) = open_chat_with(cx, &stream.api_url, &[LONG_NAME], &[]);
     type_message(&mut visual, "Go on");
     press_enter(&mut visual);
@@ -523,10 +518,8 @@ async fn a_list_back_at_its_end_follows_it_again(cx: &mut TestAppContext) {
 async fn a_streaming_reply_is_followed_when_the_window_changes_size_with_its_prompt_focused(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
     let more: Vec<String> = (0..40).map(|line| format!("more {line}\n")).collect();
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Once"]), more]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Once"]), more]);
     let (view, mut visual) = open_chat_with(cx, &stream.api_url, &["Sam"], &[]);
     resize(&mut visual, WIDE);
     type_message(&mut visual, "Go on");
@@ -716,9 +709,7 @@ async fn settings_that_become_readable_move_nothing_on_the_start_screen(cx: &mut
 async fn a_draft_keeps_its_files_focus_and_undo_when_a_character_is_chosen(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = probed_server(&runtime, PROBED_CONTEXT_SIZE, BASE_TOKENS);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = counting_fixture(&[]);
     let startup = startup_after(|db| {
         import_card(db, BOB_CARD);
     });
@@ -843,9 +834,7 @@ async fn the_start_card_keeps_its_size_whatever_it_holds_and_keeps_a_failed_draf
 async fn a_focused_file_on_a_later_row_of_the_start_card_scrolls_into_view(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = probed_server(&runtime, PROBED_CONTEXT_SIZE, BASE_TOKENS);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = counting_fixture(&[]);
     let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), plaintext_startup());
     wait_for_backend_probe(&view, &mut visual);
     resize(&mut visual, NARROWEST);
