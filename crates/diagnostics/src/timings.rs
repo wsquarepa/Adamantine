@@ -77,11 +77,9 @@ impl TimingCollector {
     ) -> Result<(), super::DiagnosticsError> {
         let end_wall = local_now();
         let run_duration_ms = self.start_instant.elapsed().as_secs_f64() * 1000.0;
-        let mut file = create_output_file(&self.path, false, true).map_err(|e| {
-            super::DiagnosticsError::Io {
-                context: format!("failed to create timings report at {}", self.path.display()),
-                source: e,
-            }
+        let mut file = create_output_file(&self.path).map_err(|e| super::DiagnosticsError::Io {
+            context: format!("failed to create timings report at {}", self.path.display()),
+            source: e,
         })?;
 
         writeln!(file, "Adamantine Chat Timings Report")?;

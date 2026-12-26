@@ -5,19 +5,9 @@ use std::path::Path;
 
 use time::UtcOffset;
 
-pub(super) fn create_output_file(
-    path: &Path,
-    create_new: bool,
-    truncate: bool,
-) -> std::io::Result<File> {
+pub(super) fn create_output_file(path: &Path) -> std::io::Result<File> {
     let mut options = OpenOptions::new();
-    options.write(true).create(true);
-    if create_new {
-        options.create_new(true);
-    }
-    if truncate {
-        options.truncate(true);
-    }
+    options.write(true).create(true).truncate(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;

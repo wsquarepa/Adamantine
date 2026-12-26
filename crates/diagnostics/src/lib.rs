@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Instant;
 
+use adamantine_core::crypto::create_file_restricted;
 use adamantine_core::text::error_chain;
 use time::macros::format_description;
 use tracing_subscriber::EnvFilter;
@@ -292,7 +293,7 @@ pub fn cleanup_temp_logs() -> Result<CleanupSummary, DiagnosticsError> {
 fn open_debug_file(debug_override: Option<&Path>) -> Result<(PathBuf, File), DiagnosticsError> {
     match debug_override {
         Some(path) => {
-            let file = create_output_file(path, false, true).map_err(|e| DiagnosticsError::Io {
+            let file = create_output_file(path).map_err(|e| DiagnosticsError::Io {
                 context: format!("failed to create debug log at {}", path.display()),
                 source: e,
             })?;
@@ -304,11 +305,10 @@ fn open_debug_file(debug_override: Option<&Path>) -> Result<(PathBuf, File), Dia
                 std::process::id(),
                 uuid::Uuid::new_v4()
             ));
-            let file =
-                create_output_file(&path, true, false).map_err(|e| DiagnosticsError::Io {
-                    context: format!("failed to create debug log at {}", path.display()),
-                    source: e,
-                })?;
+            let file = create_file_restricted(&path).map_err(|e| DiagnosticsError::Io {
+                context: format!("failed to create debug log at {}", path.display()),
+                source: e,
+            })?;
             Ok((path, file))
         }
     }
