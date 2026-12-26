@@ -1363,7 +1363,7 @@ fn a_recover_command_that_writes_creates_no_salt() {
         .unwrap();
 
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
     assert!(stderr.contains("backup id not found: nosuch"), "{stderr}");
     assert!(!dir.path().join(".salt").exists());
 }

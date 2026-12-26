@@ -66,7 +66,7 @@ pub fn run(
                 .points()?
                 .into_iter()
                 .find(|point| point.id == *id)
-                .with_context(|| format!("backup id not found: {id}"))?;
+                .ok_or_else(|| ExitError::refused(format!("backup id not found: {id}")))?;
             print_restore_target(&point);
             if !*yes && !ask("Continue?", DefaultAnswer::No)? {
                 println!("Aborted.");

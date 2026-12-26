@@ -299,7 +299,7 @@ fn an_argument_that_is_not_valid_exits_with_2_before_the_data_directory_is_made(
 #[test]
 fn a_name_or_an_id_that_nothing_has_exits_with_2() {
     let data = directory_with_my_template();
-    let cases: [(&[&str], &str); 3] = [
+    let cases: [(&[&str], &str); 4] = [
         (
             &["edit", "character", "ghost"],
             "no character is named \"ghost\"",
@@ -311,6 +311,10 @@ fn a_name_or_an_id_that_nothing_has_exits_with_2() {
         (
             &["preset", "show", "--kind", "instruct", "ghost"],
             "no instruct preset is named \"ghost\"",
+        ),
+        (
+            &["recover", "restore", "ghost"],
+            "backup id not found: ghost",
         ),
     ];
     for (arguments, expected) in cases {
