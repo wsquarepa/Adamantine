@@ -635,11 +635,7 @@ async fn a_chip_without_room_for_its_label_keeps_its_name_and_its_menu(cx: &mut 
         sampling_option_selector(long),
     );
 
-    visual.simulate_accessibility_activation();
-    draw_again(&mut visual);
-    let spoken = visual
-        .update(|window, _| window.debug_a11y_tree_json())
-        .expect("the accessibility tree is built");
+    let spoken = accessibility_tree(&mut visual).to_string();
     let name = format!("Sampling preset: {LONG_PRESET}");
     assert!(spoken.contains(&name), "{name}: {spoken}");
     hover(&mut visual, SAMPLING_CHIP_SELECTOR);
@@ -1226,7 +1222,6 @@ async fn a_depth_outside_0_to_999_shows_an_error_and_is_not_stored(cx: &mut Test
     let depth = bounds_of(&mut visual, PROMPT_DEPTH_SELECTOR);
     let menu = bounds_of(&mut visual, CHIP_MENU_SELECTOR);
     assert!(rendered(&mut visual, "0 = top").is_some());
-    visual.simulate_accessibility_activation();
 
     for invalid in ["1000", "-1", "2.5", "many", ""] {
         click(&mut visual, PROMPT_DEPTH_SELECTOR);
@@ -1243,14 +1238,6 @@ async fn a_depth_outside_0_to_999_shows_an_error_and_is_not_stored(cx: &mut Test
         assert!(rendered(&mut visual, "0 to 999").is_some(), "{invalid:?}");
         assert!(rendered(&mut visual, "0 = top").is_none(), "{invalid:?}");
         assert!(rendered(&mut visual, details_of(PROMPT_DEPTH_ERROR_SELECTOR)).is_none());
-        let tree = visual
-            .update(|window, _| window.debug_a11y_tree_json())
-            .expect("the accessibility tree is built");
-        let tree: serde_json::Value = serde_json::from_str(&tree).expect("the tree is JSON");
-        assert!(tree["nodes"].as_object().unwrap().values().any(|node| {
-            node["aria"]["role"] == "Alert"
-                && node["aria"]["label"] == "Enter a whole number from 0 to 999"
-        }));
         assert_eq!(
             bounds_of(&mut visual, PROMPT_DEPTH_SELECTOR),
             depth,
@@ -1261,6 +1248,9 @@ async fn a_depth_outside_0_to_999_shows_an_error_and_is_not_stored(cx: &mut Test
             menu,
             "{invalid:?}"
         );
+        let alerts = spoken(&mut visual, "Alert");
+        let said = "Enter a whole number from 0 to 999";
+        assert!(alerts.iter().any(|(name, _)| name == said), "{alerts:?}");
         assert_eq!(stored_note(&id).depth, 4, "{invalid:?}");
     }
 
@@ -1714,12 +1704,7 @@ async fn the_prompt_menu_of_a_short_window_opens_at_the_chosen_prompt_and_scroll
     click(&mut visual, PROMPT_NOTE_SELECTOR);
     assert!(note_has_focus(&view, &mut visual));
 
-    visual.simulate_accessibility_activation();
-    draw_again(&mut visual);
-    let spoken = visual
-        .update(|window, _| window.debug_a11y_tree_json())
-        .expect("the accessibility tree is built");
-    let spoken: serde_json::Value = serde_json::from_str(&spoken).expect("the tree is JSON");
+    let spoken = accessibility_tree(&mut visual);
     let nodes = spoken["nodes"].as_object().expect("the tree has nodes");
     let role = |node: &serde_json::Value| node["aria"]["role"].clone();
     let list = nodes.values().find(|node| role(node) == "ListBox");

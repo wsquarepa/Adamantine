@@ -1067,11 +1067,8 @@ async fn a_wrong_passkey_is_announced_without_the_advice_behind_details(cx: &mut
     visual.simulate_accessibility_activation();
 
     unlock_with_typed_passkey(&view, &mut visual, "a typo");
-    draw_again(&mut visual);
 
-    let spoken = visual
-        .update(|window, _| window.debug_a11y_tree_json())
-        .expect("the accessibility tree is built");
+    let spoken = accessibility_tree(&mut visual).to_string();
     assert!(spoken.contains(WRONG_PASSKEY_MESSAGE), "{spoken}");
     assert!(!spoken.contains("Caps Lock"), "{spoken}");
 }

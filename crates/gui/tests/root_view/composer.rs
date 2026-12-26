@@ -172,11 +172,7 @@ async fn the_placeholder_ends_inside_the_field_and_its_hints_are_not_the_fields_
             "{line:?} {field:?}"
         );
     }
-    visual.simulate_accessibility_activation();
-    draw_again(&mut visual);
-    let spoken = visual
-        .update(|window, _| window.debug_a11y_tree_json())
-        .expect("the accessibility tree is built");
+    let spoken = accessibility_tree(&mut visual).to_string();
     assert!(spoken.contains("\"Message Ada Lovelace\""), "{spoken}");
 
     focus_composer(&mut visual);

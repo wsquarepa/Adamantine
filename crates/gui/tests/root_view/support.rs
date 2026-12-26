@@ -2433,7 +2433,7 @@ pub(crate) fn spoken(visual: &mut VisualTestContext, role: &str) -> Vec<(String,
 }
 
 /// The accessibility tree of the window as drawn now.
-fn accessibility_tree(visual: &mut VisualTestContext) -> Value {
+pub(crate) fn accessibility_tree(visual: &mut VisualTestContext) -> Value {
     visual.simulate_accessibility_activation();
     draw_again(visual);
     let tree = visual

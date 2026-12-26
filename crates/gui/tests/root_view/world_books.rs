@@ -1073,8 +1073,9 @@ async fn secondary_keys_are_disabled_while_selective_is_off_and_keep_their_keys(
     assert_eq!(secondary(&view, &visual), ["ships"]);
 
     let announced_keys = |visual: &mut VisualTestContext| {
-        list_item_labels(visual)
+        spoken(visual, "ListItem")
             .into_iter()
+            .map(|(label, _)| label)
             .filter(|label| label.starts_with("Key ships"))
             .collect::<Vec<_>>()
     };
@@ -1159,23 +1160,6 @@ async fn selective_and_the_first_and_last_key_move_nothing_in_the_smallest_or_a_
         click(&mut visual, ENTRY_SELECTIVE_SELECTOR);
         assert_eq!(places(&mut visual), before, "{window:?}: Selective off");
     }
-}
-
-/// The names of the list items assistive technology is told of.
-fn list_item_labels(visual: &mut VisualTestContext) -> Vec<String> {
-    visual.simulate_accessibility_activation();
-    draw_again(visual);
-    let tree = visual
-        .update(|window, _| window.debug_a11y_tree_json())
-        .expect("the window has an accessibility tree");
-    let tree: serde_json::Value = serde_json::from_str(&tree).expect("the tree is JSON");
-    let nodes = tree["nodes"].as_object().expect("the tree has nodes");
-    nodes
-        .values()
-        .map(|node| &node["aria"])
-        .filter(|aria| aria["role"] == "ListItem")
-        .filter_map(|aria| aria["label"].as_str().map(str::to_owned))
-        .collect()
 }
 
 #[gpui::test]
