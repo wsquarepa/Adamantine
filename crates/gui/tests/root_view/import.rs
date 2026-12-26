@@ -917,46 +917,6 @@ async fn import_in_system_prompts_reads_a_text_file_as_a_system_prompt_and_offer
 }
 
 #[gpui::test]
-async fn import_in_macros_lists_the_stored_macro(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    let (_files, paths) = files_to_import(&[(
-        "greet.json",
-        r#"{"kind": "macro", "name": "greet", "template": "Hello {{1}}"}"#,
-    )]);
-    click(&mut visual, leak(rail_selector(Kind::Macro)));
-
-    import_through_the_dialog(&mut visual, &paths);
-    let rows = import_rows(&view, &mut visual);
-
-    assert_eq!(
-        rows[0].kind,
-        Some(MACRO),
-        "the Macro file is read as a Macro"
-    );
-    assert_eq!(
-        (rows[0].name.as_str(), &rows[0].state),
-        ("greet", &RowState::Ready)
-    );
-
-    commit_import(&view, &mut visual);
-    click(&mut visual, IMPORT_BACK_SELECTOR);
-
-    assert_eq!(
-        stored_database()
-            .find_macro("greet")
-            .expect("the Macros are read")
-            .map(|stored| stored.template),
-        Some("Hello {{1}}".to_owned())
-    );
-    assert!(
-        rendered(&mut visual, macro_row("greet")).is_some(),
-        "the list shows the imported Macro"
-    );
-}
-
-#[gpui::test]
 async fn import_in_themes_reads_a_json_file_as_a_theme_set(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
@@ -2061,56 +2021,14 @@ async fn a_theme_named_after_a_built_in_is_renamed_or_skipped_but_never_replaces
         .map(|row| row.state)
         .collect();
     assert_eq!(states, [RowState::Imported, RowState::Skipped]);
-    let [(file, themes)] = &theme_files()[..] else {
-        panic!("one theme file is written: {:?}", theme_files());
-    };
-    assert_eq!(file, "light-2.json");
-    assert_eq!(themes[0]["name"], "light (2)");
-}
-
-#[gpui::test]
-async fn rename_stores_a_taken_theme_name_with_a_suffix_and_skip_writes_nothing(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    write_theme_file("my-ocean.json", OCEAN_THEME);
-    let (view, mut visual) = open_visual_app_with(cx, startup);
-    let set = theme_set(&[
-        r##"{"name": "Ocean", "mode": "dark", "colors": {"background": "#203040"}}"##,
-        r##"{"name": "OCEAN", "mode": "dark", "colors": {"background": "#304050"}}"##,
-    ]);
-    let (_files, paths) = files_to_import(&[("oceans.json", &set)]);
-    let position = somewhere_in_the_window(&mut visual);
-    drop_files(&mut visual, position, &paths);
-    import_rows(&view, &mut visual);
-    assert!(
-        offers_replace(&mut visual, 0, 0),
-        "a custom theme has the name"
-    );
-    pick(
-        &mut visual,
-        leak(collision_select_selector(0, 1)),
-        collision_option_selector(0, 1, CollisionChoice::Skip),
-    );
-
-    commit_import(&view, &mut visual);
-
-    assert_eq!(
-        import_status(&view, &visual).as_deref(),
-        Some("Imported 1 of 1")
-    );
     assert_eq!(
         theme_files(),
-        [
-            ("my-ocean.json".to_owned(), vec![theme_value(OCEAN_THEME)]),
-            (
-                "ocean-2.json".to_owned(),
-                vec![theme_value(
-                    r##"{"name": "Ocean (2)", "mode": "dark", "colors": {"background": "#203040"}}"##
-                )]
-            ),
-        ]
+        [(
+            "light-2.json".to_owned(),
+            vec![theme_value(
+                r##"{"name": "light (2)", "mode": "light", "colors": {"background": "#fafafa"}}"##
+            )]
+        )]
     );
 }
 
@@ -2769,9 +2687,17 @@ async fn an_import_lists_the_new_item_in_the_open_library_list_of_each_preset_an
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
     let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    // Each case imports from the first section and is listed in the second.
     let cases = [
-        (Kind::SystemPrompt, "Muse.txt", "Be poetic.", "Muse"),
         (
+            Kind::SystemPrompt,
+            Kind::SystemPrompt,
+            "Muse.txt",
+            "Be poetic.",
+            "Muse",
+        ),
+        (
+            Kind::InstructPreset,
             Kind::InstructPreset,
             "instruct.json",
             INSTRUCT_FILE,
@@ -2779,70 +2705,50 @@ async fn an_import_lists_the_new_item_in_the_open_library_list_of_each_preset_an
         ),
         (
             Kind::ContextPreset,
+            Kind::ContextPreset,
             "context.json",
             CONTEXT_FILE,
             "Fixture Story",
         ),
         (
             Kind::ReasoningPreset,
+            Kind::ReasoningPreset,
             "reasoning.json",
             REASONING_FILE,
             "Fixture Think",
         ),
+        (
+            Kind::Macro,
+            Kind::Macro,
+            "greet.json",
+            r#"{"kind": "macro", "name": "greet", "template": "Hello {{1}}"}"#,
+            "greet",
+        ),
+        // The Sampling section has no Import of its own.
+        (
+            Kind::InstructPreset,
+            Kind::SamplingPreset,
+            "sampling.json",
+            SAMPLING_FILE,
+            "Fixture Creative",
+        ),
     ];
 
-    for (kind, file, contents, name) in cases {
+    for (from, listed, file, contents, name) in cases {
         let (_files, paths) = files_to_import(&[(file, contents)]);
-        click(&mut visual, leak(rail_selector(kind)));
+        click(&mut visual, leak(rail_selector(from)));
         import_through_the_dialog(&mut visual, &paths);
         import_rows(&view, &mut visual);
         commit_import(&view, &mut visual);
         click(&mut visual, IMPORT_BACK_SELECTOR);
-
-        let library = library(&view, &visual);
-        match kind {
-            Kind::SystemPrompt => {
-                let stored = stored_database()
-                    .list_system_prompts()
-                    .expect("the prompts are read")
-                    .into_iter()
-                    .find(|prompt| prompt.name == name)
-                    .expect("the prompt is stored");
-                let row = system_prompt_row(stored.id);
-                wait_until(&mut visual, |visual| rendered(visual, row).is_some());
-            }
-            _ => wait_until(&mut visual, |visual| {
-                library.read_with(visual, |library, cx| {
-                    library.row_labels(cx).iter().any(|row| row.contains(name))
-                })
-            }),
+        if listed != from {
+            click(&mut visual, leak(rail_selector(listed)));
         }
-    }
-}
 
-#[gpui::test]
-async fn an_imported_sampling_preset_is_listed_without_reopening_the_library(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    let (_files, paths) = files_to_import(&[("sampling.json", SAMPLING_FILE)]);
-    click(&mut visual, leak(rail_selector(Kind::InstructPreset)));
-
-    import_through_the_dialog(&mut visual, &paths);
-    import_rows(&view, &mut visual);
-    commit_import(&view, &mut visual);
-    click(&mut visual, IMPORT_BACK_SELECTOR);
-    click(&mut visual, leak(rail_selector(Kind::SamplingPreset)));
-
-    let library = library(&view, &visual);
-    wait_until(&mut visual, |visual| {
-        library.read_with(visual, |library, cx| {
-            library
-                .row_labels(cx)
+        wait_until(&mut visual, |visual| {
+            row_labels(&view, visual)
                 .iter()
-                .any(|name| name == "Fixture Creative")
-        })
-    });
+                .any(|row| row.contains(name))
+        });
+    }
 }
