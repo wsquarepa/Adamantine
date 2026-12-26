@@ -412,9 +412,7 @@ async fn the_menus_quit_closes_a_window_that_is_not_active(cx: &mut TestAppConte
 async fn only_a_quit_without_the_platform_key_gives_up_the_closing_backup(cx: &mut TestAppContext) {
     for key_released in [false, true] {
         let _data_dir = isolated_data_dir();
-        let (window, view) = open_app_with(cx, Config::default(), plaintext_startup());
-        let mut visual = VisualTestContext::from_window(window.into(), cx);
-        settle_stored_work(&mut visual);
+        let (window, view, mut visual) = open_visual_app(cx, Config::default());
         cx.update(|cx| set_app_menu(cx, window));
         let running = hold_data_operation(&view, &visual, DataOperation::RebuildIndex);
         visual.simulate_modifiers_change(Modifiers::command());
@@ -464,8 +462,7 @@ async fn the_saved_geometry_leaves_out_the_shadow_on_the_sides_that_have_one(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (window, _view) = open_app(cx, Config::default());
-    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    let (window, _view, mut visual) = open_visual_app(cx, Config::default());
     let origin = visual.update(|window, _| window.bounds().origin);
     let left_tiled = Tiling {
         left: true,
@@ -638,9 +635,7 @@ async fn the_title_bar_shows_the_wordmark_but_no_sidebar_toggle_on_the_first_run
 #[gpui::test]
 async fn the_close_control_closes_through_the_close_guard(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (window, _view) = open_app_with(cx, Config::default(), plaintext_startup());
-    let mut visual = VisualTestContext::from_window(window.into(), cx);
-    settle_stored_work(&mut visual);
+    let (_window, _view, mut visual) = open_visual_app(cx, Config::default());
     use_client_decorations(&mut visual);
     draw_again(&mut visual);
     let sidebar = bounds_of(&mut visual, SIDEBAR_SELECTOR);
