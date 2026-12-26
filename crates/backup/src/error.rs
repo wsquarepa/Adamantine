@@ -1,5 +1,3 @@
-//! Typed error enum for the backup crate.
-
 use std::path::{Path, PathBuf};
 
 use adamantine_core::crypto::CryptoError;
@@ -64,8 +62,6 @@ pub enum BackupError {
         source: std::io::Error,
     },
 
-    // ---- index ----
-    /// The index file could not be read from disk.
     #[error("failed to read index file {path}")]
     IndexRead {
         path: PathBuf,
@@ -73,7 +69,6 @@ pub enum BackupError {
         source: std::io::Error,
     },
 
-    /// The index file could not be deserialized.
     #[error("failed to parse index file {path}")]
     IndexParse {
         path: PathBuf,
@@ -102,21 +97,17 @@ pub enum BackupError {
     #[error("{path} has no parent")]
     NoParent { path: PathBuf },
 
-    /// No backup point of the index has this id.
     #[error("unknown backup id: {id}")]
     UnknownPoint { id: String },
 
-    /// A diff entry is missing its `base_id` field.
     #[error("the backup index does not say which full backup {id} needs; rebuild the index")]
     DiffWithoutBase { id: String },
 
-    /// The base a diff names is not in the index.
     #[error(
         "the full backup {base_id} that {id} needs is not in the backup index; rebuild the index"
     )]
     BaseNotFound { id: String, base_id: String },
 
-    /// The base a diff names is a diff.
     #[error(
         "the backup index is damaged: it says that {id} needs {base_id}, which is not a full \
          backup; rebuild the index"
@@ -135,8 +126,6 @@ pub enum BackupError {
     #[error("the backup index has no key for the full backup {id}; rebuild the index")]
     MissingWrappedDek { id: String },
 
-    // ---- restore ----
-    /// An encrypted entry in the chain has no passkey.
     #[error("backup {id} is encrypted, and no passkey was given")]
     EncryptedWithoutPasskey { id: String },
 
@@ -147,7 +136,6 @@ pub enum BackupError {
     )]
     SaltMissing { path: PathBuf },
 
-    /// The backup chain is archived under a different passkey.
     #[error(
         "backup {target_id} was made under an earlier passkey, with the fingerprint {fingerprint}. \
          Give that passkey with --archived-passkey or ADAMANTINE_ARCHIVED_PASSKEY"
@@ -203,7 +191,6 @@ pub enum BackupError {
         source: Box<BackupError>,
     },
 
-    /// The chain replay succeeded but the plaintext hash did not match the recorded value.
     #[error(
         "the backup does not hold what was backed up: its content has the hash {actual}, not \
          {expected}; restore another backup point"
@@ -238,7 +225,6 @@ pub enum BackupError {
         source: std::io::Error,
     },
 
-    // ---- payload and crypto ----
     /// There is no database to take a backup point of.
     #[error(
         "the database {path} is missing or empty, so there is nothing to back up; put it back, or \
@@ -246,14 +232,12 @@ pub enum BackupError {
     )]
     NoDatabase { path: PathBuf },
 
-    /// The database is larger than a backup point can hold.
     #[error(
         "the database is too large to back up: a backup point holds at most {}",
         format_size(max_bytes.unsigned_abs())
     )]
     DatabaseTooLarge { bytes: i64, max_bytes: i64 },
 
-    /// The decompressed payload exceeded the size cap.
     #[error("the backup holds more than {}, the most that can be restored", format_size(*cap))]
     DecompressTooLarge { cap: u64 },
 
@@ -262,15 +246,12 @@ pub enum BackupError {
     #[error("the changes since the last full backup do not rebuild the database")]
     DiffMismatch,
 
-    /// XChaCha20-Poly1305 encryption failed.
     #[error("encryption failed")]
     Encrypt(chacha20poly1305::Error),
 
-    /// XChaCha20-Poly1305 decryption failed (authentication error).
     #[error("decryption failed")]
     Decrypt(chacha20poly1305::Error),
 
-    /// The ciphertext blob is too short to contain a nonce and tag.
     #[error(
         "the encrypted data is cut short: {actual} bytes, where at least {expected} are needed"
     )]
@@ -280,7 +261,6 @@ pub enum BackupError {
     #[error("the file does not start as an encrypted full backup does")]
     NoBaseHeader,
 
-    /// An unwrapped DEK has the wrong byte length.
     #[error("the key of the backup has {actual} bytes, not 32")]
     UnwrappedDekWrongLength { actual: usize },
 
@@ -288,7 +268,6 @@ pub enum BackupError {
     #[error("wrapped DEK too large for base header: {len} bytes exceeds u16::MAX")]
     WrappedDekTooLarge { len: usize },
 
-    // ---- rekey ----
     /// The file of a full backup is missing whose key a passkey change must move to the new passkey.
     /// Nobody can tell whether it is lost for good, so the chain is not left behind silently.
     #[error(
@@ -333,7 +312,6 @@ pub enum BackupError {
     )]
     RekeyHeaderMismatch { id: String },
 
-    /// Unwrapping a DEK during rekey failed.
     #[error("the passkey does not open the key of the full backup {id}; rebuild the backup index")]
     RekeyUnwrapDek {
         id: String,
@@ -364,14 +342,12 @@ pub enum BackupError {
         source: JsonError,
     },
 
-    /// No KEK was supplied but a rekey journal was found.
     #[error(
         "a passkey change was interrupted, and no passkey was given; \
          give the one that opens the database"
     )]
     RekeyJournalNoKek,
 
-    /// A passkey change is pending and the given passkey does not open the database.
     #[error(
         "a passkey change was interrupted, and this passkey does not open {database}; \
          give the one that does, the old or the new. If the database is damaged and neither \
@@ -442,5 +418,4 @@ pub struct RekeyJournalUnresolvable {
     pub journal: PathBuf,
 }
 
-/// Convenience alias used throughout the backup crate.
 pub type Result<T> = std::result::Result<T, BackupError>;

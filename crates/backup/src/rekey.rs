@@ -523,8 +523,6 @@ mod tests {
 
     #[test]
     fn prepare_rekey_skips_entries_whose_fingerprint_does_not_match_old_kek() {
-        // When the wrong key is passed as the old one, no entry fingerprint matches it,
-        // so nothing is re-wrapped and no journal is written.
         let tmp = TempDir::new().unwrap();
         let _ = make_populated_with_diff(tmp.path(), "old-pw");
 

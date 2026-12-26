@@ -251,9 +251,7 @@ impl ReplayedPoint {
     /// beside the safety database under its suffix, so `SQLite` can replay or undo what it holds
     /// when the safety copy is opened. Each safety file is staged to `.tmp`, then renamed to
     /// `data_dir/pre_restore/pre-restore-<timestamp>.db` (or `.db-wal`, `.db-journal`). A name
-    /// already taken within the same second gets a `-2`, `-3` and so on before the extension. The
-    /// copy lives outside `data_dir/backups/` so that
-    /// `parse_backup_filename` and retention logic never attempt to index or prune it.
+    /// already taken within the same second gets a `-2`, `-3` and so on before the extension.
     ///
     /// `keys` supplies the database key for the restored file; `None` writes plaintext `SQLite`.
     /// Returns an error for failed file operations or database writes. The backup is restored all the

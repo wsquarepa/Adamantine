@@ -28,7 +28,6 @@ mod base64_bytes {
     }
 }
 
-/// Whether a backup entry is a full base snapshot or an incremental diff.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BackupType {
@@ -125,7 +124,6 @@ fn change_times(file: &Metadata) -> String {
     format!("{} {}", file.last_write_time(), file.creation_time())
 }
 
-/// Metadata for a single backup file: type, hashes, sizes, and timestamps.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BackupEntry {
     pub id: String,

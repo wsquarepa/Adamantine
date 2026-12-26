@@ -15,7 +15,6 @@ use crate::error::{BackupError, Result};
 use crate::index::{BackupEntry, BackupIndex, BackupType, FingerprintField, Point, chain_key};
 use crate::restore::{ChainReplayer, archived_chain_error};
 
-/// Summary of a backup verification run: how many entries were checked and any errors found.
 pub struct VerifyResult {
     pub checked_count: usize,
     pub errors: Vec<String>,
@@ -25,11 +24,9 @@ pub struct VerifyResult {
 /// report.
 #[derive(Debug, thiserror::Error)]
 pub enum VerifyError {
-    /// The point's file is not in the backups directory.
     #[error("the file {filename} of backup {id} is missing")]
     MissingFile { id: String, filename: String },
 
-    /// The point's file could not be read to hash it.
     #[error("the file {filename} of backup {id} could not be read")]
     HashFile {
         id: String,
@@ -38,7 +35,6 @@ pub enum VerifyError {
         source: Box<BackupError>,
     },
 
-    /// The point's file does not hash to the hash the index recorded for it.
     #[error("the file {filename} of backup {id} is damaged: its hash is {actual}, not {expected}")]
     FileHashMismatch {
         id: String,
@@ -47,7 +43,6 @@ pub enum VerifyError {
         actual: String,
     },
 
-    /// The chain up to the point could not be replayed.
     #[error("backup {id} cannot be restored")]
     Replay {
         id: String,
@@ -59,7 +54,6 @@ pub enum VerifyError {
     #[error(transparent)]
     Passkey(Box<BackupError>),
 
-    /// The replayed chain does not hash to the content hash recorded for the point.
     #[error(
         "backup {id} does not hold what was backed up: its content has the hash {actual}, not \
          {expected}"

@@ -158,7 +158,6 @@ fn encrypted_backup_restore_cycle() {
 
     assert_eq!(count_notes_encrypted(&db_path, "test-passkey"), 2);
 
-    // Verify the restored DB is still encrypted: opening without a key must fail to read data.
     let conn_no_key = rusqlite::Connection::open(&db_path).unwrap();
     let unkeyed_result: rusqlite::Result<i64> =
         conn_no_key.query_row("SELECT count(*) FROM notes", [], |row| row.get(0));
@@ -196,7 +195,6 @@ fn restore_with_wrong_passkey_fails() {
         "expected restore with wrong passkey to fail"
     );
 
-    // data.db must still be readable with the correct key and have 1 row.
     assert_eq!(count_notes_encrypted(&db_path, "correct-passkey"), 1);
 }
 
@@ -408,7 +406,6 @@ fn rebase_threshold_triggers_new_base() {
 
     snapshot::create_snapshot(dir.path(), None, &config).unwrap();
 
-    // Drastically change the DB: drop the existing table and create a new one with many rows.
     {
         let conn = rusqlite::Connection::open(&db_path).unwrap();
         conn.execute_batch("DROP TABLE notes;").unwrap();

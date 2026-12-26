@@ -355,10 +355,6 @@ pub fn rebuild_index(
 
 /// Reconstructs `backups/index.json` from the on-disk backup files, without saving it.
 ///
-/// Returns the rebuilt index and, as [`SkippedFile`]s in its `warnings`, the files that were
-/// skipped due to read/decompression/patch failures, if any. Callers should surface these to the
-/// user; they are also emitted via `tracing::warn!` for debug-log subscribers.
-///
 /// Files are taken chain by chain, oldest first by the time their backup id records (see
 /// [`backup_id_time`]), which is also each point's `created_at`. A diff joins the base its file name
 /// names (see [`BackupFileKind`]), and is skipped with a warning when that base is missing or was skipped. So is
