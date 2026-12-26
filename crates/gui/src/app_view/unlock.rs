@@ -560,7 +560,6 @@ impl AppView {
                 }
             }
         }
-        cx.notify();
     }
 
     fn first_run_event(

@@ -220,9 +220,6 @@ impl AppView {
     /// Reads again which cards an open wizard refuses, since an import can replace one that
     /// cannot be read. Neither a save nor a deletion can make such a card readable.
     pub(super) fn recheck_new_chat_cards(&mut self, cx: &mut Context<Self>) {
-        if self.session.open.is_none() {
-            return;
-        }
         let Some(wizard) = self.new_chat_wizard().map(Entity::downgrade) else {
             return;
         };

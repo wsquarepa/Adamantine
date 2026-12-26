@@ -177,16 +177,10 @@ impl AppView {
         let report = match outcome {
             Ok(backup) => {
                 tracing::info!(outcome = ?backup, "app_view.back_up_now");
-                match backup {
-                    Snapshot::Taken {
-                        base_unreadable: true,
-                    } => RowReport::Warned(feedback::TAKEN_IN_FULL.to_owned()),
-                    Snapshot::Taken {
-                        base_unreadable: false,
-                    }
-                    | Snapshot::Unchanged => {
-                        RowReport::Said("A backup point was taken.".to_owned())
-                    }
+                if backup.found_base_unreadable() {
+                    RowReport::Warned(feedback::TAKEN_IN_FULL.to_owned())
+                } else {
+                    RowReport::Said("A backup point was taken.".to_owned())
                 }
             }
             Err(error) => {
