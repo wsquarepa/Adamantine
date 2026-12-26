@@ -12,7 +12,6 @@ use adamantine_gui::chat_view::{
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 use adamantine_gui::sidebar::LIBRARY_BUTTON_SELECTOR;
 use gpui::{Entity, TestAppContext, VisualTestContext};
-use tokio::runtime::Runtime;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, ResponseTemplate};
 
@@ -35,10 +34,7 @@ fn editing_in_composer(view: &Entity<AppView>, visual: &VisualTestContext) -> bo
 async fn retrying_a_reply_adds_a_second_one_shown_as_2_of_2_and_previous_shows_the_first(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    mount_replies(&runtime, &server, &["first answer", "second answer"]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = replies_fixture(&["first answer", "second answer"]);
     let (view, mut visual, id) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
     send_message(&view, &mut visual, "Hello");
     assert_eq!(branch_labels(&view, &visual), [None, None]);
@@ -79,10 +75,7 @@ async fn retrying_a_reply_adds_a_second_one_shown_as_2_of_2_and_previous_shows_t
 async fn editing_a_user_message_branches_and_answers_it_and_the_old_branch_stays_reachable(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    mount_replies(&runtime, &server, &["alpha", "beta"]);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = replies_fixture(&["alpha", "beta"]);
     let (view, mut visual, id) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
     send_message(&view, &mut visual, "Tell me");
 
@@ -111,10 +104,7 @@ async fn editing_a_user_message_branches_and_answers_it_and_the_old_branch_stays
 
 #[gpui::test]
 async fn send_commits_a_user_messages_edit_and_escape_cancels_it(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    mount_replies(&runtime, &server, &["alpha", "beta"]);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = replies_fixture(&["alpha", "beta"]);
     let (view, mut visual, id) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
     send_message(&view, &mut visual, "Tell me");
 
@@ -143,10 +133,7 @@ async fn send_commits_a_user_messages_edit_and_escape_cancels_it(cx: &mut TestAp
 async fn sending_an_unchanged_edit_of_the_last_message_resends_it_as_a_new_version(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    mount_replies(&runtime, &server, &["alpha", "beta"]);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = replies_fixture(&["alpha", "beta"]);
     let (view, mut visual, id) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
     send_message(&view, &mut visual, "Tell me");
 
@@ -167,10 +154,7 @@ async fn sending_an_unchanged_edit_of_the_last_message_resends_it_as_a_new_versi
 
 #[gpui::test]
 async fn editing_an_assistant_message_branches_without_sending_a_request(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    mount_replies(&runtime, &server, &["alpha"]);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = replies_fixture(&["alpha"]);
     let (view, mut visual, id) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
     send_message(&view, &mut visual, "Hello");
 
@@ -196,10 +180,7 @@ async fn editing_an_assistant_message_branches_without_sending_a_request(cx: &mu
 
 #[gpui::test]
 async fn a_branch_switch_that_cannot_be_stored_says_why_in_the_chat(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    mount_replies(&runtime, &server, &["alpha", "beta"]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = replies_fixture(&["alpha", "beta"]);
     let (view, mut visual, id) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
     send_message(&view, &mut visual, "Opening question");
     click(&mut visual, leak(retry_row_selector(1)));
@@ -240,9 +221,7 @@ async fn copying_a_message_puts_its_stored_text_on_the_clipboard(cx: &mut TestAp
 async fn an_edit_made_while_a_reply_streams_is_sent_once_the_reply_is_stopped(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Half of", " an answer"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Half of", " an answer"])]);
     let (view, mut visual, id) = open_chat(
         cx,
         &stream.api_url,
@@ -289,9 +268,7 @@ async fn an_edit_made_while_a_reply_streams_is_sent_once_the_reply_is_stopped(
 async fn retrying_an_earlier_reply_while_another_streams_stops_it_and_asks_for_the_earlier_one(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Half of", " an answer"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Half of", " an answer"])]);
     let (view, mut visual, id) = open_chat(cx, &stream.api_url, &FOUR_MESSAGES);
     click(&mut visual, leak(retry_row_selector(3)));
     wait_for_draft(&view, &mut visual, "Half of an answer");
@@ -317,8 +294,7 @@ async fn retrying_an_earlier_reply_while_another_streams_stops_it_and_asks_for_t
 async fn a_failed_retry_of_a_reply_offers_retry_that_asks_for_a_sibling_again(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
+    let (runtime, server, _data_dir) = server_fixture(start_mock_backend);
     runtime.block_on(
         Mock::given(method("POST"))
             .and(path("/v1/completions"))
@@ -327,7 +303,6 @@ async fn a_failed_retry_of_a_reply_offers_retry_that_asks_for_a_sibling_again(
             .mount(&server),
     );
     mount_replies(&runtime, &server, &["new answer"]);
-    let _data_dir = isolated_data_dir();
     let (view, mut visual, id) = open_chat(
         cx,
         &format!("{}/v1", server.uri()),
@@ -361,10 +336,7 @@ async fn a_failed_retry_of_a_reply_offers_retry_that_asks_for_a_sibling_again(
 
 #[gpui::test]
 async fn a_refused_edit_goes_back_to_the_composer_with_its_typed_text(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    mount_replies(&runtime, &server, &["alpha"]);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = replies_fixture(&["alpha"]);
     let (view, mut visual, id) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
     send_message(&view, &mut visual, "Tell me");
     open_editor_and_append(&mut visual, 0, " a story");
@@ -390,9 +362,7 @@ async fn a_refused_edit_goes_back_to_the_composer_with_its_typed_text(cx: &mut T
 
 #[gpui::test]
 async fn edit_is_offered_again_once_the_message_sent_is_stored(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Half of"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Half of"])]);
     let (view, mut visual, _) = open_chat(
         cx,
         &stream.api_url,
@@ -426,9 +396,7 @@ async fn edit_is_offered_again_once_the_message_sent_is_stored(cx: &mut TestAppC
 async fn copy_takes_the_text_as_shown_while_edit_starts_from_the_stored_text(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (startup, _) = startup_with_chosen_roles(
         &[(Role::Assistant, "Good day, {{user}}. Shall we compute?")],
         Some(ADA),
@@ -473,9 +441,7 @@ async fn copy_takes_the_text_as_shown_while_edit_starts_from_the_stored_text(
 async fn a_display_rule_changes_the_shown_text_but_not_the_stored_text_or_the_next_prompt(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, id) = open_chat_configured_with_rules(
         cx,
         Config::default(),

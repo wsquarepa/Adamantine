@@ -23,7 +23,6 @@ use gpui::{
     VisualTestContext, point, px,
 };
 use tempfile::TempDir;
-use tokio::runtime::Runtime;
 
 use crate::fake_servers::*;
 use crate::support::*;
@@ -249,12 +248,8 @@ async fn only_a_fenced_block_has_a_header_and_a_copy_code_entry(cx: &mut TestApp
 async fn the_menus_copy_code_copies_what_its_block_has_grown_to_since_the_menu_opened(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(
-        &runtime,
-        vec![phase(&["```sh\nfirst"]), phase(&["\nsecond"])],
-    );
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) =
+        stream_fixture(vec![phase(&["```sh\nfirst"]), phase(&["\nsecond"])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
     type_message(&mut visual, "Go");
     press_enter(&mut visual);

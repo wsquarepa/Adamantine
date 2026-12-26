@@ -22,7 +22,6 @@ use gpui::{
     VisualTestContext, px, size,
 };
 use gpui_component::Theme;
-use tokio::runtime::Runtime;
 
 use crate::fake_servers::*;
 use crate::support::*;
@@ -175,9 +174,7 @@ async fn the_drawer_filters_by_name_alias_and_description(cx: &mut TestAppContex
 
 #[gpui::test]
 async fn new_and_enter_open_the_start_screen_and_leave_the_reply(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let messages = [(Role::User, "Hello"), (Role::Assistant, "Hi")];
     let (view, mut visual, id) = open_chat(cx, &format!("{}/v1", server.uri()), &messages);
 
@@ -193,10 +190,7 @@ async fn new_and_enter_open_the_start_screen_and_leave_the_reply(cx: &mut TestAp
 
 #[gpui::test]
 async fn clicking_a_drawer_row_runs_its_command(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    mount_replies(&runtime, &server, &[" there"]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = replies_fixture(&[" there"]);
     let messages = [(Role::User, "Hello"), (Role::Assistant, "Hi")];
     let (view, mut visual, _id) = open_chat(cx, &mock_backend_url(&server), &messages);
     open_drawer_with_keys(&view, &mut visual);
@@ -215,9 +209,7 @@ async fn clicking_a_drawer_row_runs_its_command(cx: &mut TestAppContext) {
 
 #[gpui::test]
 async fn escape_in_the_drawer_leaves_the_reply_streaming(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["A partial reply"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["A partial reply"])]);
     let (view, mut visual, _id) = open_chat(cx, &stream.api_url, &[]);
     type_message(&mut visual, "Tell a story");
     press_enter(&mut visual);
@@ -264,9 +256,7 @@ fn painted_over(visual: &mut VisualTestContext, area: Bounds<Pixels>, fill: Hsla
 
 #[gpui::test]
 async fn the_drawer_floats_over_the_status_line_without_moving_it(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["A partial reply"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["A partial reply"])]);
     let (view, mut visual, _id) = open_chat(cx, &stream.api_url, &[]);
 
     open_drawer_with_keys(&view, &mut visual);
@@ -597,9 +587,7 @@ async fn a_slash_in_an_empty_composer_opens_the_drawer(cx: &mut TestAppContext) 
 
 #[gpui::test]
 async fn typing_two_slashes_sends_a_message_that_starts_with_one(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, id) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
 
     type_message(&mut visual, "//");
@@ -979,10 +967,7 @@ async fn without_macros_the_list_offers_new_macro_which_returns_to_the_composer(
 
 #[gpui::test]
 async fn enter_on_a_macro_typed_in_full_runs_it_and_tab_fills_it(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    mount_replies(&runtime, &server, &["ok"]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = replies_fixture(&["ok"]);
     let (view, mut visual, id) = open_chat_with_macros(
         cx,
         &format!("{}/v1", server.uri()),

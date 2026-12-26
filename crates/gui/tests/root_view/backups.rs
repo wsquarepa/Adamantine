@@ -29,7 +29,6 @@ use adamantine_gui::settings_modal::{
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 use gpui::{Bounds, Entity, Pixels, Size, TestAppContext, VisualTestContext, point, px, size};
 use gpui_component::WindowExt as _;
-use tokio::runtime::Runtime;
 
 use crate::fake_servers::*;
 use crate::support::*;
@@ -1166,9 +1165,7 @@ async fn back_up_now_and_a_retention_number_work_from_the_keyboard(cx: &mut Test
 async fn closing_the_window_after_a_chat_takes_a_backup_that_verifies_with_the_keys(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual) =
         open_chatting(cx, &format!("{}/v1", server.uri()), encrypted_dir_startup());
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
@@ -1199,9 +1196,7 @@ async fn a_backup_that_fails_on_closing_is_reported_with_a_way_to_close_without_
     cx: &mut TestAppContext,
 ) {
     let feedback = capture_feedback(cx);
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual) =
         open_chatting(cx, &format!("{}/v1", server.uri()), encrypted_dir_startup());
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);

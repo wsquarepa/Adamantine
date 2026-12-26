@@ -112,10 +112,36 @@ use crate::fake_servers::*;
 
 /// Points the config crate at a fresh data directory for this test's thread, so the view writes
 /// its settings there and never into the real one.
+#[track_caller]
 pub(crate) fn isolated_data_dir() -> TempDir {
     let dir = tempfile::tempdir().expect("temp data dir");
     adamantine_config::set_data_dir(dir.path().to_path_buf()).expect("data dir override is set");
     dir
+}
+
+/// What `start` starts on a runtime the test owns, and a fresh data directory. The test keeps all
+/// three to its end: a server may stop with its runtime.
+#[track_caller]
+pub(crate) fn server_fixture<S>(start: impl FnOnce(&Runtime) -> S) -> (Runtime, S, TempDir) {
+    let runtime = Runtime::new().expect("test runtime starts");
+    let server = start(&runtime);
+    (runtime, server, isolated_data_dir())
+}
+
+/// [`server_fixture`] with a mock backend that serves `replies` as [`mount_replies`] does.
+#[track_caller]
+pub(crate) fn replies_fixture(replies: &[&str]) -> (Runtime, MockServer, TempDir) {
+    server_fixture(|runtime| {
+        let server = start_mock_backend(runtime);
+        mount_replies(runtime, &server, replies);
+        server
+    })
+}
+
+/// [`server_fixture`] with a [`ScriptedStream`] of `phases`.
+#[track_caller]
+pub(crate) fn stream_fixture(phases: Vec<Vec<String>>) -> (Runtime, ScriptedStream, TempDir) {
+    server_fixture(|runtime| ScriptedStream::start(runtime, phases))
 }
 
 /// The smallest window the app allows, and one of a usual size: the two that a test of what stays

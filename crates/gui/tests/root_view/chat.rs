@@ -41,12 +41,8 @@ use crate::support::*;
 
 #[gpui::test]
 async fn a_streamed_reply_appears_as_it_arrives_and_is_stored(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(
-        &runtime,
-        vec![phase(&["Hello"]), phase(&[" wor"]), phase(&["ld"])],
-    );
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) =
+        stream_fixture(vec![phase(&["Hello"]), phase(&[" wor"]), phase(&["ld"])]);
     let (view, mut visual, id) = open_chat(cx, &stream.api_url, &[]);
 
     type_message(&mut visual, "Say hello");
@@ -89,9 +85,7 @@ async fn a_streamed_reply_appears_as_it_arrives_and_is_stored(cx: &mut TestAppCo
 
 #[gpui::test]
 async fn stopping_mid_stream_keeps_the_partial_reply_as_a_branch(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Once upon", " a time"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Once upon", " a time"])]);
     let (view, mut visual, id) = open_chat(cx, &stream.api_url, &[]);
     type_message(&mut visual, "Tell a story");
     press_enter(&mut visual);
@@ -115,9 +109,7 @@ async fn stopping_mid_stream_keeps_the_partial_reply_as_a_branch(cx: &mut TestAp
 
 #[gpui::test]
 async fn double_clicking_send_does_not_stop_the_reply_it_started(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Hello"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Hello"])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
     type_message(&mut visual, "Say hello");
 
@@ -134,9 +126,7 @@ async fn double_clicking_send_does_not_stop_the_reply_it_started(cx: &mut TestAp
 async fn continuing_a_reply_streams_its_extension_and_keeps_the_original_branch(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&[" a time"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&[" a time"])]);
     // It would rewrite the stored text again if it applied to more than what is added.
     let rule = RegexRule {
         scopes: BTreeSet::from([Scope::PromptRecv]),
@@ -176,14 +166,12 @@ async fn continuing_a_reply_streams_its_extension_and_keeps_the_original_branch(
 
 #[gpui::test]
 async fn a_server_error_is_shown_under_the_messages_with_url_and_status(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
+    let (runtime, server, _data_dir) = server_fixture(start_mock_backend);
     mount_completions(
         &runtime,
         &server,
         ResponseTemplate::new(500).set_body_string("model exploded"),
     );
-    let _data_dir = isolated_data_dir();
     let feedback = capture_feedback(cx);
     let (view, mut visual, id) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
     type_message(&mut visual, "Will this work?");
@@ -218,9 +206,7 @@ async fn a_server_error_is_shown_under_the_messages_with_url_and_status(cx: &mut
 async fn the_first_message_of_an_empty_store_starts_a_session_and_is_sent_once(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let startup = plaintext_startup();
     save_chat_config(&server, None);
     let (view, mut visual) = open_visual_app_with(cx, startup);
@@ -248,9 +234,7 @@ async fn the_first_message_of_an_empty_store_starts_a_session_and_is_sent_once(
 async fn a_first_message_whose_session_cannot_be_created_stays_in_the_composer(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let startup = plaintext_startup();
     save_chat_config(&server, Some(&PersonaId::generate()));
     let (view, mut visual) = open_visual_app_with(cx, startup);
@@ -273,14 +257,7 @@ async fn a_first_message_whose_session_cannot_be_created_stays_in_the_composer(
 async fn a_chat_without_loaded_settings_says_why_it_cannot_send_and_keeps_the_text(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    mount_completions(
-        &runtime,
-        &server,
-        ResponseTemplate::new(200).set_body_string(sse_body(&["ok"])),
-    );
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (startup, ids) = seeded_startup(&[("Chat", 0)]);
     std::fs::write(adamantine_config::config_path(), "tls_skip_verify = nope\n")
         .expect("config.toml is writable");
@@ -357,8 +334,7 @@ async fn a_chat_without_loaded_settings_says_why_it_cannot_send_and_keeps_the_te
 async fn a_bearer_token_set_in_settings_is_sent_with_the_next_chat_request(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
+    let (runtime, server, _data_dir) = server_fixture(start_mock_backend);
     runtime.block_on(
         Mock::given(method("POST"))
             .and(path("/v1/completions"))
@@ -369,7 +345,6 @@ async fn a_bearer_token_set_in_settings_is_sent_with_the_next_chat_request(
             .respond_with(ResponseTemplate::new(200).set_body_string(sse_body(&["Welcome"])))
             .mount(&server),
     );
-    let _data_dir = isolated_data_dir();
     let (view, mut visual, id) = open_chat(cx, &mock_backend_url(&server), &[]);
     type_message(&mut visual, "Let me in");
     press_enter(&mut visual);
@@ -414,10 +389,7 @@ async fn a_bearer_token_set_in_settings_is_sent_with_the_next_chat_request(
 
 #[gpui::test]
 async fn an_empty_reply_shows_a_retry_and_keeps_only_the_user_message(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    mount_replies(&runtime, &server, &["", "Here now"]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = replies_fixture(&["", "Here now"]);
     let (view, mut visual, id) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
 
     submit(&mut visual, "Are you there?");
@@ -443,10 +415,7 @@ async fn an_empty_reply_shows_a_retry_and_keeps_only_the_user_message(cx: &mut T
 async fn a_reply_the_receive_rules_remove_says_so_and_keeps_only_the_user_message(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    mount_replies(&runtime, &server, &["<junk>"]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = replies_fixture(&["<junk>"]);
     let (view, mut visual, id) = open_chat_configured_with_rules(
         cx,
         Config::default(),
@@ -474,9 +443,7 @@ async fn a_reply_the_receive_rules_remove_says_so_and_keeps_only_the_user_messag
 async fn switching_sessions_mid_generation_keeps_the_partial_reply_in_the_first(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Half of", " an answer"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Half of", " an answer"])]);
     let (startup, ids) = seeded_startup(&[("Other", 0), ("Busy", 0)]);
     let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
     assert_eq!(open_id(&view, &visual), Some(ids[1].clone()));
@@ -629,9 +596,7 @@ async fn opening_another_session_leaves_nothing_of_the_former_whatever_it_was_do
 async fn showing_the_open_session_again_keeps_a_retried_reply_off_the_screen(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["New answer"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["New answer"])]);
     let (view, mut visual, id) = open_chat(
         cx,
         &stream.api_url,
@@ -663,14 +628,7 @@ async fn showing_the_open_session_again_keeps_a_retried_reply_off_the_screen(
 async fn a_message_is_stored_exactly_as_typed_including_its_outer_whitespace(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    mount_completions(
-        &runtime,
-        &server,
-        ResponseTemplate::new(200).set_body_string(sse_body(&["ok"])),
-    );
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, id) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
 
     type_message(&mut visual, "  indented code:\n    x = 1  ");
@@ -685,14 +643,12 @@ async fn a_message_is_stored_exactly_as_typed_including_its_outer_whitespace(
 
 #[gpui::test]
 async fn switching_sessions_before_the_request_starts_sends_no_request(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
+    let (runtime, server, _data_dir) = server_fixture(start_mock_backend);
     mount_completions(
         &runtime,
         &server,
         ResponseTemplate::new(200).set_body_string(sse_body(&["Answer"])),
     );
-    let _data_dir = isolated_data_dir();
     let (startup, ids) = seeded_startup(&[("Other", 0), ("Busy", 0)]);
     let (view, mut visual) = open_chatting(cx, &format!("{}/v1", server.uri()), startup);
     let (release, holder) = hold_write_lock();
@@ -729,14 +685,7 @@ async fn switching_sessions_before_the_request_starts_sends_no_request(cx: &mut 
 
 #[gpui::test]
 async fn shift_enter_adds_a_line_and_enter_sends_every_line(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    mount_completions(
-        &runtime,
-        &server,
-        ResponseTemplate::new(200).set_body_string(sse_body(&["ok"])),
-    );
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, id) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
     focus_composer(&mut visual);
 
@@ -790,9 +739,7 @@ fn at_bottom(view: &Entity<AppView>, visual: &VisualTestContext) -> bool {
 async fn the_list_follows_new_text_only_while_it_is_at_the_bottom(cx: &mut TestAppContext) {
     let long_reply: Vec<String> = (0..120).map(|line| format!("line {line}\n")).collect();
     let more: Vec<String> = (0..40).map(|line| format!("more {line}\n")).collect();
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![long_reply, more]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![long_reply, more]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
     type_message(&mut visual, "Write a lot");
     press_enter(&mut visual);
@@ -846,9 +793,8 @@ async fn the_strip_names_the_configured_limit_when_it_is_smaller_than_the_server
     cx: &mut TestAppContext,
 ) {
     const SERVER_CONTEXT_SIZE: usize = 32_768;
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = probed_server(&runtime, SERVER_CONTEXT_SIZE, 11);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) =
+        server_fixture(|runtime| probed_server(runtime, SERVER_CONTEXT_SIZE, 11));
     let config = Config {
         summarization: SummarizationConfig {
             context_size: PROBED_CONTEXT_SIZE,
@@ -867,9 +813,8 @@ async fn the_strip_names_the_configured_limit_when_it_is_smaller_than_the_server
 
 #[gpui::test]
 async fn the_strip_recounts_the_whole_prompt_as_the_draft_changes(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = probed_server(&runtime, PROBED_CONTEXT_SIZE, 0);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) =
+        server_fixture(|runtime| probed_server(runtime, PROBED_CONTEXT_SIZE, 0));
     let (view, mut visual, _) = open_chat(
         cx,
         &mock_backend_url(&server),
@@ -923,15 +868,14 @@ async fn a_session_with_history_is_counted_before_typing_and_again_when_another_
 
 #[gpui::test]
 async fn a_probe_of_a_replaced_server_is_ignored(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let slow = runtime.block_on(MockServer::start());
+    let (runtime, slow, _data_dir) =
+        server_fixture(|runtime| runtime.block_on(MockServer::start()));
     mock_models(&runtime, &slow, models_response());
     mock_props_and_tokenizer(&runtime, &slow, PROBED_CONTEXT_SIZE, 11);
     let held = HeldReplies::start(&runtime, &slow, |request| {
         request.starts_with("GET /v1/models ")
     });
     let fast = probed_server(&runtime, MOCK_CONTEXT_SIZE, 22);
-    let _data_dir = isolated_data_dir();
     let (view, mut visual, _) = open_chat(cx, &held.api_url, &[]);
     open_settings_at(&mut visual, Section::Connection);
     type_into(
@@ -965,9 +909,8 @@ async fn a_probe_of_a_replaced_server_is_ignored(cx: &mut TestAppContext) {
 
 #[gpui::test]
 async fn a_setting_that_leaves_the_connection_alone_does_not_probe_again(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = probed_server(&runtime, PROBED_CONTEXT_SIZE, 11);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) =
+        server_fixture(|runtime| probed_server(runtime, PROBED_CONTEXT_SIZE, 11));
     let (view, mut visual, _) = open_chat(cx, &mock_backend_url(&server), &[]);
     wait_for_strip_reading(&view, &mut visual, "11 / 8,192 tokens");
 
@@ -983,8 +926,8 @@ async fn a_setting_that_leaves_the_connection_alone_does_not_probe_again(cx: &mu
 async fn a_tokenizer_that_stops_answering_leaves_an_estimate_until_a_probe_finds_it_again(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = runtime.block_on(MockServer::start());
+    let (runtime, server, _data_dir) =
+        server_fixture(|runtime| runtime.block_on(MockServer::start()));
     mock_models(&runtime, &server, models_response());
     let answering = Arc::new(AtomicBool::new(true));
     let still_answering = answering.clone();
@@ -1000,7 +943,6 @@ async fn a_tokenizer_that_stops_answering_leaves_an_estimate_until_a_probe_finds
             })
             .mount(&server),
     );
-    let _data_dir = isolated_data_dir();
     let (view, mut visual, _) = open_chat(cx, &mock_backend_url(&server), &[]);
     wait_for_strip_reading(&view, &mut visual, "5,000 / 131,072 tokens");
 
@@ -1020,8 +962,8 @@ async fn a_tokenizer_that_stops_answering_leaves_an_estimate_until_a_probe_finds
 
 #[gpui::test]
 async fn a_server_down_at_startup_is_probed_again_at_the_next_count(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = runtime.block_on(MockServer::start());
+    let (runtime, server, _data_dir) =
+        server_fixture(|runtime| runtime.block_on(MockServer::start()));
     let up = Arc::new(AtomicBool::new(false));
     let still_up = up.clone();
     runtime.block_on(
@@ -1037,7 +979,6 @@ async fn a_server_down_at_startup_is_probed_again_at_the_next_count(cx: &mut Tes
             .mount(&server),
     );
     mock_props_and_tokenizer(&runtime, &server, PROBED_CONTEXT_SIZE, 11);
-    let _data_dir = isolated_data_dir();
     let (view, mut visual, _) = open_chat(cx, &mock_backend_url(&server), &[]);
     wait_until(&mut visual, |visual| {
         matches!(backend(&view, visual).model, ModelStatus::Failed(_))
@@ -1055,10 +996,9 @@ async fn a_server_down_at_startup_is_probed_again_at_the_next_count(cx: &mut Tes
 
 #[gpui::test]
 async fn typing_while_the_server_is_down_probes_it_once_per_pause(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = runtime.block_on(MockServer::start());
+    let (runtime, server, _data_dir) =
+        server_fixture(|runtime| runtime.block_on(MockServer::start()));
     mock_models(&runtime, &server, ResponseTemplate::new(503));
-    let _data_dir = isolated_data_dir();
     let (view, mut visual, _) = open_chat(cx, &mock_backend_url(&server), &[]);
     let wait_for_failed_probe = |visual: &mut VisualTestContext| {
         wait_until(visual, |visual| {
@@ -1091,8 +1031,7 @@ async fn typing_while_the_server_is_down_probes_it_once_per_pause(cx: &mut TestA
 
 #[gpui::test]
 async fn keyboard_only_unlock_create_send_stop_retry_and_switch_branches(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let partial = ScriptedStream::start(&runtime, vec![phase(&["A partial reply"])]);
+    let (runtime, partial, _data_dir) = stream_fixture(vec![phase(&["A partial reply"])]);
     let server = start_mock_backend(&runtime);
     runtime.block_on(
         Mock::given(method("POST"))
@@ -1105,7 +1044,6 @@ async fn keyboard_only_unlock_create_send_stop_retry_and_switch_branches(cx: &mu
             .mount(&server),
     );
     mount_replies(&runtime, &server, &["The retried reply"]);
-    let _data_dir = isolated_data_dir();
     let startup = encrypted_dir_startup();
     let (view, mut visual) = open_chatting(cx, &format!("{}/v1", server.uri()), startup);
 
@@ -1188,9 +1126,7 @@ async fn keyboard_only_unlock_create_send_stop_retry_and_switch_branches(cx: &mu
 
 #[gpui::test]
 async fn a_message_naming_a_path_with_nothing_attached_is_sent_as_typed(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, id) = open_chat(cx, &mock_backend_url(&server), &[]);
 
     submit(&mut visual, "compare @some/path.md with mine");
@@ -1218,9 +1154,7 @@ fn send_in(view: &Entity<AppView>, visual: &mut VisualTestContext, session: &str
 
 #[gpui::test]
 async fn each_turn_renders_the_linked_prompt_and_the_card_as_they_are_now(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let mut db = plaintext_database();
     db.update_system_prompt(ASSISTANT_SYSTEM_PROMPT_ID, "Assistant", "Be brief.")
         .expect("Assistant is edited");

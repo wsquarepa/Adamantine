@@ -37,7 +37,6 @@ use adamantine_gui::sidebar::SETTINGS_BUTTON_SELECTOR;
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 use gpui::size;
 use gpui::{App, Entity, TestAppContext, VisualTestContext, px};
-use tokio::runtime::Runtime;
 
 use crate::fake_servers::*;
 use crate::support::*;
@@ -1015,9 +1014,7 @@ async fn settings_shows_no_default_persona_once_the_default_is_deleted(cx: &mut 
 async fn a_chat_whose_character_is_deleted_refuses_to_send_until_another_is_chosen(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (startup, _) = library_startup();
     let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
     assert_eq!(rendered(&mut visual, CHOOSE_CHARACTER_SELECTOR), None);
@@ -1061,9 +1058,7 @@ async fn a_chat_whose_character_is_deleted_refuses_to_send_until_another_is_chos
 async fn a_character_edited_in_the_library_applies_to_the_open_chat_from_the_next_turn(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (startup, _) = startup_with_chosen_roles(&[], Some(ADA), None);
     let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
     let ada = character_id(ADA);
@@ -1104,9 +1099,7 @@ async fn a_character_edited_in_the_library_applies_to_the_open_chat_from_the_nex
 async fn a_character_menu_row_has_edit_and_the_menu_ends_in_new_both_reached_by_keyboard(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (startup, _) = startup_with_deleted_character(&[], None);
     let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
     let bob = character_id(BOB);
@@ -1139,9 +1132,7 @@ async fn a_character_menu_row_has_edit_and_the_menu_ends_in_new_both_reached_by_
 async fn editing_a_character_from_the_replacement_menu_opens_on_its_stored_picture(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (startup, _) = startup_with_deleted_character(&[], None);
     let bob = character_id(BOB);
     stored_database()

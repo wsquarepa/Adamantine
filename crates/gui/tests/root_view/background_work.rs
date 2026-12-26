@@ -26,10 +26,8 @@ use adamantine_gui::settings_modal::{
 };
 use adamantine_storage::db::Database;
 use gpui::{Entity, TestAppContext, VisualTestContext};
-use tokio::runtime::Runtime;
 use uuid::Uuid;
 
-use crate::fake_servers::*;
 use crate::support::*;
 
 /// Long enough for work that does not wait for the write lock to have shown that it did not.
@@ -472,9 +470,7 @@ async fn a_passkey_change_waits_for_a_write_asked_for_as_it_begins(cx: &mut Test
 async fn a_passkey_change_is_refused_while_a_reply_that_began_under_its_form_streams(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![vec!["Half a".to_owned()]]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![vec!["Half a".to_owned()]]);
     let startup = encrypted_startup();
     Database::open(
         &adamantine_config::data_dir().join("data.db"),
