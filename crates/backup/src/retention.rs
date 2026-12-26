@@ -203,7 +203,7 @@ mod tests {
     fn make_entry(id: &str, base_id: Option<&str>, created_at: DateTime<Utc>) -> BackupEntry {
         let (entry_type, filename) = match base_id {
             None => (BackupType::Base, format!("{id}-base.bak")),
-            Some(_) => (BackupType::Diff, format!("{id}-diff.bak")),
+            Some(base) => (BackupType::Diff, format!("{id}-diff-{base}.bak")),
         };
         BackupEntry {
             id: id.to_string(),
@@ -540,13 +540,13 @@ mod tests {
             ("kept", None, now),
             ("last", Some("base"), now),
         ]);
-        let deletable = ["first-base.bak", "last-diff.bak"].map(|name| dir.path().join(name));
+        let deletable = ["first-base.bak", "last-diff-base.bak"].map(|name| dir.path().join(name));
         for file in &deletable {
             std::fs::write(file, b"data").unwrap();
         }
         let base = dir.path().join("base-base.bak");
         std::fs::write(&base, b"data").unwrap();
-        std::fs::create_dir(dir.path().join("held-diff.bak")).unwrap();
+        std::fs::create_dir(dir.path().join("held-diff-base.bak")).unwrap();
 
         let prunable = ["first", "base", "held", "last"].map(String::from);
         let pruned = apply_prune(index, &prunable, &index_path);

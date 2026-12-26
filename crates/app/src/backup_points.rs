@@ -316,13 +316,9 @@ mod tests {
             entry_type,
             filename: backup_filename(
                 id,
-                &match (entry_type, base_id) {
-                    (BackupType::Base, _) => BackupFileKind::Base,
-                    (BackupType::Diff, Some(base_id)) => BackupFileKind::Diff {
-                        base_id: base_id.to_owned(),
-                    },
-                    (BackupType::Diff, None) => BackupFileKind::UnnamedBaseDiff,
-                },
+                &base_id.map_or(BackupFileKind::Base, |base_id| BackupFileKind::Diff {
+                    base_id: base_id.to_owned(),
+                }),
             ),
             base_id: base_id.map(str::to_owned),
             plaintext_hash: "aa".to_owned(),

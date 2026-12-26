@@ -166,7 +166,7 @@ fn snapshot(
 
     let base_id = match kind {
         BackupFileKind::Diff { base_id } => Some(base_id),
-        BackupFileKind::Base | BackupFileKind::UnnamedBaseDiff => None,
+        BackupFileKind::Base => None,
     };
 
     let entry = BackupEntry {
@@ -303,9 +303,7 @@ pub fn rebuild_index(
 /// Files are taken oldest first by the time their backup id records (see
 /// [`backup_id_time`]), which is also each point's `created_at`. A diff joins the base its file
 /// name names (see [`BackupFileKind`]), and is skipped with a warning when that base is missing
-/// or was skipped; a diff whose name names no base joins the newest base taken before it, and
-/// is skipped with a warning when that base was skipped. A file whose id records no time is
-/// skipped with a warning. `step` is called with how many of the files are done, out of how many,
+/// or was skipped. A file whose id records no time is skipped with a warning. `step` is called with how many of the files are done, out of how many,
 /// before each file and once all are done; when it breaks, the rebuild stops there and
 /// returns its break value. A file being worked on is always finished first, so stopping
 /// leaves every file whole, though a legacy file it upgraded stays upgraded.
@@ -374,16 +372,16 @@ pub fn rebuild_index_stepwise<B>(
     let mut salt_missing = false;
     let files = backup_files(backups_dir, &mut warnings)?;
 
-    for (done, BackupFile { id, name, .. }) in files.iter().enumerate() {
+    for (done, file) in files.iter().enumerate() {
         if let ControlFlow::Break(stopped) = step(done, files.len()) {
             return Ok(ControlFlow::Break(stopped));
         }
-        match rebuild.entry_of(&files, done, &mut replayer) {
+        match rebuild.entry_of(file, &files, &mut replayer) {
             Ok(entry) => rebuild.index.entries.push(entry),
             Err(skipped) => {
                 salt_missing |= matches!(skipped, Skipped::SaltMissing(_));
-                rebuild.index.unusable.push(id.clone());
-                warnings.push(skipped.warning(name));
+                rebuild.index.unusable.push(file.id.clone());
+                warnings.push(skipped.warning(&file.name));
             }
         }
     }
@@ -507,9 +505,7 @@ fn backup_files(backups_dir: &Path, warnings: &mut Vec<SkippedFile>) -> Result<V
             ),
         }
     }
-    // A base before a diff of the same id: second-resolution ids could give a base and its
-    // first diff the same one.
-    files.sort_by(|a, b| (a.taken_at, &a.id, !a.is_base()).cmp(&(b.taken_at, &b.id, !b.is_base())));
+    files.sort_by(|a, b| (a.taken_at, &a.id).cmp(&(b.taken_at, &b.id)));
     Ok(files)
 }
 
@@ -523,23 +519,21 @@ struct Rebuild<'a> {
 }
 
 impl Rebuild<'_> {
-    /// The index entry of the file at `position` in `files`, the [`backup_files`].
+    /// The index entry of `file`, one of `files`, the [`backup_files`].
     fn entry_of(
         &self,
+        file: &BackupFile,
         files: &[BackupFile],
-        position: usize,
         replayer: &mut ChainReplayer<'_>,
     ) -> std::result::Result<BackupEntry, Skipped> {
-        let file = &files[position];
         let stored = std::fs::read(self.backups_dir.join(&file.name))
             .map_err(because("failed to read file"))?;
-        let named_base = match &file.kind {
-            BackupFileKind::Base => return self.base(file, &stored),
-            BackupFileKind::Diff { base_id } => Some(base_id.as_str()),
-            BackupFileKind::UnnamedBaseDiff => None,
-        };
-        let base = self.base_of_diff(named_base, files, position)?;
-        self.diff(file, stored, base, replayer)
+        match &file.kind {
+            BackupFileKind::Base => self.base(file, &stored),
+            BackupFileKind::Diff { base_id } => {
+                self.diff(file, stored, self.base_of_diff(base_id, files)?, replayer)
+            }
+        }
     }
 
     /// The key that encrypted files need, or `None` in a plaintext directory.
@@ -692,21 +686,12 @@ impl Rebuild<'_> {
         })
     }
 
-    /// The base that the diff at `position` in `files` joins: the one its name names, or for a name
-    /// that names none the newest base file before it. When that one was skipped there is no
-    /// other, because the diff cannot be placed in an older chain.
+    /// The base with the `id` that the name of a diff names, one of `files`.
     fn base_of_diff(
         &self,
-        named_base: Option<&str>,
+        id: &str,
         files: &[BackupFile],
-        position: usize,
     ) -> std::result::Result<&BackupEntry, Skipped> {
-        let newest_base = files[..position].iter().rev().find(|file| file.is_base());
-        let Some(id) = named_base.or(newest_base.map(|file| file.id.as_str())) else {
-            return Err(Skipped::Unusable(
-                "it needs a full backup, and there is none before it".to_owned(),
-            ));
-        };
         self.index
             .entries
             .iter()
@@ -1170,112 +1155,6 @@ mod tests {
     }
 
     #[test]
-    fn rebuild_index_encrypted_base_and_diff_restore() {
-        use crate::index::backup_filename;
-
-        let dir = tempfile::TempDir::new().unwrap();
-        let data_dir = dir.path();
-        let backups_dir = data_dir.join("backups");
-        std::fs::create_dir_all(&backups_dir).unwrap();
-
-        let kek = *key_set(data_dir, "pw").backup_key();
-
-        // Valid SQLite payloads so restore_to_point can sqlcipher_export after hash check.
-        let base_db = tempfile::NamedTempFile::new().unwrap();
-        {
-            let conn = rusqlite::Connection::open(base_db.path()).unwrap();
-            conn.execute_batch("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT);")
-                .unwrap();
-            conn.execute("INSERT INTO t (v) VALUES (?1)", ["base"])
-                .unwrap();
-        }
-        let base_plain = std::fs::read(base_db.path()).unwrap();
-
-        let after_db = tempfile::NamedTempFile::new().unwrap();
-        {
-            let conn = rusqlite::Connection::open(after_db.path()).unwrap();
-            conn.execute_batch("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT);")
-                .unwrap();
-            conn.execute("INSERT INTO t (v) VALUES (?1)", ["base"])
-                .unwrap();
-            conn.execute("INSERT INTO t (v) VALUES (?1)", ["diff"])
-                .unwrap();
-        }
-        let after_diff_plain = std::fs::read(after_db.path()).unwrap();
-
-        let base_compressed = crate::diff::compress(&base_plain).unwrap();
-        let patch = crate::diff::compute_diff(&base_plain, &after_diff_plain);
-        let patch_compressed = crate::diff::compress(&patch).unwrap();
-
-        let base_id = "20260615T000000.000Z".to_string();
-        let diff_id = "20260615T000001.000Z".to_string();
-        let base_filename = backup_filename(&base_id, &crate::index::BackupFileKind::Base);
-        let diff_filename =
-            backup_filename(&diff_id, &crate::index::BackupFileKind::UnnamedBaseDiff);
-        let base_path = backups_dir.join(&base_filename);
-        let diff_path = backups_dir.join(&diff_filename);
-
-        // Legacy type-1: KEK-direct ciphertext, no type-3 header, no index.
-        let base_blob = crate::crypto::encrypt_payload(&base_compressed, &kek).unwrap();
-        let diff_blob = crate::crypto::encrypt_payload(&patch_compressed, &kek).unwrap();
-        adamantine_core::crypto::write_atomic(&base_path, &base_blob).unwrap();
-        adamantine_core::crypto::write_atomic(&diff_path, &diff_blob).unwrap();
-
-        let (rebuilt, warnings) =
-            rebuild_index(&backups_dir, Some(&key_set(data_dir, "pw"))).unwrap();
-        assert!(
-            warnings.is_empty(),
-            "expected no warnings, got: {warnings:?}"
-        );
-        assert_eq!(rebuilt.entries.len(), 2);
-
-        let base = rebuilt
-            .entries
-            .iter()
-            .find(|e| e.entry_type == BackupType::Base)
-            .expect("base entry");
-        let diff = rebuilt
-            .entries
-            .iter()
-            .find(|e| e.entry_type == BackupType::Diff)
-            .expect("diff entry");
-        assert_eq!(
-            base.plaintext_hash,
-            crate::hash::hash_bytes(&base_plain),
-            "type-1 base upgrade must record the real plaintext hash"
-        );
-        assert_eq!(base.plaintext_size, base_plain.len() as u64);
-        assert_eq!(
-            diff.plaintext_hash,
-            crate::hash::hash_bytes(&after_diff_plain),
-            "rekeyed encrypted diff must record the real plaintext hash"
-        );
-        assert_eq!(diff.plaintext_size, after_diff_plain.len() as u64);
-
-        // Persist the rebuilt index and exercise the full restore path (hash check included).
-        crate::index::save_index(&backups_dir.join("index.json"), &rebuilt).unwrap();
-        crate::restore::restore_to_point(data_dir, &diff_id, Some(&key_set(data_dir, "pw")), None)
-            .expect("restore_to_point must succeed when rebuilt hashes match plaintext");
-
-        let salt = adamantine_core::crypto::load_or_create_salt(&data_dir.join(".salt")).unwrap();
-        let db_key = adamantine_core::crypto::derive_key("pw", &salt).unwrap();
-        let conn = rusqlite::Connection::open(data_dir.join("data.db")).unwrap();
-        conn.execute_batch(&db_key.key_pragma()).unwrap();
-        let values: Vec<String> = {
-            let mut stmt = conn.prepare("SELECT v FROM t ORDER BY id").unwrap();
-            stmt.query_map([], |row| row.get(0))
-                .unwrap()
-                .map(|r| r.unwrap())
-                .collect()
-        };
-        assert_eq!(
-            values,
-            vec!["base".to_string(), "diff".to_string()],
-            "restore_to_point after encrypted rebuild must yield the post-diff rows"
-        );
-    }
-
-    #[test]
     fn rebuild_index_takes_created_at_from_the_backup_id_not_the_file_mtime() {
         let dir = tempfile::TempDir::new().unwrap();
         let db_path = setup_test_db(dir.path());
@@ -1323,12 +1202,12 @@ mod tests {
         let dir = tempfile::TempDir::new().unwrap();
         let mut taken: Vec<String> = Vec::new();
         for n in 0..40 {
-            let kind = match n % 3 {
-                0 => BackupFileKind::Base,
-                1 => BackupFileKind::Diff {
+            let kind = if n % 2 == 0 {
+                BackupFileKind::Base
+            } else {
+                BackupFileKind::Diff {
                     base_id: taken.last().cloned().unwrap_or_default(),
-                },
-                _ => BackupFileKind::UnnamedBaseDiff,
+                }
             };
             let (id, _, path) = unique_backup_id(dir.path(), &kind).unwrap();
             std::fs::write(path, b"").unwrap();
@@ -1734,72 +1613,6 @@ mod tests {
         a_diff_whose_named_base_is_deleted_is_skipped(Some("pw"));
     }
 
-    #[test]
-    fn diffs_whose_names_name_no_base_join_the_newest_earlier_base() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let original = two_chains(dir.path(), None);
-        let backups_dir = dir.path().join("backups");
-        for diff in original
-            .entries
-            .iter()
-            .filter(|e| e.entry_type == BackupType::Diff)
-        {
-            std::fs::rename(
-                backups_dir.join(&diff.filename),
-                backups_dir.join(backup_filename(&diff.id, &BackupFileKind::UnnamedBaseDiff)),
-            )
-            .unwrap();
-        }
-
-        let (rebuilt, warnings) = rebuild_index(&backups_dir, None).unwrap();
-
-        assert!(warnings.is_empty(), "{warnings:?}");
-        let points = |index: &BackupIndex| -> Vec<(String, Option<String>, String)> {
-            index
-                .entries
-                .iter()
-                .map(|e| (e.id.clone(), e.base_id.clone(), e.plaintext_hash.clone()))
-                .collect()
-        };
-        assert_eq!(points(&rebuilt), points(&original));
-    }
-
-    #[test]
-    fn a_base_sorts_before_a_diff_with_the_same_id() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let db_path = setup_test_db(dir.path());
-        let config = BackupConfig::default();
-        create_snapshot(dir.path(), None, &config).unwrap();
-        modify_test_db(&db_path);
-        create_snapshot(dir.path(), None, &config).unwrap();
-        let original = load_test_index(dir.path());
-        let backups_dir = dir.path().join("backups");
-        // Legacy second-resolution ids could give a base and its diff the same id.
-        let id = "20260101T000000Z";
-        std::fs::rename(
-            backups_dir.join(&original.entries[1].filename),
-            backups_dir.join(crate::index::backup_filename(
-                id,
-                &crate::index::BackupFileKind::UnnamedBaseDiff,
-            )),
-        )
-        .unwrap();
-        std::fs::rename(
-            backups_dir.join(&original.entries[0].filename),
-            backups_dir.join(crate::index::backup_filename(
-                id,
-                &crate::index::BackupFileKind::Base,
-            )),
-        )
-        .unwrap();
-
-        let (rebuilt, warnings) = rebuild_index(&backups_dir, None).unwrap();
-
-        assert!(warnings.is_empty(), "{warnings:?}");
-        let kinds: Vec<BackupType> = rebuilt.entries.iter().map(|e| e.entry_type).collect();
-        assert_eq!(kinds, [BackupType::Base, BackupType::Diff]);
-    }
-
     /// A file of [`MIXED_FILES`]: its name, and what it holds under the current key, an earlier one
     /// and the key of the chain it belongs to.
     type MixedFile = (&'static str, fn(&MixedKeys) -> Vec<u8>, MixedResult);
@@ -1841,53 +1654,38 @@ mod tests {
     }
 
     /// Every kind of file an encrypted directory can hold, oldest first.
-    const MIXED_FILES: [MixedFile; 22] = {
+    const MIXED_FILES: [MixedFile; 19] = {
         use MixedResult::{Archived, Point, Skipped};
         [
             (
-                "20260101T000000Z-diff.bak",
-                |keys| under(&keys.chain, &patch()),
-                Skipped("it needs a full backup, and there is none before it"),
-            ),
-            (
-                "20260102T000000Z-base.bak",
+                "20260102T000000.000Z-base.bak",
                 |keys| base_under(&keys.earlier, &keys.chain, &packed(ONE)),
                 Archived,
             ),
             (
-                "20260102T000001Z-diff-20260102T000000Z.bak",
+                "20260102T000001.000Z-diff-20260102T000000.000Z.bak",
                 |keys| under(&keys.chain, &patch()),
                 Archived,
             ),
             (
-                "20260103T000000Z-base.bak",
+                "20260103T000000.000Z-base.bak",
                 |keys| under(&keys.current, &packed(ONE)),
                 Point(ONE),
             ),
             (
-                "20260103T000001Z-diff.bak",
-                |keys| under(&keys.current, &patch()),
-                Point(TWO),
-            ),
-            (
-                "20260104T000000Z-base.bak",
+                "20260104T000000.000Z-base.bak",
                 |keys| under(&keys.current, b"not compressed"),
                 Skipped(
                     "it cannot be read: failed to decompress the backup: Unknown frame descriptor",
                 ),
             ),
             (
-                "20260105T000000Z-base.bak",
+                "20260105T000000.000Z-base.bak",
                 |keys| under(&keys.chain, &packed(ONE)),
                 Skipped("it does not open with this passkey, and the old index has no key for it"),
             ),
             (
-                "20260105T000001Z-diff.bak",
-                |keys| under(&keys.chain, &patch()),
-                Skipped("its full backup 20260105T000000Z could not be used"),
-            ),
-            (
-                "20260106T000000Z-base.bak",
+                "20260106T000000.000Z-base.bak",
                 |keys| {
                     let mut file = base_under(&keys.current, &keys.chain, &packed(ONE));
                     *file.last_mut().unwrap() ^= 1;
@@ -1896,60 +1694,60 @@ mod tests {
                 Skipped("it cannot be read: decryption failed"),
             ),
             (
-                "20260106T000001Z-diff-20260106T000000Z.bak",
+                "20260106T000001.000Z-diff-20260106T000000.000Z.bak",
                 |keys| under(&keys.chain, &patch()),
-                Skipped("its full backup 20260106T000000Z could not be used"),
+                Skipped("its full backup 20260106T000000.000Z could not be used"),
             ),
             (
-                "20260107T000000Z-base.bak",
+                "20260107T000000.000Z-base.bak",
                 |keys| base_under(&keys.current, &keys.chain, b"not compressed"),
                 Skipped(
                     "it cannot be read: failed to decompress the backup: Unknown frame descriptor",
                 ),
             ),
             (
-                "20260108T000000Z-base.bak",
+                "20260108T000000.000Z-base.bak",
                 |keys| base_under(&keys.current, &keys.chain, &packed(ONE)),
                 Point(ONE),
             ),
             (
-                "20260108T000001Z-diff-20260108T000000Z.bak",
+                "20260108T000001.000Z-diff-20260108T000000.000Z.bak",
                 |keys| under(&keys.chain, &patch()),
                 Point(TWO),
             ),
             (
-                "20260108T000002Z-diff-20260108T000000Z.bak",
+                "20260108T000002.000Z-diff-20260108T000000.000Z.bak",
                 |_| vec![0; 128],
                 Skipped("it cannot be read: decryption failed"),
             ),
             (
-                "20260108T000003Z-diff-20260108T000000Z.bak",
+                "20260108T000003.000Z-diff-20260108T000000.000Z.bak",
                 |_| vec![0; 3],
                 Skipped(
                     "it cannot be read: the encrypted data is cut short: 3 bytes, where at least 40 are needed",
                 ),
             ),
             (
-                "20260108T000004Z-diff-20260108T000000Z.bak",
+                "20260108T000004.000Z-diff-20260108T000000.000Z.bak",
                 |keys| under(&keys.chain, b"not compressed"),
                 Skipped(
                     "it cannot be read: failed to decompress the backup: Unknown frame descriptor",
                 ),
             ),
             (
-                "20260108T000005Z-diff-20260108T000000Z.bak",
+                "20260108T000005.000Z-diff-20260108T000000.000Z.bak",
                 |keys| under(&keys.chain, &packed(b"not a patch")),
                 Skipped(
                     "it cannot be read: failed to apply the changes to the full backup: unexpected end of file",
                 ),
             ),
             (
-                "20260108T000006Z-diff-gone\u{9b}31m.bak",
+                "20260108T000006.000Z-diff-gone\u{9b}31m.bak",
                 |keys| under(&keys.chain, &patch()),
                 Skipped("its full backup gone31m is missing"),
             ),
             (
-                "20260108T000007Z-diff-20260103T000000Z.bak",
+                "20260108T000007.000Z-diff-20260103T000000.000Z.bak",
                 // A diff can name a base that is not the newest one.
                 |keys| under(&keys.current, &patch()),
                 Point(TWO),
@@ -1957,7 +1755,7 @@ mod tests {
             (UNENCRYPTED[0], |_| packed(ONE), Point(ONE)),
             (UNENCRYPTED[1], |_| patch(), Point(TWO)),
             (
-                "20260108T020000Z-base.bak",
+                "20260108T020000.000Z-base.bak",
                 |_| {
                     let mut cut_short = packed(ONE);
                     cut_short.truncate(cut_short.len() - 4);
@@ -1970,8 +1768,8 @@ mod tests {
 
     /// The points of [`MIXED_FILES`] that are not encrypted.
     const UNENCRYPTED: [&str; 2] = [
-        "20260108T010000Z-base.bak",
-        "20260108T010001Z-diff-20260108T010000Z.bak",
+        "20260108T010000.000Z-base.bak",
+        "20260108T010001.000Z-diff-20260108T010000.000Z.bak",
     ];
 
     #[test]
@@ -1991,7 +1789,7 @@ mod tests {
         }
         // A name that gives no time is found before any file is read.
         std::fs::write(backups_dir.join("stray-base.bak"), b"").unwrap();
-        let folder = "20260109T000000Z-base.bak";
+        let folder = "20260109T000000.000Z-base.bak";
         std::fs::create_dir(backups_dir.join(folder)).unwrap();
         let unreadable = std::fs::read(backups_dir.join(folder)).unwrap_err();
         std::fs::write(backups_dir.join("not a backup.txt"), b"").unwrap();
@@ -2052,8 +1850,8 @@ mod tests {
         let (index, warnings) = rebuild_index(&backups_dir, None).unwrap();
         assert!(index.entries.is_empty());
         assert_eq!(
-            warnings[2],
-            "skipping 20260102T000000Z-base.bak: it is encrypted, and no passkey was given"
+            warnings[1],
+            "skipping 20260102T000000.000Z-base.bak: it is encrypted, and no passkey was given"
         );
         assert_eq!(warnings.len(), skipped.len() + points.len());
     }

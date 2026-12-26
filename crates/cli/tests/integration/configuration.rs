@@ -288,7 +288,7 @@ fn validate_data_dir_accepts_legacy_sessions_directory() {
     // An encrypted one awaiting migration has a salt and no database, with backups or without.
     std::fs::write(dir.path().join(".salt"), [0u8; 16]).unwrap();
     std::fs::create_dir(dir.path().join("backups")).unwrap();
-    let backup = dir.path().join("backups/20260414T153000Z-base.bak");
+    let backup = dir.path().join("backups/20260414T153000.000Z-base.bak");
     std::fs::write(backup, "").unwrap();
 
     let contents = validate_data_dir(dir.path(), false).unwrap();
