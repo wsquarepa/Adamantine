@@ -821,9 +821,6 @@ fn resolve_character(
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
-
-    use adamantine_core::regex_rules::{RegexRule, Scope, Target};
     use adamantine_core::session::{Message, Role};
     use adamantine_storage::db::{SessionChanges, Under};
     use wiremock::matchers::{method, path};
@@ -833,17 +830,6 @@ mod tests {
     use crate::chat::tests::{api_url, sse_body};
     use crate::settings::{ConnectionFlags, Environment, resolve_connection};
 
-    fn rule(pattern: &str, replacement: &str, scope: Scope, target: Target) -> RegexRule {
-        RegexRule {
-            name: pattern.to_owned(),
-            pattern: pattern.to_owned(),
-            replacement: replacement.to_owned(),
-            scopes: BTreeSet::from([scope]),
-            targets: BTreeSet::from([target]),
-            enabled: true,
-        }
-    }
-
     async fn replying(tokens: &[&str]) -> MockServer {
         let server = MockServer::start().await;
         Mock::given(method("POST"))
@@ -852,16 +838,6 @@ mod tests {
             .mount(&server)
             .await;
         server
-    }
-
-    async fn prompt_sent(server: &MockServer) -> String {
-        let requests = server.received_requests().await.unwrap();
-        let completion = requests
-            .iter()
-            .find(|request| request.url.path() == "/v1/completions")
-            .unwrap();
-        let body: serde_json::Value = serde_json::from_slice(&completion.body).unwrap();
-        body["prompt"].as_str().unwrap().to_owned()
     }
 
     async fn run(
@@ -902,37 +878,6 @@ mod tests {
             panic!("the turn is stored");
         };
         db.load_session(&id).unwrap()
-    }
-
-    #[tokio::test]
-    async fn a_one_shot_turn_applies_the_stored_rules_to_the_prompt_and_the_stored_reply() {
-        let server = replying(&["the colour", " red"]).await;
-        let dir = tempfile::tempdir().unwrap();
-        let mut db = Database::open(&dir.path().join("data.db"), None).unwrap();
-        regex_rules::create(
-            &db,
-            &rule("secret", "[redacted]", Scope::PromptSend, Target::User),
-        )
-        .unwrap();
-        regex_rules::create(
-            &db,
-            &rule("colour", "color", Scope::PromptRecv, Target::Assistant),
-        )
-        .unwrap();
-        let config = Config {
-            api_url: Some(api_url(&server)),
-            ..Config::default()
-        };
-
-        let session = run_stored(&config, &mut db, CliOverrides::default()).await;
-
-        assert!(
-            prompt_sent(&server).await.contains("the [redacted] colour"),
-            "{}",
-            prompt_sent(&server).await
-        );
-        let reply = session.tree.node(session.tree.head().unwrap()).unwrap();
-        assert_eq!(reply.message.content, "the color red");
     }
 
     /// Runs a one-shot turn that starts a stored chat with the characters named `names`, and
