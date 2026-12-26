@@ -1,8 +1,9 @@
 use std::error::Error;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use adamantine_app::remembered_device::{self, CredentialStore, RememberedDeviceError};
+use adamantine_core::crypto::KeySet;
 use adamantine_core::text::error_chain;
 use anyhow::Context as _;
 use gpui::{App, Context, Window};
@@ -18,7 +19,7 @@ pub(super) const NO_STORE: &str =
 const COULD_NOT_FORGET: &str = "Could not forget this device";
 const COULD_NOT_REMEMBER: &str = "Could not remember this device";
 const KEYS_OUT_OF_USE: &str =
-    "The passkey changed, or the database was in use, when the credential store answered.";
+    "The passkey changed, or the database was in use, when the credential store took the keys.";
 const KEY_NOT_REMOVED: &str = "Could not remove the stored key";
 
 /// The failure toast about forgetting this device: its title and the report behind "Details".
@@ -73,34 +74,22 @@ fn unreachable_store_problem(message: String, recorded: anyhow::Result<()>) -> F
     }
 }
 
-/// The notice after remembered keys were stored but could not be switched on: whether they were
-/// taken out of the credential store again, and why switching on failed.
-fn take_back_report(recording_error: &dyn Error, deleted: anyhow::Result<()>) -> String {
-    let recording_error = error_chain(recording_error);
-    match deleted {
-        Ok(()) => format!(
-            "The device could not be remembered: the setting could not be recorded, so the keys were removed from the credential store again. {recording_error}"
-        ),
-        Err(delete_error) => format!(
-            "The device could not be remembered and its keys are still in the credential store: the setting could not be recorded and the entry could not be removed. {recording_error} {delete_error:#}"
-        ),
-    }
+fn still_switched_on_report(reason: &dyn Error) -> String {
+    format!(
+        "The remembered device could not be switched off in config.toml: {}",
+        error_chain(reason)
+    )
 }
 
-/// The keys of the directory `path` are in `store` but `[unlock] remember_device` could not be
-/// turned on, so nothing would ever use them: deletes the entry and reports both steps.
-fn take_back_remembered_keys(
+/// The keys that a credential store is asked to take, and what to go back to when it does not.
+struct Remembering {
     store: Arc<dyn CredentialStore>,
     path: PathBuf,
-    recording_error: anyhow::Error,
-    window: &mut Window,
-    cx: &mut Context<AppView>,
-) {
-    let work = run_blocking(cx, move || remembered_device::forget(store.as_ref(), &path));
-    once_done(work, window, cx, move |_, deleted, window, cx| {
-        let report = take_back_report(recording_error.as_ref(), deleted);
-        feedback::failure(COULD_NOT_REMEMBER, report, window, cx);
-    });
+    keys: KeySet,
+    /// Gone once the wish to remember the device is withdrawn.
+    wanted: Weak<()>,
+    was_remembered: bool,
+    problem: Option<RememberedProblem>,
 }
 
 impl AppView {
@@ -135,15 +124,13 @@ impl AppView {
     /// the app never turns it off on its own. Says `problem`, why an earlier entry was not used,
     /// unless this put it right.
     ///
-    /// The store can wait for the user without a limit, as a locked keyring does. So it is asked
-    /// beside the queue of writes, which would hold up every chat, and without the writer lock.
-    /// Keys it takes once they are out of use, since the passkey changed, the device was forgotten or
-    /// the window closed meanwhile, are removed from it again.
+    /// The setting is recorded before the store gets the keys, and is off again only once they are out
+    /// of it: a kill in between leaves a setting without an entry, which the next launch reports, and
+    /// never keys that nothing mentions.
     pub(super) fn remember_this_device(
         &mut self,
         store: Arc<dyn CredentialStore>,
         problem: Option<RememberedProblem>,
-        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let Some(open) = &self.session.open else {
@@ -153,9 +140,47 @@ impl AppView {
             return;
         };
         let path = open.directory.path().to_path_buf();
-        let remembering = Arc::new(());
-        let wanted = Arc::downgrade(&remembering);
-        self.remembering = Some(remembering);
+        let wish = Arc::new(());
+        let remembering = Remembering {
+            store,
+            path,
+            keys,
+            wanted: Arc::downgrade(&wish),
+            was_remembered: self.saved(cx).unlock.remember_device,
+            problem,
+        };
+        self.remembering = Some(wish);
+        self.record_remembered(
+            true,
+            move |view, recorded, window, cx| match recorded {
+                Ok(()) => view.store_remembered_keys(remembering, window, cx),
+                Err(error) => {
+                    let report = error_chain(error.as_ref());
+                    view.report_not_remembered(report, remembering.problem, window, cx);
+                }
+            },
+            cx,
+        );
+    }
+
+    /// Has the store take the keys. It can wait for the user without a limit, as a locked keyring
+    /// does. So it is asked beside the queue of writes, which would hold up every chat, and without the
+    /// writer lock. Keys it takes once they are out of use, since the passkey changed, the device was
+    /// forgotten or the window closed meanwhile, are removed from it again.
+    fn store_remembered_keys(
+        &mut self,
+        remembering: Remembering,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Remembering {
+            store,
+            path,
+            keys,
+            wanted,
+            was_remembered,
+            problem,
+        } = remembering;
         let work = run_blocking(cx, {
             let (store, path, keys) = (store.clone(), path.clone(), keys.clone());
             let wanted = wanted.clone();
@@ -176,10 +201,11 @@ impl AppView {
             }
             if let Err(error) = stored {
                 let report = error_chain(error.as_ref());
-                feedback::failure(COULD_NOT_REMEMBER, report, window, cx);
-                if let Some(problem) = problem {
-                    feedback::remembered_device_problem(problem.into_message(), cx.weak_entity())
-                        .show(window, cx);
+                if was_remembered {
+                    // The store still has what it had before.
+                    view.report_not_remembered(report, problem, window, cx);
+                } else {
+                    view.stop_remembering(report, problem, cx);
                 }
                 return;
             }
@@ -187,24 +213,80 @@ impl AppView {
                 .keys()
                 .is_some_and(|open| open.to_bytes() == keys.to_bytes());
             if !in_use {
-                let error = anyhow::Error::msg(KEYS_OUT_OF_USE);
-                take_back_remembered_keys(store, path, error, window, cx);
+                view.take_back_remembered_keys(store, path, window, cx);
                 return;
             }
-            view.record_remembered(
-                true,
-                |_, recorded, window, cx| match recorded {
-                    Ok(()) => {
-                        if let Some(RememberedProblem::OsCheckUnavailable(message)) = problem {
-                            feedback::remembered_device_problem(message, cx.weak_entity())
-                                .show(window, cx);
-                        }
-                    }
-                    Err(error) => take_back_remembered_keys(store, path, error, window, cx),
-                },
-                cx,
-            );
+            view.remembering = None;
+            if let Some(RememberedProblem::OsCheckUnavailable(message)) = problem {
+                feedback::remembered_device_problem(message, cx.weak_entity()).show(window, cx);
+            }
+            view.read_os_sign_in(cx);
         });
+    }
+
+    /// Removes the keys of the directory `path` from `store`, which took them once they were out of
+    /// use, then turns the setting off and says so.
+    fn take_back_remembered_keys(
+        &self,
+        store: Arc<dyn CredentialStore>,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let work = run_blocking(cx, move || remembered_device::forget(store.as_ref(), &path));
+        once_done(work, window, cx, |view, deleted, _, cx| {
+            let report = match deleted {
+                Ok(()) => {
+                    format!("{KEYS_OUT_OF_USE} The keys were removed from it again")
+                }
+                Err(error) => format!(
+                    "{KEYS_OUT_OF_USE} The keys are still in it. {}",
+                    error_chain(error.as_ref())
+                ),
+            };
+            view.stop_remembering(report, None, cx);
+        });
+    }
+
+    /// Turns the setting off after the device could not be remembered, then says why.
+    fn stop_remembering(
+        &mut self,
+        mut report: String,
+        problem: Option<RememberedProblem>,
+        cx: &mut Context<Self>,
+    ) {
+        self.record_remembered(
+            false,
+            move |view, recorded, window, cx| {
+                if let Err(error) = recorded {
+                    report = format!("{report}. {}", still_switched_on_report(error.as_ref()));
+                }
+                view.report_not_remembered(report, problem, window, cx);
+            },
+            cx,
+        );
+    }
+
+    /// Ends the wish to remember the device with the `report` of why it is not, and says `problem`.
+    fn report_not_remembered(
+        &mut self,
+        report: String,
+        problem: Option<RememberedProblem>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.remembering = None;
+        feedback::failure(COULD_NOT_REMEMBER, report, window, cx);
+        if let Some(problem) = problem {
+            feedback::remembered_device_problem(problem.into_message(), cx.weak_entity())
+                .show(window, cx);
+        }
+    }
+
+    /// Whether the device is being remembered, which can wait for the user.
+    #[doc(hidden)]
+    pub fn is_remembering(&self) -> bool {
+        self.remembering.is_some()
     }
 
     /// Deletes the remembered device's entry for this directory, turns the setting off and says
@@ -263,13 +345,10 @@ impl AppView {
                         problems.push(still_stored_report(error.as_ref()));
                     }
                     if let Err(error) = recorded {
-                        problems.push(format!(
-                            "The remembered device could not be switched off in config.toml: {}",
-                            error_chain(error.as_ref())
-                        ));
+                        problems.push(still_switched_on_report(error.as_ref()));
                     }
                     if !problems.is_empty() {
-                        ForgetProblem::could_not_forget(problems.join(" ")).show(window, cx);
+                        ForgetProblem::could_not_forget(problems.join(". ")).show(window, cx);
                     }
                 },
                 cx,
@@ -318,24 +397,5 @@ impl AppView {
             },
             cx,
         );
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::io;
-
-    use super::take_back_report;
-
-    #[test]
-    fn a_failed_rollback_reports_that_the_keys_remain_and_names_both_errors() {
-        let report = take_back_report(
-            &io::Error::other("config.toml is read-only"),
-            Err(anyhow::Error::msg("keychain locked")),
-        );
-
-        assert!(report.contains("keys are still in the credential store"));
-        assert!(report.contains("config.toml is read-only"));
-        assert!(report.contains("keychain locked"));
     }
 }

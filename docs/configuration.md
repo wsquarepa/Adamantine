@@ -259,7 +259,7 @@ sidebar_collapsed = false
 remember_device = false   # true while this directory has a remembered device
 ```
 
-The desktop app sets this to `true` after "Remember on this device" stores the key set in the system credential store, and back to `false` when you forget the device. While it is `false`, neither program touches the credential store. Do not set it by hand: with no entry in the store, a `true` value shows "Remembered device not used: no remembered entry found".
+The desktop app sets this to `true` just before "Remember on this device" stores the key set in the system credential store, and back to `false` when that fails, or when you forget the device or change the passkey. While it is `false`, neither program touches the credential store. Do not set it by hand: with no entry in the store, a `true` value shows "Remembered device not used: no remembered entry found".
 
 If the store cannot be reached while forgetting, the setting is still turned off, and the app says that the entry may remain in the store under the service `dev.wsquarepa.Adamantine`, where you can remove it.
 

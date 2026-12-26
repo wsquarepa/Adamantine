@@ -9,7 +9,8 @@ use adamantine_app::writer_lock::WriterLock;
 use adamantine_core::config::Config;
 use adamantine_core::session::Role;
 use adamantine_gui::app_view::{
-    FEEDBACK_DETAILS_SELECTOR, FEEDBACK_REPORT_SELECTOR, REMEMBERED_DEVICE_SETTINGS_SELECTOR,
+    FEEDBACK_DETAILS_SELECTOR, FEEDBACK_REPORT_SELECTOR, FeedbackText,
+    REMEMBERED_DEVICE_SETTINGS_SELECTOR,
 };
 use adamantine_gui::library::LIBRARY_SELECTOR;
 use adamantine_gui::screens::{
@@ -110,7 +111,7 @@ async fn remembering_on_first_run_lets_the_next_launch_open_straight_into_the_la
     visual.simulate_input(PASSKEY);
     visual.simulate_keystrokes("enter");
     wait_for_layout(&view, &mut visual);
-    wait_until_remembered(&mut visual);
+    wait_until_remembered(&view, &mut visual);
     assert!(remembered_entry_exists(&store));
     close_app(window, view, visual, cx);
 
@@ -174,8 +175,42 @@ async fn a_keyring_that_waits_for_the_user_holds_up_neither_the_chats_nor_the_cl
             None,
             "no keys stay behind that nothing would use"
         );
-        assert!(!saved_config().unlock.remember_device);
+        assert!(
+            saved_config().unlock.remember_device,
+            "the next launch says that there is no entry"
+        );
     }
+}
+
+#[gpui::test]
+async fn a_kill_while_the_keyring_takes_the_keys_leaves_the_device_known_as_remembered(
+    cx: &mut TestAppContext,
+) {
+    let feedback = capture_feedback(cx);
+    let _data_dir = isolated_data_dir();
+    let (store, unlock_keyring) = LockedStore::new();
+    let (window, view) = open_app_configured(
+        cx,
+        Config::default(),
+        encrypted_dir_startup(),
+        dev_update_check(),
+        None,
+        Environment::default(),
+        Some(store.clone()),
+    );
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked();
+    click(&mut visual, REMEMBER_SELECTOR);
+    unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
+
+    wait_until(&mut visual, |_| store.has_asked());
+    assert!(saved_config().unlock.remember_device);
+
+    drop(unlock_keyring);
+    let refusal = FeedbackText::Toast("Could not remember this device".into());
+    wait_until(&mut visual, |_| feedback.borrow().contains(&refusal));
+    settle_stored_work(&mut visual);
+    assert!(!saved_config().unlock.remember_device);
 }
 
 #[gpui::test]
@@ -410,7 +445,7 @@ fn corrupt_config() {
 }
 
 #[gpui::test]
-async fn a_device_that_cannot_be_recorded_is_removed_from_the_store_again(cx: &mut TestAppContext) {
+async fn the_keys_of_a_device_that_cannot_be_recorded_are_not_stored(cx: &mut TestAppContext) {
     let feedback = capture_feedback(cx);
     let _data_dir = isolated_data_dir();
     let store = in_memory_store();
@@ -434,7 +469,7 @@ async fn a_device_that_cannot_be_recorded_is_removed_from_the_store_again(cx: &m
     assert_report_text(
         &feedback,
         "Could not remember this device",
-        &["keys were removed from the credential store", "config.toml"],
+        &["config.toml"],
     );
 }
 

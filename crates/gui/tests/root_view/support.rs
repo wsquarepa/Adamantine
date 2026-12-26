@@ -1175,17 +1175,15 @@ pub(crate) fn unlock_remembering(view: &Entity<AppView>, visual: &mut VisualTest
     visual.simulate_input(PASSKEY);
     visual.simulate_keystrokes("enter");
     wait_for_layout(view, visual);
-    wait_until_remembered(visual);
+    wait_until_remembered(view, visual);
 }
 
-/// Waits until a device not remembered before is remembered, or the app says why not, which can
-/// be after the layout shows. An app closed before then either forgets the device again or, while
-/// the setting is being saved, still holds the writer lock, so that a launch hands over to it.
+/// Waits until the device is remembered, or the app says why not, which can be after the layout
+/// shows. An app closed before then takes the keys out of the store again.
 #[track_caller]
-pub(crate) fn wait_until_remembered(visual: &mut VisualTestContext) {
+pub(crate) fn wait_until_remembered(view: &Entity<AppView>, visual: &mut VisualTestContext) {
     wait_until(visual, |visual| {
-        adamantine_config::load().is_ok_and(|config| config.unlock.remember_device)
-            || toast_count(visual) > 0
+        !view.read_with(visual, |view, _| view.is_remembering())
     });
     settle_stored_work(visual);
 }

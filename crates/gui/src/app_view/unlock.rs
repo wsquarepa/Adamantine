@@ -552,7 +552,7 @@ impl AppView {
         self.show_layout(opened, settings, window, cx);
         let problem = self.remembered_device_problem.take();
         match remember_in {
-            Some(store) => self.remember_this_device(store, problem, window, cx),
+            Some(store) => self.remember_this_device(store, problem, cx),
             None => {
                 if let Some(problem) = problem {
                     feedback::remembered_device_problem(problem.into_message(), cx.weak_entity())
