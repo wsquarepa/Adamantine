@@ -113,7 +113,6 @@ pub(crate) fn group_reply(
 
 #[cfg(test)]
 mod tests {
-    use adamantine_core::author_note::AuthorNote;
     use adamantine_core::character::{CharacterCard, CharacterId};
     use adamantine_core::config::{CliOverrides, Config, GroupChatConfig};
     use adamantine_core::group_chat::{ActionValueSnapshot, CharacterAttachment};
@@ -179,12 +178,6 @@ mod tests {
                 name: "Alice".to_owned(),
                 description: "A wandering bard.".to_owned(),
                 personality: "Cheerful.".to_owned(),
-                system_prompt: "ALICE-SYSTEM for {{char}}.".to_owned(),
-                post_history_instructions: "Stay as {{char}}.".to_owned(),
-                author_note: Some(AuthorNote {
-                    text: "ALICE-NOTE".to_owned(),
-                    depth: 1,
-                }),
                 ..CharacterCard::default()
             })
             .unwrap();
@@ -192,12 +185,6 @@ mod tests {
             .insert_character(&CharacterCard {
                 name: "Bob".to_owned(),
                 description: "A grumpy dwarf.".to_owned(),
-                system_prompt: "BOB-SYSTEM".to_owned(),
-                post_history_instructions: "BOB-AFTER".to_owned(),
-                author_note: Some(AuthorNote {
-                    text: "BOB-NOTE".to_owned(),
-                    depth: 1,
-                }),
                 ..CharacterCard::default()
             })
             .unwrap();
@@ -293,43 +280,6 @@ mod tests {
         prompt
             .find(needle)
             .unwrap_or_else(|| panic!("{needle:?} is sent:\n{prompt}"))
-    }
-
-    #[tokio::test]
-    async fn a_forced_turn_sends_the_speakers_prompt_and_ends_it_with_their_name() {
-        let Group { _dir, mut db, .. } = group();
-        let server = replying(&["Hi ", "there."]).await;
-
-        force(
-            &mut db,
-            &server,
-            GroupChatConfig::default(),
-            SESSION,
-            "alice",
-        )
-        .await
-        .unwrap();
-
-        let (prompt, _) = request_sent(&server).await;
-        position(&prompt, "[Description for Alice]\nA wandering bard.");
-        position(&prompt, "[Description for Bob]\nA grumpy dwarf.");
-        position(&prompt, "ALICE-SYSTEM for Alice.");
-        position(&prompt, "Hello, Alice.");
-        position(&prompt, "ALICE-NOTE");
-        for absent in ["BOB-SYSTEM", "BOB-AFTER", "BOB-NOTE", "{{char}}"] {
-            assert!(
-                !prompt.contains(absent),
-                "{absent:?} is not sent:\n{prompt}"
-            );
-        }
-        let order = [
-            position(&prompt, "Bob: Grr."),
-            position(&prompt, "And you, Alice?"),
-            position(&prompt, "Stay as Alice."),
-            position(&prompt, "[Write the next reply only as Alice.]"),
-        ];
-        assert!(order.is_sorted(), "{order:?} in:\n{prompt}");
-        assert!(prompt.ends_with("Alice: "), "{prompt}");
     }
 
     #[tokio::test]

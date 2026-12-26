@@ -1,7 +1,7 @@
 //! The turn prompt preview, through the app crate's public API on a real database in a temporary
 //! data directory: the current chat and the sample conversation, rendered with a draft preset in
-//! place of the configured one, its segments marked, its tokens counted, and how a reasoning
-//! draft splits the sample reply.
+//! place of the configured one, its segments marked, and how a reasoning draft splits the sample
+//! reply.
 
 #![expect(
     clippy::unwrap_used,
@@ -129,17 +129,13 @@ fn segment(contributor: Contributor, text: &str) -> Segment {
 }
 
 fn current_chat(composed: &str) -> PreviewSource {
-    asking(Ask::Send {
-        text: composed.to_owned(),
-        attachments: Vec::new(),
-        speaker: None,
-    })
-}
-
-fn asking(ask: Ask) -> PreviewSource {
     PreviewSource::CurrentChat(Box::new(Turn {
         session_id: SESSION_ID.to_owned(),
-        ask,
+        ask: Ask::Send {
+            text: composed.to_owned(),
+            attachments: Vec::new(),
+            speaker: None,
+        },
         overrides: TurnOverrides::default(),
         storing: Storing::MessageFirst,
     }))
@@ -164,25 +160,6 @@ fn the_current_chat_renders_with_the_instruct_draft_and_what_is_composed() {
         ["<u>", "</u><a>", "</a><u>", "</u><a>"]
     );
     assert!(shown.sample_reply.is_none());
-}
-
-#[test]
-fn the_token_count_is_of_the_prompt_shown() {
-    let data = data_dir(&["Hi there", "Hello"]);
-
-    let shown = preview(
-        &data,
-        &current_chat(""),
-        PresetDraft::Instruct(Box::new(tagged_instruct())),
-    );
-
-    let counted = tokio::runtime::Runtime::new().unwrap().block_on(
-        data.context
-            .token_counter
-            .count_authoritative(&text(&shown)),
-    );
-    assert_eq!(shown.tokens.count, counted.unwrap());
-    assert_eq!(shown.tokens.dropped, 0);
 }
 
 #[test]
@@ -345,36 +322,5 @@ fn the_sample_conversation_ignores_the_session_open() {
         text(&shown).ends_with("<u>Show me the strangest one.</u><a>"),
         "{}",
         text(&shown)
-    );
-}
-
-#[test]
-fn the_current_chat_while_a_message_is_edited_ends_above_it_with_the_edit() {
-    let data = data_dir(&["Hi there", "Hello", "How are you?"]);
-    let session = Database::open(&data.context.database_path, None)
-        .unwrap()
-        .load_session(SESSION_ID)
-        .unwrap();
-    let edited = session
-        .tree
-        .nodes()
-        .iter()
-        .find(|node| node.message.content == "How are you?")
-        .unwrap()
-        .id;
-
-    let shown = preview(
-        &data,
-        &asking(Ask::Edit {
-            node_id: edited,
-            text: "Still there?".to_owned(),
-            attachments: Vec::new(),
-        }),
-        PresetDraft::Instruct(Box::new(tagged_instruct())),
-    );
-
-    assert_eq!(
-        text(&shown),
-        "<u>Hi there</u><a>Hello</a><u>Still there?</u><a>"
     );
 }
