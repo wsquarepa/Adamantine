@@ -308,7 +308,8 @@ impl SettingsModal {
         cx.notify();
     }
 
-    /// Shows the backup points as read, newest first, keeping the selected row in range.
+    /// Shows the backup points as read, newest first. The selected point stays selected wherever it
+    /// is listed now, and nothing is selected once it is gone.
     pub(crate) fn show_backup_points(
         &mut self,
         points: Result<Vec<BackupPoint>, ListBackupPointsError>,
@@ -320,13 +321,16 @@ impl SettingsModal {
         if unopened && !self.backups.listed().is_empty() {
             return;
         }
-        self.backups.points = Some(points);
-        let count = self.backups.listed().len();
-        self.backups.cursor = self
+        let selected = self
             .backups
             .cursor
-            .filter(|_| count > 0)
-            .map(|at| at.min(count - 1));
+            .and_then(|at| self.backups.listed().get(at))
+            .map(|point| point.id.clone());
+        self.backups.points = Some(points);
+        self.backups.cursor = selected.and_then(|id| {
+            let listed = self.backups.listed();
+            listed.iter().position(|point| point.id == id)
+        });
         cx.notify();
     }
 

@@ -15,6 +15,7 @@ use adamantine_app::display::DisplaySettings;
 use adamantine_app::remembered_device::CredentialStore;
 use adamantine_app::sessions_store::{self};
 use adamantine_app::settings::NumberSetting;
+use adamantine_backup::index::{load_index, save_index};
 use adamantine_core::config::BackupConfig;
 #[cfg(unix)]
 use adamantine_core::config::Config;
@@ -178,6 +179,53 @@ async fn up_and_down_pick_a_backup_point_whose_menu_outlasts_a_new_read_of_the_l
         body.starts_with(&format!("Restore your data from {taken}? ")),
         "{body}"
     );
+}
+
+#[gpui::test]
+async fn the_picked_backup_point_stays_picked_until_it_is_gone(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let shown = capture_feedback(cx);
+    let startup = plaintext_startup();
+    take_points(3);
+    let picked = indexed_points_newest_first().swap_remove(1);
+    let (view, mut visual) = open_visual_app_with(cx, startup);
+    open_settings_at(&mut visual, Section::DataSecurity);
+    show_listed_points(&view, &mut visual, 3);
+    tab_to_backup_points(&view, &mut visual);
+    let asked = Rc::new(RefCell::new(None));
+    let seen = asked.clone();
+    let settings = settings_modal(&view, &visual);
+    visual.update(|_, cx| {
+        cx.subscribe(&settings, move |_, event, _| {
+            if let SettingsEvent::Restore { point, .. } = event {
+                *seen.borrow_mut() = Some(point.id.clone());
+            }
+        })
+        .detach();
+    });
+    keys(&mut visual, "down down");
+
+    start_back_up_now(&view, &mut visual);
+    show_listed_points(&view, &mut visual, 4);
+    tab_to_backup_points(&view, &mut visual);
+    keys(&mut visual, "shift-f10");
+    choose_from_menu(&mut visual, 1);
+    assert_eq!(asked.borrow().as_ref(), Some(&picked));
+    assert_eq!(questions_asked(&shown, RESTORE_QUESTION), 1);
+    activate_focused(&mut visual);
+
+    let index_path = adamantine_config::data_dir().join("backups/index.json");
+    let mut index = load_index(&index_path).expect("the index reads");
+    index.entries.retain(|entry| entry.id != picked);
+    save_index(&index_path, &index).expect("the index is saved");
+    start_back_up_now(&view, &mut visual);
+    wait_until(&mut visual, |visual| {
+        let listed = listed_points(&view, visual);
+        listed.len() == 4 && listed.iter().all(|(id, _)| *id != picked)
+    });
+    tab_to_backup_points(&view, &mut visual);
+    keys(&mut visual, "shift-f10");
+    assert!(!menu_is_open(&mut visual), "another point is picked");
 }
 
 #[gpui::test]
