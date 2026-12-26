@@ -307,13 +307,6 @@ fn named_row(kind: Kind) -> String {
     }
 }
 
-fn has_preview(kind: Kind) -> bool {
-    matches!(
-        kind,
-        Kind::InstructPreset | Kind::ContextPreset | Kind::ReasoningPreset
-    )
-}
-
 /// The last control of what an editor of `kind` shows first.
 fn last_fields(kind: Kind) -> Vec<&'static str> {
     match kind {
@@ -399,7 +392,7 @@ fn library_problems(
         problems.extend(details.problems(visual));
 
         click(visual, action(kind, Act::Edit));
-        if has_preview(kind) {
+        if last_fields(kind).contains(&TURN_PROMPT_PREVIEW_TOKENS_SELECTOR) {
             wait_until(visual, |visual| {
                 rendered(visual, TURN_PROMPT_PREVIEW_TOKENS_SELECTOR).is_some()
             });

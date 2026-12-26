@@ -412,7 +412,7 @@ async fn a_rebuild_that_can_use_no_file_asks_with_the_reasons_and_then_starts_an
 
 #[gpui::test]
 async fn a_rebuild_without_the_salt_is_refused_and_offers_no_empty_index(cx: &mut TestAppContext) {
-    let data_dir = isolated_data_dir();
+    let _data_dir = isolated_data_dir();
     let startup = plaintext_startup();
     let header = adamantine_backup::format::seal_base(b"lost", &[0; 32]).expect("it seals");
     let backups = adamantine_config::data_dir().join("backups");
@@ -432,7 +432,6 @@ async fn a_rebuild_without_the_salt_is_refused_and_offers_no_empty_index(cx: &mu
     );
     assert_eq!(rendered(&mut visual, CONFIRM_ACCEPT_SELECTOR), None);
     assert_eq!(backup_index_bytes(), b"not an index");
-    drop(data_dir);
 }
 
 #[gpui::test]
@@ -496,7 +495,7 @@ async fn closing_the_window_while_a_smaller_rebuild_asks_keeps_the_old_index(
     take_points(3);
     import_persona(&stored_database(), "Alice", "newer than every point");
     std::fs::remove_file(point_file(2)).expect("a point's file is removed");
-    let (view, mut visual) = open_visual_app_with(cx, startup);
+    let (_view, mut visual) = open_visual_app_with(cx, startup);
     open_settings_at(&mut visual, Section::DataSecurity);
     click(&mut visual, REBUILD_INDEX_SELECTOR);
     wait_for_confirmation(&mut visual);
@@ -507,5 +506,4 @@ async fn closing_the_window_while_a_smaller_rebuild_asks_keeps_the_old_index(
         4,
         "the old index is kept and the closing backup is taken"
     );
-    drop(view);
 }
