@@ -14,7 +14,6 @@ use gpui_component::menu::{PopupMenu, PopupMenuItem};
 use gpui_component::{ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, h_flex};
 use gpui_kit_assets::IconName;
 
-use super::code_blocks::update_chat;
 use super::enter::Blocked;
 use super::message_list::RowMessage;
 use super::message_row;
@@ -24,6 +23,7 @@ use super::{
     ChatMessage, ChatView, ChatViewEvent, EDIT_CANCEL_SELECTOR, EDIT_SAVE_SELECTOR,
     branch_indicator_selector, copy_selector, edit_selector, fork_selector, next_selector,
     previous_selector, raw_toggle_selector, retry_row_selector, shown_actions_selector,
+    update_chat,
 };
 use crate::copy_feedback::{CopyState, copied_status};
 use crate::keyboard::{

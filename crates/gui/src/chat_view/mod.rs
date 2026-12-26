@@ -2559,6 +2559,16 @@ impl Render for ChatView {
     }
 }
 
+/// Runs `change` on the chat view `view`, if it is still there.
+fn update_chat(
+    view: &WeakEntity<ChatView>,
+    cx: &mut App,
+    change: impl FnOnce(&mut ChatView, &mut Context<ChatView>),
+) {
+    // A chat view that is gone has no message left to change, copy or draw.
+    view.update(cx, change).ok();
+}
+
 /// What is done once the messages are laid out, ahead of painting them. It draws the rows that have
 /// to be drawn, and that the list left out, out of view under it. `rail` is what this
 /// frame drew of the prompt rail.

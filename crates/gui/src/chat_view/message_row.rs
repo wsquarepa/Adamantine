@@ -21,7 +21,6 @@ use gpui_component::{
 use gpui_kit_assets::IconName;
 
 use super::MESSAGE_COLUMN_SELECTOR;
-use super::code_blocks::update_chat;
 use super::file_rows::FILE_ROW_LABEL;
 use super::message_actions::Pill;
 use super::summary_row::UNSENT_OPACITY;
@@ -32,7 +31,7 @@ use super::{
     display_rules_badge_selector, header_portrait_selector, message_selector, raw_selector,
     reasoning_body_selector, reasoning_toggle_selector, thought_brain_selector,
     thought_chevron_selector, timestamp_selector, uncovered_badge_selector,
-    uncovered_time_selector,
+    uncovered_time_selector, update_chat,
 };
 use crate::dialog_controls::revealed_on_focus;
 use crate::link_reveal::locates_links;

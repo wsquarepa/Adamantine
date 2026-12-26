@@ -7,9 +7,9 @@ use adamantine_core::session::Role;
 use gpui::{App, ClipboardItem, Context, WeakEntity, Window};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 
-use super::ChatView;
 use super::message_actions::MenuRow;
 use super::message_list::RowMessage;
+use super::{ChatView, update_chat};
 use crate::code_block_header::CodeBlockHeader;
 use crate::copy_feedback::{CopyState, confirm};
 use crate::markdown::{CodeBlockSource, code_blocks};
@@ -183,16 +183,6 @@ impl ChatView {
     pub(super) fn message_copy_state(&self, index: usize) -> CopyState {
         CopyState::of(self.copied_in(index).as_ref(), &Copied::Message)
     }
-}
-
-/// Runs `change` on the chat view `view`, if it is still there.
-pub(super) fn update_chat(
-    view: &WeakEntity<ChatView>,
-    cx: &mut App,
-    change: impl FnOnce(&mut ChatView, &mut Context<ChatView>),
-) {
-    // A chat view that is gone has no message left to change, copy or draw.
-    view.update(cx, change).ok();
 }
 
 fn copy_block_item(

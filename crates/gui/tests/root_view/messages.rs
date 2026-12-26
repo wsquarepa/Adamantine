@@ -1338,11 +1338,13 @@ async fn a_menu_whose_message_gave_way_to_another_version_says_so_and_copies_not
         messages[1].node_id = Some(NodeId::MAX);
         messages[1].text = "Another answer".to_owned();
     });
+    let (rows, _log) = capture_log_field("row");
     // Retry, then Copy.
     choose_from_menu(&mut visual, 2);
 
     assert_eq!(clipboard_text(&mut visual), None);
     assert_eq!(chat_note(&view, &visual).as_deref(), Some(MESSAGE_GONE));
+    assert_eq!(*rows.lock().expect("the log is readable"), ["1"]);
 }
 
 #[gpui::test]
