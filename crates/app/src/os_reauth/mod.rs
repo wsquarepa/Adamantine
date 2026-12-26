@@ -23,6 +23,9 @@ mod user_consent;
 )]
 mod windows_hello;
 
+#[cfg(windows)]
+pub(crate) use windows_hello::console_window;
+
 use std::fmt;
 use std::num::NonZeroIsize;
 use std::sync::atomic::{AtomicUsize, Ordering};

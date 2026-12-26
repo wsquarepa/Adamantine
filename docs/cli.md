@@ -84,7 +84,7 @@ where `adamantine-pass` is a one-line script such as `#!/bin/sh` followed by `op
 - The passkey is stdout minus one trailing newline (and the carriage return before it); spaces and everything else are kept. The output must be UTF-8.
 - A program that cannot be started, a non-zero exit, empty output or output that is not UTF-8 is an error. It names the program and gives the operating system's reason, or the exit status and the program's stderr.
 
-The desktop app reads the same variable and runs the program when it opens an encrypted directory that a remembered device did not unlock. The unlock screen waits meanwhile, and **Type passkey instead** lets you type the passkey without waiting. If the program fails or prints a wrong passkey, the unlock screen says why.
+The desktop app reads the same variable and runs the program when it opens an encrypted directory that a remembered device did not unlock. The unlock screen waits meanwhile, and **Type passkey instead** lets you type the passkey without waiting. If the program fails or prints a wrong passkey, the unlock screen says why. On Windows the app runs it without a console window, so a program that asks for something has to open a window of its own.
 
 ### Remembered Device
 

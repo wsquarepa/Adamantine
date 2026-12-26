@@ -73,14 +73,14 @@ pub fn program_from_env() -> Option<PathBuf> {
 /// when nothing is left after the line ending is removed. The last three carry the exit status
 /// and a trimmed, truncated copy of stderr.
 pub fn run_askpass(program: &Path, prompt: &str) -> Result<Zeroizing<String>, AskpassError> {
-    let output = Command::new(program)
-        .env(PROMPT_ENV, prompt)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|source| AskpassError::Spawn {
-            program: program.to_path_buf(),
-            source,
-        })?;
+    let mut command = Command::new(program);
+    command.env(PROMPT_ENV, prompt).stdin(Stdio::null());
+    #[cfg(windows)]
+    open_no_console_window(&mut command);
+    let output = command.output().map_err(|source| AskpassError::Spawn {
+        program: program.to_path_buf(),
+        source,
+    })?;
     // Pipe reads may have grown the buffer by reallocation, leaving earlier copies of a partial
     // read behind unzeroed; only the final buffer is wiped.
     let stdout = Zeroizing::new(output.stdout);
@@ -109,6 +109,20 @@ pub fn run_askpass(program: &Path, prompt: &str) -> Result<Zeroizing<String>, As
         });
     }
     Ok(Zeroizing::new(passkey.to_owned()))
+}
+
+/// Keeps Windows from opening a console window for `command` when this process has no console, as
+/// the desktop app has none. A console this process does have, as `admc` does, stays shared with
+/// `command`, which may ask the user there.
+#[cfg(windows)]
+fn open_no_console_window(command: &mut Command) {
+    use std::os::windows::process::CommandExt as _;
+
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+    if crate::os_reauth::console_window().is_none() {
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
 }
 
 fn strip_one_line_ending(text: &str) -> &str {
