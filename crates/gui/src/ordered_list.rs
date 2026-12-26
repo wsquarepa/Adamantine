@@ -14,7 +14,7 @@ use gpui_kit_assets::IconName;
 
 use crate::dialog_controls::{CONTROL_ICON_SIZE, CONTROL_SIZE, revealed_on_focus};
 use crate::keyboard::{
-    CursorDirection, MoveRowDown, MoveRowUp, ORDERED_LIST_ROW_CONTEXT, cursor_index,
+    CursorDirection, MoveRowDown, MoveRowUp, ORDERED_LIST_ROW_CONTEXT, cursor_step,
 };
 use crate::theme;
 
@@ -203,40 +203,30 @@ impl OrderedList {
                         );
                     let list = list.clone();
                     let ids = ids.clone();
-                    let len = ids.len();
-                    let previous = ids.clone();
-                    let next = ids.clone();
+                    let step = |direction| {
+                        let (list, ids) = (list.clone(), ids.clone());
+                        move |cx: &mut App| {
+                            if let Some(to) = cursor_step(Some(index), ids.len(), direction) {
+                                report_move(&list, &ids, index, to, cx);
+                            }
+                        }
+                    };
+                    let up = step(CursorDirection::Previous);
+                    let down = step(CursorDirection::Next);
                     let over = drop_cover(list_id, row_id, index);
                     row.key_context(ORDERED_LIST_ROW_CONTEXT)
                         .aria_keyshortcuts("Alt+ArrowUp Alt+ArrowDown")
                         .child(handle)
-                        .on_action({
-                            let list = list.clone();
-                            move |_: &MoveRowUp, _, cx| {
-                                if let Some(to) =
-                                    adjacent_target(len, index, CursorDirection::Previous)
-                                {
-                                    report_move(&list, &previous, index, to, cx);
-                                }
-                            }
-                        })
-                        .on_action({
-                            let list = list.clone();
-                            move |_: &MoveRowDown, _, cx| {
-                                if let Some(to) = adjacent_target(len, index, CursorDirection::Next)
-                                {
-                                    report_move(&list, &next, index, to, cx);
-                                }
-                            }
-                        })
+                        .on_action(move |_: &MoveRowUp, _, cx| up(cx))
+                        .on_action(move |_: &MoveRowDown, _, cx| down(cx))
                         .child(content)
                         // Last, so that the line it draws lies over the row's content.
                         .child(over.on_drop(move |drag: &DraggedRow, _, cx| {
                             if drag.list == list_id
                                 && let Some(from) = ids.iter().position(|id| *id == drag.row)
-                                && let Some(to) = drop_target(len, from, index)
+                                && from != index
                             {
-                                report_move(&list, &ids, from, to, cx);
+                                report_move(&list, &ids, from, index, cx);
                             }
                         }))
                 }
@@ -308,17 +298,6 @@ fn grip() -> gpui::Div {
         .child(Icon::new(IconName::GripVertical).with_size(CONTROL_ICON_SIZE))
 }
 
-fn adjacent_target(len: usize, from: usize, direction: CursorDirection) -> Option<usize> {
-    if from >= len {
-        return None;
-    }
-    drop_target(len, from, cursor_index(Some(from), len, direction)?)
-}
-
-fn drop_target(len: usize, from: usize, to: usize) -> Option<usize> {
-    (from < len && to < len && from != to).then_some(to)
-}
-
 fn announcement(len: usize, to: usize) -> String {
     format!("Moved to position {} of {len}", to + 1)
 }
@@ -347,23 +326,7 @@ mod tests {
     };
 
     use super::*;
-    use crate::keyboard::{CursorDirection::*, bind_keys};
-
-    #[test]
-    fn a_move_requires_two_distinct_valid_positions() {
-        assert_eq!(adjacent_target(3, 1, Previous), Some(0));
-        assert_eq!(adjacent_target(3, 1, Next), Some(2));
-        assert_eq!(adjacent_target(3, 0, Previous), None);
-        assert_eq!(adjacent_target(3, 2, Next), None);
-        assert_eq!(adjacent_target(1, 0, Previous), None);
-        assert_eq!(adjacent_target(1, 0, Next), None);
-        assert_eq!(adjacent_target(0, 0, Next), None);
-        assert_eq!(drop_target(3, 0, 2), Some(2));
-        assert_eq!(drop_target(3, 1, 1), None);
-        assert_eq!(drop_target(3, 1, 3), None);
-        assert_eq!(drop_target(3, 3, 1), None);
-        assert_eq!(announcement(3, 1), "Moved to position 2 of 3");
-    }
+    use crate::keyboard::bind_keys;
 
     /// What follows the list in the host's page.
     const AFTER: &str = "after-the-list";
@@ -551,7 +514,7 @@ mod tests {
     #[gpui::test]
     fn a_drag_shows_the_row_it_carries_and_a_line_where_the_drop_takes_it(cx: &mut TestAppContext) {
         init(cx);
-        let (_host, visual) =
+        let (host, visual) =
             cx.add_window_view(|window, cx| Host::new(Filtering::ShowsAll, window, cx));
         let button = MouseButton::Left;
         let none = Modifiers::none();
@@ -589,6 +552,7 @@ mod tests {
             visual.simulate_mouse_up(start, button, none);
             visual.run_until_parked();
             assert_eq!(drop_lines(visual), Vec::new(), "the drag is over");
+            assert!(host.read_with(visual, |host, _| host.moves.is_empty()));
         }
     }
 
