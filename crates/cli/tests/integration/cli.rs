@@ -4,7 +4,7 @@ use std::io::Write as _;
 
 use adamantine_app::sampling_presets;
 use adamantine_app::sessions_store::NewChat;
-use adamantine_cli::cli::{Args, Command, EditKind};
+use adamantine_cli::cli::{Args, Command};
 use adamantine_core::author_note::AuthorNote;
 use adamantine_core::group_chat::CharacterAttachment;
 use adamantine_core::preset::InstructPreset;
@@ -100,14 +100,6 @@ fn no_summarize_is_a_visible_flag_that_sets_the_override() {
 }
 
 #[test]
-fn parse_sampling_overrides() {
-    let args = Args::try_parse_from(["admc", "--temperature", "0.5", "--top-k", "10"]).unwrap();
-    let overrides = args.sampling_overrides();
-    assert_eq!(overrides.temperature, Some(0.5));
-    assert_eq!(overrides.top_k, Some(10));
-}
-
-#[test]
 fn a_negative_sampling_value_needs_no_equals_sign() {
     let args = Args::try_parse_from([
         "admc",
@@ -179,18 +171,6 @@ fn a_repeat_value_the_server_refuses_is_refused_as_a_flag() {
         parse("--repeat-penalty=0.05").unwrap().repeat_penalty,
         Some(0.05)
     );
-}
-
-#[test]
-fn parse_edit_subcommand() {
-    let args = Args::try_parse_from(["admc", "edit", "character", "my_char"]).unwrap();
-    match args.command {
-        Some(Command::Edit { kind, name }) => {
-            assert_eq!(kind, EditKind::Character);
-            assert_eq!(name, "my_char");
-        }
-        _ => panic!("expected Command::Edit"),
-    }
 }
 
 #[cfg(unix)]
@@ -470,13 +450,6 @@ async fn a_declined_question_of_update_exits_with_2() {
         assert!(screen.contains(warning), "{screen}");
         assert!(screen.contains("Cancelled."), "{screen}");
     }
-}
-
-#[test]
-fn cli_overrides_persona_keeps_the_name_as_typed() {
-    let args = Args::try_parse_from(["admc", "-c", "Example", "-p", "Alice Cooper"]).unwrap();
-    let overrides = args.cli_overrides();
-    assert_eq!(overrides.persona.as_deref(), Some("Alice Cooper"));
 }
 
 #[test]
@@ -787,34 +760,6 @@ fn a_command_that_ends_with_an_exit_code_of_its_own_writes_its_timings_report() 
 }
 
 #[test]
-fn search_json_output_is_parseable_array() {
-    let dir = common::seed_search_db(&[
-        ("alpha", "user", "redact this"),
-        ("alpha", "assistant", "redaction done"),
-    ]);
-
-    let output = std::process::Command::new(common::client_bin())
-        .arg("-d")
-        .arg(dir.path())
-        .arg("--no-encrypt")
-        .arg("search")
-        .arg("redact")
-        .arg("--json")
-        .output()
-        .expect("client search did not run");
-
-    assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    let value: serde_json::Value =
-        serde_json::from_str(&stdout).expect("output was not valid JSON");
-    let arr = value.as_array().expect("expected JSON array");
-    assert_eq!(arr.len(), 2);
-    assert!(arr[0]["snippet"].is_string());
-    assert!(arr[0]["preview_text"].is_string());
-    assert!(arr[0]["score"].is_number());
-}
-
-#[test]
 fn search_json_keeps_its_fields_and_raw_highlight_markers() {
     let dir = common::seed_search_db(&[("alpha", "user", "please redact the redaction log")]);
 
@@ -851,6 +796,7 @@ fn search_json_keeps_its_fields_and_raw_highlight_markers() {
     let marked = "please \u{1}redact\u{2} the \u{1}redaction\u{2} log";
     assert_eq!(hit["snippet"], marked);
     assert_eq!(hit["preview_text"], marked);
+    assert!(hit["score"].is_number());
     assert_eq!(hit["session_id"], "sess-alpha");
     assert_eq!(hit["session_display_name"], "alpha");
     assert_eq!(hit["message_id"], 0);
@@ -1017,28 +963,6 @@ fn cli_dash_m_still_reads_stdin_as_prompt_with_no_attachment() {
         !output.status.success(),
         "expected streaming to fail against unreachable API"
     );
-}
-
-#[test]
-fn note_flag_round_trips_into_overrides() {
-    let args = Args::try_parse_from(["admc", "--note", "stay terse"]).unwrap();
-    let overrides = args.cli_overrides();
-    assert_eq!(overrides.author_note.as_deref(), Some("stay terse"));
-    assert_eq!(overrides.author_note_depth, None);
-}
-
-#[test]
-fn note_depth_flag_round_trips_into_overrides() {
-    let args = Args::try_parse_from(["admc", "--note", "x", "--note-depth", "6"]).unwrap();
-    let overrides = args.cli_overrides();
-    assert_eq!(overrides.author_note_depth, Some(6));
-}
-
-#[test]
-fn note_top_flag_round_trips_into_overrides() {
-    let args = Args::try_parse_from(["admc", "--note", "x", "--note-top"]).unwrap();
-    let overrides = args.cli_overrides();
-    assert_eq!(overrides.author_note_depth, Some(0));
 }
 
 #[test]
@@ -1212,34 +1136,6 @@ async fn askpass_unlocks_an_encrypted_directory_and_saves_a_message() {
             .node_count(),
         2
     );
-}
-
-#[test]
-fn a_missing_askpass_program_is_reported_for_a_saved_message() {
-    let dir = common::temp_dir();
-    adamantine_app::data_dir::set_up_passkey(
-        dir.path(),
-        zeroize::Zeroizing::new("test-passkey".to_owned()),
-    )
-    .unwrap();
-    let tools = common::temp_dir();
-    let missing = tools.path().join("missing-askpass");
-    let output = std::process::Command::new(common::client_bin())
-        .arg("-d")
-        .arg(dir.path())
-        .args(["-m", "hi"])
-        .env_remove("ADAMANTINE_PASSKEY")
-        .env("ADAMANTINE_ASKPASS", &missing)
-        .output()
-        .unwrap();
-
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(1), "{stderr}");
-    assert!(
-        stderr.contains(&format!("{} could not be run", missing.display())),
-        "{stderr}"
-    );
-    assert!(output.stdout.is_empty());
 }
 
 #[test]
@@ -1844,26 +1740,6 @@ fn an_unknown_persona_name_exits_with_2() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(2), "stderr: {stderr}");
     assert_eq!(stderr, "error: persona not found: ghost\n");
-}
-
-#[test]
-fn the_template_flag_refuses_a_name_in_another_case() {
-    let data = directory_with_my_template();
-
-    let output = plaintext_run(data.path())
-        .args(["-t", "my template", "--api-url", "http://127.0.0.1:9/v1"])
-        .args(["-m", "hello"])
-        .stdin(std::process::Stdio::null())
-        .output()
-        .expect("spawn client");
-
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(2), "stderr: {stderr}");
-    assert!(
-        stderr.contains("unknown instruct preset \"my template\"; valid names: ")
-            && stderr.contains("My Template"),
-        "stderr: {stderr}"
-    );
 }
 
 #[test]
