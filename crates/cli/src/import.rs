@@ -10,7 +10,7 @@ use adamantine_storage::db::Database;
 use anyhow::Result;
 
 /// Maps a `--type` value or alias to the kind it forces. The error of any other lists them all.
-pub fn parse_import_kind(kind: &str) -> Result<ObjectKind> {
+pub(crate) fn parse_import_kind(kind: &str) -> Result<ObjectKind> {
     match kind {
         "character" | "char" => Ok(ObjectKind::Character),
         "worldbook" | "wb" | "book" => Ok(ObjectKind::Worldbook),

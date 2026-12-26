@@ -5,7 +5,7 @@ pub mod cli;
 mod data_dir;
 pub mod edit;
 pub mod exit;
-pub mod import;
+mod import;
 pub mod interactive;
 mod os_reauth;
 pub mod recover;
