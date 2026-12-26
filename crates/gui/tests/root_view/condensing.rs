@@ -19,6 +19,7 @@ use adamantine_gui::chat_view::{
     summary_failure_selector, summary_regenerate_selector, summary_toggle_selector,
 };
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
+use adamantine_gui::copy_feedback::COPIED_SELECTOR;
 use adamantine_gui::settings_modal::restore_selector;
 use adamantine_storage::db::{Database, SessionChanges, Under};
 use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
@@ -301,6 +302,31 @@ async fn a_message_menu_open_as_a_summary_is_put_in_above_acts_on_its_message(
     assert_eq!(
         clipboard_text(&mut visual).as_deref(),
         Some("Tell me a story")
+    );
+}
+
+#[gpui::test]
+async fn copied_stays_with_its_message_as_a_summary_is_put_in_above(cx: &mut TestAppContext) {
+    let WaitingSend {
+        runtime: _runtime,
+        held,
+        view,
+        mut visual,
+        _data_dir,
+        ..
+    } = WaitingSend::condensing(cx);
+    wait_for_idle_chat(&view, &mut visual);
+    let asked = 2;
+    focus_message(&mut visual, asked);
+    keys(&mut visual, "c");
+
+    show_the_summary(&held, &view, &mut visual);
+
+    let copied = bounds_of(&mut visual, COPIED_SELECTOR);
+    let row = bounds_of(&mut visual, leak(message_selector(asked + 1)));
+    assert!(
+        row.top() <= copied.top() && copied.bottom() <= row.bottom(),
+        "Copied is announced at {copied:?}, the copied message is at {row:?}"
     );
 }
 

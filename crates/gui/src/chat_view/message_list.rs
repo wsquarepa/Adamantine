@@ -57,7 +57,7 @@ pub(super) struct RowMessage {
 }
 
 impl Row {
-    fn shows(&self, message: &RowMessage) -> bool {
+    pub(super) fn shows(&self, message: &RowMessage) -> bool {
         match message.node {
             Some(node) => self.key.node == Some(node),
             None => self.focus == message.row,

@@ -30,9 +30,8 @@ pub(super) enum Copied {
 }
 
 /// The Copy of a row that last copied.
-#[derive(PartialEq, Eq)]
 pub(super) struct CopyFeedback {
-    row: usize,
+    message: RowMessage,
     copied: Copied,
 }
 
@@ -138,16 +137,10 @@ impl ChatView {
         let view = cx.weak_entity();
         CodeBlockHeader {
             shown: self.shows_actions(index, window, cx),
-            copied: self
-                .open
-                .copy_feedback
-                .as_ref()
-                .map(|confirmation| &confirmation.copy)
-                .filter(|feedback| feedback.row == index)
-                .and_then(|feedback| match feedback.copied {
-                    Copied::Block { start } => Some(start),
-                    Copied::Message => None,
-                }),
+            copied: self.copied_in(index).and_then(|copied| match copied {
+                Copied::Block { start } => Some(start),
+                Copied::Message => None,
+            }),
             on_copy: Arc::new(move |start, code, _, cx| {
                 update_chat(&view, cx, |view, cx| {
                     view.copy_code(index, start, code.into(), cx);
@@ -181,26 +174,27 @@ impl ChatView {
 
     /// Shows the check on the Copy of row `row` that `copied` names.
     pub(super) fn confirm_copy(&mut self, row: usize, copied: Copied, cx: &mut Context<Self>) {
+        let Some(message) = self.row_message(row) else {
+            return;
+        };
         confirm(
             self,
             |view| &mut view.open.copy_feedback,
-            CopyFeedback { row, copied },
+            CopyFeedback { message, copied },
             cx,
         );
     }
 
+    /// The Copy of row `index` that is confirming a copy, if one is.
+    fn copied_in(&self, index: usize) -> Option<Copied> {
+        let feedback = &self.open.copy_feedback.as_ref()?.copy;
+        let row = self.open.rows.get(index)?;
+        row.shows(&feedback.message).then_some(feedback.copied)
+    }
+
     /// Whether the message Copy of row `index` is confirming a copy.
     pub(super) fn message_copy_state(&self, index: usize) -> CopyState {
-        CopyState::of(
-            self.open
-                .copy_feedback
-                .as_ref()
-                .map(|confirmation| &confirmation.copy),
-            &CopyFeedback {
-                row: index,
-                copied: Copied::Message,
-            },
-        )
+        CopyState::of(self.copied_in(index).as_ref(), &Copied::Message)
     }
 }
 
