@@ -1358,10 +1358,13 @@ fn a_read_only_recover_command_creates_nothing_in_an_empty_or_a_mistyped_directo
 fn a_recover_command_that_writes_creates_no_salt() {
     let dir = common::temp_dir();
 
-    recover_with_a_passkey(dir.path(), &["restore", "--yes", "nosuch"])
+    let output = recover_with_a_passkey(dir.path(), &["restore", "--yes", "nosuch"])
         .output()
         .unwrap();
 
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("backup id not found: nosuch"), "{stderr}");
     assert!(!dir.path().join(".salt").exists());
 }
 

@@ -42,8 +42,8 @@ use adamantine_gui::sidebar::row_selector;
 #[cfg(unix)]
 use adamantine_gui::startup::answer_quit_signal;
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
-use adamantine_storage::db::Database;
 use adamantine_storage::db::migrations::stamp::{stamp_newer_schema, stamp_older_schema};
+use adamantine_storage::db::{CURRENT_VERSION, Database};
 #[cfg(unix)]
 use gpui::Modifiers;
 use gpui::{Entity, Pixels, Size, TestAppContext, VisualTestContext, px, size};
@@ -1062,12 +1062,12 @@ async fn a_replace_whose_sessions_cannot_be_listed_says_so_and_lists_none_of_the
     );
 }
 
-/// A copy with a schema version of 999.
+/// A copy that a newer build made.
 fn newer_copy(dir: &Path) -> PathBuf {
     let copy = dir.join("newer.db");
     drop(Database::open(&copy, None).expect("the copy is created"));
     rusqlite::Connection::open(&copy)
-        .and_then(|copy| copy.execute("UPDATE schema_version SET version = 999", []))
+        .and_then(|copy| stamp_newer_schema(&copy))
         .expect("the version is stored");
     copy
 }
@@ -1090,7 +1090,8 @@ async fn a_copy_of_another_schema_version_is_refused_inline_before_anything_happ
     });
 
     let error = replace_result(&view, &visual).expect("the refusal is shown");
-    assert!(error.contains("schema version 999"), "{error}");
+    let found = format!("schema version {}", CURRENT_VERSION + 1);
+    assert!(error.contains(&found), "{error}");
     assert_eq!(questions_asked(&shown, REPLACE_QUESTION), 0);
     assert!(!backup_index_exists(), "no backup is taken");
     let names: Vec<String> = stored_sessions().into_iter().map(|s| s.name).collect();
