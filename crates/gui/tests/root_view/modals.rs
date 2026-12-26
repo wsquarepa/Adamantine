@@ -73,7 +73,7 @@ fn save_a_book_from_the_library(
 }
 
 fn store_a_session(db: &mut Database) {
-    sessions_store::create_session(db).expect("a session is created");
+    sessions_store::create_session_with(db, None).expect("a session is created");
 }
 
 #[gpui::test]

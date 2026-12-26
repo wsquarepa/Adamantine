@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 
 use adamantine_app::display::DisplaySettings;
 use adamantine_app::sessions_store::{
-    SessionStoreError, create_session, fork_session, list_sessions, open_session, rename_session,
+    SessionStoreError, create_session_with, fork_session, list_sessions, open_session,
+    rename_session,
 };
 use adamantine_core::character::CharacterId;
 use adamantine_core::files::build_snapshot_body;
@@ -38,7 +39,7 @@ fn session_with(messages: &[&str]) -> Session {
 #[test]
 fn renaming_to_nothing_is_refused_and_changes_nothing() {
     let (_dir, mut db) = database();
-    let id = create_session(&mut db).unwrap();
+    let id = create_session_with(&mut db, None).unwrap();
     let before = list_sessions(&db, &plain()).unwrap()[0].name.clone();
 
     for blank in ["", "   ", "\t\n"] {

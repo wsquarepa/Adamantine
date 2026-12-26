@@ -810,7 +810,7 @@ pub(crate) mod tests {
         let (_dir, mut db) = database();
         let [ada, bob, cy] = ["Ada", "Bob", "Cy"].map(|name| import_card(&db, name, "", ""));
         let solo = chat_with(&mut db, &ada, None);
-        let blank = sessions_store::create_session(&mut db).expect("session is created");
+        let blank = sessions_store::create_session_with(&mut db, None).expect("session is created");
         let group = store_group(&mut db, [ada, bob].map(CharacterAttachment::new).into());
 
         for (case, id) in [

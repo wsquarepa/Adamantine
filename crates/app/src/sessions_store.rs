@@ -442,13 +442,6 @@ fn cached_card<'a>(
         .as_ref()
 }
 
-/// Stores a blank session and returns its id. Character and persona are chosen later.
-pub fn create_session(db: &mut Database) -> Result<String, SessionStoreError> {
-    let id = generate_session_id();
-    db.insert_session(&id, &Session::default(), None)?;
-    Ok(id)
-}
-
 /// Stores a blank session with an optional persona and returns its id.
 ///
 /// Errors with [`SessionStoreError::PersonaNotFound`] for an unknown persona, or
@@ -1041,7 +1034,7 @@ mod tests {
     #[test]
     fn age_label_marks_an_unreadable_timestamp() {
         let (_dir, mut db) = database();
-        create_session(&mut db).unwrap();
+        create_session_with(&mut db, None).unwrap();
         db.execute_batch("UPDATE sessions SET updated_at = 'garbage'")
             .unwrap();
         let warnings = Arc::new(AtomicUsize::new(0));

@@ -1110,7 +1110,7 @@ async fn each_turn_renders_the_linked_prompt_and_the_card_as_they_are_now(cx: &m
             persona: "Charles builds engines.".to_owned(),
         })
         .expect("the persona is stored");
-    let plain = sessions_store::create_session(&mut db).expect("a session is created");
+    let plain = sessions_store::create_session_with(&mut db, None).expect("a session is created");
     let with_persona =
         sessions_store::create_session_with(&mut db, Some(&charles)).expect("a session is created");
     let character = sessions_store::create_chat(

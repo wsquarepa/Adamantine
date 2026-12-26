@@ -30,7 +30,7 @@ fn open_numbered_cast_app(
         import_card(&db, &BOB_CARD.replace(BOB, &format!("C{number}")));
     }
     import_persona(&db, CHARLES, "An inventor of engines.");
-    sessions_store::create_session(&mut db).expect("a session is created");
+    sessions_store::create_session_with(&mut db, None).expect("a session is created");
     drop(db);
     open_visual_app_with(cx, acquire_startup())
 }

@@ -921,7 +921,8 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let path = dir.path().join("data.db");
         let mut reader = Database::open(&path, None).expect("database opens");
-        let session_id = sessions_store::create_session(&mut reader).expect("session is stored");
+        let session_id =
+            sessions_store::create_session_with(&mut reader, None).expect("session is stored");
         Store {
             _dir: dir,
             path,

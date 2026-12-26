@@ -184,7 +184,7 @@ async fn a_group_row_overlaps_two_portraits_in_the_room_of_one(cx: &mut TestAppC
         .unwrap()
     };
     let many = group(&four);
-    let solo = sessions_store::create_session(&mut db).unwrap();
+    let solo = sessions_store::create_session_with(&mut db, None).unwrap();
     drop(db);
     let (view, mut visual) = open_visual_app_with(cx, acquire_startup());
 

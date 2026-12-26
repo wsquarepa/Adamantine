@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use adamantine_app::data_operation::DataOperation;
-use adamantine_app::sessions_store::create_session;
+use adamantine_app::sessions_store::create_session_with;
 use adamantine_app::settings::{Environment, SettingChange};
 use adamantine_core::config::Config;
 use adamantine_gui::app_view::{
@@ -152,7 +152,7 @@ async fn the_narrowest_window_keeps_the_chat_and_send_on_screen(cx: &mut TestApp
 async fn a_notification_leaves_the_sidebar_free_in_a_narrow_window(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _) = open_app_with_settings_toast(cx, |db| {
-        create_session(db).expect("a session is created");
+        create_session_with(db, None).expect("a session is created");
     });
     let session = open_id(&view, &visual).expect("a session is open");
     advance_feedback_clock(&visual, Duration::from_secs(1));

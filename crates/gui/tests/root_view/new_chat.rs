@@ -55,7 +55,7 @@ fn wizard_startup() -> (Startup, String, Uuid) {
     import_persona(&db, "Dana", "A reader.");
     let warm = sampling_presets::create(&db, "Warm", &SamplingParams::default())
         .expect("the preset is stored");
-    let id = sessions_store::create_session(&mut db).expect("a session is created");
+    let id = sessions_store::create_session_with(&mut db, None).expect("a session is created");
     drop(db);
     (acquire_startup(), id, warm)
 }
