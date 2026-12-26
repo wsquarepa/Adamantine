@@ -2,7 +2,7 @@
 
 use serde_json::{Map, Value};
 
-use super::{FileContent, ImportError, ImportItem};
+use super::{FileContent, ImportError, ImportItem, json_object};
 use crate::theme_store::{ThemeStore, ThemeWriteError};
 
 pub(super) const EXTENSIONS: &[&str] = &["json"];
@@ -29,12 +29,8 @@ pub(super) fn signature_matches(file: &FileContent<'_>) -> bool {
 /// not an object with a `themes` array, and with [`ImportError::EmptyThemeSet`] when that array
 /// is empty.
 pub(super) fn parse(file: &FileContent<'_>) -> Result<Vec<ImportItem>, ImportError> {
-    let set: Value =
-        serde_json::from_str(file.text()?).map_err(|source| ImportError::InvalidJson {
-            path: file.path.to_owned(),
-            source: source.into(),
-        })?;
-    let Some(Value::Array(themes)) = set.get(THEMES_KEY) else {
+    let set = json_object(file.path, file.text()?.as_bytes())?;
+    let Some(Value::Array(themes)) = set.and_then(|mut set| set.remove(THEMES_KEY)) else {
         return Err(ImportError::NotThemeSet {
             path: file.path.to_owned(),
         });
@@ -44,7 +40,7 @@ pub(super) fn parse(file: &FileContent<'_>) -> Result<Vec<ImportItem>, ImportErr
             path: file.path.to_owned(),
         });
     }
-    Ok(themes.iter().cloned().map(ImportItem::Theme).collect())
+    Ok(themes.into_iter().map(ImportItem::Theme).collect())
 }
 
 /// The theme's `name`, or an empty name when it has no name string or is no theme object, which
