@@ -14,9 +14,11 @@ use adamantine_core::preset::{ContextPreset, InstructPreset, ReasoningPreset};
 use adamantine_storage::db::{Database, PresetRow};
 use uuid::Uuid;
 use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
+use wiremock::{Mock, ResponseTemplate};
 
-use crate::common::{self, assert_success, fixture, output_of, plaintext_ok, plaintext_run};
+use crate::common::{
+    self, assert_success, fixture, output_of, plaintext_ok, plaintext_run, replying,
+};
 
 const CHATML_TEMPLATE: &str = "{% for message in messages %}<|im_start|>{{ message['role'] }}\n\
     {{ message['content'] }}<|im_end|>\n{% endfor %}\
@@ -745,20 +747,13 @@ fn forget_dismissals_clears_every_dismissed_template_and_says_how_many() {
 async fn a_message_never_suggests_an_instruct_preset_for_the_server_template() {
     let dir = common::temp_dir();
     drop(set_up_plaintext(dir.path()).unwrap());
-    let server = MockServer::start().await;
+    let server = replying("reply-marker").await;
     Mock::given(method("GET"))
         .and(path("/props"))
         .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
             "chat_template": CHATML_TEMPLATE,
             "default_generation_settings": { "n_ctx": 4096 },
         })))
-        .mount(&server)
-        .await;
-    Mock::given(method("POST"))
-        .and(path("/completions"))
-        .respond_with(ResponseTemplate::new(200).set_body_string(
-            "data: {\"choices\":[{\"text\":\"reply-marker\"}]}\n\ndata: [DONE]\n\n",
-        ))
         .mount(&server)
         .await;
     let mut command = plaintext_run(dir.path());

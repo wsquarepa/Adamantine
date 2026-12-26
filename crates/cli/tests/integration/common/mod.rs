@@ -206,6 +206,37 @@ pub async fn streaming(reply: &str, ending: &str) -> MockServer {
     server
 }
 
+/// The prompt of every completion request `server` received, in order.
+pub async fn completion_prompts(server: &MockServer) -> Vec<String> {
+    server
+        .received_requests()
+        .await
+        .expect("the server records its requests")
+        .iter()
+        .filter(|request| request.url.path() == "/completions")
+        .map(|request| {
+            let body: serde_json::Value =
+                serde_json::from_slice(&request.body).expect("a request body in JSON");
+            body["prompt"].as_str().expect("a prompt").to_owned()
+        })
+        .collect()
+}
+
+/// The role and text of every message on the current branch of the session `id`, stored in the
+/// plaintext data directory `data`.
+#[track_caller]
+pub fn stored_branch(data: &Path, id: &str) -> Vec<(Role, String)> {
+    let db = adamantine_storage::db::Database::open_for_reading(&data.join("data.db"), None)
+        .expect("open the database");
+    db.load_session(id)
+        .expect("load the session")
+        .tree
+        .branch_path()
+        .into_iter()
+        .map(|message| (message.role, message.content.clone()))
+        .collect()
+}
+
 /// The path of the file `name` in `tests/fixtures`.
 pub fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

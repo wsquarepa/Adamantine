@@ -14,7 +14,7 @@ use tempfile::TempDir;
 use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
-use crate::common::{output_of, plaintext_run};
+use crate::common::{self, output_of, plaintext_run};
 
 const SESSION: &str = "existing";
 const SUMMARY_TEXT: &str = "SUMMARY-MARKER";
@@ -89,14 +89,7 @@ impl Fixture {
     }
 
     fn stored_branch(&self) -> Vec<(Role, String)> {
-        let db = Database::open_for_reading(&self.data.path().join("data.db"), None).unwrap();
-        db.load_session(SESSION)
-            .unwrap()
-            .tree
-            .branch_path()
-            .into_iter()
-            .map(|message| (message.role, message.content.clone()))
-            .collect()
+        common::stored_branch(self.data.path(), SESSION)
     }
 }
 

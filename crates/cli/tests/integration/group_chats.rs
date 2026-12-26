@@ -3,7 +3,9 @@
     reason = "test helpers: a failed setup step should panic at its call site"
 )]
 
-use crate::common::{self, assert_success, output_of, plaintext_run, replying, streaming};
+use crate::common::{
+    self, assert_success, completion_prompts, output_of, plaintext_run, replying, streaming,
+};
 
 use std::process::Output;
 
@@ -187,13 +189,7 @@ async fn a_group_reply_is_sent_once_after_its_speakers_name_also_when_that_membe
     .await;
 
     assert_success(&forced);
-    let requests = server.received_requests().await.unwrap();
-    let request = requests
-        .iter()
-        .find(|request| request.url.path() == "/completions")
-        .unwrap();
-    let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
-    let prompt = body["prompt"].as_str().unwrap();
+    let prompt = &completion_prompts(&server).await[0];
     for (name, reply) in [("Ada Lovelace", "Hello there."), ("Gone Away", "Farewell.")] {
         assert!(prompt.contains(&format!("{name}: {reply}")), "{prompt}");
         assert_eq!(prompt.matches(&format!("{name}: ")).count(), 1, "{prompt}");
@@ -352,7 +348,7 @@ async fn continuing_an_empty_group_uses_and_stores_the_default_persona() {
     .await;
 
     assert_eq!(started_session(&output), "empty");
-    let sent = &prompts(&server).await[0];
+    let sent = &completion_prompts(&server).await[0];
     assert!(sent.contains("I am me."), "{sent}");
     assert_eq!(stored(ws.path(), "empty").persona, Some(persona));
 }
@@ -400,7 +396,10 @@ async fn directed_mode_without_a_speaker_posts_the_message_prints_no_reply_and_h
         .map(|m| m.content.as_str())
         .collect();
     assert_eq!(contents, ["hello"]);
-    assert!(prompts(&server).await.is_empty(), "no reply is asked for");
+    assert!(
+        completion_prompts(&server).await.is_empty(),
+        "no reply is asked for"
+    );
 }
 
 #[tokio::test]
@@ -499,21 +498,6 @@ async fn an_invalid_group_cast_exits_2_naming_the_problem() {
     assert!(server.received_requests().await.unwrap().is_empty());
 }
 
-/// The prompt of every completion request `server` received, in order.
-async fn prompts(server: &wiremock::MockServer) -> Vec<String> {
-    server
-        .received_requests()
-        .await
-        .unwrap()
-        .iter()
-        .filter(|request| request.url.path() == "/completions")
-        .map(|request| {
-            let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
-            body["prompt"].as_str().unwrap().to_owned()
-        })
-        .collect()
-}
-
 #[tokio::test]
 async fn a_run_system_prompt_and_note_reach_every_group_turn_and_the_note_is_not_stored() {
     let ws = workspace_with(&[("alice", "Alice"), ("bob", "Bob")], Some("me"));
@@ -527,7 +511,7 @@ async fn a_run_system_prompt_and_note_reach_every_group_turn_and_the_note_is_not
     .await;
 
     let group = started_session(&output);
-    let sent = prompts(&server).await;
+    let sent = completion_prompts(&server).await;
     assert_eq!(sent.len(), 2, "both members reply: {sent:?}");
     for prompt in &sent {
         assert!(prompt.contains("RUN-SYSTEM"), "{prompt}");

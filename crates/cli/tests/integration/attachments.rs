@@ -2,6 +2,7 @@
 //! and which `@` text the server is sent as `[basename]`.
 
 use std::io::Write as _;
+use std::panic::Location;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
@@ -11,7 +12,7 @@ use tempfile::TempDir;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::common;
+use crate::common::{self, completion_prompts, replying};
 
 const SESSION: &str = "existing";
 
@@ -104,27 +105,26 @@ impl Fixture {
     }
 
     fn stored_messages(&self) -> Vec<(Role, String)> {
-        let db = Database::open_for_reading(&self.data.path().join("data.db"), None).unwrap();
-        db.load_session(SESSION)
-            .unwrap()
-            .tree
-            .branch_path()
-            .into_iter()
-            .map(|message| (message.role, message.content.clone()))
-            .collect()
+        common::stored_branch(self.data.path(), SESSION)
+    }
+
+    /// Sends like [`Self::send`] to a new server that counts one token per text, in a run that
+    /// must succeed, and returns the prompt the server got.
+    #[track_caller]
+    fn prompt_sent(&self, message: &str, stdin: Option<&[u8]>) -> impl Future<Output = String> {
+        let caller = Location::caller();
+        async move {
+            let server = server(1).await;
+            let outcome = self.send(&server, message, stdin).await;
+            assert_eq!(outcome.code, Some(0), "{caller}: {}", outcome.stderr);
+            completion_prompts(&server).await.remove(0)
+        }
     }
 }
 
 /// A server that answers every completion and counts every text as `tokens` tokens.
 async fn server(tokens: usize) -> MockServer {
-    let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/completions"))
-        .respond_with(ResponseTemplate::new(200).set_body_string(
-            "data: {\"choices\":[{\"text\":\"reply-marker\"}]}\n\ndata: [DONE]\n\n",
-        ))
-        .mount(&server)
-        .await;
+    let server = replying("reply-marker").await;
     Mock::given(method("POST"))
         .and(path("/tokenize"))
         .respond_with(
@@ -134,24 +134,6 @@ async fn server(tokens: usize) -> MockServer {
         .mount(&server)
         .await;
     server
-}
-
-#[expect(
-    clippy::unwrap_used,
-    reason = "a test helper fails the test when its fixture cannot be built or observed"
-)]
-async fn completion_prompts(server: &MockServer) -> Vec<String> {
-    server
-        .received_requests()
-        .await
-        .unwrap()
-        .iter()
-        .filter(|request| request.url.path() == "/completions")
-        .map(|request| {
-            let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
-            body["prompt"].as_str().unwrap().to_owned()
-        })
-        .collect()
 }
 
 fn png() -> Vec<u8> {
@@ -253,24 +235,20 @@ async fn a_file_exactly_at_every_limit_is_accepted_though_a_summary_of_it_would_
 #[tokio::test]
 async fn files_are_sent_as_snapshots_in_order_and_only_their_own_tokens_become_basenames() {
     let fixture = Fixture::new(&[(Role::User, "earlier @a.md"), (Role::Assistant, "ok")]);
-    let server = server(1).await;
     fixture.file("a.md", b"alpha-body");
     fixture.file("b notes.md", b"beta-body");
 
-    let outcome = fixture
-        .send(
-            &server,
+    let prompt = fixture
+        .prompt_sent(
             r#"cmp @./a.md and @"b notes.md" then mail email@example.com, keep \@name and @stdin and @"stdin""#,
             None,
         )
         .await;
 
-    assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
-    let prompt = &completion_prompts(&server).await[0];
-    let a = prompt.find("<<<FILE a.md>>>\nalpha-body").expect(prompt);
+    let a = prompt.find("<<<FILE a.md>>>\nalpha-body").expect(&prompt);
     let b = prompt
         .find("<<<FILE b notes.md>>>\nbeta-body")
-        .expect(prompt);
+        .expect(&prompt);
     assert!(a < b, "snapshots keep the order of their tokens: {prompt}");
     assert!(
         prompt
@@ -335,14 +313,11 @@ async fn a_dash_message_is_read_from_stdin_and_attaches_nothing() {
 #[tokio::test]
 async fn piped_stdin_is_attached_as_stdin() {
     let fixture = Fixture::new(&[]);
-    let server = server(1).await;
 
-    let outcome = fixture
-        .send(&server, "summarise this", Some(b"piped content"))
+    let prompt = fixture
+        .prompt_sent("summarise this", Some(b"piped content"))
         .await;
 
-    assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
-    let prompt = &completion_prompts(&server).await[0];
     assert!(
         prompt.contains("<<<FILE stdin>>>\npiped content\n<<<END stdin>>>"),
         "{prompt}"
@@ -353,20 +328,13 @@ async fn piped_stdin_is_attached_as_stdin() {
 #[tokio::test]
 async fn with_attachments_disabled_at_text_is_neither_attached_nor_rewritten() {
     let fixture = Fixture::new(&[]);
-    let server = server(1).await;
     fixture.configure("[files]\nenabled = false\n");
     fixture.file("notes.md", b"the notes");
 
-    let outcome = fixture
-        .send(
-            &server,
-            "read @notes.md and @nope.md",
-            Some(b"piped content"),
-        )
+    let prompt = fixture
+        .prompt_sent("read @notes.md and @nope.md", Some(b"piped content"))
         .await;
 
-    assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
-    let prompt = &completion_prompts(&server).await[0];
     assert!(prompt.contains("read @notes.md and @nope.md"), "{prompt}");
     assert!(!prompt.contains("<<<FILE"), "{prompt}");
     assert!(!prompt.contains("piped content"), "{prompt}");
@@ -383,14 +351,11 @@ async fn with_attachments_disabled_at_text_is_neither_attached_nor_rewritten() {
 #[tokio::test]
 async fn a_symlink_is_attached_under_its_own_name_with_its_target_text() {
     let fixture = Fixture::new(&[]);
-    let server = server(1).await;
     let target = fixture.file("target.md", b"target-body");
     std::os::unix::fs::symlink(&target, fixture.files.path().join("link.md")).unwrap();
 
-    let outcome = fixture.send(&server, "read @link.md", None).await;
+    let prompt = fixture.prompt_sent("read @link.md", None).await;
 
-    assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
-    let prompt = &completion_prompts(&server).await[0];
     assert!(
         prompt.contains("<<<FILE link.md>>>\ntarget-body\n<<<END link.md>>>"),
         "{prompt}"
@@ -402,15 +367,12 @@ async fn a_symlink_is_attached_under_its_own_name_with_its_target_text() {
 #[tokio::test]
 async fn the_same_path_named_twice_is_attached_twice() {
     let fixture = Fixture::new(&[]);
-    let server = server(1).await;
     fixture.file("notes.md", b"notes-body");
 
-    let outcome = fixture
-        .send(&server, "compare @notes.md with @notes.md", None)
+    let prompt = fixture
+        .prompt_sent("compare @notes.md with @notes.md", None)
         .await;
 
-    assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
-    let prompt = &completion_prompts(&server).await[0];
     assert_eq!(
         prompt
             .matches("<<<FILE notes.md>>>\nnotes-body\n<<<END notes.md>>>")

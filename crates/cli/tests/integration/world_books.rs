@@ -6,7 +6,7 @@
     reason = "test helpers: a failed setup step should panic at its call site"
 )]
 
-use crate::common::{self, assert_success, output_of, plaintext_run, replying};
+use crate::common::{self, assert_success, completion_prompts, output_of, plaintext_run, replying};
 
 use std::path::Path;
 use std::process::Output;
@@ -64,13 +64,7 @@ async fn continue_session(data: &Path, log: &Path) -> (Output, String) {
         .args(["-m", "tell me of the shire"]);
     let output = output_of(command).await;
     assert_success(&output);
-    let requests = server.received_requests().await.unwrap();
-    let request = requests
-        .iter()
-        .find(|request| request.url.path() == "/completions")
-        .unwrap();
-    let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
-    (output, body["prompt"].as_str().unwrap().to_owned())
+    (output, completion_prompts(&server).await.remove(0))
 }
 
 /// The lines of the debug log at `log` that carry `event`.
