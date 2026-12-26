@@ -1634,6 +1634,31 @@ fn a_backup_of_a_version_that_cannot_be_opened_is_refused_and_leaves_the_directo
     }
 }
 
+/// The versions around that of the backup index at `path`, with the exit code and the message an
+/// index of each is refused with.
+pub(crate) fn refusals_of_other_indexes(path: &Path) -> [(u32, i32, String); 2] {
+    let newer = SCHEMA_VERSION + 1;
+    let index = format!("the backup index {}", path.display());
+    [
+        (
+            SCHEMA_VERSION - 1,
+            3,
+            format!(
+                "{index} was made by a version before 4.0.0 and cannot be opened; keep that \
+                 version to read it"
+            ),
+        ),
+        (
+            newer,
+            1,
+            format!(
+                "{index} has version {newer}, newer than the {SCHEMA_VERSION} this version of the \
+                 app knows; update the app to open it"
+            ),
+        ),
+    ]
+}
+
 #[test]
 fn a_backup_index_of_another_version_is_refused_by_every_command_and_left_as_it_is() {
     let copies = common::temp_dir();
@@ -1646,24 +1671,7 @@ fn a_backup_index_of_another_version_is_refused_by_every_command_and_left_as_it_
     let path = dir.path().join("backups/index.json");
     let index = load_index(&path).unwrap();
     let point = &index.entries[0].id;
-    let newer = SCHEMA_VERSION + 1;
-    for (version, code, refusal) in [
-        (
-            SCHEMA_VERSION - 1,
-            3,
-            "was made by a version before 4.0.0 and cannot be opened; keep that version to read it"
-                .to_owned(),
-        ),
-        (
-            newer,
-            1,
-            format!(
-                "has version {newer}, newer than the {SCHEMA_VERSION} this version of the app \
-                 knows; update the app to open it"
-            ),
-        ),
-    ] {
-        let refusal = format!("the backup index {} {refusal}\n", path.display());
+    for (version, code, refusal) in refusals_of_other_indexes(&path) {
         let mut other = serde_json::to_value(&index).unwrap();
         other["version"] = version.into();
         other["entries"][0]["of another version"] = true.into();
@@ -1686,7 +1694,10 @@ fn a_backup_index_of_another_version_is_refused_by_every_command_and_left_as_it_
                 .unwrap();
 
             let stderr = String::from_utf8_lossy(&output.stderr);
-            assert!(stderr.ends_with(&refusal), "{command:?}: {stderr}");
+            assert!(
+                stderr.ends_with(&format!("{refusal}\n")),
+                "{command:?}: {stderr}"
+            );
             assert_eq!(output.status.code(), Some(code), "{command:?}: {stderr}");
             let after = common::files_below(dir.path());
             assert!(after == before, "{command:?}: {:?}", after.keys());

@@ -19,7 +19,7 @@ use crate::format::{decode_base_blob, encode_base_blob};
 use crate::hash::hash_bytes;
 use crate::index::{
     BackupEntry, BackupIndex, BackupType, FingerprintField, WrappedDek, load_index, open_index,
-    save_index,
+    refuse_other_version, save_index,
 };
 use crate::kill_point;
 use crate::restore::read_backup_file;
@@ -171,11 +171,7 @@ pub fn prepare_rekey(data_dir: &Path, old_keys: &KeySet, new_keys: &KeySet) -> R
 /// passkeys. Each of them, and a failure to read or write a file, leaves the journal in place.
 pub fn settle_rekey(data_dir: &Path, keys: Option<&KeySet>) -> Result<()> {
     let backups_dir = data_dir.join("backups");
-    if let Err(refusal @ (BackupError::OlderIndex { .. } | BackupError::NewerIndex { .. })) =
-        load_index(&backups_dir.join("index.json"))
-    {
-        return Err(refusal);
-    }
+    refuse_other_version(&backups_dir.join("index.json"))?;
     let Some(journal) = read_journal(&backups_dir)? else {
         return Ok(());
     };

@@ -479,6 +479,45 @@ fn a_command_that_would_start_fresh_beside_encrypted_backups_names_the_lost_salt
     assert!(listed.status.success(), "{listed:?}");
 }
 
+/// No file says that a backup is encrypted: another version may start a full backup in another way.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_command_that_would_start_fresh_beside_an_index_of_another_version_is_refused_for_it() {
+    let base = common::temp_dir();
+    let data_dir = default_directory_that_lost_its_salt(base.path());
+    let backups = data_dir.join("backups");
+    for backup in std::fs::read_dir(&backups).unwrap() {
+        std::fs::write(backup.unwrap().path(), "of another form").unwrap();
+    }
+    let index = backups.join("index.json");
+    let copy = base.path().join("copy.db");
+    drop(Database::open(&copy, None).unwrap());
+    let persona = base.path().join("persona.txt");
+    std::fs::write(&persona, "a keeper").unwrap();
+    for (version, code, refusal) in recover_subcommand::refusals_of_other_indexes(&index) {
+        std::fs::write(&index, format!(r#"{{"version": {version}}}"#)).unwrap();
+        let before = common::files_below(&data_dir);
+        for arguments in [
+            &["import", "--type", "persona", persona.to_str().unwrap()][..],
+            &["db", "import", "--yes", copy.to_str().unwrap()],
+            &["search", "lighthouse"],
+        ] {
+            for output in [
+                admc_in_the_default_directory(base.path(), "old", arguments),
+                admc(&data_dir, Some("old"), arguments),
+            ] {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                assert!(
+                    stderr.ends_with(&format!("{refusal}\n")),
+                    "{arguments:?}: {stderr}"
+                );
+                assert_eq!(output.status.code(), Some(code), "{arguments:?}: {stderr}");
+                assert!(common::files_below(&data_dir) == before, "{arguments:?}");
+            }
+        }
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn a_database_import_without_the_salt_of_encrypted_backups_names_the_salt_and_creates_none() {

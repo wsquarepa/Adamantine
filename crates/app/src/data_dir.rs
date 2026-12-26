@@ -15,7 +15,9 @@ use std::path::{Path, PathBuf};
 use std::{fmt, io};
 
 use adamantine_backup::BackupError;
-use adamantine_backup::index::{BackupIndex, backup_file_ids, holds_encrypted_base, load_index};
+use adamantine_backup::index::{
+    BackupIndex, backup_file_ids, holds_encrypted_base, load_index, refuse_other_version,
+};
 use adamantine_backup::snapshot::holds_database;
 use adamantine_core::crypto::{
     self, CryptoError, DerivedKey, KeySet, SALT_LEN, derive_key_set, sqlite_sidecars,
@@ -29,7 +31,7 @@ use zeroize::Zeroizing;
 
 use crate::backup_rebuild::RebuildError;
 use crate::backup_restore::RestoreError;
-use crate::data_dir_validation::has_legacy_data;
+use crate::data_dir_validation::{DataDirCheckError, has_legacy_data};
 use crate::database_replace::DatabaseReplaceError;
 use crate::writer_lock::{WriterLock, WriterLockError};
 
@@ -182,12 +184,17 @@ impl SaltLost {
     /// an index rebuilt without the salt leaves out. Diffs do not tell (see
     /// [`holds_encrypted_base`]), so with only diffs that no index lists the directory still counts
     /// as a first run.
+    ///
+    /// Errors with the refusal of a backup index of another version, whatever is in the folder:
+    /// how the backups of that version say that they are encrypted is not known here.
     pub fn find(path: &Path) -> Result<Option<Self>, InspectError> {
         if exists(&path.join(SALT_FILE))? || has_database(path)? || has_legacy_data(path) {
             return Ok(None);
         }
         let backups_dir = path.join("backups");
-        let index = load_index(&backups_dir.join("index.json"))
+        let index_path = backups_dir.join("index.json");
+        refuse_other_version(&index_path)?;
+        let index = load_index(&index_path)
             .inspect_err(|error| {
                 tracing::warn!(error = %error_chain(error), "data_dir.backup_index_unreadable");
             })
@@ -368,8 +375,17 @@ pub fn made_before_4_0_0<'a>(
 
 /// The error of the backup crate that `error` is or stands for.
 fn as_backup_error<'a>(error: &'a (dyn std::error::Error + 'static)) -> Option<&'a BackupError> {
-    match error.downcast_ref() {
-        Some(RebuildError::Backup(error)) => Some(error),
+    if let Some(RebuildError::Backup(error)) = error.downcast_ref() {
+        return Some(error);
+    }
+    let inspection = match (error.downcast_ref(), error.downcast_ref()) {
+        (Some(DataDirError::Inspect(error)), _) | (_, Some(DataDirCheckError::Inspect(error))) => {
+            Some(error)
+        }
+        _ => error.downcast_ref(),
+    };
+    match inspection {
+        Some(InspectError::Backups(error)) => Some(error),
         _ => error.downcast_ref(),
     }
 }
@@ -743,7 +759,7 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
-    use adamantine_backup::index::{BackupIndex, load_index, save_index};
+    use adamantine_backup::index::{BackupIndex, SCHEMA_VERSION, load_index, save_index};
     use adamantine_backup::snapshot::create_snapshot;
     use adamantine_core::config::BackupConfig;
     use adamantine_core::text::error_chain;
@@ -945,8 +961,16 @@ mod tests {
         assert_refused("an unreadable index");
         fs::remove_file(&index).unwrap();
         assert_refused("no index");
-
+        // The files of another version may not say it, so its index is refused for its version.
         fs::rename(&backups, dir.path().join("moved-out")).unwrap();
+        fs::create_dir(&backups).unwrap();
+        for version in [SCHEMA_VERSION - 1, SCHEMA_VERSION + 1] {
+            fs::write(&index, format!(r#"{{"version": {version}}}"#)).unwrap();
+            let expected = load_index(&index).unwrap_err().to_string();
+            assert_eq!(classify(dir.path()).unwrap_err().to_string(), expected);
+        }
+
+        fs::remove_dir_all(&backups).unwrap();
         assert_eq!(classify(dir.path()).unwrap(), DataDirState::FirstRun);
     }
 

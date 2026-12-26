@@ -510,6 +510,17 @@ pub fn load_index(path: &Path) -> Result<BackupIndex> {
     Ok(index)
 }
 
+/// Errors with [`BackupError::OlderIndex`] or [`BackupError::NewerIndex`] when the index at `path` is
+/// of another version. One that is missing or does not say its version passes.
+pub fn refuse_other_version(path: &Path) -> Result<()> {
+    match load_index(path) {
+        Err(refusal @ (BackupError::OlderIndex { .. } | BackupError::NewerIndex { .. })) => {
+            Err(refusal)
+        }
+        _ => Ok(()),
+    }
+}
+
 #[derive(Deserialize)]
 struct IndexVersion {
     version: u32,
