@@ -125,10 +125,16 @@ pub fn build_client(token: Option<&str>) -> Result<reqwest::Client> {
         .map_err(|source| UpdateCheckError::BuildClient { source })
 }
 
-/// Fetches one release from a GitHub API URL.
-async fn fetch_release(client: &reqwest::Client, url: &str) -> Result<Release> {
+/// Fetches the release published for `tag` from the API at `api_base`. Errors when the request
+/// fails, no release has the tag, or the answer is not a release.
+pub async fn fetch_release_by_tag(
+    client: &reqwest::Client,
+    api_base: &str,
+    tag: &str,
+) -> Result<Release> {
+    let url = format!("{api_base}/repos/{REPO}/releases/tags/{tag}");
     let start = Instant::now();
-    let release = fetch_json::<Release>(client, url).await;
+    let release = fetch_json::<Release>(client, &url).await;
     let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
     match &release {
         Ok(release) => tracing::info!(
@@ -148,20 +154,6 @@ async fn fetch_release(client: &reqwest::Client, url: &str) -> Result<Release> {
         ),
     }
     release
-}
-
-/// Fetches the release published for `tag` from the API at `api_base`. Errors when the request
-/// fails, no release has the tag, or the answer is not a release.
-pub async fn fetch_release_by_tag(
-    client: &reqwest::Client,
-    api_base: &str,
-    tag: &str,
-) -> Result<Release> {
-    fetch_release(
-        client,
-        &format!("{api_base}/repos/{REPO}/releases/tags/{tag}"),
-    )
-    .await
 }
 
 /// Lists the repository's releases from the API at `api_base` (production: [`DEFAULT_API_BASE`]).
