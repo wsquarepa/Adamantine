@@ -885,10 +885,7 @@ async fn an_editor_opened_before_a_rename_is_stored_starts_from_the_new_name(
     let (view, mut visual, _, creative) = open_preset_library(cx, WIDE_WINDOW);
     click(&mut visual, preset_row(creative));
     let held = hold_write_lock();
-    press_unsettled(&mut visual, "f2");
-    press_unsettled(&mut visual, "ctrl-a");
-    type_text(&mut visual, "Wild");
-    press_unsettled(&mut visual, "enter");
+    rename_unsettled(&mut visual, "Wild");
 
     click_unsettled(&mut visual, action(Kind::SamplingPreset, Act::Edit));
     store_what_waits(held, &mut visual);
@@ -905,10 +902,7 @@ async fn the_sampling_menus_editor_waits_for_every_change_still_being_stored(
     click(&mut visual, preset_row(creative));
     let held = hold_write_lock();
     press_unsettled(&mut visual, DUPLICATE_ITEM_KEYS);
-    press_unsettled(&mut visual, "f2");
-    press_unsettled(&mut visual, "ctrl-a");
-    type_text(&mut visual, "Wild");
-    press_unsettled(&mut visual, "enter");
+    rename_unsettled(&mut visual, "Wild");
     click_unsettled(&mut visual, LIBRARY_CLOSE_SELECTOR);
 
     click_unsettled(&mut visual, SAMPLING_CHIP_SELECTOR);
@@ -927,10 +921,7 @@ async fn a_rename_that_fails_after_another_began_says_so_in_a_toast(cx: &mut Tes
     let (view, mut visual) = open_library_on(cx, startup, Kind::SamplingPreset);
     click(&mut visual, preset_row(creative));
     let held = hold_write_lock();
-    press_unsettled(&mut visual, "f2");
-    press_unsettled(&mut visual, "ctrl-a");
-    type_text(&mut visual, "beta");
-    press_unsettled(&mut visual, "enter");
+    rename_unsettled(&mut visual, "beta");
 
     click_unsettled(&mut visual, preset_row(beta));
     press_unsettled(&mut visual, "f2");
@@ -948,10 +939,7 @@ async fn a_rename_that_fails_after_the_library_closed_says_so_in_a_toast(cx: &mu
     let (_, mut visual, _, creative) = open_preset_library(cx, WIDE_WINDOW);
     click(&mut visual, preset_row(creative));
     let held = hold_write_lock();
-    press_unsettled(&mut visual, "f2");
-    press_unsettled(&mut visual, "ctrl-a");
-    type_text(&mut visual, "default");
-    press_unsettled(&mut visual, "enter");
+    rename_unsettled(&mut visual, "default");
 
     click_unsettled(&mut visual, LIBRARY_CLOSE_SELECTOR);
     store_what_waits(held, &mut visual);
@@ -969,9 +957,7 @@ async fn a_rename_asked_for_while_a_duplicate_is_stored_is_stored_after_it(
     let held = hold_write_lock();
     press_unsettled(&mut visual, DUPLICATE_ITEM_KEYS);
 
-    press_unsettled(&mut visual, "f2 ctrl-a");
-    type_text(&mut visual, "Warm");
-    press_unsettled(&mut visual, "enter");
+    rename_unsettled(&mut visual, "Warm");
     store_what_waits(held, &mut visual);
 
     let names = ["Creative (copy)", "Default", "Warm"];

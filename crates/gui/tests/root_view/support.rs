@@ -2357,6 +2357,14 @@ pub(crate) fn press_unsettled(visual: &mut VisualTestContext, keystrokes: &str) 
     visual.simulate_keystrokes(keystrokes);
 }
 
+/// Renames the selected row to `name` from the keyboard and leaves the store in flight.
+pub(crate) fn rename_unsettled(visual: &mut VisualTestContext, name: &str) {
+    press_unsettled(visual, "f2");
+    press_unsettled(visual, SELECT_ALL_KEYS);
+    type_text(visual, name);
+    press_unsettled(visual, "enter");
+}
+
 /// [`click`] that leaves the work it starts in flight.
 #[track_caller]
 pub(crate) fn click_unsettled(visual: &mut VisualTestContext, selector: &'static str) {

@@ -345,10 +345,7 @@ async fn an_editor_opened_before_a_rename_is_stored_starts_from_the_new_name(
     let (view, mut visual) = open_library_on(cx, startup, Kind::WorldBook);
     click(&mut visual, book_row(books.alpha));
     let held = hold_write_lock();
-    press_unsettled(&mut visual, "f2");
-    press_unsettled(&mut visual, "ctrl-a");
-    type_text(&mut visual, "Middle Earth");
-    press_unsettled(&mut visual, "enter");
+    rename_unsettled(&mut visual, "Middle Earth");
 
     click_unsettled(&mut visual, action(Kind::WorldBook, Act::Edit));
     store_what_waits(held, &mut visual);
