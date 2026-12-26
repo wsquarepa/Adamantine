@@ -27,18 +27,12 @@ fn read_choices(db: &Database, session_id: Option<&str>) -> Result<SamplingChoic
 
 impl AppView {
     /// Gives the Sampling preset chip the stored presets and the open session's link, read off
-    /// the foreground. A reading that a later one overtakes is dropped. Until the reading for
-    /// another session lands, the chip shows no preset as that session's.
+    /// the foreground. A reading that a later one overtakes is dropped.
     pub(super) fn publish_sampling_chip(&mut self, cx: &mut Context<Self>) {
         if self.session.open.is_none() {
             return;
         }
         let session = self.open_session_id().map(str::to_owned);
-        if self.sampling_chip_session != session {
-            self.sampling_chip_session = session.clone();
-            self.composer_chips(cx)
-                .update(cx, |chips, cx| chips.forget_active_sampling(cx));
-        }
         self.read(
             Read::SamplingChip,
             move |db| read_choices(db, session.as_deref()),

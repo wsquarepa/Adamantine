@@ -16,8 +16,7 @@ use crate::library::editing::{Arrival, OnSaved};
 
 impl AppView {
     /// Gives the World books chip the stored books and what the open session attaches, read off
-    /// the foreground. A reading that a later one overtakes is dropped. Until the reading for
-    /// another session lands, the chip shows it is loading.
+    /// the foreground. A reading that a later one overtakes is dropped.
     pub(super) fn publish_world_book_chip(&mut self, cx: &mut Context<Self>) {
         if self.session.open.is_none() {
             return;
@@ -25,11 +24,6 @@ impl AppView {
         let Some(session) = self.open_session_id().map(str::to_owned) else {
             return;
         };
-        if self.world_book_chip_session.as_ref() != Some(&session) {
-            self.world_book_chip_session = Some(session.clone());
-            self.composer_chips(cx)
-                .update(cx, |chips, cx| chips.forget_world_books(cx));
-        }
         let config_path = self.config_path(cx);
         self.read(
             Read::WorldBookChip,

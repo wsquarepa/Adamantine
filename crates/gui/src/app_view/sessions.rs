@@ -707,6 +707,15 @@ impl AppView {
                 .update(cx, |sidebar, cx| sidebar.edit_ended(cx));
         }
         self.publish_replacements(cx);
+        if left != self.open_session_id() {
+            // Until the readings for another session land, the chips show no preset as that
+            // session's and that its prompts and World books are loading.
+            self.composer_chips(cx).update(cx, |chips, cx| {
+                chips.forget_active_sampling(cx);
+                chips.forget_prompt(cx);
+                chips.forget_world_books(cx);
+            });
+        }
         self.publish_sampling_chip(cx);
         self.publish_prompt_chip(cx);
         self.publish_world_book_chip(cx);

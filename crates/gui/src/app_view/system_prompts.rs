@@ -19,24 +19,17 @@ use crate::library::system_prompt_editor::SystemPromptEditorStart;
 
 impl AppView {
     /// Gives the Prompt chip the stored prompts and the open session's link, read off the
-    /// foreground. A reading that a later one overtakes is dropped. Until the reading for another
-    /// session lands, the chip shows it is loading.
+    /// foreground. A reading that a later one overtakes is dropped.
     pub(super) fn publish_prompt_chip(&mut self, cx: &mut Context<Self>) {
         if self.session.open.is_none() {
             return;
         }
         let Some(session) = self.open_session_id().map(str::to_owned) else {
-            self.prompt_chip_session = None;
             self.work.forget_read(&Read::PromptChip);
             self.composer_chips(cx)
                 .update(cx, |chips, cx| chips.forget_prompt(cx));
             return;
         };
-        if self.prompt_chip_session.as_deref() != Some(session.as_str()) {
-            self.prompt_chip_session = Some(session.clone());
-            self.composer_chips(cx)
-                .update(cx, |chips, cx| chips.forget_prompt(cx));
-        }
         let read_session = session.clone();
         self.read(
             Read::PromptChip,

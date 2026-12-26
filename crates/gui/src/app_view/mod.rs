@@ -249,14 +249,8 @@ pub struct AppView {
     message_to_reveal: Option<MessageToReveal>,
     /// The session created for the composer's draft, which is sent once that session is shown.
     session_for_draft: Option<String>,
-    /// The session whose preset the Sampling preset chip was last asked to show.
-    sampling_chip_session: Option<String>,
-    /// The session whose prompts the Prompt chip was last asked to show.
-    prompt_chip_session: Option<String>,
     /// Keeps a Macro submission's lookup waiting while a test holds it.
     macro_lookup_gate: Option<macros::LookupGate>,
-    /// The session whose attached books the World books chip was last asked to show.
-    world_book_chip_session: Option<String>,
     /// The folder of the last export saved in this run, where every export's dialog opens.
     last_export_folder: Option<PathBuf>,
     sidebar: Entity<Sidebar>,
@@ -436,10 +430,7 @@ impl AppView {
             deleted_row: None,
             message_to_reveal: None,
             session_for_draft: None,
-            sampling_chip_session: None,
-            prompt_chip_session: None,
             macro_lookup_gate: None,
-            world_book_chip_session: None,
             sidebar,
             portraits: PortraitCache::default(),
             chat,
