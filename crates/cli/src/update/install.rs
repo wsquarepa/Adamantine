@@ -52,9 +52,6 @@ fn replace_binary(exe_path: &Path, bytes: &[u8]) -> Result<()> {
 
     write_executable(&tmp_path, bytes)?;
 
-    if old_path.exists() {
-        remove_old_binary(&old_path);
-    }
     std::fs::rename(exe_path, &old_path).context("failed to move current binary aside")?;
     if let Err(e) = std::fs::rename(&tmp_path, exe_path) {
         let moved_back = std::fs::rename(&old_path, exe_path);
@@ -77,8 +74,8 @@ fn replace_binary(exe_path: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// Removes the binary an update replaced. One that stays does no harm: the next update removes or
-/// replaces it.
+/// Removes the binary an update replaced. One that stays does no harm: the next update replaces
+/// it.
 fn remove_old_binary(path: &Path) {
     if let Err(error) = std::fs::remove_file(path) {
         tracing::warn!(phase = "cleanup", result = "error", path = %path.display(), error = %error, "update.install");

@@ -3,9 +3,6 @@
 use adamantine_app::update_check::parse_version_tag;
 
 pub(super) fn normalize_tag(s: &str) -> String {
-    if s.starts_with('v') {
-        return s.to_string();
-    }
     if semver::Version::parse(s).is_ok() {
         return format!("v{s}");
     }
