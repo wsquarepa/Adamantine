@@ -992,6 +992,27 @@ async fn a_card_saved_under_a_name_the_filter_drops_gives_its_place_to_the_next(
     }
 }
 
+#[gpui::test]
+async fn deleting_the_only_card_the_filter_shows_leaves_the_focus_in_the_filter(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
+    let (startup, _) = library_startup();
+    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    type_text(&mut visual, "bob");
+    click(&mut visual, character_card(BOB_NAME));
+
+    click(&mut visual, action(Kind::Character, Act::Delete));
+    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
+    assert!(card_labels(&view, &visual).is_empty());
+    type_anew(&mut visual, "ada");
+
+    assert_eq!(
+        card_labels(&view, &visual),
+        ["Ada Lovelace, Used by 2 sessions"]
+    );
+}
+
 /// Deletes the selected character, which the database refuses.
 fn fail_to_delete_the_character(visual: &mut VisualTestContext) {
     stored_database()

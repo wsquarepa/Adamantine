@@ -37,10 +37,7 @@ use adamantine_gui::settings_modal::{DEFAULT_PERSONA_MARKER_SELECTOR, Section, s
 use adamantine_gui::sidebar::SETTINGS_BUTTON_SELECTOR;
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 use gpui::size;
-use gpui::{
-    App, Entity, Focusable as _, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext,
-    point, px,
-};
+use gpui::{App, Entity, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px};
 use tokio::runtime::Runtime;
 
 use crate::fake_servers::*;
@@ -990,7 +987,7 @@ async fn deleting_a_character_asks_with_its_chats_and_enter_answers_cancel(
 }
 
 #[gpui::test]
-async fn deleting_from_the_narrow_card_details_returns_to_the_grid_or_the_emptied_library(
+async fn deleting_from_the_narrow_card_details_returns_to_the_grid_or_the_filter(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
@@ -1034,9 +1031,11 @@ async fn deleting_from_the_narrow_card_details_returns_to_the_grid_or_the_emptie
 
     assert_eq!(rendered(&mut visual, DETAIL_SELECTOR), None);
     assert!(card_labels(&view, &visual).is_empty());
+    type_text(&mut visual, "x");
+    keys(&mut visual, "escape");
     assert!(
-        visual.update(|window, cx| shown.read(cx).focus_handle(cx).is_focused(window)),
-        "the emptied kind leaves the focus on the Library"
+        !library_closed(&view, &visual),
+        "the filter of the emptied kind has the focus, so Escape empties it first"
     );
 }
 

@@ -506,7 +506,7 @@ impl AppView {
                     reported.finish(window, cx);
                     if let Some(library) = view.library().cloned() {
                         library.update(cx, |library, cx| {
-                            library.return_to_rows(window, cx);
+                            library.return_to_list(window, cx);
                         });
                     }
                 }

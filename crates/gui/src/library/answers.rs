@@ -159,8 +159,7 @@ impl Library {
             return;
         }
         match item {
-            ItemId::Card(_) => self.close_detail_view(window, cx),
-            ItemId::Macro(_) => self.return_to_rows(window, cx),
+            ItemId::Card(_) | ItemId::Macro(_) => self.return_to_list(window, cx),
             ItemId::Row(_) | ItemId::SystemPrompt(_) | ItemId::RegexRule(_) => {
                 if !self.has_selection() {
                     self.focus_filter(window, cx);
@@ -169,12 +168,12 @@ impl Library {
         }
     }
 
-    /// Focuses the rows the last deletion left, or the filter when it left none.
-    pub(crate) fn return_to_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.browser.selected().is_none() {
-            self.focus_filter(window, cx);
-        } else {
+    /// Focuses the cards or rows the last deletion left on show, or the filter when it left none.
+    pub(crate) fn return_to_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.has_selection() {
             self.close_detail_view(window, cx);
+        } else {
+            self.focus_filter(window, cx);
         }
     }
 }
