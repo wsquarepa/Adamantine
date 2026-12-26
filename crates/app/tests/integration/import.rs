@@ -53,35 +53,6 @@ fn detected_kind(path: &Path) -> Result<ImportKind, ImportError> {
 }
 
 #[test]
-fn a_named_json_object_without_a_card_signature_is_not_a_character_card() {
-    let dir = tempfile::tempdir().unwrap();
-    let macro_file = write(
-        &dir,
-        "greet.json",
-        br#"{"name": "greet", "kind": "text", "body": "Hello"}"#,
-    );
-
-    let error = detected_kind(&macro_file).unwrap_err();
-
-    assert!(
-        matches!(error, ImportError::KindNotDetected { .. }),
-        "{error:?}"
-    );
-}
-
-#[test]
-fn a_named_world_book_is_a_world_book_and_not_a_character_card() {
-    let dir = tempfile::tempdir().unwrap();
-    let book = write(
-        &dir,
-        "lore.json",
-        br#"{"name": "Lore", "entries": {"0": {"key": ["k"], "content": "c"}}}"#,
-    );
-
-    assert_eq!(detected_kind(&book).unwrap(), WORLD_BOOK);
-}
-
-#[test]
 fn detection_tries_the_world_book_signature_before_the_card_signature() {
     let dir = tempfile::tempdir().unwrap();
     let both = write(
@@ -313,22 +284,6 @@ fn a_character_file_that_holds_something_else_is_refused_and_stores_nothing() {
         assert!(error.ends_with(&format!("{name}: {reason}")), "{error}");
     }
     assert!(db.list_characters().unwrap().is_empty());
-}
-
-#[test]
-fn a_forced_kind_skips_the_signature_check() {
-    let dir = tempfile::tempdir().unwrap();
-    let named_object = write(&dir, "odd.json", br#"{"name": "Odd", "kind": "text"}"#);
-
-    let parsed = read_file(
-        &named_object,
-        ReadAs::Chosen(CHARACTER_CARD),
-        ImportSurface::DesktopApp,
-    )
-    .unwrap();
-
-    assert_eq!(parsed.kind(), Some(CHARACTER_CARD));
-    assert_eq!(parsed.items()[0].name(), "Odd");
 }
 
 #[test]

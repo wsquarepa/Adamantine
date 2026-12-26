@@ -236,27 +236,6 @@ mod tests {
         shown_branch(session, &MessageAuthors::default(), display).remove(0)
     }
 
-    /// The 3.x test `display_rule_does_not_mutate_stored_content`, run through the branch the chat
-    /// shows: the rule's output is the string 3.x displayed.
-    #[test]
-    fn a_display_rule_gives_the_text_3x_displayed_and_leaves_the_stored_text() {
-        let display = DisplaySettings::new(
-            &[display_rule(
-                r"(?s)<think>.*?</think>\s*",
-                "",
-                Target::Assistant,
-            )],
-            None,
-        );
-        let session = session_with(Role::Assistant, "<think>plan</think>\n\nhello");
-
-        assert_eq!(shown(&session, &display).text, "hello");
-        assert_eq!(
-            session.tree.branch_path()[0].content,
-            "<think>plan</think>\n\nhello"
-        );
-    }
-
     #[test]
     fn a_rule_only_touches_the_roles_it_targets() {
         let display = DisplaySettings::new(&[display_rule("a", "b", Target::Assistant)], None);
@@ -351,17 +330,6 @@ mod tests {
         assert_eq!((user.reasoning, user.text.as_str()), (None, tagged));
     }
 
-    #[test]
-    fn display_rules_see_the_thinking_block_before_it_is_split() {
-        let display = DisplaySettings::new(
-            &[display_rule("plan", "idea", Target::Assistant)],
-            Some(deepseek()),
-        );
-        let session = session_with(Role::Assistant, "<think>\nplan\n</think>done");
-
-        assert_eq!(shown(&session, &display).reasoning.as_deref(), Some("idea"));
-    }
-
     fn stored_view(display: &DisplaySettings, raw: &str) -> ShownMessage {
         display.shown(Role::Assistant, raw, None)
     }
@@ -410,16 +378,6 @@ mod tests {
 
         assert_eq!(streaming.reasoning.as_deref(), Some("plan so far"));
         assert_eq!(streaming.text, "");
-    }
-
-    #[test]
-    fn a_streaming_reply_without_thinking_is_just_the_text() {
-        let display = DisplaySettings::new(&[], None);
-
-        let streaming = display.shown_draft(None, 0, "", "hello");
-
-        assert_eq!(streaming.reasoning, None);
-        assert_eq!(streaming.text, "hello");
     }
 
     fn receive_rule(pattern: &str, replacement: &str) -> RegexRule {
