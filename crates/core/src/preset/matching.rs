@@ -12,7 +12,12 @@ use uuid::Uuid;
 use crate::preset::{InstructPreset, Stored};
 use crate::session::{Message, Role};
 
-const BOS_PREFIXES: &[&str] = &["<|begin_of_text|>", "<|begin▁of▁sentence|>", "[BOS]", "<s>"];
+const BOS_PREFIXES: &[&str] = &[
+    "<|begin_of_text|>",
+    "<｜begin▁of▁sentence｜>",
+    "[BOS]",
+    "<s>",
+];
 
 /// Strip leading BOS-like prefix, NFC normalize, trim, collapse whitespace runs.
 pub fn normalize(s: &str) -> String {
@@ -313,6 +318,11 @@ mod tests {
         assert_eq!(normalize("<|begin_of_text|>hello"), "hello");
         assert_eq!(normalize("<s>hello"), "hello");
         assert_eq!(normalize("[BOS]hello"), "hello");
+        // DeepSeek's token has fullwidth bars.
+        assert_eq!(
+            normalize("<\u{FF5C}begin\u{2581}of\u{2581}sentence\u{FF5C}>hello"),
+            "hello"
+        );
     }
 
     #[test]
