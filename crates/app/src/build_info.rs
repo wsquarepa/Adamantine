@@ -3,10 +3,10 @@
 
 /// Release channel (`stable`, `preview`, a branch name), or `unknown` for a developer build.
 pub const CHANNEL: &str = env!("ADAMANTINE_CHANNEL");
-/// The short commit hash, or `unknown` for a developer build.
+/// The short commit hash, or `unknown` for a developer build and for one made from a source archive.
 pub const COMMIT: &str = env!("ADAMANTINE_COMMIT");
 /// `+dirty` when the working tree had uncommitted changes when `build.rs` last ran (a clean
-/// build or a commit move), otherwise empty. Always empty for a developer build.
+/// build or a commit move), otherwise empty. Always empty where the commit is `unknown`.
 pub const GIT_DIRTY: &str = env!("ADAMANTINE_GIT_DIRTY");
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -18,3 +18,11 @@ pub const VERSION_LONG: &str = concat!(
     env!("ADAMANTINE_VERSION_DESCRIPTOR"),
     ")"
 );
+
+#[cfg(test)]
+#[path = "../build.rs"]
+#[expect(
+    dead_code,
+    reason = "its tests call only the part that reads the checkout"
+)]
+mod build_script;
