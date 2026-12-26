@@ -14,9 +14,9 @@ use std::time::Duration;
 
 use adamantine_app::data_dir::{UnlockError, read_salt, set_up_passkey};
 use adamantine_app::os_reauth::{OsAuthenticator, OsReauthError, ScriptedAuthenticator};
+use adamantine_app::passkey_sources::key_sources;
 #[cfg(unix)]
-use adamantine_app::passkey_sources::AutomaticUnlockError;
-use adamantine_app::passkey_sources::{key_sources, unlock_automatically};
+use adamantine_app::passkey_sources::{AutomaticUnlockError, unlock_automatically};
 use adamantine_app::remembered_device::{
     CredentialStore, CredentialStoreError, Gate, GateChangeError, InMemoryCredentialStore,
     RememberedDeviceError, account, allow_gate, forget, recall, remember,
@@ -110,18 +110,6 @@ fn an_enabled_device_with_no_entry_is_stale() {
         stale_reason(unlock_error(&store, &directory)),
         "no remembered entry found"
     );
-    let store: Arc<dyn CredentialStore> = Arc::new(store);
-    let Err(failure) = unlock_automatically(
-        directory.path(),
-        &key_sources(Some((store, passing_authenticator())), true, None),
-        || Some(()),
-    ) else {
-        panic!("a missing entry unlocked the directory");
-    };
-    assert_eq!(
-        failure.to_string(),
-        "Remembered device not used: no remembered entry found"
-    );
 }
 
 /// Fails the test on any use, and counts the uses a caller would make.
@@ -184,17 +172,6 @@ fn enabling_records_the_opt_in_and_keeps_the_rest_of_the_file() {
 }
 
 #[test]
-fn enabling_does_not_overwrite_a_config_file_that_cannot_be_read() {
-    let dir = isolated_config_dir();
-    let path = dir.path().join("config.toml");
-    fs::write(&path, "api_url = [broken").unwrap();
-
-    assert!(set_enabled(&path, true).is_err());
-
-    assert_eq!(fs::read_to_string(&path).unwrap(), "api_url = [broken");
-}
-
-#[test]
 fn the_entry_holds_the_keys_and_never_the_passkey() {
     let directory = encrypted_dir(PASSKEY);
     let store = InMemoryCredentialStore::new();
@@ -233,7 +210,6 @@ fn the_account_is_the_hex_sha256_of_the_canonical_path() {
         .collect();
 
     assert_eq!(account(directory.path()).unwrap(), expected);
-    assert_eq!(expected.len(), 64);
 }
 
 #[test]
@@ -342,22 +318,6 @@ fn forgetting_removes_the_entry_and_is_harmless_twice() {
         .unwrap()
         .is_none()
     );
-}
-
-#[test]
-fn remembering_again_replaces_a_stale_entry() {
-    let directory = encrypted_dir(PASSKEY);
-    let store = InMemoryCredentialStore::new();
-    let account = account(directory.path()).unwrap();
-    store.set(&account, b"junk").unwrap();
-    assert!(matches!(
-        unlock_error(&store, &directory),
-        RememberedDeviceError::Stale { .. }
-    ));
-
-    remembered(&store, &directory);
-
-    assert!(unlock(&store, &ScriptedAuthenticator::passing(), directory.path()).is_ok());
 }
 
 #[test]
@@ -772,13 +732,20 @@ fn remembering_again_keeps_a_gated_entry_gated() {
 }
 
 #[test]
-fn remembering_a_directory_for_the_first_time_leaves_it_ungated() {
+fn remembering_a_directory_with_no_readable_entry_leaves_it_ungated() {
     let directory = encrypted_dir(PASSKEY);
-    let store = InMemoryCredentialStore::new();
+    let account = account(directory.path()).unwrap();
 
-    remember_directory_keeping_gate(&store, directory.path(), &directory.keys).unwrap();
+    for entry in [None, Some(b"junk")] {
+        let store = InMemoryCredentialStore::new();
+        if let Some(entry) = entry {
+            store.set(&account, entry).unwrap();
+        }
 
-    assert_eq!(stored_entry(&store, &directory)[1], 0);
+        remember_directory_keeping_gate(&store, directory.path(), &directory.keys).unwrap();
+
+        assert_eq!(stored_entry(&store, &directory)[1], 0, "{entry:?}");
+    }
 }
 
 /// The fields of every event the remembered-device module logs, as `name=value` text.

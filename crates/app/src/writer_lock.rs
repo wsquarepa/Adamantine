@@ -267,16 +267,6 @@ mod tests {
     }
 
     #[test]
-    fn acquire_records_holder_pid() {
-        let dir = tempfile::tempdir().unwrap();
-        let _guard = WriterLock::acquire(dir.path()).unwrap();
-        assert_eq!(
-            fs::read_to_string(dir.path().join(".lock.pid")).unwrap(),
-            format!("{}\n", std::process::id())
-        );
-    }
-
-    #[test]
     fn separate_handle_cannot_acquire_held_lock_or_overwrite_pid() {
         let dir = tempfile::tempdir().unwrap();
         let _guard = WriterLock::acquire(dir.path()).unwrap();

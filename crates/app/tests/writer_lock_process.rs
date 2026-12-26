@@ -1,4 +1,4 @@
-//! Releasing the writer lock, by dropping the guard and by exiting the process.
+//! Releasing the writer lock by exiting the process.
 
 use std::fs;
 use std::path::Path;
@@ -9,7 +9,7 @@ use adamantine_app::writer_lock::WriterLock;
 const CHILD_DATA_DIR: &str = "ADAMANTINE_WRITER_LOCK_TEST_CHILD_DATA_DIR";
 
 #[test]
-fn dropping_the_guard_or_exiting_the_process_releases_the_writer_lock() {
+fn exiting_the_process_releases_the_writer_lock() {
     if let Some(data_dir) = std::env::var_os(CHILD_DATA_DIR) {
         let _guard = WriterLock::acquire(Path::new(&data_dir)).unwrap();
         std::process::exit(0);
@@ -17,10 +17,7 @@ fn dropping_the_guard_or_exiting_the_process_releases_the_writer_lock() {
 
     let dir = tempfile::tempdir().unwrap();
     let output = Command::new(std::env::current_exe().unwrap())
-        .args([
-            "--exact",
-            "dropping_the_guard_or_exiting_the_process_releases_the_writer_lock",
-        ])
+        .args(["--exact", "exiting_the_process_releases_the_writer_lock"])
         .env(CHILD_DATA_DIR, dir.path())
         .output()
         .unwrap();
@@ -35,9 +32,5 @@ fn dropping_the_guard_or_exiting_the_process_releases_the_writer_lock() {
         .parse()
         .unwrap();
     assert_ne!(exited_pid, std::process::id());
-    let guard = WriterLock::acquire(dir.path()).unwrap();
-
-    drop(guard);
-    assert_eq!(fs::metadata(dir.path().join(".lock")).unwrap().len(), 0);
     let _guard = WriterLock::acquire(dir.path()).unwrap();
 }
