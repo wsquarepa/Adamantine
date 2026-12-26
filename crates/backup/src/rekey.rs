@@ -402,7 +402,7 @@ fn embed_wrap(backups_dir: &Path, entry: &BackupEntry, wrapped: &WrappedDek) -> 
         None => &bytes,
     };
     let path = backups_dir.join(&entry.filename);
-    write_atomic(&path, &encode_base_blob(wrapped, payload)?).map_err(BackupError::write(
+    write_atomic(&path, &encode_base_blob(wrapped, payload)).map_err(BackupError::write(
         "a backup file could not be rewritten",
         &path,
     ))?;
@@ -459,7 +459,7 @@ mod tests {
         let base_id = "20260421T040000.000Z".to_string();
         let base_filename = backup_filename(&base_id, &crate::index::BackupFileKind::Base);
         let base_wrapped = wrap_dek(&dek, &kek).unwrap();
-        let base_blob = encode_base_blob(&base_wrapped, &base_payload).unwrap();
+        let base_blob = encode_base_blob(&base_wrapped, &base_payload);
         write_atomic(&backups_dir.join(&base_filename), &base_blob).unwrap();
 
         let final_plain = b"base-database-bytes-with-diff";

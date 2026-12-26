@@ -674,8 +674,7 @@ impl Rebuild<'_> {
         wrapped: &WrappedDek,
         payload: &[u8],
     ) -> std::result::Result<BackupEntry, Skipped> {
-        let with_header = encode_base_blob(wrapped, payload)
-            .map_err(because("failed to put its key in the file"))?;
+        let with_header = encode_base_blob(wrapped, payload);
         let entry = self.base(file, &with_header)?;
         write_atomic(&self.backups_dir.join(&file.name), &with_header)
             .map_err(because("failed to put its key in the file"))?;
@@ -1672,7 +1671,7 @@ mod tests {
     fn base_under(kek: &[u8; 32], dek: &[u8; 32], compressed: &[u8]) -> Vec<u8> {
         let payload = crate::crypto::encrypt_payload(compressed, dek).unwrap();
         let wrapped = crate::crypto::wrap_dek(dek, kek).unwrap();
-        crate::format::encode_base_blob(&wrapped, &payload).unwrap()
+        crate::format::encode_base_blob(&wrapped, &payload)
     }
 
     fn under(key: &[u8; 32], compressed: &[u8]) -> Vec<u8> {

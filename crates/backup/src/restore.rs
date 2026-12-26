@@ -1489,8 +1489,8 @@ mod archived_tests {
         let path = backups_dir.join(&filename);
         let wrapped = wrap_dek(&dek, archived.backup_key()).unwrap();
         let payload = encrypt_payload(b"x", &dek).unwrap();
-        let intact = encode_base_blob(&wrapped, &payload).unwrap();
-        let damaged = encode_base_blob(&wrapped, &vec![0; payload.len()]).unwrap();
+        let intact = encode_base_blob(&wrapped, &payload);
+        let damaged = encode_base_blob(&wrapped, &vec![0; payload.len()]);
         let overwritten = vec![0; intact.len()];
         let known = || FingerprintField::Known(fingerprint.clone());
 

@@ -264,10 +264,6 @@ pub enum BackupError {
     #[error("the key of the backup has {actual} bytes, not 32")]
     UnwrappedDekWrongLength { actual: usize },
 
-    /// A wrapped DEK exceeds the u16 length field of an encrypted base file's header.
-    #[error("wrapped DEK too large for base header: {len} bytes exceeds u16::MAX")]
-    WrappedDekTooLarge { len: usize },
-
     /// The file of a full backup is missing whose key a passkey change must move to the new passkey.
     /// Nobody can tell whether it is lost for good, so the chain is not left behind silently.
     #[error(

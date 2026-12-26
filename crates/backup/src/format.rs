@@ -13,26 +13,28 @@ use std::io::{self, Read as _};
 use std::path::Path;
 
 use crate::crypto::{encrypt_payload, generate_dek, wrap_dek};
-use crate::error::{BackupError, Result};
+use crate::error::Result;
 use crate::index::WrappedDek;
 
 const MAGIC: [u8; 4] = *b"LBKD";
 const FORMAT_VERSION: u8 = 1;
 const HEADER_PREFIX_LEN: usize = MAGIC.len() + 1 + 2;
 
-/// Prepends the header carrying `wrapped` to `payload`.
-pub fn encode_base_blob(wrapped: &WrappedDek, payload: &[u8]) -> Result<Vec<u8>> {
-    let dek_len =
-        u16::try_from(wrapped.blob.len()).map_err(|_| BackupError::WrappedDekTooLarge {
-            len: wrapped.blob.len(),
-        })?;
+/// Prepends the header carrying `wrapped` to `payload`. Panics when `wrapped` does not
+/// fit the header's 16-bit length field.
+#[expect(
+    clippy::expect_used,
+    reason = "callers pass a wrap that wrap_dek made or unwrap_dek opened, always 72 bytes"
+)]
+pub fn encode_base_blob(wrapped: &WrappedDek, payload: &[u8]) -> Vec<u8> {
+    let dek_len = u16::try_from(wrapped.blob.len()).expect("a wrapped key has 72 bytes");
     let mut out = Vec::with_capacity(HEADER_PREFIX_LEN + wrapped.blob.len() + payload.len());
     out.extend_from_slice(&MAGIC);
     out.push(FORMAT_VERSION);
     out.extend_from_slice(&dek_len.to_be_bytes());
     out.extend_from_slice(&wrapped.blob);
     out.extend_from_slice(payload);
-    Ok(out)
+    out
 }
 
 /// A new encrypted base file, and the wrapped key of the chain it starts.
@@ -46,7 +48,7 @@ pub struct SealedBase {
 pub fn seal_base(payload: &[u8], kek: &[u8; 32]) -> Result<SealedBase> {
     let dek = generate_dek();
     let wrapped_dek = wrap_dek(&dek, kek)?;
-    let file = encode_base_blob(&wrapped_dek, &encrypt_payload(payload, &dek)?)?;
+    let file = encode_base_blob(&wrapped_dek, &encrypt_payload(payload, &dek)?);
     Ok(SealedBase { file, wrapped_dek })
 }
 
@@ -90,25 +92,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn encode_rejects_wrapped_dek_over_u16_max() {
-        let wrapped = WrappedDek {
-            blob: vec![0u8; (u16::MAX as usize) + 1],
-        };
-        let err = encode_base_blob(&wrapped, b"payload").unwrap_err();
-        match err {
-            BackupError::WrappedDekTooLarge { len } => {
-                assert_eq!(len, (u16::MAX as usize) + 1);
-            }
-            other => panic!("expected WrappedDekTooLarge, got {other:?}"),
-        }
-    }
-
-    #[test]
     fn decode_returns_none_for_truncated_header() {
         let wrapped = WrappedDek {
             blob: vec![3u8; 72],
         };
-        let encoded = encode_base_blob(&wrapped, b"payload").unwrap();
+        let encoded = encode_base_blob(&wrapped, b"payload");
         let truncated = &encoded[..HEADER_PREFIX_LEN + 10];
         assert!(decode_base_blob(truncated).is_none());
     }
@@ -125,7 +113,7 @@ mod tests {
         let wrapped = WrappedDek {
             blob: vec![5u8; 72],
         };
-        let mut encoded = encode_base_blob(&wrapped, b"payload").unwrap();
+        let mut encoded = encode_base_blob(&wrapped, b"payload");
         encoded[MAGIC.len()] = FORMAT_VERSION + 1;
         assert!(decode_base_blob(&encoded).is_none());
     }
