@@ -261,27 +261,25 @@ fn range<'a>(
     session_id: &str,
     end: RangeEnd,
 ) -> Result<Vec<&'a Message>, ConversationExportError> {
-    let last = match end {
-        RangeEnd::Head => session.tree.head(),
-        RangeEnd::Message(node_id) => Some(node_id),
+    let path = match end {
+        RangeEnd::Head => session.tree.current_branch_ids().to_vec(),
+        RangeEnd::Message(node_id) => session.tree.path_to(node_id),
+    };
+    if path.is_empty() {
+        return Err(ConversationExportError::EmptyBranchPath {
+            id: session_id.to_owned(),
+        });
     }
-    .ok_or_else(|| ConversationExportError::EmptyBranchPath {
-        id: session_id.to_owned(),
-    })?;
-    let mut path = Vec::new();
-    let mut current = Some(last);
-    while let Some(node_id) = current {
-        let node =
+    path.into_iter()
+        .map(|node_id| {
             session
                 .tree
                 .node(node_id)
+                .map(|node| &node.message)
                 .ok_or_else(|| ConversationExportError::MessageNotFound {
                     session_id: session_id.to_owned(),
                     node_id,
-                })?;
-        path.push(&node.message);
-        current = node.parent;
-    }
-    path.reverse();
-    Ok(path)
+                })
+        })
+        .collect()
 }

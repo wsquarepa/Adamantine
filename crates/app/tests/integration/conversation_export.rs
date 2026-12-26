@@ -414,6 +414,39 @@ fn a_range_ending_at_a_message_the_session_lacks_is_refused() {
     );
 }
 
+#[test]
+fn an_export_of_a_session_whose_parent_links_form_a_loop_ends() {
+    let (dir, mut db) = database();
+    let id = store(
+        &mut db,
+        "Loop",
+        None,
+        &[
+            message(Role::User, "one", SENT_AT),
+            message(Role::Assistant, "two", ANSWERED_AT),
+        ],
+    );
+    let changed = rusqlite::Connection::open(dir.path().join("data.db"))
+        .unwrap()
+        .execute("UPDATE messages SET parent_id = 1 WHERE id = 0", [])
+        .unwrap();
+    assert_eq!(changed, 1);
+
+    // An export that never ends takes about 1 GB of memory a second, so the test does not wait
+    // for it.
+    let (done, ended) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let file = export(&db, &Config::default(), &id, ExportFormat::Jsonl, None);
+        done.send(jsonl_messages(&file)).ok();
+    });
+
+    let exported = ended.recv_timeout(std::time::Duration::from_secs(2));
+    assert_eq!(
+        exported.as_deref(),
+        Ok(&["one", "two"].map(str::to_owned)[..])
+    );
+}
+
 fn card(name: &str) -> CharacterCard {
     CharacterCard {
         name: name.to_owned(),

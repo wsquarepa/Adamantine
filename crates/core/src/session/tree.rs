@@ -120,6 +120,12 @@ impl MessageTree {
         &self.branch_ids
     }
 
+    /// The ids from the start of the tree to `leaf`, whichever branch it is on. Damaged parent
+    /// links that form a loop still give a path that ends.
+    pub fn path_to(&self, leaf: NodeId) -> Vec<NodeId> {
+        path_to(&self.nodes, Some(leaf))
+    }
+
     pub fn switch_to(&mut self, id: NodeId) {
         if id >= self.nodes.len() {
             return;
