@@ -14,9 +14,7 @@
 //! | 32    | SHA-256 of the directory's salt                                |
 //! | 64    | the key set: database key then backup key ([`KeySet::to_bytes`]) |
 //!
-//! Writes always produce version 2. A version 1 entry, written by earlier 4.0 builds, is the same
-//! without the flags byte and reads as ungated. Any other version, or any other flag bit set, is
-//! [`RememberedDeviceError::Stale`].
+//! Any other version, or any other flag bit set, is [`RememberedDeviceError::Stale`].
 //!
 //! Binding the entry to the path and the salt hash means a moved directory or a re-salted one
 //! (what a passkey change leaves behind) is refused as [`RememberedDeviceError::Stale`] instead
@@ -51,7 +49,6 @@ use crate::os_reauth::{self, OsAuthenticator, OsReauthError};
 pub const SERVICE: &str = "dev.wsquarepa.Adamantine";
 
 const FORMAT_VERSION: u8 = 2;
-const UNFLAGGED_FORMAT_VERSION: u8 = 1;
 const GATED_FLAG: u8 = 0b1;
 const PATH_LENGTH_BYTES: usize = 4;
 const HASH_BYTES: usize = 32;
@@ -220,19 +217,13 @@ fn decode(
     let Some((&version, rest)) = bytes.split_first() else {
         return Err(stale("the entry is empty"));
     };
-    let (flags, rest) = match version {
-        UNFLAGGED_FORMAT_VERSION => (0, rest),
-        FORMAT_VERSION => {
-            let Some((&flags, rest)) = rest.split_first() else {
-                return Err(stale("the entry is truncated"));
-            };
-            (flags, rest)
-        }
-        _ => {
-            return Err(stale(format!(
-                "the entry has an unknown format version ({version})"
-            )));
-        }
+    if version != FORMAT_VERSION {
+        return Err(stale(format!(
+            "the entry has an unknown format version ({version})"
+        )));
+    }
+    let Some((&flags, rest)) = rest.split_first() else {
+        return Err(stale("the entry is truncated"));
     };
     let gate = match flags {
         0 => Gate::Ungated,

@@ -302,15 +302,7 @@ fn an_entry_that_does_not_decode_is_stale() {
     let account = account(directory.path()).unwrap();
     remembered(&store, &directory);
     let whole = store.get(&account).unwrap().unwrap().to_vec();
-    let garbage: [&[u8]; 7] = [
-        &[],
-        &[1],
-        &[1, 0, 0],
-        &[1, 0, 0, 0, 200, 1, 2, 3],
-        &[2],
-        &[2, 0, 0, 0],
-        &whole[..whole.len() - 1],
-    ];
+    let garbage: [&[u8]; 4] = [&[], &[2], &[2, 0, 0, 0], &whole[..whole.len() - 1]];
 
     for entry in garbage {
         store.set(&account, entry).unwrap();
@@ -590,28 +582,6 @@ fn an_entry_with_an_unknown_flag_is_stale_without_running_the_os_check() {
         );
         assert_eq!(authenticator.checks(), 0);
     }
-}
-
-#[test]
-fn a_version_1_entry_reads_as_ungated() {
-    let directory = encrypted_dir(PASSKEY);
-    let store = InMemoryCredentialStore::new();
-    let account = account(directory.path()).unwrap();
-    remembered_with(&store, &directory, Gate::Gated);
-    // Version 1 is version 2 without the flags byte.
-    let mut version_1 = stored_entry(&store, &directory);
-    version_1.remove(1);
-    version_1[0] = 1;
-    store.set(&account, &version_1).unwrap();
-    let authenticator = ScriptedAuthenticator::failing(OsReauthError::Denied);
-
-    let (_database, keys) = unlock(&store, &authenticator, directory.path()).unwrap();
-
-    assert_eq!(authenticator.checks(), 0);
-    assert_eq!(
-        keys.to_bytes().as_slice(),
-        directory.keys.to_bytes().as_slice()
-    );
 }
 
 #[test]
