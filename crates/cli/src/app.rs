@@ -3,8 +3,8 @@
 use adamantine_app::askpass;
 use adamantine_app::chat::one_shot::{OneShotError, OneShotRequest, SaveMode, send_one_shot};
 use adamantine_app::data_dir::{
-    DEV_DEFAULT_DATA_DIR_ENV, SaltLost, dev_build_refuses_default_data_dir, made_before_4_0_0,
-    made_by_newer_version,
+    DEV_DEFAULT_DATA_DIR_ENV, SaltLost, data_flag, dev_build_refuses_default_data_dir,
+    made_before_4_0_0, made_by_newer_version,
 };
 use adamantine_app::data_dir_migration::migrate_default_data_dir;
 use adamantine_app::data_dir_validation::{
@@ -133,8 +133,8 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
                 SetAttribute(Attribute::Reset),
                 SetForegroundColor(Color::DarkGrey),
                 Print(format!(
-                    "Run with \"admc --data {}\" to bypass this warning.\n",
-                    default_data_dir.display()
+                    "Run with `admc {}` to bypass this warning.\n",
+                    data_flag(&default_data_dir)
                 )),
                 ResetColor,
             )?;

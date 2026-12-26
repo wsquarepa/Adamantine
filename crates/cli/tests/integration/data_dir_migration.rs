@@ -191,3 +191,26 @@ fn dev_build_refuses_the_default_directory_without_the_opt_in() {
     );
     assert!(!xdg.path().join(DATA_DIR_NAME).exists());
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_command_a_dev_build_suggests_reaches_a_default_directory_with_a_space_in_its_path() {
+    let base = common::temp_dir();
+    let xdg = base.path().join("Application Support");
+
+    let output = recover_list(&xdg, false);
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let suggested = stderr
+        .split('`')
+        .nth(1)
+        .unwrap_or_else(|| panic!("no command in: {stderr}"));
+    let words = Command::new("/bin/sh")
+        .args(["-c", &format!("printf '%s\\n' {suggested}")])
+        .output()
+        .expect("run the shell");
+    assert_eq!(
+        String::from_utf8_lossy(&words.stdout),
+        format!("admc\n--data\n{}\n", xdg.join(DATA_DIR_NAME).display())
+    );
+}
