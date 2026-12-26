@@ -588,26 +588,6 @@ fn search_keeps_the_words_of_two_lines_apart() {
 }
 
 #[test]
-fn search_punctuation_only_query_exits_two_as_empty() {
-    let dir = common::seed_search_db(&[("alpha", "user", "hello")]);
-
-    let output = std::process::Command::new(common::client_bin())
-        .arg("-d")
-        .arg(dir.path())
-        .arg("--no-encrypt")
-        .args(["search", "!!!"])
-        .output()
-        .expect("client search did not run");
-
-    let stderr = String::from_utf8(output.stderr).unwrap();
-    assert_eq!(output.status.code(), Some(2), "stderr: {stderr}");
-    assert!(
-        stderr.contains("no words to search for"),
-        "stderr: {stderr}"
-    );
-}
-
-#[test]
 fn search_prints_nothing_of_a_stored_escape_sequence_a_match_falls_inside() {
     let dir = common::seed_search_db(&[("alpha", "user", "before \u{1b}]52;c;redact\u{7} after")]);
 

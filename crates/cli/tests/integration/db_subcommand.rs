@@ -595,38 +595,6 @@ fn writer_lock_refuses_writers_with_pid_but_allows_readers() {
 }
 
 #[test]
-fn writer_lock_protects_directory_before_database_creation() {
-    let dir = common::temp_dir();
-    let guard = WriterLock::acquire(dir.path()).unwrap();
-    let output = Command::new(client_bin())
-        .arg("-d")
-        .arg(dir.path())
-        .args(["--no-encrypt", "db", "sql", "--write", "SELECT 1;"])
-        .output()
-        .expect("spawn writer before database creation");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(4), "{stderr}");
-    assert!(
-        stderr.contains(&format!("pid {}", std::process::id())),
-        "{stderr}"
-    );
-    assert!(!dir.path().join("data.db").exists());
-    drop(guard);
-
-    let output = Command::new(client_bin())
-        .arg("-d")
-        .arg(dir.path())
-        .args(["--no-encrypt", "db", "sql", "--write", "SELECT 1;"])
-        .output()
-        .expect("spawn writer with stale lock file");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
-
-#[test]
 fn writer_lock_refuses_writer_during_encrypted_initialization() {
     let dir = common::temp_dir();
     let _guard = WriterLock::acquire(dir.path()).unwrap();

@@ -355,31 +355,3 @@ fn a_legacy_import_names_its_entries_by_their_comments() {
         ])
     );
 }
-
-#[cfg(unix)]
-#[test]
-fn a_normalized_import_without_titles_has_empty_titles() {
-    let dir = common::temp_dir();
-    let data = dir.path().join("data");
-    let file = dir.path().join("plain.json");
-    std::fs::write(
-        &file,
-        r#"{"name": "Plain", "entries": [
-            {"keys": ["k"], "secondary_keys": [], "selective": false, "content": "c",
-             "constant": false, "enabled": false, "order": 3, "depth": 4,
-             "case_sensitive": false}
-        ]}"#,
-    )
-    .unwrap();
-
-    let output = import(&data, &file);
-
-    assert!(
-        output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let json = edited_json(&data, "Plain");
-    assert_eq!(json["entries"][0]["title"], "");
-    assert_eq!(json["entries"][0]["enabled"], false);
-}

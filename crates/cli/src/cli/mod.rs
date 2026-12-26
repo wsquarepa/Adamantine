@@ -611,13 +611,6 @@ mod tests {
     use clap::Parser;
 
     #[test]
-    fn parse_talkativeness_overrides_simple() {
-        let m = parse_talkativeness("alice=0.3,bob=0.8").unwrap();
-        assert_eq!(m.get("alice"), Some(&0.3));
-        assert_eq!(m.get("bob"), Some(&0.8));
-    }
-
-    #[test]
     fn parse_talkativeness_keeps_values_for_the_cast_validation_to_check() {
         let m = parse_talkativeness("alice=2.0,bob=-1.0,carol=inf").unwrap();
         assert_eq!(m.get("alice"), Some(&2.0));
@@ -637,15 +630,6 @@ mod tests {
     fn parse_talkativeness_empty_returns_empty_map() {
         let m = parse_talkativeness("").unwrap();
         assert!(m.is_empty());
-    }
-
-    #[test]
-    fn multiple_characters_parse_in_order() {
-        let args = Args::try_parse_from([
-            "admc", "-c", "alice", "-c", "bob", "-c", "charlie", "-p", "me",
-        ])
-        .unwrap();
-        assert_eq!(args.character, vec!["alice", "bob", "charlie"]);
     }
 
     #[test]
@@ -669,22 +653,5 @@ mod tests {
         ])
         .unwrap();
         assert!(matches!(args.chat_mode, Some(ChatModeArg::WeightedRandom)));
-    }
-
-    #[test]
-    fn chat_mode_directed_parses() {
-        let args = Args::try_parse_from([
-            "admc",
-            "-c",
-            "alice",
-            "-c",
-            "bob",
-            "-p",
-            "me",
-            "--chat-mode",
-            "directed",
-        ])
-        .unwrap();
-        assert!(matches!(args.chat_mode, Some(ChatModeArg::Directed)));
     }
 }

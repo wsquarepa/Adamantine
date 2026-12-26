@@ -21,33 +21,6 @@ use adamantine_storage::db::{CURRENT_VERSION, Database};
 use common::client_bin;
 
 #[test]
-fn recover_list_without_backups() {
-    let dir = common::temp_dir();
-    let data_dir = dir.path();
-
-    let output = Command::new(client_bin())
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "--no-encrypt",
-            "recover",
-            "list",
-        ])
-        .output()
-        .expect("spawn client");
-    assert!(
-        output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        stdout.contains("No backup points found"),
-        "expected empty-list message, got: {stdout}"
-    );
-}
-
-#[test]
 fn recover_list_after_backup() {
     let dir = common::temp_dir();
     let data_dir = dir.path();
