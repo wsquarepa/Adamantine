@@ -333,8 +333,7 @@ impl Sidebar {
             .when(has_menu && !is_open, |row| {
                 row.bg(theme::half_fill(cx.theme().sidebar_accent))
             })
-            .map(|element| theme::focus_ring(element, false, cx))
-            .focus_visible(|style| theme::focus_ring(style, true, cx))
+            .map(|element| theme::keyboard_focus_ring(element, cx))
             .when(rename_input.is_none(), |row| {
                 row.cursor_pointer()
                     .on_mouse_down(

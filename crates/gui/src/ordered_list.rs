@@ -177,8 +177,7 @@ impl OrderedList {
                 .role(Role::ListItem)
                 .aria_label(label.clone())
                 .aria_selected(selected)
-                .map(|row| theme::focus_ring(row, false, cx))
-                .focus_visible(|style| theme::focus_ring(style, true, cx));
+                .map(|row| theme::keyboard_focus_ring(row, cx));
             let row = match filtering {
                 // Hidden rows keep the handle's room, so that filtering moves nothing.
                 Filtering::HidesRows => row

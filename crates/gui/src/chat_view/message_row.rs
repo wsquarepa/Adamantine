@@ -173,8 +173,7 @@ fn portrait_tile(
         .flex_shrink_0()
         .m(-theme::FOCUS_RING_WIDTH)
         .rounded(cx.theme().radius_lg);
-    let ring = theme::focus_ring(ring, false, cx)
-        .focus_visible(|style| theme::focus_ring(style, true, cx))
+    let ring = theme::keyboard_focus_ring(ring, cx)
         .on_click(cx.listener(move |view, _, window, cx| {
             view.open_portrait_viewer(index, window, cx);
         }))

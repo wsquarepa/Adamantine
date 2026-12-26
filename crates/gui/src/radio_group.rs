@@ -77,8 +77,7 @@ pub(crate) fn radio_group<V: 'static>(
                 .items_center()
                 .gap(RADIO_LABEL_GAP)
                 .rounded(cx.theme().radius)
-                .map(|radio| theme::focus_ring(radio, false, cx))
-                .focus_visible(|style| theme::focus_ring(style, true, cx))
+                .map(|radio| theme::keyboard_focus_ring(radio, cx))
                 .child(radio_indicator(checked, cx))
                 .child(option.label);
             let tooltip = option.tooltip.map(SharedString::from);

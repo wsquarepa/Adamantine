@@ -509,6 +509,11 @@ pub(crate) fn focus_ring<E: Styled>(element: E, focused: bool, cx: &App) -> E {
     })
 }
 
+/// The [`focus_ring`] of `element`, drawn while the keyboard focuses it.
+pub(crate) fn keyboard_focus_ring<E: InteractiveElement + Styled>(element: E, cx: &App) -> E {
+    focus_ring(element, false, cx).focus_visible(|style| focus_ring(style, true, cx))
+}
+
 /// Half of `fill`: what marks an entry as less than the selected one, which wears all of it.
 pub(crate) fn half_fill(fill: Hsla) -> Hsla {
     fill.opacity(0.5)

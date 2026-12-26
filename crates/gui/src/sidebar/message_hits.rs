@@ -658,8 +658,7 @@ impl Sidebar {
             .flex_shrink_0()
             .p(ROW_PADDING - theme::FOCUS_RING_WIDTH)
             .rounded(cx.theme().radius)
-            .map(|element| theme::focus_ring(element, false, cx))
-            .focus_visible(|style| theme::focus_ring(style, true, cx))
+            .map(|element| theme::keyboard_focus_ring(element, cx))
             .child(
                 div().h(BASE_LINE_HEIGHT).flex().items_center().child(
                     Icon::new(ExtraIcon::MessageSquare)

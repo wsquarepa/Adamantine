@@ -142,8 +142,7 @@ impl ChatView {
                 if let Some(focus) = self.chip_focus(index, chip) {
                     element = element.track_focus(focus);
                 }
-                let element = theme::focus_ring(element, false, cx)
-                    .focus_visible(|style| theme::focus_ring(style, true, cx))
+                let element = theme::keyboard_focus_ring(element, cx)
                     .on_click(cx.listener(move |view, _, window, cx| {
                         let return_to = view.chip_focus(index, chip).cloned();
                         view.open_chip(index, chip, return_to, window, cx);

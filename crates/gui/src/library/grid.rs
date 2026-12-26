@@ -420,8 +420,7 @@ pub(crate) fn render_card_grid<H: CardGridHost>(
         .flex_1()
         .min_h_0()
         .rounded(cx.theme().radius)
-        .map(|grid| theme::focus_ring(grid, false, cx))
-        .focus_visible(|style| theme::focus_ring(style, true, cx))
+        .map(|grid| theme::keyboard_focus_ring(grid, cx))
         .on_action(cx.listener(move |host: &mut H, _: &CursorLeft, _, cx| {
             move_cursor(host, CardMove::Left, columns, cx);
         }))

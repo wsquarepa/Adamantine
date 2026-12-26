@@ -432,8 +432,7 @@ impl SettingsModal {
             .role(Role::ListBox)
             .aria_label("Backup points")
             .mx(-(POINT_ROW_PADDING + theme::FOCUS_RING_WIDTH))
-            .map(|list| theme::focus_ring(list, false, cx))
-            .focus_visible(|style| theme::focus_ring(style, true, cx))
+            .map(|list| theme::keyboard_focus_ring(list, cx))
             .on_action(cx.listener(|view, _: &PreviousItem, _, cx| {
                 view.move_backup_cursor(CursorDirection::Previous, cx);
             }))

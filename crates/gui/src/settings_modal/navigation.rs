@@ -46,8 +46,7 @@ impl SettingsModal {
             .gap(NAV_GAP)
             // Pulled out by the outline's width, so the entries line up with the search field.
             .m(-theme::FOCUS_RING_WIDTH)
-            .map(|rail| theme::focus_ring(rail, false, cx))
-            .focus_visible(|style| theme::focus_ring(style, true, cx))
+            .map(|rail| theme::keyboard_focus_ring(rail, cx))
             .on_action(cx.listener(|view, _: &PreviousItem, window, cx| {
                 view.move_section(CursorDirection::Previous, window, cx);
             }))

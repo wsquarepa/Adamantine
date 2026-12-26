@@ -2472,8 +2472,7 @@ impl Render for ChatView {
             .aria_label("Messages")
             .track_focus(&self.focus_handle)
             .key_context(MESSAGES_CONTEXT)
-            .map(|element| theme::focus_ring(element, false, cx))
-            .focus_visible(|style| theme::focus_ring(style, true, cx))
+            .map(|element| theme::keyboard_focus_ring(element, cx))
             .rounded(cx.theme().radius)
             .on_action(cx.listener(|view, _: &PreviousItem, window, cx| {
                 view.move_message(CursorDirection::Previous, window, cx);

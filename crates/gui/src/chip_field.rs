@@ -178,8 +178,7 @@ impl ChipField {
             .when(self.disabled, |chip| {
                 chip.text_color(cx.theme().muted_foreground)
             })
-            .map(|chip| theme::focus_ring(chip, false, cx))
-            .focus_visible(|style| theme::focus_ring(style, true, cx))
+            .map(|chip| theme::keyboard_focus_ring(chip, cx))
             .on_action(cx.listener(move |field, _: &RemoveChip, window, cx| {
                 field.remove(index, window, cx);
             }))
