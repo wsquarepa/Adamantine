@@ -17,7 +17,7 @@ use adamantine_backup::index::{
 };
 use adamantine_backup::snapshot::{RebuiltFiles, SkippedFile, rebuild_index_stepwise};
 use adamantine_core::crypto::{CryptoError, KeySet, write_atomic};
-use adamantine_core::text::error_chain;
+use adamantine_core::text::{counted, error_chain};
 use thiserror::Error;
 
 use crate::data_dir::SALT_FILE;
@@ -80,17 +80,19 @@ impl RebuildReport {
     pub fn summary(&self) -> String {
         match self.end {
             RebuildEnd::Saved { points } => {
-                let rebuilt = format!("Rebuilt the index with {}.", backup_points(points));
+                let rebuilt = format!(
+                    "Rebuilt the index with {}.",
+                    counted(points, "backup point")
+                );
                 match self.warnings.len() {
                     0 => rebuilt,
-                    1 => format!("{rebuilt} 1 file could not be used."),
-                    count => format!("{rebuilt} {count} files could not be used."),
+                    count => format!("{rebuilt} {} could not be used.", counted(count, "file")),
                 }
             }
             RebuildEnd::KeptOld { points, previous } => format!(
                 "Kept the old index{}; the rebuild found {points}.",
                 previous
-                    .map(|previous| format!(" of {}", backup_points(previous)))
+                    .map(|previous| format!(" of {}", counted(previous, "backup point")))
                     .unwrap_or_default()
             ),
             RebuildEnd::Cancelled => {
@@ -117,14 +119,6 @@ impl RebuildReport {
             .chain(self.warnings.iter().map(SkippedFile::listed))
             .collect::<Vec<_>>()
             .join("\n")
-    }
-}
-
-fn backup_points(count: usize) -> String {
-    if count == 1 {
-        "1 backup point".to_owned()
-    } else {
-        format!("{count} backup points")
     }
 }
 

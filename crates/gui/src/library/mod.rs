@@ -52,6 +52,7 @@ use adamantine_app::characters::{LibraryEntries, LibraryEntry};
 use adamantine_app::data_operation::DataOperations;
 use adamantine_app::import::ImportKind;
 use adamantine_core::preset::PresetKind;
+use adamantine_core::text::counted;
 use gpui::{
     AnyElement, App, Context, Div, DragMoveEvent, Entity, EntityId, EventEmitter, ExternalPaths,
     FocusHandle, Focusable, Image, Pixels, Render, Role, ScrollHandle, SharedString, Size,
@@ -305,10 +306,7 @@ pub fn rail_count_selector(kind: Kind) -> String {
 }
 
 pub(crate) fn session_count(count: usize) -> String {
-    match count {
-        1 => "1 session".to_owned(),
-        count => format!("{count} sessions"),
-    }
+    counted(count, "session")
 }
 
 /// How many sessions use a stored item, as a Library detail or a confirmation says it.

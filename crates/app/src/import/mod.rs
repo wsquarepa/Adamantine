@@ -32,7 +32,7 @@ use adamantine_core::macros::{Macro, MacroError, MacroNameError};
 use adamantine_core::persona::PersonaFile;
 use adamantine_core::preset::{ContextPreset, InstructPreset, PresetKind, ReasoningPreset};
 use adamantine_core::system_prompt::SystemPromptFile;
-use adamantine_core::text::{folded_name, format_size};
+use adamantine_core::text::{counted, folded_name, format_size};
 use adamantine_core::worldinfo::ParsedWorldBook;
 use adamantine_storage::db::Database;
 use adamantine_storage::{DbError, ObjectKind};
@@ -417,14 +417,6 @@ impl ImportObject {
             Some(left_out) => format!("{left_out}. {content}"),
             None => content,
         }
-    }
-}
-
-/// `count` and `noun`, the noun in the plural unless the count is one.
-fn counted(count: usize, noun: &str) -> String {
-    match count {
-        1 => format!("1 {noun}"),
-        count => format!("{count} {noun}s"),
     }
 }
 

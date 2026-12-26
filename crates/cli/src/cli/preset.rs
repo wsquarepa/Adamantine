@@ -17,7 +17,7 @@ use adamantine_core::preset::{ContextPreset, InstructPreset, PresetKind, Reasoni
 use adamantine_core::sampling::{
     DEFAULT_SAMPLING_PRESET_ID, REPEAT_WINDOWS, SamplingPreset, check_repeat_penalty,
 };
-use adamantine_core::text::error_chain;
+use adamantine_core::text::{counted, error_chain};
 use adamantine_storage::DbError;
 use adamantine_storage::db::Database;
 use anyhow::{Context, bail};
@@ -44,13 +44,11 @@ pub(crate) fn is_read_only(command: &PresetCommand) -> bool {
 pub(crate) async fn dispatch(command: &PresetCommand, db: &mut Database) -> anyhow::Result<()> {
     match command {
         PresetCommand::ForgetDismissals => {
-            let forgotten = db.clear_dismissed_templates()?;
-            let noun = if forgotten == 1 {
-                "suggestion"
-            } else {
-                "suggestions"
-            };
-            println!("Forgot {forgotten} dismissed template {noun}.");
+            let forgotten = usize::try_from(db.clear_dismissed_templates()?)?;
+            println!(
+                "Forgot {}.",
+                counted(forgotten, "dismissed template suggestion")
+            );
         }
         PresetCommand::List { kind } => list(library(*kind).as_ref(), db)?,
         PresetCommand::Show { kind, name } => {

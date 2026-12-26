@@ -3,6 +3,7 @@
 
 use adamantine_app::preset_store::GlobalPreset;
 use adamantine_core::preset::{Diagnostic, NamedPreset as _};
+use adamantine_core::text::counted;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Div, Entity, EventEmitter, Render, Subscription,
     Window, div, prelude::*,
@@ -220,15 +221,12 @@ fn unseen_value(value: &str) -> Option<String> {
             _ => return None,
         }
     }
-    let counted: Vec<String> = [(breaks, "line break"), (tabs, "tab"), (spaces, "space")]
+    let parts: Vec<String> = [(breaks, "line break"), (tabs, "tab"), (spaces, "space")]
         .into_iter()
         .filter(|(count, _)| *count > 0)
-        .map(|(count, noun)| match count {
-            1 => format!("1 {noun}"),
-            _ => format!("{count} {noun}s"),
-        })
+        .map(|(count, noun)| counted(count, noun))
         .collect();
-    (!counted.is_empty()).then(|| counted.join(", "))
+    (!parts.is_empty()).then(|| parts.join(", "))
 }
 
 /// Names what is said beside the field named `field` while its value shows as an empty box.

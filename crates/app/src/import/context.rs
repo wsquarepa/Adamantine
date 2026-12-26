@@ -1,8 +1,9 @@
 //! The context preset adapter: SillyTavern's context template JSON.
 
 use adamantine_core::preset::ContextPreset;
+use adamantine_core::text::counted;
 
-use super::{FileContent, counted};
+use super::FileContent;
 
 /// A JSON object with a `story_string`.
 pub(super) fn signature_matches(file: &FileContent<'_>) -> bool {

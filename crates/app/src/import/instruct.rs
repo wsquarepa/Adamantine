@@ -1,8 +1,9 @@
 //! The instruct preset adapter: SillyTavern's instruct template JSON.
 
 use adamantine_core::preset::InstructPreset;
+use adamantine_core::text::counted;
 
-use super::{FileContent, counted};
+use super::FileContent;
 
 /// A JSON object with an `input_sequence` or an `output_sequence`.
 pub(super) fn signature_matches(file: &FileContent<'_>) -> bool {

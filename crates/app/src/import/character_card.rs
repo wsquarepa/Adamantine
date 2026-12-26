@@ -3,9 +3,10 @@
 use std::io::Cursor;
 
 use adamantine_core::character::{CharacterCard, extract_png_card, parse_card};
+use adamantine_core::text::counted;
 use image::{ImageFormat, ImageReader};
 
-use super::{FileContent, ImportError, ImportObject, counted};
+use super::{FileContent, ImportError, ImportObject};
 
 pub(super) const EXTENSIONS: &[&str] = &["json", "png"];
 

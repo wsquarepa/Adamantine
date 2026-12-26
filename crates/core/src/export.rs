@@ -8,7 +8,7 @@ use crate::files::RowKind;
 use crate::markdown;
 use crate::preset::ReasoningPreset;
 use crate::session::{self, Role};
-use crate::text::format_size;
+use crate::text::{counted, format_size};
 use crate::thought;
 
 /// The JSONL `name` of a file snapshot line, which is a System message.
@@ -676,14 +676,11 @@ fn render_dossier(meta: &ExportMeta, messages: &[ExportMessage]) -> String {
 }
 
 fn render_dateline(messages: &[ExportMessage]) -> String {
-    let count = conversation(messages).count();
-    let exchange_word = if count == 1 { "exchange" } else { "exchanges" };
+    let exchanges = counted(conversation(messages).count(), "exchange");
     match period_range(messages) {
-        Some((first, last)) if first == last => {
-            html_escape(&format!("{first} · {count} {exchange_word}"))
-        }
-        Some((first, last)) => html_escape(&format!("{first} → {last} · {count} {exchange_word}")),
-        None => html_escape(&format!("{count} {exchange_word}")),
+        Some((first, last)) if first == last => html_escape(&format!("{first} · {exchanges}")),
+        Some((first, last)) => html_escape(&format!("{first} → {last} · {exchanges}")),
+        None => html_escape(&exchanges),
     }
 }
 

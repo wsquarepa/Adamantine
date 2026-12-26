@@ -47,6 +47,14 @@ pub fn format_size(bytes: u64) -> String {
     }
 }
 
+/// `count` and `noun`, with an "s" after the noun unless the count is one.
+pub fn counted(count: usize, noun: &str) -> String {
+    match count {
+        1 => format!("1 {noun}"),
+        count => format!("{count} {noun}s"),
+    }
+}
+
 /// The key an authored object's name is unique under within its kind (ADR-0018): the name trimmed
 /// of surrounding whitespace, in Unicode lowercase.
 pub fn folded_name(name: &str) -> String {

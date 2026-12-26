@@ -16,7 +16,7 @@ use adamantine_backup::verify::{
     VerifyError, check_point_file, check_point_replay, key_opens_chain, points_lost_with,
 };
 use adamantine_core::crypto::CryptoError;
-use adamantine_core::text::error_chain;
+use adamantine_core::text::{counted, error_chain};
 use thiserror::Error;
 use zeroize::Zeroizing;
 
@@ -128,18 +128,16 @@ impl VerifyReport {
     pub fn summary(&self) -> String {
         let checked = if self.cancelled {
             format!(
-                "Cancelled after checking {} of {} backup {}.",
+                "Cancelled after checking {} of {}.",
                 self.checked,
-                self.total,
-                points(self.total)
+                counted(self.total, "backup point")
             )
         } else {
-            format!("Checked {} backup {}.", self.checked, points(self.checked))
+            format!("Checked {}.", counted(self.checked, "backup point"))
         };
         let found = match self.errors.len() {
             0 => "No errors found.".to_owned(),
-            1 => "Found 1 error.".to_owned(),
-            count => format!("Found {count} errors."),
+            count => format!("Found {}.", counted(count, "error")),
         };
         format!("{checked} {found}")
     }
@@ -165,10 +163,6 @@ impl VerifyReport {
             .collect::<Vec<_>>()
             .join("\n")
     }
-}
-
-fn points(count: usize) -> &'static str {
-    if count == 1 { "point" } else { "points" }
 }
 
 /// Why "Check with its passkey…" did not accept a passkey.
