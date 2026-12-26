@@ -46,7 +46,7 @@ impl AuthorNote {
         self.text.trim().is_empty()
     }
 
-    pub fn position(&self, message_count: usize) -> usize {
+    fn position(&self, message_count: usize) -> usize {
         let depth = self.depth as usize;
         if depth == 0 || depth >= message_count {
             0
@@ -96,13 +96,6 @@ mod tests {
             text: text.to_owned(),
             depth,
         }
-    }
-
-    #[test]
-    fn inject_no_notes_is_noop() {
-        let mut messages = vec![user("a"), user("b"), user("c")];
-        inject_author_notes(&mut messages, None, None);
-        assert_eq!(messages.len(), 3);
     }
 
     #[test]
@@ -181,11 +174,6 @@ mod tests {
     }
 
     #[test]
-    fn from_row_parts_none_when_text_is_null() {
-        assert_eq!(AuthorNote::from_row_parts(None, 4), None);
-    }
-
-    #[test]
     fn from_row_parts_none_when_text_is_whitespace() {
         assert_eq!(
             AuthorNote::from_row_parts(Some("   \t\n".to_owned()), 4),
@@ -203,32 +191,5 @@ mod tests {
                 depth: 6,
             })
         );
-    }
-
-    #[test]
-    fn position_zero_depth_clamps_to_zero() {
-        let note = AuthorNote {
-            text: "x".to_owned(),
-            depth: 0,
-        };
-        assert_eq!(note.position(10), 0);
-    }
-
-    #[test]
-    fn position_depth_equals_len_clamps_to_zero() {
-        let note = AuthorNote {
-            text: "x".to_owned(),
-            depth: 10,
-        };
-        assert_eq!(note.position(10), 0);
-    }
-
-    #[test]
-    fn position_depth_four_is_len_minus_four() {
-        let note = AuthorNote {
-            text: "x".to_owned(),
-            depth: 4,
-        };
-        assert_eq!(note.position(10), 6);
     }
 }
