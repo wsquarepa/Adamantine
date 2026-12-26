@@ -34,7 +34,7 @@ The icon sources are in `packaging/icons/`. The 256 and 512 pixel PNGs are commi
 
 ### Checking the installer locally
 
-`packaging/linux/test-install.sh` builds the tarball from stub binaries and exercises the installer, the `XDG_DATA_HOME` handling and `--uninstall` in a throwaway `HOME`. Run it after changing anything under `packaging/linux/`. It is not part of `cargo xtask ci`; `.github/workflows/suite.yml` runs it next to the suite.
+`packaging/linux/test-install.sh` builds the tarball from stub binaries and exercises the installer, the `XDG_DATA_HOME` handling and `--uninstall` in a throwaway `HOME`. Run it after changing anything under `packaging/linux/`. It is not part of `cargo xtask ci`; `.github/workflows/suite.yml` runs it next to the suite. The repository-root `install.sh` and the shell steps of the workflows that publish and remove releases are tested with stub programs in `xtask/src/shell_scripts.rs`, which `cargo xtask ci` runs.
 
 ## AUR package
 
