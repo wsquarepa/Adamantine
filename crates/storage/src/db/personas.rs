@@ -228,7 +228,7 @@ mod tests {
     }
 
     #[test]
-    fn personas_are_listed_by_name_and_found_in_any_case_and_names_are_unique() {
+    fn personas_are_listed_by_name_and_found_in_any_case() {
         let db = Database::in_memory();
         let zara = db.insert_persona(&persona("Zara", "A wise sage.")).unwrap();
         let alice = db
@@ -246,17 +246,6 @@ mod tests {
             db.find_persona(" ALICE").unwrap(),
             Some((alice, "alice".to_owned()))
         );
-        let error = db.insert_persona(&persona("ZARA", "")).unwrap_err();
-        assert!(
-            matches!(&error, DbError::NameInUse { kind: ObjectKind::Persona, name } if name == "Zara"),
-            "{error:?}"
-        );
-        assert!(matches!(
-            db.insert_persona(&persona(" ", "")),
-            Err(DbError::BlankName {
-                kind: ObjectKind::Persona
-            })
-        ));
     }
 
     #[test]

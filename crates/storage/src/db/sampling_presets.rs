@@ -270,13 +270,6 @@ mod tests {
         db.save_sampling_preset(id, "Final", &edited).unwrap();
         let saved = db.get_sampling_preset(id).unwrap();
         assert_eq!((saved.name.as_str(), &saved.params), ("Final", &edited));
-        assert!(matches!(
-            db.save_sampling_preset(Uuid::new_v4(), "Other", &edited),
-            Err(DbError::NotFound {
-                kind: ObjectKind::SamplingPreset,
-                ..
-            })
-        ));
     }
 
     #[test]

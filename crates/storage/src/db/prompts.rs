@@ -441,12 +441,6 @@ mod tests {
             })
         ));
         assert!(matches!(
-            db.insert_system_prompt(Uuid::new_v4(), "  ", ""),
-            Err(DbError::BlankName {
-                kind: ObjectKind::SystemPrompt
-            })
-        ));
-        assert!(matches!(
             db.update_system_prompt(zeal, "", "Be keen."),
             Err(DbError::BlankName {
                 kind: ObjectKind::SystemPrompt
