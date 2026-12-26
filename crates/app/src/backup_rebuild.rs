@@ -86,7 +86,7 @@ impl RebuildReport {
                 );
                 match self.warnings.len() {
                     0 => rebuilt,
-                    count => format!("{rebuilt} {} could not be used.", counted(count, "file")),
+                    count => format!("{rebuilt} {}", unusable_files(count)),
                 }
             }
             RebuildEnd::KeptOld { points, previous } => format!(
@@ -120,6 +120,11 @@ impl RebuildReport {
             .collect::<Vec<_>>()
             .join("\n")
     }
+}
+
+/// "1 file could not be used.", of backup files that a rebuild left out of the index.
+pub(crate) fn unusable_files(count: usize) -> String {
+    format!("{} could not be used.", counted(count, "file"))
 }
 
 /// A rebuilt index that has not been saved.

@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 
 use adamantine_backup::BackupError;
 use adamantine_backup::crypto::compute_kek_fingerprint;
-use adamantine_backup::index::{BackupEntry, BackupIndex, BackupType, chain_root};
+use adamantine_backup::index::{
+    BackupEntry, BackupIndex, BackupType, backup_file_names, chain_root,
+};
 use adamantine_backup::restore::ChainReplayer;
 use adamantine_backup::verify::{
     VerifyError, check_point_file, check_point_replay, key_opens_chain, points_lost_with,
@@ -23,6 +25,7 @@ use zeroize::Zeroizing;
 use crate::backup_points::{
     BackupPoint, backup_point, listed_when_label, newest_first, open_listed_index,
 };
+use crate::backup_rebuild::unusable_files;
 use crate::data_dir::{DataDirError, read_salt};
 use crate::operation_progress::OperationProgress;
 use adamantine_core::crypto::{KeySet, derive_key_set};
@@ -117,6 +120,9 @@ pub struct VerifyReport {
     pub errors: Vec<VerifyFinding>,
     /// Every archived chain a Full check left out.
     pub not_replayed: Vec<ArchivedChain>,
+    /// The name of every backup file, where the index lists no point because the last rebuild could
+    /// use none of them. Empty otherwise.
+    pub unusable: Vec<String>,
     /// Whether the check was cancelled before it checked every point.
     pub cancelled: bool,
 }
@@ -124,7 +130,8 @@ pub struct VerifyReport {
 impl VerifyReport {
     /// One sentence on how many points were checked and how many errors were found:
     /// "Checked 2 backup points. Found 1 error.", or "Cancelled after checking 1 of 3 backup
-    /// points. No errors found."
+    /// points. No errors found." Where no file could be used, "Checked 0 backup points. 2 files
+    /// could not be used."
     pub fn summary(&self) -> String {
         let checked = if self.cancelled {
             format!(
@@ -135,18 +142,19 @@ impl VerifyReport {
         } else {
             format!("Checked {}.", counted(self.checked, "backup point"))
         };
-        let found = match self.errors.len() {
-            0 => "No errors found.".to_owned(),
-            count => format!("Found {}.", counted(count, "error")),
+        let found = match (self.unusable.len(), self.errors.len()) {
+            (0, 0) => "No errors found.".to_owned(),
+            (0, count) => format!("Found {}.", counted(count, "error")),
+            (count, _) => unusable_files(count),
         };
         format!("{checked} {found}")
     }
 
     /// The summary, then every archived chain left out ("Backup from 2026-11-30 11:05,
     /// Earlier passkey (1a2b3c4d): not checked in full, which needs the passkey it was made
-    /// with") and every error (`The backup point from 2026-11-30 11:05 is damaged: <file>`), one
-    /// per line. The error of a point that cannot be restored has its cause on the line below,
-    /// indented.
+    /// with"), every error (`The backup point from 2026-11-30 11:05 is damaged: <file>`) and
+    /// the name of every file that could not be used, one per line. The error of a point that cannot
+    /// be restored has its cause on the line below, indented.
     pub fn details(&self) -> String {
         std::iter::once(self.summary())
             .chain(
@@ -160,6 +168,7 @@ impl VerifyReport {
                     }),
             )
             .chain(self.errors.iter().map(VerifyFinding::report_lines))
+            .chain(self.unusable.iter().cloned())
             .collect::<Vec<_>>()
             .join("\n")
     }
@@ -184,7 +193,7 @@ pub enum ChainPasskeyError {
 /// directory and `None` for a plaintext one. A Full check leaves out archived chains, listing
 /// each in [`VerifyReport::not_replayed`], and asks for no passkey. Errors with the
 /// [`BackupError`] of opening the index, which is [`BackupError::UnlistedBackups`] for one that has
-/// lost its entries; what the check finds is in the report.
+/// lost its entries, or of listing the backup files; what the check finds is in the report.
 pub fn verify_backups(
     data_dir: &Path,
     keys: Option<&KeySet>,
@@ -214,6 +223,9 @@ pub fn verify_backups(
                 taken: taken.of_entry(root),
             })
             .collect();
+    }
+    if index.entries.is_empty() {
+        report.unusable = backup_file_names(&backups_dir(data_dir))?;
     }
     Ok(report)
 }
@@ -334,6 +346,7 @@ fn check_points<'k>(
         total,
         errors: Vec::new(),
         not_replayed: Vec::new(),
+        unusable: Vec::new(),
         cancelled: false,
     };
     let taken = TakenLabels::of(index);
@@ -395,6 +408,7 @@ mod tests {
     };
     use crate::backup_points::tests::{AUTOMATIC_BACKUPS_OFF, plaintext_points};
     use crate::backup_points::{back_up_now, list_backup_points, listed_when_label};
+    use crate::backup_rebuild::{Rebuild, rebuild_backup_index};
     use crate::data_dir::{read_salt, set_up_passkey};
     use crate::operation_progress::{OperationProgress, Progress};
     use adamantine_core::crypto::{KeySet, derive_key_set};
@@ -504,6 +518,38 @@ mod tests {
                 "{checked:?}"
             );
         }
+    }
+
+    /// Where the index lists no point because the last rebuild could use none of the files.
+    #[test]
+    fn files_that_a_rebuild_could_not_use_are_named_as_not_checked() {
+        let dir = plaintext_points(2);
+        let index = load_index(&dir.path().join("backups/index.json")).expect("index reads");
+        let [first, second] = index.entries.as_slice() else {
+            panic!("two points: {:?}", index.entries);
+        };
+        for entry in [first, second] {
+            std::fs::write(dir.path().join("backups").join(&entry.filename), b"damaged")
+                .expect("damaged");
+        }
+        let progress = OperationProgress::default();
+        let Rebuild::Ready(rebuilt) =
+            rebuild_backup_index(dir.path(), None, &progress).expect("rebuilt")
+        else {
+            panic!("the rebuild was not cancelled");
+        };
+        rebuilt.save().expect("the empty index is saved");
+
+        let report =
+            verify_backups(dir.path(), None, VerifyScope::Files, &progress).expect("verified");
+
+        assert_eq!(
+            report.details(),
+            format!(
+                "Checked 0 backup points. 2 files could not be used.\n{}\n{}",
+                first.filename, second.filename
+            )
+        );
     }
 
     #[test]

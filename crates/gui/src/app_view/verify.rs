@@ -186,7 +186,7 @@ impl AppView {
                 report: report.details(),
             },
             Ok(report) => RowReport::Reported {
-                level: if report.not_replayed.is_empty() {
+                level: if report.not_replayed.is_empty() && report.unusable.is_empty() {
                     Level::Success
                 } else {
                     Level::Warning

@@ -481,24 +481,36 @@ pub(crate) fn backup_file_id(name: &str) -> Option<String> {
     backup_id_time(&id).is_some().then_some(id)
 }
 
-/// The id of every file in `backups_dir` named as a backup, whatever the index lists. A name whose
-/// id does not say when it was taken (see [`backup_id_time`]), such as another program's
+/// The name of every file in `backups_dir` named as a backup, whatever the index lists, sorted. A name
+/// whose id does not say when it was taken (see [`backup_id_time`]), such as another program's
 /// "mysql-base.bak", is not one: no build has written it, and a rebuild skips it. A missing
 /// directory has none. Errors with [`BackupError::Io`] when the directory cannot be read.
-pub fn backup_file_ids(backups_dir: &Path) -> Result<HashSet<String>> {
+pub fn backup_file_names(backups_dir: &Path) -> Result<Vec<String>> {
     let unreadable = BackupError::io("the backups folder could not be read", backups_dir);
     let entries = match std::fs::read_dir(backups_dir) {
         Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(HashSet::new()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => return Err(unreadable(error)),
     };
-    let mut ids = HashSet::new();
+    let mut names = Vec::new();
     for entry in entries {
-        ids.extend(backup_file_id(
-            &entry.map_err(&unreadable)?.file_name().to_string_lossy(),
-        ));
+        let name = entry.map_err(&unreadable)?.file_name();
+        let name = name.to_string_lossy();
+        if backup_file_id(&name).is_some() {
+            names.push(name.into_owned());
+        }
     }
-    Ok(ids)
+    names.sort();
+    Ok(names)
+}
+
+/// The id of every file [`backup_file_names`] gives. Errors as that does.
+pub fn backup_file_ids(backups_dir: &Path) -> Result<HashSet<String>> {
+    let names = backup_file_names(backups_dir)?;
+    Ok(names
+        .iter()
+        .filter_map(|name| backup_file_id(name))
+        .collect())
 }
 
 /// Whether a full backup in `backups_dir` says on its own that it is encrypted, whatever the index
