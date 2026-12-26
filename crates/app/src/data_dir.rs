@@ -37,6 +37,7 @@ use crate::writer_lock::{WriterLock, WriterLockError};
 
 pub(crate) const DATABASE_FILE: &str = "data.db";
 pub(crate) const SALT_FILE: &str = ".salt";
+pub(crate) const BACKUP_INDEX_FILE: &str = "backups/index.json";
 
 /// The release channel of a build that was not given one: a developer build.
 pub const DEV_CHANNEL: &str = "unknown";
@@ -117,6 +118,14 @@ pub enum InspectError {
     },
     #[error(transparent)]
     Backups(#[from] BackupError),
+    /// The database is lost (see [`DatabaseLost`]), and no backup of it can be restored, because
+    /// `index` refuses the backup index for its version.
+    #[error(
+        "the database in {} is missing or empty, and {index}. Keep the .salt file, because no \
+         backup opens without it",
+        .path.display()
+    )]
+    DatabaseLost { path: PathBuf, index: BackupError },
 }
 
 fn exists(path: &Path) -> Result<bool, InspectError> {
@@ -151,10 +160,18 @@ pub struct DatabaseLost {
 impl DatabaseLost {
     /// Whether the directory `path` lost its database: `data.db` is missing or empty. Files of 3.x
     /// awaiting migration never had one.
+    ///
+    /// Errors with [`InspectError::DatabaseLost`] when the backup index is of another version.
     pub fn find(path: &Path) -> Result<Option<Self>, InspectError> {
         if has_database(path)? || has_legacy_data(path) || !exists(&path.join(SALT_FILE))? {
             return Ok(None);
         }
+        refuse_other_version(&path.join(BACKUP_INDEX_FILE)).map_err(|index| {
+            InspectError::DatabaseLost {
+                path: path.to_path_buf(),
+                index,
+            }
+        })?;
         Ok(way_back(path)?.map(|way_back| Self {
             path: path.to_path_buf(),
             way_back,
@@ -192,7 +209,7 @@ impl SaltLost {
             return Ok(None);
         }
         let backups_dir = path.join("backups");
-        let index_path = backups_dir.join("index.json");
+        let index_path = path.join(BACKUP_INDEX_FILE);
         refuse_other_version(&index_path)?;
         let index = load_index(&index_path)
             .inspect_err(|error| {
@@ -385,7 +402,9 @@ fn as_backup_error<'a>(error: &'a (dyn std::error::Error + 'static)) -> Option<&
         _ => error.downcast_ref(),
     };
     match inspection {
-        Some(InspectError::Backups(error)) => Some(error),
+        Some(InspectError::Backups(error) | InspectError::DatabaseLost { index: error, .. }) => {
+            Some(error)
+        }
         _ => error.downcast_ref(),
     }
 }
@@ -432,8 +451,10 @@ impl fmt::Display for RestoreCommands {
 }
 
 /// The commands that bring the chats of the directory `path` back from its backups, or `None` when
-/// it has no backup files.
+/// it has no backup files. Errors with the refusal of a backup index of another version, which both
+/// commands refuse too.
 fn way_back(path: &Path) -> Result<Option<RestoreCommands>, BackupError> {
+    refuse_other_version(&path.join(BACKUP_INDEX_FILE))?;
     if backup_file_ids(&path.join("backups"))?.is_empty() {
         return Ok(None);
     }
@@ -585,7 +606,7 @@ fn plaintext_cli_command(path: &Path) -> String {
 /// Whether the backup index of the directory `path` says that its newest backup is encrypted. An
 /// index that cannot be read says nothing.
 fn newest_backup_is_encrypted(path: &Path) -> bool {
-    load_index(&path.join("backups/index.json"))
+    load_index(&path.join(BACKUP_INDEX_FILE))
         .is_ok_and(|index| index.entries.last().is_some_and(|newest| newest.encrypted))
 }
 
@@ -968,6 +989,14 @@ mod tests {
             fs::write(&index, format!(r#"{{"version": {version}}}"#)).unwrap();
             let expected = load_index(&index).unwrap_err().to_string();
             assert_eq!(classify(dir.path()).unwrap_err().to_string(), expected);
+            fs::write(&salt, [0; 16]).unwrap();
+            let expected = format!(
+                "the database in {} is missing or empty, and {expected}. Keep the .salt file, \
+                 because no backup opens without it",
+                dir.path().display()
+            );
+            assert_eq!(classify(dir.path()).unwrap_err().to_string(), expected);
+            fs::remove_file(&salt).unwrap();
         }
 
         fs::remove_dir_all(&backups).unwrap();

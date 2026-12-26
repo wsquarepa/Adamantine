@@ -399,6 +399,59 @@ fn unreadable_warning(data_dir: &Path) -> String {
     )
 }
 
+/// No version of `recover` opens the backups then, so a message that names it leads nowhere.
+#[test]
+fn a_lost_or_damaged_database_beside_an_index_of_another_version_names_no_restore() {
+    for damage in [
+        Damage::Missing,
+        Damage::Emptied,
+        Damage::CutShort,
+        Damage::FirstPage,
+    ] {
+        let dir = directory_with_a_pending_passkey_change(false);
+        finish_the_passkey_change(dir.path(), "old");
+        damage.inflict(dir.path());
+        let index = dir.path().join("backups/index.json");
+        for (version, code, refusal) in recover_subcommand::refusals_of_other_indexes(&index) {
+            std::fs::write(&index, format!(r#"{{"version": {version}}}"#)).unwrap();
+            let is_lost = matches!(damage, Damage::Missing | Damage::Emptied);
+            let (code, said) = if is_lost {
+                let said = format!(
+                    "the database in {} is missing or empty, and {refusal}. Keep the .salt file, \
+                     because no backup opens without it\n",
+                    dir.path().display()
+                );
+                (code, said)
+            } else {
+                (1, format!("The backups could not be listed: {refusal}."))
+            };
+            let before = common::files_below(dir.path());
+            for arguments in [&["-m", "hi"][..], &["search", "lighthouse"]] {
+                let output = admc(dir.path(), Some("old"), arguments);
+
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                assert_eq!(
+                    output.status.code(),
+                    Some(code),
+                    "{damage:?} {arguments:?}: {stderr}"
+                );
+                assert!(
+                    stderr.contains(&said) && !stderr.contains("recover restore"),
+                    "{damage:?} {arguments:?}: {stderr}"
+                );
+                if is_lost {
+                    let after = common::files_below(dir.path());
+                    assert!(
+                        after == before,
+                        "{damage:?} {arguments:?}: {:?}",
+                        after.keys()
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// Runs `admc` on the default directory below `base`, with `passkey` from an askpass program.
 #[cfg(target_os = "linux")]
 #[expect(clippy::unwrap_used, reason = "the test binary's own program runs")]

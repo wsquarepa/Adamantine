@@ -18,7 +18,7 @@ use rusqlite::{Connection, OpenFlags};
 use thiserror::Error;
 
 use crate::backup_points::IndexUnavailable;
-use crate::data_dir::{DATABASE_FILE, is_not_a_database};
+use crate::data_dir::{BACKUP_INDEX_FILE, DATABASE_FILE, is_not_a_database};
 
 const REPLACEMENT_FILE: &str = "data.db.import.tmp";
 
@@ -213,7 +213,7 @@ pub fn check_replacement(
     check_copy_version(copy)?;
     let live = data_dir.join(DATABASE_FILE);
     if has_database(&live)? {
-        refuse_other_version(&data_dir.join("backups/index.json"))
+        refuse_other_version(&data_dir.join(BACKUP_INDEX_FILE))
             .map_err(DatabaseReplaceError::Backup)?;
         refuse_older_database(&live, keys.map(KeySet::db_key))?;
     }
