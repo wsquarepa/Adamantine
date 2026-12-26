@@ -253,7 +253,6 @@ pub fn prepare_from_environment(args: &Args) -> Result<Launch, ConfigError> {
 #[cfg(test)]
 mod tests {
     use adamantine_app::data_dir::{DataDirState, set_up_plaintext};
-    use adamantine_app::writer_lock::WriterLock;
 
     use super::{Args, Startup, Target, acquire, prepare};
 
@@ -384,32 +383,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn a_held_directory_fails_with_the_holder_and_can_be_retried() {
-        let dir = tempfile::tempdir().unwrap();
-        let holder = WriterLock::acquire(dir.path()).unwrap();
-
-        let Startup::Failed(failure) = acquire(&Target::explicit(dir.path())) else {
-            panic!("a held directory was opened");
-        };
-        assert_eq!(
-            failure.message,
-            format!(
-                "Another program (process {}) is using your sessions. Close it, then press \
-                 Retry.\n\n{}",
-                std::process::id(),
-                dir.path().display()
-            )
-        );
-        assert_eq!(failure.retry, Some(Target::explicit(dir.path())));
-
-        drop(holder);
-        assert!(matches!(
-            acquire(&Target::explicit(dir.path())),
-            Startup::Ready(_)
-        ));
     }
 
     #[test]

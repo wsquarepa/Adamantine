@@ -506,6 +506,10 @@ async fn a_held_directory_shows_the_holder_and_a_retry_succeeds_once_released(
         message.contains(&format!("process {}", std::process::id())),
         "{message}"
     );
+    assert!(
+        message.contains(&data_dir.path().display().to_string()),
+        "{message}"
+    );
     assert!(can_retry);
     screen.update(&mut visual, |_, cx| cx.emit(ScreenEvent::Retry));
     let next_screen = wait_for_retried_lock(&view, &mut visual, &screen);
