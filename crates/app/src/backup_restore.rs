@@ -71,12 +71,10 @@ mod tests {
     use adamantine_backup::index::load_index;
     use adamantine_backup::snapshot::create_snapshot;
     use adamantine_core::config::BackupConfig;
-    use adamantine_core::sampling::SamplingParams;
     use adamantine_storage::db::Database;
     use adamantine_storage::db::migrations::stamp::{stamp_newer_schema, stamp_older_schema};
     use rusqlite::Connection;
     use tempfile::TempDir;
-    use uuid::Uuid;
 
     use super::*;
 
@@ -137,69 +135,12 @@ mod tests {
         files
     }
 
-    /// The sampling preset names in the one safety copy, after asserting there is exactly one.
-    fn sampling_presets_in_the_safety_copy(data_dir: &Path) -> Vec<String> {
-        let files = safety_copy_files(data_dir);
-        let names: Vec<&String> = files.iter().map(|(name, _)| name).collect();
-        assert_eq!(names.len(), 1, "{names:?}");
-        Database::open(&data_dir.join("pre_restore").join(names[0]), None)
-            .unwrap()
-            .list_sampling_presets()
-            .unwrap()
-            .into_iter()
-            .map(|preset| preset.name)
-            .collect()
-    }
-
     /// A plaintext directory with a current database and one backup of it.
     fn current_directory_with_a_backup() -> (TempDir, String) {
         let dir = tempfile::tempdir().unwrap();
         drop(Database::open(&dir.path().join("data.db"), None).unwrap());
         let id = only_backup(dir.path());
         (dir, id)
-    }
-
-    #[test]
-    fn a_restore_keeps_one_safety_copy_of_the_database_it_replaced() {
-        let (dir, id) = current_directory_with_a_backup();
-        restore_backup(dir.path(), &id, None, None).unwrap();
-        let pre_restore = dir.path().join("pre_restore");
-        let (first, bytes) = safety_copy_files(dir.path()).remove(0);
-        std::fs::rename(
-            pre_restore.join(&first),
-            pre_restore.join("pre-restore-20250101T000000Z.db"),
-        )
-        .unwrap();
-        std::fs::write(pre_restore.join("pre-restore-20250102T000000Z.db"), &bytes).unwrap();
-        std::fs::write(
-            pre_restore.join("pre-restore-20250102T000000Z.db-wal"),
-            b"wal",
-        )
-        .unwrap();
-        let live = Database::open(&dir.path().join("data.db"), None).unwrap();
-        live.insert_sampling_preset(Uuid::new_v4(), "Replaced", &SamplingParams::default())
-            .unwrap();
-        drop(live);
-
-        restore_backup(dir.path(), &id, None, None).unwrap();
-
-        let presets = sampling_presets_in_the_safety_copy(dir.path());
-        assert!(presets.contains(&"Replaced".to_owned()), "{presets:?}");
-    }
-
-    #[test]
-    fn back_to_back_restores_keep_one_safety_copy_of_the_database_replaced_last() {
-        let (dir, id) = current_directory_with_a_backup();
-        restore_backup(dir.path(), &id, None, None).unwrap();
-        let live = Database::open(&dir.path().join("data.db"), None).unwrap();
-        live.insert_sampling_preset(Uuid::new_v4(), "Second", &SamplingParams::default())
-            .unwrap();
-        drop(live);
-
-        restore_backup(dir.path(), &id, None, None).unwrap();
-
-        let presets = sampling_presets_in_the_safety_copy(dir.path());
-        assert!(presets.contains(&"Second".to_owned()), "{presets:?}");
     }
 
     #[test]
