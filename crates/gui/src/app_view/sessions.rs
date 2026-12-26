@@ -11,12 +11,12 @@ use adamantine_app::message_header::MessageAuthors;
 use adamantine_app::sessions::next_speaker;
 use adamantine_app::sessions_store::{self, SessionStoreError, SessionSummary};
 use adamantine_app::{branches, characters};
-use adamantine_config::ConfigError;
 use adamantine_core::author_note::AuthorNote;
 use adamantine_core::character::CharacterId;
 use adamantine_core::session::NodeId;
 use adamantine_core::text::error_chain;
 use adamantine_storage::db::Database;
+use anyhow::anyhow;
 use gpui::{App, Context, EntityId, Image, Window};
 use uuid::Uuid;
 
@@ -230,31 +230,14 @@ pub(super) enum SessionWrite {
     },
 }
 
-/// Why a new session was not created.
-#[derive(Debug, thiserror::Error)]
-enum CreateError {
-    #[error(transparent)]
-    Config(#[from] ConfigError),
-    #[error("{MISSING_DEFAULT_PERSONA}")]
-    DefaultPersonaMissing,
-    #[error(transparent)]
-    Store(#[from] SessionStoreError),
-}
-
 /// Creates an empty session with the `default_persona` of the config saved at `config_path`. A
-/// default persona that names no stored persona is [`CreateError::DefaultPersonaMissing`].
-fn create_session_from_config(
-    db: &mut Database,
-    config_path: &Path,
-) -> Result<String, CreateError> {
+/// default persona that names no stored persona is refused with [`MISSING_DEFAULT_PERSONA`].
+fn create_session_from_config(db: &mut Database, config_path: &Path) -> anyhow::Result<String> {
     let saved = adamantine_config::load_at(config_path)?;
-    let default = saved.default_persona;
-    sessions_store::create_session_with(db, default.as_ref()).map_err(|error| {
-        match (error, default) {
-            (SessionStoreError::PersonaNotFound { id }, Some(persona)) if persona == id => {
-                CreateError::DefaultPersonaMissing
-            }
-            (other, _) => CreateError::Store(other),
+    sessions_store::create_session_with(db, saved.default_persona.as_ref()).map_err(|error| {
+        match error {
+            SessionStoreError::PersonaNotFound { .. } => anyhow!(MISSING_DEFAULT_PERSONA),
+            other => other.into(),
         }
     })
 }
