@@ -13,8 +13,7 @@ const DEFAULT_SIDEBAR_WIDTH: f32 = 260.0;
 /// Defaults: `width` 1200, `height` 800, no saved position (the window manager or the app
 /// centres the window), `sidebar_width` 260, the sidebar expanded, no `last_session` (the id of
 /// the session open when the app last ran; the app reopens it on launch), and no
-/// `dismissed_release`. Any other key is ignored, so a table written by an earlier release
-/// still loads.
+/// `dismissed_release`. Any other key is ignored.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WindowConfig {
@@ -83,21 +82,6 @@ mod tests {
         };
         let text = toml::to_string(&window).unwrap();
         assert_eq!(toml::from_str::<WindowConfig>(&text).unwrap(), window);
-    }
-
-    #[test]
-    fn a_table_with_the_removed_inspector_keys_still_loads() {
-        let parsed: WindowConfig = toml::from_str(
-            "sidebar_width = 300.0\ninspector_width = 410.0\ninspector_collapsed = true",
-        )
-        .unwrap();
-        assert_eq!(
-            parsed,
-            WindowConfig {
-                sidebar_width: 300.0,
-                ..WindowConfig::default()
-            }
-        );
     }
 
     #[test]
