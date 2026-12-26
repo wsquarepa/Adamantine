@@ -876,7 +876,7 @@ mod tests {
     use adamantine_core::group_chat::CharacterAttachment;
     use adamantine_core::persona::PersonaId;
     use adamantine_core::preset::builtin_context_presets;
-    use adamantine_core::worldinfo::Entry;
+    use adamantine_core::worldinfo::{Entry, parse_worldbook_json};
     use adamantine_storage::DbError;
 
     #[test]
@@ -1426,6 +1426,28 @@ mod tests {
         assert_eq!(
             text,
             "<U>hello</U><S>Stay in character as Ada, talking to User.</S><A><think>"
+        );
+    }
+
+    #[test]
+    fn a_sillytavern_entry_at_depth_0_is_sent_just_before_the_last_message() {
+        let (_dir, db) = database();
+        let file = r#"{"scan_depth": 0, "entries": {
+            "0": {"content": "LORE", "constant": true, "depth": 0},
+            "1": {"content": "OF THE BOOK", "constant": true}}}"#;
+        let book = parse_worldbook_json(file, "Atlas").expect("the file is read");
+        let mut session = session_with_user_message("one");
+        session.worldbooks = vec![db.insert_worldbook(&book.book).expect("book is stored")];
+        session.tree.push(
+            session.tree.head(),
+            Message::new(Role::User, "two".to_owned()),
+        );
+
+        let text = turn_prompt(&session, &db, None).render(0).text;
+
+        assert_eq!(
+            text,
+            "<U>one</U><S>LORE</S><S>OF THE BOOK</S><U>two</U><A><think>"
         );
     }
 

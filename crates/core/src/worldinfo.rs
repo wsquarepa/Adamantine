@@ -178,8 +178,9 @@ pub struct LeftOutEntries {
 /// Parses a worldbook from JSON, accepting both the normalized format and the SillyTavern legacy format.
 ///
 /// Normalized books keep every entry, disabled ones included, so the editor can re-enable
-/// them. Legacy books leave out disabled and empty-content entries, which are counted, and title
-/// each entry with its `comment`. Uses `fallback_name` when the legacy JSON does not include a `name` field.
+/// them. Legacy books leave out disabled and empty-content entries, which are counted, title each
+/// entry with its `comment`, and place an entry of depth 0 at depth 1. Uses `fallback_name` when
+/// the legacy JSON does not include a `name` field.
 pub fn parse_worldbook_json(
     contents: &str,
     fallback_name: &str,
@@ -230,7 +231,9 @@ pub fn parse_worldbook_json(
                     constant: raw_entry.constant.unwrap_or(false),
                     enabled,
                     order: raw_entry.order.unwrap_or(10),
-                    depth: raw_entry.depth.unwrap_or(scan_depth),
+                    // SillyTavern's depth 0 is below the last message, where no entry goes: 1 is
+                    // the nearest place, as an entry's own 0 is above the whole chat.
+                    depth: raw_entry.depth.unwrap_or(scan_depth).max(1),
                     case_sensitive: raw_entry.case_sensitive.unwrap_or(false),
                 }
             })
