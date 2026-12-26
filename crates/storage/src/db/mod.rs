@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use rusqlite::fallible_iterator::FallibleIterator as _;
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
-use rusqlite::{Batch, Connection, ErrorCode, OpenFlags, Row, Statement, types::Type};
+use rusqlite::{Batch, Connection, ErrorCode, MAIN_DB, OpenFlags, Row, Statement, types::Type};
 use uuid::Uuid;
 
 use crate::error::{DbError, Result, query_error};
@@ -176,16 +176,10 @@ fn is_in_memory(path: &Path) -> bool {
 /// Opens the connection at `path` with the key and foreign keys that every database handle uses,
 /// and WAL journaling and owner-only permissions for a file, and returns it with the schema
 /// version found, which is left as it is. Errors with [`DbError::OlderDatabase`] or
-/// [`DbError::SchemaNewer`] before anything is written.
+/// [`DbError::SchemaNewer`] before anything is written, permissions included.
 fn connect(path: &Path, key: Option<&DerivedKey>) -> Result<(Connection, Option<i64>)> {
     refuse_before_opening(path, key)?;
-    let conn = Connection::open(path).map_err(query_error(format_args!(
-        "failed to open database: {}",
-        path.display()
-    )))?;
-    if let Some(key) = key {
-        apply_key(&conn, key)?;
-    }
+    let mut conn = open_with_key(path, key)?;
     let version = migrations::schema_version(&conn)?;
     if let Err(refused) = refuse_unsupported(version, path) {
         leave_log_on_close(&conn)?;
@@ -193,16 +187,37 @@ fn connect(path: &Path, key: Option<&DerivedKey>) -> Result<(Connection, Option<
     }
 
     if !is_in_memory(path) {
-        protect_file(&conn, path)?;
+        restrict_to_owner(path)?;
+        if conn.is_readonly(MAIN_DB).map_err(query_error(
+            "failed to see whether the database can be written",
+        ))? {
+            // SQLite opens a file that it may not write for reading only, and now it may. The first
+            // connection goes first, as the second would share what it may not write.
+            drop(conn);
+            conn = open_with_key(path, key)?;
+        }
+        conn.execute_batch("PRAGMA journal_mode = WAL;")
+            .map_err(query_error("failed to enable WAL mode"))?;
     }
     enable_foreign_keys(&conn)?;
 
     Ok((conn, version))
 }
 
-/// Gives the database file at `path`, open as `conn`, WAL journaling, and it and its write-ahead
-/// log owner-only permissions.
-fn protect_file(conn: &Connection, path: &Path) -> Result<()> {
+fn open_with_key(path: &Path, key: Option<&DerivedKey>) -> Result<Connection> {
+    let conn = Connection::open(path).map_err(query_error(format_args!(
+        "failed to open database: {}",
+        path.display()
+    )))?;
+    if let Some(key) = key {
+        apply_key(&conn, key)?;
+    }
+    Ok(conn)
+}
+
+/// Gives the database file at `path` and the files of its write-ahead log owner-only permissions.
+/// `SQLite` gives those that it creates later the permissions of the database file.
+fn restrict_to_owner(path: &Path) -> Result<()> {
     let restrict = |path: &Path| {
         chmod_0600(path).map_err(|source| DbError::Io {
             context: format!("failed to restrict permissions: {}", path.display()),
@@ -210,10 +225,6 @@ fn protect_file(conn: &Connection, path: &Path) -> Result<()> {
         })
     };
     restrict(path)?;
-
-    conn.execute_batch("PRAGMA journal_mode = WAL;")
-        .map_err(query_error("failed to enable WAL mode"))?;
-
     for suffix in ["-wal", "-shm"] {
         let sidecar = with_suffix(path, suffix);
         if sidecar.exists() {
@@ -838,6 +849,21 @@ mod tests {
             0o600,
             "database file must be owner read/write only"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_database_whose_file_lost_its_write_permission_can_be_written_at_once() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("data.db");
+        drop(Database::open(&path, None).unwrap());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o400)).unwrap();
+
+        let database = Database::open(&path, None).unwrap();
+
+        database.execute_batch("CREATE TABLE written(x)").unwrap();
     }
 
     #[test]
