@@ -803,7 +803,8 @@ fn sql_runs_one_statement_with_or_without_its_semicolon_and_names_what_else_it_g
             .expect("spawn client");
 
         let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.success(), expected.is_ok(), "{stderr}");
+        let code = if expected.is_ok() { 0 } else { 2 };
+        assert_eq!(output.status.code(), Some(code), "{query:?}: {stderr}");
         match expected {
             Ok(rows) => assert_eq!(String::from_utf8_lossy(&output.stdout), rows),
             Err(reason) => assert!(stderr.contains(reason), "{query:?}: {stderr}"),
@@ -868,14 +869,16 @@ fn no_spelling_of_a_pragma_changes_the_key_or_writes_a_file() {
         assert_unchanged(&input);
     }
 
-    let refused = pragmas.iter().map(|pragma| (pragma.as_str(), "is refused"));
+    let refused = pragmas
+        .iter()
+        .map(|pragma| (pragma.as_str(), 1, "is refused"));
     let several = [
         "SELECT 1; PRAGMA rekey = 'other'",
         "PRAGMA rekey = 'other'; SELECT 1;",
         "SELECT $a('); PRAGMA rekey = 'other' --'",
     ]
-    .map(|query| (query, "single statement"));
-    for (query, reason) in refused.chain(several) {
+    .map(|query| (query, 2, "single statement"));
+    for (query, code, reason) in refused.chain(several) {
         let output = Command::new(client_bin())
             .env("ADAMANTINE_PASSKEY", "test-passkey")
             .arg("-d")
@@ -885,7 +888,7 @@ fn no_spelling_of_a_pragma_changes_the_key_or_writes_a_file() {
             .expect("spawn client");
 
         let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(1), "{query}: {stderr}");
+        assert_eq!(output.status.code(), Some(code), "{query}: {stderr}");
         assert!(stderr.contains(reason), "{query}: {stderr}");
         assert_unchanged(query);
     }

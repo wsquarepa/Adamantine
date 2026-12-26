@@ -17,6 +17,7 @@ use anyhow::{Context as _, Result, anyhow};
 use zeroize::Zeroizing;
 
 use crate::cli::{Args, DbSubcommand};
+use crate::exit::ExitError;
 use crate::validation::{self, KeyUse, UnlockSources};
 
 /// Resolved context shared by the db subcommands that open the database themselves.
@@ -46,7 +47,7 @@ pub(crate) fn dispatch(
             query,
         } => {
             let mut ctx = context(passkey, opening_use(*write))?;
-            sql::run(&mut ctx, *write, *format, query).map_err(advise)
+            sql::run(&mut ctx, *write, *format, query).map_err(refuse_sql)
         }
         DbSubcommand::Shell { write, private } => {
             let mut ctx = context(passkey, opening_use(*write))?;
@@ -66,6 +67,20 @@ pub(crate) fn dispatch(
             import::run(&data_dir, keys.as_ref(), *yes, path)
         }
     }
+}
+
+/// [`advise`] for `db sql`, whose request is not valid when its SQL is not one statement.
+fn refuse_sql(error: anyhow::Error) -> anyhow::Error {
+    let is_one_statement = !error.is::<parser::NeverClosed>()
+        && !matches!(
+            error.downcast_ref(),
+            Some(DbError::BlankSql | DbError::SeveralStatements)
+        );
+    let advised = advise(error);
+    if is_one_statement {
+        return advised;
+    }
+    ExitError::refused(advised).into()
 }
 
 /// Adds to the refusal of SQL the user wrote what to do instead. Any other error stays as it is.
