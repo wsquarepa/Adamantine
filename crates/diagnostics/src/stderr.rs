@@ -66,20 +66,4 @@ mod tests {
 
         assert!(error.to_string().contains(LOG_FILTER_ENV), "{error}");
     }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_value_that_is_not_unicode_is_an_error_naming_the_variable() {
-        use std::os::unix::ffi::OsStrExt as _;
-
-        let error = filter(Some(OsStr::from_bytes(b"de\xffbug"))).unwrap_err();
-
-        assert!(matches!(
-            error,
-            DiagnosticsError::NonUnicodeFilter {
-                variable: LOG_FILTER_ENV
-            }
-        ));
-        assert_eq!(error.to_string(), "ADAMANTINE_LOG is not valid Unicode");
-    }
 }

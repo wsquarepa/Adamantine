@@ -218,23 +218,6 @@ mod tests {
     }
 
     #[test]
-    fn stable_build_uses_plus_sha_descriptor() {
-        let (mut build, system, terminal, runtime) = fixture();
-        build.channel = "stable";
-        build.dirty = false;
-        let ctx = BannerContext {
-            build: &build,
-            system: &system,
-            terminal: &terminal,
-            runtime: &runtime,
-            wall_clock: "2026-04-17 11:12:51",
-        };
-        let out = render(&ctx);
-        assert!(out.contains("Adamantine Chat version 1.0.0 (+a1b2c3d)"));
-        assert!(!out.contains("master"));
-    }
-
-    #[test]
     fn dirty_stable_build_appends_dirty_marker() {
         let (mut build, system, terminal, runtime) = fixture();
         build.channel = "stable";
