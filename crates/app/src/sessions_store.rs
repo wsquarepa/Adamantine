@@ -4,16 +4,16 @@
 use std::collections::HashMap;
 use std::time::SystemTime;
 
+use ::markdown::mdast::Node;
 use adamantine_core::character::{CharacterCard, CharacterId};
 use adamantine_core::group_chat::{CharacterAttachment, ChatMode};
+use adamantine_core::markdown::{self, MarkdownError};
 use adamantine_core::persona::PersonaId;
 use adamantine_core::session::{NodeId, Role, Session, generate_session_id};
 use adamantine_core::text::error_chain;
 use adamantine_storage::db::{Database, LastMessage};
 use adamantine_storage::{DbError, ObjectKind};
 use chrono::{DateTime, Datelike as _, FixedOffset, Local, TimeZone};
-use markdown::mdast::Node;
-use markdown::{ParseOptions, to_mdast};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -195,12 +195,10 @@ fn preview_line(text: &str) -> Option<String> {
     Some(line.chars().take(PREVIEW_CHARS).collect())
 }
 
-/// `text` read as GitHub-flavoured Markdown, as the chat reads it, with the formatting marks
-/// dropped and each block on a line of its own. The error names why the parser cannot read it.
-fn without_markdown(text: &str) -> Result<String, String> {
-    let root = std::panic::catch_unwind(|| to_mdast(text, &ParseOptions::gfm()))
-        .map_err(|_| "panic".to_owned())?
-        .map_err(|error| error.rule_id.to_string())?;
+/// `text` read as the chat reads it, with the formatting marks dropped and each block on a line
+/// of its own.
+fn without_markdown(text: &str) -> Result<String, MarkdownError> {
+    let root = markdown::parse(text)?;
     let mut plain = String::new();
     push_blocks(&root, &mut plain);
     Ok(plain)
@@ -264,8 +262,8 @@ fn shown_line(text: &str) -> Option<String> {
     opening
         .and_then(|opening| preview_line(&without_markdown(opening).ok()?))
         .or_else(|| {
-            let plain = without_markdown(text).unwrap_or_else(|failure| {
-                tracing::warn!(%failure, "sessions_store.preview_unparsed");
+            let plain = without_markdown(text).unwrap_or_else(|error| {
+                tracing::warn!(%error, "sessions_store.preview_unparsed");
                 text.to_owned()
             });
             preview_line(&plain)
@@ -1422,6 +1420,8 @@ mod tests {
             ("Noted[^1] here.\n\n[^1]: A note.", "Noted here."),
             ("```\n\nlet a = 1;\n```", "let a = 1;"),
             ("***\n\nThe *lamp* flickers.", "The lamp flickers."),
+            ("$$\nx^2\n$$", "x^2"),
+            ("$$\n\nx^2\n\ny\n$$\n\nBody", "x^2"),
             ("Title\n===\n\nBody", "Title"),
             ("- one\n\n- two", "one"),
             ("\n\n    *code*\n\nBody", "*code*"),

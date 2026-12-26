@@ -1,8 +1,8 @@
 //! The process's panic hook, which keeps a markdown parser panic's message off stderr.
 //!
 //! markdown-rs panics on some input, and a slicing panic's message quotes the text being
-//! parsed: a private message body. The crate's markdown parse and the toolkit contain those
-//! panics, but the hook runs first and would print the message.
+//! parsed: a private message body. `adamantine_core::markdown::parse` and the toolkit contain
+//! those panics, but the hook runs first and would print the message.
 
 use std::panic::{self, Location, PanicHookInfo};
 use std::path::Path;

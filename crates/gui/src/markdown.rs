@@ -1,15 +1,14 @@
 //! Read-only Markdown shared by the chat, Library, and new-chat wizard.
 
 use std::ops::{Range, RangeInclusive};
-use std::panic::catch_unwind;
 use std::sync::LazyLock;
 
+use adamantine_core::markdown;
 use gpui::{App, Context, Entity, Window};
 use gpui_component::text::{
     InlineElement, InlineRenderContext, MarkdownExtensions, MarkdownNode, MarkdownParseContext,
     MarkdownPlugin, TextView, TextViewState, TextViewStyle, markdown_ast::Node,
 };
-use markdown::{ParseOptions, to_mdast};
 
 use crate::code_block_header::{CodeBlockHeader, below_the_header};
 use crate::line_breaks::keep_line_breaks;
@@ -319,28 +318,12 @@ pub(crate) fn literal_markdown(text: &str) -> String {
     escaped
 }
 
-/// The syntax tree of `text`, read as GitHub's markdown with block math, which is what the
-/// toolkit renders. `None` when the parser refuses the text or panics on it, which is logged.
+/// The syntax tree of `text`, as [`markdown::parse`] reads it. `None` when it cannot be parsed,
+/// which is logged.
 pub(crate) fn parse(text: &str) -> Option<Node> {
-    // Like the toolkit, contain markdown-rs panics on model and user input.
-    let parsed = catch_unwind(|| {
-        let mut options = ParseOptions::gfm();
-        options.constructs.math_flow = true;
-        to_mdast(text, &options)
-    });
-    match parsed {
-        Ok(Ok(root)) => Some(root),
-        Ok(Err(error)) => {
-            tracing::warn!(failure = "parse_error", rule_id = %error.rule_id, "markdown.parse");
-            None
-        }
-        // The payload is not logged: a slicing panic quotes the text being parsed, which is a
-        // private message body. `crate::panic_hook` printed only where it was raised.
-        Err(_) => {
-            tracing::warn!(failure = "parser_panic", "markdown.parse");
-            None
-        }
-    }
+    markdown::parse(text)
+        .inspect_err(|error| tracing::warn!(%error, "markdown.parse"))
+        .ok()
 }
 
 /// A message's text as the markdown renderer is handed it.

@@ -43,6 +43,7 @@ pub mod files;
 pub mod identity;
 
 // Shared text helpers
+pub mod markdown;
 pub mod redact;
 pub mod text;
 
