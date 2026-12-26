@@ -23,7 +23,6 @@ serde_json.workspace = true
 anyhow.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
-crossterm.workspace = true
 rpassword.workspace = true
 dialoguer.workspace = true
 rustyline.workspace = true

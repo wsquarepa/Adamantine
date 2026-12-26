@@ -33,7 +33,7 @@ use crate::sessionless::{self, Sessionless};
 use crate::update;
 use crate::validation::{self, KeyUse, UnlockSources};
 
-use std::io::{self, IsTerminal, Read};
+use std::io::{self, IsTerminal, Read, Write as _};
 use std::path::Path;
 
 use adamantine_core::crypto::KeySet;
@@ -42,8 +42,7 @@ use anyhow::{Context, Result};
 use clap::Parser;
 use clap::parser::ValueSource;
 use clap::{ArgMatches, CommandFactory, FromArgMatches};
-use crossterm::execute;
-use crossterm::style::{Attribute, Color, Print, ResetColor, SetAttribute, SetForegroundColor};
+use dialoguer::console::style;
 use zeroize::Zeroizing;
 
 use cli::Args;
@@ -124,19 +123,16 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
         let opt_in = std::env::var(DEV_DEFAULT_DATA_DIR_ENV).ok();
         if dev_build_refuses_default_data_dir(CHANNEL, args.data.is_some(), opt_in.as_deref()) {
             let default_data_dir = adamantine_config::data_dir();
-            execute!(
+            let refusal = "You are running a dev build. Use --data/-d to specify a data directory.";
+            let hint = format!(
+                "Run with `admc {}` to bypass this warning.",
+                data_flag(&default_data_dir)
+            );
+            writeln!(
                 io::stderr(),
-                SetAttribute(Attribute::Bold),
-                SetForegroundColor(Color::Red),
-                Print("You are running a dev build. Use --data/-d to specify a data directory.\n"),
-                ResetColor,
-                SetAttribute(Attribute::Reset),
-                SetForegroundColor(Color::DarkGrey),
-                Print(format!(
-                    "Run with `admc {}` to bypass this warning.\n",
-                    data_flag(&default_data_dir)
-                )),
-                ResetColor,
+                "{}\n{}",
+                style(refusal).for_stderr().red().bright().bold(),
+                style(hint).for_stderr().black().bright(),
             )?;
             std::process::exit(crate::exit::FAILURE);
         }
@@ -266,12 +262,8 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
     let connection = resolve_connection(&cfg, &environment, &args.connection_flags());
     // The warning comes before any passkey prompt opening the database may show.
     if connection.tls_skip_verify {
-        crossterm::execute!(
-            io::stderr(),
-            SetForegroundColor(Color::Yellow),
-            Print("Warning: TLS certificate verification is disabled.\n"),
-            ResetColor,
-        )?;
+        let warning = style("Warning: TLS certificate verification is disabled.").for_stderr();
+        writeln!(io::stderr(), "{}", warning.yellow().bright())?;
     }
     let (save_mode, db, keys) = adamantine_core::timed_result!(describe = crate::anyhow_chain;
         tracing::Level::INFO,
