@@ -7,7 +7,7 @@ use rusqlite::{Connection, InterruptHandle};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use adamantine_core::crypto::{DerivedKey, chmod_0600, create_file_restricted, with_suffix};
+use adamantine_core::crypto::{DerivedKey, chmod_0600, create_file_restricted, sqlite_sidecars};
 use adamantine_core::text::error_chain;
 
 use super::migrations::schema_version_in;
@@ -74,7 +74,7 @@ impl ExportCancel {
 ///
 /// On any error or cancel, the run leaves neither its temporary file nor its copy, and a file
 /// already at `destination` is left as it was. Errors:
-/// - [`DbError::ExportOntoSource`] when `destination` is `source` or one of its WAL files
+/// - [`DbError::ExportOntoSource`] when `destination` is `source` or one of its log files
 ///   ([`refuse_source_as_destination`]), before anything is written;
 /// - [`DbError::ExportCancelled`] when `cancel` was cancelled;
 /// - [`DbError::OlderDatabase`] or [`DbError::SchemaNewer`] when this build does not open the
@@ -136,20 +136,17 @@ fn replace_with_copy(
     copied
 }
 
-/// The files of the database at `source` that the copy, renamed into place, must not replace.
-const SOURCE_FILE_SUFFIXES: [&str; 3] = ["", "-wal", "-shm"];
-
-/// Refuses a `destination` that is the database at `source` or one of its WAL files, before
+/// Refuses a `destination` that is the database at `source` or one of its log files, before
 /// anything asks to overwrite it or anything is written.
 ///
 /// Files are compared by identity (device and inode, or the platform's file index), never by
 /// name: a hard link, a symlink or a differently cased name of the database on a file system
 /// that ignores case is refused, and a distinct file whose name differs only in case is not. A
 /// `destination` that is not a regular file cannot be the database, and one that does not exist
-/// is refused only at the exact path of a WAL file SQLite would create beside it. When
-/// `source` is a symlink, the WAL files beside the file it points to, where SQLite keeps them,
+/// is refused only at the exact path of a log file SQLite would create beside it. When
+/// `source` is a symlink, the log files beside the file it points to, where SQLite keeps them,
 /// are checked too. Errors:
-/// - [`DbError::ExportOntoSource`] when `destination` is the database or one of its WAL files;
+/// - [`DbError::ExportOntoSource`] when `destination` is the database or one of its log files;
 /// - [`DbError::Io`] when `destination` or one of the database's files exists but cannot be
 ///   inspected.
 pub fn refuse_source_as_destination(source: &Path, destination: &Path) -> Result<()> {
@@ -167,7 +164,7 @@ pub fn refuse_source_as_destination(source: &Path, destination: &Path) -> Result
         Ok(_) => return Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             for base in bases() {
-                if is_absent_wal_slot(base, destination) {
+                if is_absent_sidecar(base, destination) {
                     return Err(refusal());
                 }
             }
@@ -176,8 +173,7 @@ pub fn refuse_source_as_destination(source: &Path, destination: &Path) -> Result
         Err(error) => return Err(inspect_error(destination, error)),
     }
     for base in bases() {
-        for suffix in SOURCE_FILE_SUFFIXES {
-            let file = with_suffix(base, suffix);
+        for file in std::iter::once(base.to_path_buf()).chain(sqlite_sidecars(base)) {
             match same_file::is_same_file(&file, destination) {
                 Ok(true) => return Err(refusal()),
                 Ok(false) => {}
@@ -189,11 +185,10 @@ pub fn refuse_source_as_destination(source: &Path, destination: &Path) -> Result
     Ok(())
 }
 
-/// Whether a `destination` that does not exist is where SQLite would create a WAL file of the
+/// Whether a `destination` that does not exist is where SQLite would create a log file of the
 /// database at `base`: the same directory, by identity, and exactly that file name. SQLite
-/// discards a WAL or shared-memory file whose header it does not recognise, so a copy renamed
-/// there would be lost.
-fn is_absent_wal_slot(base: &Path, destination: &Path) -> bool {
+/// discards a file there whose header it does not recognise, so a copy renamed there would be lost.
+fn is_absent_sidecar(base: &Path, destination: &Path) -> bool {
     let directory = |path: &Path| match path.parent() {
         Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
         _ => PathBuf::from("."),
@@ -201,11 +196,12 @@ fn is_absent_wal_slot(base: &Path, destination: &Path) -> bool {
     let same_directory =
         same_file::is_same_file(directory(base), directory(destination)).unwrap_or(false);
     same_directory
-        && SOURCE_FILE_SUFFIXES[1..].iter().any(|suffix| {
-            base.file_name()
-                .map(|name| with_suffix(Path::new(name), suffix))
-                == destination.file_name().map(PathBuf::from)
-        })
+        && base
+            .file_name()
+            .zip(destination.file_name())
+            .is_some_and(|(base, name)| {
+                sqlite_sidecars(Path::new(base)).contains(&PathBuf::from(name))
+            })
 }
 
 /// Creates the empty file the copy is written to, in the folder of `destination`. It never takes the

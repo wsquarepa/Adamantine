@@ -346,7 +346,7 @@ fn a_destination_that_is_the_source_or_its_wal_files_is_refused_and_nothing_is_w
 }
 
 #[test]
-fn the_absent_wal_files_of_a_closed_source_are_refused_and_nothing_is_written() {
+fn the_absent_log_files_of_a_closed_source_are_refused_and_nothing_is_written() {
     let source_dir = TempDir::new().unwrap();
     let source = seeded_source(source_dir.path(), None);
     std::fs::create_dir(source_dir.path().join("sub")).unwrap();
@@ -355,6 +355,7 @@ fn the_absent_wal_files_of_a_closed_source_are_refused_and_nothing_is_written() 
     for destination in [
         source_dir.path().join("data.db-wal"),
         source_dir.path().join("sub").join("..").join("data.db-shm"),
+        source_dir.path().join("data.db-journal"),
     ] {
         assert!(!destination.exists(), "{}", destination.display());
 
