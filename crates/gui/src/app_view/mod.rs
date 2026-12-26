@@ -94,7 +94,7 @@ use self::presets::StoredLibrary;
 use self::rebuild_index::PendingRebuild;
 use self::row_operation::RunningRowOperation;
 use self::server_template::ServerTemplate;
-use self::sessions::{OpenSession, Opening};
+use self::sessions::Opening;
 use self::settings_failures::SettingsFailures;
 pub use self::title_bar::{TOGGLE_SIDEBAR_SELECTOR, WORDMARK_SELECTOR};
 use self::work::Work;
@@ -256,7 +256,8 @@ pub struct AppView {
     _beneath_dialogs: Rc<Cell<bool>>,
     field_menu: Entity<FieldMenu>,
     panes: Entity<ResizableState>,
-    open: Option<OpenSession>,
+    /// The id of the session the chat pane shows.
+    open: Option<String>,
     /// What the reading of the sessions under way opens, if one is.
     sessions_opening: Option<Opening>,
     /// The session whose deletion was confirmed in the sidebar, until a listing without it is
@@ -517,7 +518,7 @@ impl AppView {
 
     /// The id of the session the chat pane shows.
     pub fn open_session_id(&self) -> Option<&str> {
-        self.open.as_ref().map(|open| open.id.as_str())
+        self.open.as_deref()
     }
 
     pub fn data_dir(&self) -> Option<&Path> {

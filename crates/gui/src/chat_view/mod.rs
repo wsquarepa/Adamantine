@@ -1659,7 +1659,7 @@ impl ChatView {
 
     /// Whether the character of the open session is a deleted character, which leaves it
     /// unable to ask for a reply until another character is chosen.
-    pub(super) fn character_deleted(&self, cx: &App) -> bool {
+    pub(crate) fn character_deleted(&self, cx: &App) -> bool {
         self.chips.read(cx).character_deleted()
     }
 

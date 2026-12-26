@@ -250,10 +250,7 @@ impl AppView {
     /// place of the open session's deleted one. Any other session needs no such list, so none is
     /// read, and a reading under way is dropped, as is one that a later one overtakes.
     pub(super) fn publish_replacements(&mut self, cx: &mut Context<Self>) {
-        let wanted = self
-            .open
-            .as_ref()
-            .is_some_and(|open| open.character_deleted);
+        let wanted = self.chat.read(cx).character_deleted(cx);
         if self.session.open.is_none() || !wanted {
             self.work.forget_read(&Read::Replacements);
             return;

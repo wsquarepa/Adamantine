@@ -8,13 +8,12 @@ use std::sync::Arc;
 use adamantine_app::chat::Direction;
 use adamantine_app::display::{DisplaySettings, shown_branch};
 use adamantine_app::message_header::MessageAuthors;
-use adamantine_app::sessions::{NextSpeaker, next_speaker};
+use adamantine_app::sessions::next_speaker;
 use adamantine_app::sessions_store::{self, SessionStoreError, SessionSummary};
 use adamantine_app::{branches, characters};
 use adamantine_config::ConfigError;
 use adamantine_core::author_note::AuthorNote;
 use adamantine_core::character::CharacterId;
-use adamantine_core::group_chat::ChatMode;
 use adamantine_core::session::NodeId;
 use adamantine_core::text::error_chain;
 use adamantine_storage::db::Database;
@@ -24,21 +23,22 @@ use uuid::Uuid;
 use super::roles::{ReadPicture, read_pictures};
 use super::work::{Asked, Read};
 use super::{AppView, feedback};
-use crate::chat_view::{ChatMessage, MESSAGE_NOT_SENT, Save, ShownSession, visible_messages};
+use crate::chat_view::{MESSAGE_NOT_SENT, Save, ShownSession, visible_messages};
 use crate::confirm;
 use crate::new_chat::MISSING_DEFAULT_PERSONA;
 use crate::portrait::PortraitId;
 
-/// Reads the stored session `id` and renders its visible branch as the chat shows it. A card or
-/// persona that exists but cannot be read leaves the messages' macros as stored and gives the
-/// chat the reason to show above the composer, as does a character whose deletion cannot be read;
-/// a send then fails with that reason.
+/// Reads the stored session `listed` and renders its visible branch as the chat shows it, without
+/// the portraits. A card or persona that exists but cannot be read leaves the messages' macros as
+/// stored and gives the chat the reason to show above the composer, as does a character whose
+/// deletion cannot be read; a send then fails with that reason.
 fn load_open_session(
     db: &Database,
-    id: String,
+    listed: &SessionSummary,
     display: &DisplaySettings,
-) -> Result<OpenSession, SessionStoreError> {
-    let session = sessions_store::open_session(db, &id)?;
+) -> Result<ShownSession, SessionStoreError> {
+    let id = &listed.id;
+    let session = sessions_store::open_session(db, id)?;
     let (authors, mut role_problem) = match MessageAuthors::of(&session, db) {
         Ok(authors) => (authors, None),
         Err(error) => {
@@ -66,28 +66,18 @@ fn load_open_session(
         }
     };
     let shown = shown_branch(&session, &authors, display);
-    Ok(OpenSession {
-        id,
+    Ok(ShownSession {
+        id: id.clone(),
+        name: listed.name.clone(),
         character_deleted: deleted,
         next_speaker: next_speaker(&session),
         message_count: session.tree.node_count(),
         messages: visible_messages(&session, shown),
         authors,
+        portraits: HashMap::new(),
         speaker_mode: session.is_group().then_some(session.chat_mode),
-        role_problem,
+        role_problem: role_problem.map(Into::into),
     })
-}
-
-/// The session the chat pane shows.
-pub(super) struct OpenSession {
-    pub(super) id: String,
-    pub(super) character_deleted: bool,
-    next_speaker: NextSpeaker,
-    message_count: usize,
-    messages: Vec<ChatMessage>,
-    authors: MessageAuthors,
-    speaker_mode: Option<ChatMode>,
-    role_problem: Option<String>,
 }
 
 /// Which session the panes show once the sessions have been read again.
@@ -104,15 +94,17 @@ pub(super) enum Opening {
 }
 
 impl Opening {
-    /// The id of the listed session to open, if any. `sessions` is most recent first.
-    fn choose(&self, sessions: &[SessionSummary]) -> Option<String> {
-        let listed = |id: &String| sessions.iter().any(|summary| summary.id == *id);
-        let most_recent = || sessions.first().map(|summary| summary.id.clone());
+    /// The listed session to open, if any. `sessions` is most recent first.
+    fn choose<'a>(&self, sessions: &'a [SessionSummary]) -> Option<&'a SessionSummary> {
+        let listed = |id: &String| sessions.iter().find(|summary| summary.id == *id);
         match self {
-            Self::Session(id) => Some(id.clone()).filter(listed),
+            Self::Session(id) => listed(id),
             Self::Nothing => None,
-            Self::Remembered(remembered) => remembered.clone().filter(listed).or_else(most_recent),
-            Self::MostRecent => most_recent(),
+            Self::Remembered(remembered) => remembered
+                .as_ref()
+                .and_then(listed)
+                .or_else(|| sessions.first()),
+            Self::MostRecent => sessions.first(),
         }
     }
 }
@@ -123,7 +115,7 @@ impl Opening {
 struct SessionsRead {
     sessions: Vec<SessionSummary>,
     pictures: Vec<ReadPicture<CharacterId>>,
-    open: Option<Result<OpenSession, SessionStoreError>>,
+    open: Option<Result<ShownSession, SessionStoreError>>,
     portraits: Vec<ReadPicture<PortraitId>>,
 }
 
@@ -165,7 +157,7 @@ fn read_sessions(
         .collect();
     let open = opening
         .choose(&sessions)
-        .map(|id| load_open_session(db, id, display));
+        .map(|listed| load_open_session(db, listed, display));
     let authors: Vec<PortraitId> = match &open {
         Some(Ok(open)) => open.authors.portraits().map(PortraitId::from).collect(),
         Some(Err(_)) | None => Vec::new(),
@@ -502,11 +494,11 @@ impl AppView {
                     .focus_after_removing(&deleted, window, cx)
             });
         let left = self.open_session_id().map(str::to_owned);
-        self.open = match open {
-            Some(Ok(open)) => {
-                let id = Some(open.id.clone());
+        let shown = match open {
+            Some(Ok(shown)) => {
+                let id = Some(shown.id.clone());
                 self.edit_window(|window| window.last_session = id, cx);
-                Some(open)
+                Some(shown)
             }
             Some(Err(error)) => {
                 self.report_read_failure("open", &error.into(), cx);
@@ -520,10 +512,12 @@ impl AppView {
                 None
             }
         };
+        self.open = shown.as_ref().map(|shown| shown.id.clone());
         // In the order they were read: a portrait may take its image from a row's.
         let pictures = self.cache_pictures(pictures);
         let portraits = self.cache_pictures(portraits);
-        self.publish_sessions(sessions, pictures, portraits, left.as_deref(), window, cx);
+        let shown = shown.map(|shown| ShownSession { portraits, ..shown });
+        self.publish_sessions(sessions, pictures, shown, left.as_deref(), window, cx);
         if let Some(focus) = focus_after_delete {
             window.focus(&focus, cx);
         } else if left.as_deref() != self.open_session_id() {
@@ -694,34 +688,17 @@ impl AppView {
         );
     }
 
-    /// Shows `sessions` with their characters' `pictures` and the open one with its authors'
-    /// `portraits` in both panes. `left` is the session shown until now.
+    /// Shows `sessions` with their characters' `pictures` and `shown`, the open one, in both
+    /// panes. `left` is the session shown until now.
     fn publish_sessions(
         &mut self,
         sessions: Vec<SessionSummary>,
         pictures: HashMap<CharacterId, Arc<Image>>,
-        portraits: HashMap<PortraitId, Arc<Image>>,
+        shown: Option<ShownSession>,
         left: Option<&str>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let shown = self.open.as_ref().and_then(|open| {
-            sessions
-                .iter()
-                .find(|summary| summary.id == open.id)
-                .map(|summary| ShownSession {
-                    id: open.id.clone(),
-                    name: summary.name.clone(),
-                    message_count: open.message_count,
-                    messages: open.messages.clone(),
-                    authors: open.authors.clone(),
-                    portraits,
-                    speaker_mode: open.speaker_mode,
-                    next_speaker: open.next_speaker.clone(),
-                    character_deleted: open.character_deleted,
-                    role_problem: open.role_problem.clone().map(Into::into),
-                })
-        });
         // Asked before the chat shows the session, which may start the next turn.
         let in_a_turn =
             left.is_some() && left == self.open_session_id() && self.chat.read(cx).is_generating();
@@ -759,7 +736,7 @@ impl AppView {
         pictures: HashMap<CharacterId, Arc<Image>>,
         cx: &mut Context<Self>,
     ) {
-        let open_id = self.open.as_ref().map(|open| open.id.clone());
+        let open_id = self.open.clone();
         self.portraits.prune();
         self.sidebar.update(cx, |sidebar, cx| {
             sidebar.show(sessions, open_id, pictures, cx)
