@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use std::io::{self, IsTerminal, Write};
 
 use anyhow::{Context, Result};
-use dialoguer::console::{Key, Style, Term, style};
+use dialoguer::console::{Key, Style, Term, style, truncate_str};
 use dialoguer::theme::{ColorfulTheme, Theme as _};
 
 const ARROW_VISIBLE: usize = 9;
@@ -64,9 +64,19 @@ impl Ends {
     }
 }
 
+/// Shows the lines of `frame`, each cut to one row of the terminal, and returns how many rows it is.
+fn show_frame(term: &Term, frame: &str) -> Result<usize> {
+    let (_, columns) = term.size();
+    for line in frame.lines() {
+        term.write_line(&truncate_str(line, usize::from(columns), "…"))
+            .context("failed to render selector")?;
+    }
+    Ok(frame.lines().count())
+}
+
 /// Lets the user move from row `start` through `count` rows. `frame` gives the lines to show for the
-/// selected row, each with its line break, which are cleared in the end. Returns the chosen row, or
-/// `None` on Esc / Ctrl+C / `q`, and when there are no rows.
+/// selected row, which are cleared in the end. Returns the chosen row, or `None` on Esc / Ctrl+C /
+/// `q`, and when there are no rows.
 fn pick(
     count: usize,
     start: usize,
@@ -79,11 +89,9 @@ fn pick(
     with_hidden_cursor(|term| {
         let mut selected = start;
         loop {
-            let shown = frame(selected);
-            term.write_str(&shown)
-                .context("failed to render selector")?;
+            let rows = show_frame(term, &frame(selected))?;
             let key = read_key(term)?;
-            term.clear_last_lines(shown.lines().count())
+            term.clear_last_lines(rows)
                 .context("failed to clear selector frame")?;
             match key {
                 Key::ArrowDown | Key::Tab | Key::Char('j') => {

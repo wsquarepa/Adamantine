@@ -1600,6 +1600,33 @@ fn ctrl_c_leaves_a_picker_or_a_question_as_esc_does_and_shows_the_cursor_again()
     assert!(data_files(dir.path()) == before);
 }
 
+/// A row that wraps takes two lines of the screen, and clearing the picker leaves one of them.
+#[cfg(target_os = "linux")]
+#[test]
+fn no_row_of_a_picker_is_wider_than_a_narrow_terminal() {
+    const COLUMNS: usize = 20;
+    let (dir, _) = directory_changed_since_its_backup();
+
+    let (code, screen) = recover_at_terminal_set_to(
+        &format!("-echo cols {COLUMNS} rows 24"),
+        dir.path(),
+        &[],
+        &[
+            ("What would you", "\r"),
+            ("Select a backup", "\x1b"),
+            ("What would you", "\x1b"),
+        ],
+    );
+
+    assert_eq!(code, Some(0), "{screen}");
+    let wide: Vec<_> = screen
+        .lines()
+        .filter_map(|line| line.rsplit('\r').next())
+        .filter(|row| dialoguer::console::measure_text_width(row) > COLUMNS)
+        .collect();
+    assert!(wide.is_empty(), "{wide:#?}");
+}
+
 #[test]
 fn a_backup_of_a_version_that_cannot_be_opened_is_refused_and_leaves_the_directory_as_it_was() {
     let older = "this backup was made by a version before 4.0.0 and cannot be opened\n".to_owned();
