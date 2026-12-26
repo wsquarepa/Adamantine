@@ -9,7 +9,7 @@ use adamantine_app::backup_rebuild::{Rebuild, rebuild_backup_index};
 use adamantine_app::data_dir::cli_command;
 use adamantine_app::operation_progress::OperationProgress;
 use adamantine_app::writer_lock::WriterLock;
-use adamantine_backup::index::{BackupEntry, load_index, save_index};
+use adamantine_backup::index::{BackupEntry, SCHEMA_VERSION, load_index, save_index};
 use adamantine_backup::rekey::{journal_path, prepare_rekey, sidecar_path};
 use adamantine_backup::snapshot::create_snapshot;
 use adamantine_core::config::BackupConfig;
@@ -1680,6 +1680,58 @@ fn a_backup_of_a_version_that_cannot_be_opened_is_refused_and_leaves_the_directo
         assert_eq!(output.status.code(), Some(code));
         let after = common::files_below(data_dir);
         assert!(after == before, "{:?}", after.keys());
+    }
+}
+
+#[test]
+fn a_backup_index_of_another_version_is_refused_by_every_command_and_left_as_it_is() {
+    let copies = common::temp_dir();
+    let copy = copies.path().join("copy.db");
+    common::seed_persona_db(&copy);
+    let copy = copy.to_str().unwrap();
+    let dir = common::temp_dir();
+    common::seed_persona_db(&dir.path().join("data.db"));
+    create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
+    let path = dir.path().join("backups/index.json");
+    let index = load_index(&path).unwrap();
+    let point = &index.entries[0].id;
+    let newer = SCHEMA_VERSION + 1;
+    for (version, code, refusal) in [(
+        newer,
+        1,
+        format!(
+            "the backup index {} has version {newer}, newer than the {SCHEMA_VERSION} this \
+             version of the app knows; update the app to open it\n",
+            path.display()
+        ),
+    )] {
+        let mut other = serde_json::to_value(&index).unwrap();
+        other["version"] = version.into();
+        other["entries"][0]["of another version"] = true.into();
+        std::fs::write(&path, other.to_string()).unwrap();
+        let before = common::files_below(dir.path());
+
+        for command in [
+            &["recover", "list"][..],
+            &["recover", "verify"],
+            &["recover", "restore", point, "--yes"],
+            &["recover", "rebuild-index"],
+            &["db", "import", "--yes", copy],
+        ] {
+            let output = Command::new(client_bin())
+                .arg("-d")
+                .arg(dir.path())
+                .arg("--no-encrypt")
+                .args(command)
+                .output()
+                .unwrap();
+
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(stderr.ends_with(&refusal), "{command:?}: {stderr}");
+            assert_eq!(output.status.code(), Some(code), "{command:?}: {stderr}");
+            let after = common::files_below(dir.path());
+            assert!(after == before, "{command:?}: {:?}", after.keys());
+        }
     }
 }
 

@@ -6,6 +6,8 @@ use adamantine_core::crypto::CryptoError;
 use adamantine_core::redact::JsonError;
 use adamantine_core::text::format_size;
 
+use crate::index::SCHEMA_VERSION;
+
 /// Which passkey an archived chain can be under. A passkey change moves the chains of the passkey
 /// before it along, and may have been killed once it had moved them.
 const PASSKEYS_TO_TRY: &str = "Try each passkey this data directory has had since the backup was \
@@ -85,6 +87,14 @@ pub enum BackupError {
         version: u32,
         current: u32,
     },
+
+    /// A newer build wrote the index. Nothing replaces it, because this build would drop what it
+    /// does not know.
+    #[error(
+        "the backup index {path} has version {found}, newer than the {SCHEMA_VERSION} this \
+         version of the app knows; update the app to open it"
+    )]
+    NewerIndex { path: PathBuf, found: u32 },
 
     /// The index contains an entry with an unsafe filename (path traversal, absolute path, etc.).
     #[error("backup index contains unsafe filename: {filename}")]

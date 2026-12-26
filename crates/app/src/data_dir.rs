@@ -27,6 +27,7 @@ use rusqlite::ErrorCode;
 use thiserror::Error;
 use zeroize::Zeroizing;
 
+use crate::backup_rebuild::RebuildError;
 use crate::backup_restore::RestoreError;
 use crate::data_dir_validation::has_legacy_data;
 use crate::database_replace::DatabaseReplaceError;
@@ -361,7 +362,16 @@ pub fn made_before_4_0_0<'a>(
     })
 }
 
-/// Whether `error` or one of its causes refuses a database or a backup that a newer version made.
+/// The error of the backup crate that `error` is or stands for.
+fn as_backup_error<'a>(error: &'a (dyn std::error::Error + 'static)) -> Option<&'a BackupError> {
+    match error.downcast_ref() {
+        Some(RebuildError::Backup(error)) => Some(error),
+        _ => error.downcast_ref(),
+    }
+}
+
+/// Whether `error` or one of its causes refuses a database, a backup or a backup index that a newer
+/// version made.
 pub fn made_by_newer_version(error: &(dyn std::error::Error + 'static)) -> bool {
     error_causes(error).any(|cause| {
         let database_error = cause
@@ -370,6 +380,7 @@ pub fn made_by_newer_version(error: &(dyn std::error::Error + 'static)) -> bool 
             .or_else(|| cause.downcast_ref());
         matches!(database_error, Some(DbError::SchemaNewer { .. }))
             || matches!(cause.downcast_ref(), Some(RestoreError::NewerBackup { .. }))
+            || matches!(as_backup_error(cause), Some(BackupError::NewerIndex { .. }))
     })
 }
 

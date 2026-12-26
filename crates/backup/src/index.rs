@@ -490,7 +490,8 @@ pub fn is_safe_backup_filename(name: &str) -> bool {
 /// Loads a `BackupIndex` from the given path.
 ///
 /// Returns an empty index at `SCHEMA_VERSION` when the file does not exist.
-/// Returns an error if any entry contains an unsafe filename (absolute path, `..`, separators).
+/// Returns [`BackupError::NewerIndex`] for an index that a newer build wrote, and an error if any
+/// entry contains an unsafe filename (absolute path, `..`, separators).
 ///
 /// Low-level load with no migrations. Use [`open_index_read_only`] for read-only
 /// access to a live index or [`open_index`] when holding the writer lock.
@@ -506,14 +507,27 @@ pub fn load_index(path: &Path) -> Result<BackupIndex> {
         }
     };
 
-    let index: BackupIndex =
-        serde_json::from_slice(&data).map_err(|source| BackupError::IndexParse {
+    let unparsed = |source: serde_json::Error| BackupError::IndexParse {
+        path: path.to_owned(),
+        source: source.into(),
+    };
+    // On its own, because what else an index of another version holds may not parse here.
+    let IndexVersion { version } = serde_json::from_slice(&data).map_err(unparsed)?;
+    if version > SCHEMA_VERSION {
+        return Err(BackupError::NewerIndex {
             path: path.to_owned(),
-            source: source.into(),
-        })?;
+            found: version,
+        });
+    }
+    let index: BackupIndex = serde_json::from_slice(&data).map_err(unparsed)?;
 
     index.validate_filenames()?;
     Ok(index)
+}
+
+#[derive(Deserialize)]
+struct IndexVersion {
+    version: u32,
 }
 
 /// Opens the index at `path` without writing. A missing index returns an empty index.
@@ -733,6 +747,44 @@ mod tests {
         let index = load_index(&path).unwrap();
         assert_eq!(index.version, SCHEMA_VERSION);
         assert!(index.entries.is_empty());
+    }
+
+    #[test]
+    fn an_index_of_another_version_is_refused_for_its_version_whatever_is_in_the_folder() {
+        let dir = TempDir::new().unwrap();
+        let backups_dir = dir.path().join("backups");
+        std::fs::create_dir(&backups_dir).unwrap();
+        let path = backups_dir.join("index.json");
+        let version = SCHEMA_VERSION + 1;
+        let other = format!(r#"{{"version": {version}, "entries": "of another form"}}"#);
+        std::fs::write(&path, &other).unwrap();
+        std::fs::write(crate::rekey::journal_path(&backups_dir), "of another form").unwrap();
+
+        for refused in [
+            load_index(&path).map(drop),
+            open_index(&path, None).map(drop),
+            crate::snapshot::rebuild_index(&backups_dir, None).map(drop),
+        ] {
+            assert!(
+                matches!(&refused, Err(BackupError::NewerIndex { found, .. }) if *found == version),
+                "{refused:?}"
+            );
+        }
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), other);
+    }
+
+    #[test]
+    fn a_field_this_build_does_not_know_stops_no_index_of_its_version() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("index.json");
+        let mut index = BackupIndex::new();
+        index.entries.push(make_base_entry("20260414T153000Z"));
+        let mut json = serde_json::to_value(&index).unwrap();
+        json["later"] = 1.into();
+        json["entries"][0]["later"] = 1.into();
+        std::fs::write(&path, json.to_string()).unwrap();
+
+        assert_eq!(load_index(&path).unwrap().entries.len(), 1);
     }
 
     #[test]
