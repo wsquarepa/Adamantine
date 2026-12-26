@@ -60,15 +60,14 @@ pub fn schema_version(conn: &Connection) -> Result<Option<i64>> {
     schema_version_in(conn, "main")
 }
 
-/// [`schema_version`] of the SQLite schema named `schema`.
-pub fn schema_version_in(conn: &Connection, schema: &str) -> Result<Option<i64>> {
-    let quoted_schema = schema.replace('"', "\"\"");
+/// [`schema_version`] of the SQLite schema named `schema`, which goes into the SQL as it is.
+pub(super) fn schema_version_in(conn: &Connection, schema: &str) -> Result<Option<i64>> {
     let (has_version_table, has_content) = conn
         .query_row(
             &format!(
                 "SELECT COALESCE(SUM(is_version_table), 0), COALESCE(SUM(NOT is_version_table), 0)
                  FROM (SELECT type = 'table' AND name = 'schema_version' AS is_version_table
-                       FROM \"{quoted_schema}\".sqlite_master)"
+                       FROM \"{schema}\".sqlite_master)"
             ),
             [],
             |row| Ok((row.get::<_, bool>(0)?, row.get::<_, bool>(1)?)),
@@ -76,7 +75,7 @@ pub fn schema_version_in(conn: &Connection, schema: &str) -> Result<Option<i64>>
         .map_err(query_error("failed to look for the schema_version table"))?;
     let stamped = if has_version_table {
         conn.query_row(
-            &format!("SELECT MAX(version) FROM \"{quoted_schema}\".schema_version"),
+            &format!("SELECT MAX(version) FROM \"{schema}\".schema_version"),
             [],
             |row| row.get(0),
         )
