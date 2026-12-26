@@ -49,10 +49,20 @@ async fn a_reply_is_rendered_as_markdown(cx: &mut TestAppContext) {
         cx,
         &server,
         Config::default(),
-        &[(Role::User, "Show me"), (Role::Assistant, MARKDOWN_REPLY)],
+        &[
+            (Role::User, "some **bold** words"),
+            (Role::Assistant, MARKDOWN_REPLY),
+        ],
     );
     visual.run_until_parked();
 
+    assert_eq!(
+        rendered_text(&view, &visual, 0)
+            .as_deref()
+            .map(str::trim_end),
+        Some("some bold words"),
+        "a user message is markdown too"
+    );
     let rendered = rendered_text(&view, &visual, 1).expect("the reply is rendered");
 
     for shown in [
@@ -234,27 +244,6 @@ async fn a_long_tag_kept_as_written_wraps_in_the_narrowest_chat(cx: &mut TestApp
         kept.size.height,
         written.size.height.as_f32(),
         "the tag wraps",
-    );
-}
-
-#[gpui::test]
-async fn a_user_message_is_rendered_as_markdown_too(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
-    let (view, visual, _) = open_chat_showing(
-        cx,
-        &server,
-        Config::default(),
-        &[(Role::User, "some **bold** words")],
-    );
-    visual.run_until_parked();
-
-    assert_eq!(
-        rendered_text(&view, &visual, 0)
-            .as_deref()
-            .map(str::trim_end),
-        Some("some bold words")
     );
 }
 

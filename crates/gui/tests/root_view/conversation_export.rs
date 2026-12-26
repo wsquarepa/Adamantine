@@ -6,7 +6,6 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
-use adamantine_core::session::Role;
 use adamantine_gui::app_view::{
     FEEDBACK_CLOSE_SELECTOR, FEEDBACK_DETAILS_SELECTOR, FEEDBACK_REVEAL_SELECTOR, FeedbackText,
     ModelStatus,
@@ -389,29 +388,6 @@ async fn a_messages_menu_exports_the_conversation_up_to_that_message_from_the_ke
     #[cfg(unix)]
     assert_eq!(mode(&file), 0o600);
     assert_toast_mentions(&shown, &[&file.display().to_string()]);
-}
-
-#[gpui::test]
-async fn the_menu_key_opens_a_messages_export_submenu_as_well(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (_view, mut visual, _) = open_chat(
-        cx,
-        "http://127.0.0.1:9/v1",
-        &[(Role::User, "Question"), (Role::Assistant, "Answer")],
-    );
-    let out = tempfile::tempdir().expect("a directory to save in");
-    let file = out.path().join("question.jsonl");
-
-    focus_message(&mut visual, 0);
-    keys(&mut visual, "menu");
-    // A user message lists Copy, Edit, Fork and Raw before "Export as".
-    keys(&mut visual, "down down down down down right");
-    keys(&mut visual, "down down enter");
-    answer_export_dialog(&mut visual, Some(file.clone()));
-    wait_until(&mut visual, |visual| toast_count(visual) > 0);
-
-    let lines = written(&file).lines().count();
-    assert_eq!(lines, 2, "a header and the one message");
 }
 
 #[gpui::test]
