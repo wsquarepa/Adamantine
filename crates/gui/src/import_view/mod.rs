@@ -509,20 +509,19 @@ impl ImportView {
 
     /// The line under the rows: why nothing can be stored yet, which files will be left out, or
     /// how the commit stands.
-    pub fn status(&self) -> Option<String> {
+    pub fn status(&self) -> Option<(Level, String)> {
         if let Some(refusal) = &self.refusal {
-            return Some(refusal.to_string());
+            return Some((Level::Error, refusal.to_string()));
         }
-        if let Some(Err(error)) = &self.stored {
-            return Some(format!("The stored names could not be read: {error}"));
+        let unread = match &self.stored {
+            Some(Err(error)) => Some(error.clone()),
+            _ => self.unresolvable().map(|error| error_chain(error)),
+        };
+        if let Some(error) = unread {
+            let said = format!("The stored names could not be read: {error}");
+            return Some((Level::Error, said));
         }
-        if let Some(error) = self.unresolvable() {
-            return Some(format!(
-                "The stored names could not be read: {}",
-                error_chain(error)
-            ));
-        }
-        match self.phase {
+        let progress = match self.phase {
             Phase::Choosing => self
                 .data_operations
                 .running()
@@ -534,8 +533,9 @@ impl ImportView {
                 let current = (tally.imported + tally.failed + 1).min(total);
                 Some(format!("Importing {current} of {total}…"))
             }
-            Phase::Finished => Some(self.result().1),
-        }
+            Phase::Finished => return Some(self.result()),
+        };
+        progress.map(|said| (Level::Info, said))
     }
 
     /// What "Import N" will leave out, once every file is read.

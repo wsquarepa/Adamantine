@@ -781,6 +781,13 @@ async fn the_finished_page_counts_the_files_that_failed_and_enter_leaves_it(
         import_status(&view, &visual).as_deref(),
         Some("Imported 1 of 2, 1 failed")
     );
+    let alerts = spoken(&mut visual, "Alert");
+    assert!(
+        alerts
+            .iter()
+            .any(|(said, _)| said == "Imported 1 of 2, 1 failed"),
+        "{alerts:?}"
+    );
     activate_focused(&mut visual);
     assert!(import_view(&view, &visual).is_none());
     assert!(!library_closed(&view, &visual), "Done returns to the list");
@@ -1854,6 +1861,7 @@ async fn a_failed_backup_before_a_replace_stores_nothing_says_why_and_can_be_ret
         status.starts_with("The backup taken before replacing failed, so nothing was imported: "),
         "{status}"
     );
+    assert_eq!(spoken(&mut visual, "Alert"), [(status, String::new())]);
     let states: Vec<RowState> = import_rows(&view, &mut visual)
         .into_iter()
         .map(|row| row.state)

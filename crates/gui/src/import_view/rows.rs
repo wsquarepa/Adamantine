@@ -2,6 +2,7 @@
 
 use gpui::{ClickEvent, Context, Div, Pixels, Role, SharedString, Window, div, prelude::*, px};
 use gpui_component::button::{Button, ButtonVariants as _};
+use gpui_component::notification::NotificationType as Level;
 use gpui_component::select::Select;
 use gpui_component::{ActiveTheme as _, Disableable as _, StyledExt as _, h_flex, v_flex};
 
@@ -204,13 +205,14 @@ impl ImportView {
             }
             Phase::Finished => ("Done".to_owned(), true),
         };
-        let tone = match self.phase {
-            Phase::Finished if self.full_backup_lost() => Tone::Warning,
-            _ => Tone::Quiet,
-        };
-        let status = self
-            .status()
-            .map(|status| cut_line(IMPORT_STATUS_SELECTOR, "Import", status.into(), tone));
+        let status = self.status().map(|(level, said)| {
+            let tone = match level {
+                Level::Error => Tone::Failed,
+                Level::Warning => Tone::Warning,
+                Level::Info | Level::Success => Tone::Quiet,
+            };
+            cut_line(IMPORT_STATUS_SELECTOR, "Import", said.into(), tone)
+        });
         let commit = Button::new(IMPORT_COMMIT_SELECTOR)
             .debug_selector(|| IMPORT_COMMIT_SELECTOR.to_owned())
             .track_focus(&self.button_focus)

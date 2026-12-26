@@ -3411,6 +3411,7 @@ pub(crate) fn import_status(view: &Entity<AppView>, visual: &VisualTestContext) 
     import_view(view, visual)
         .expect("the Import view is open")
         .read_with(visual, |import, _| import.status())
+        .map(|(_, said)| said)
 }
 
 /// Chooses Replace for the `item`th item of the `file`th file and waits for its confirmation,
