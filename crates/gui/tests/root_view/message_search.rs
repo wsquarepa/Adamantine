@@ -704,8 +704,7 @@ async fn one_cursor_runs_from_the_field_through_sessions_then_messages_and_back(
     );
 
     keys(&mut visual, filter_shortcut());
-    keys(&mut visual, "down down down");
-    keys(&mut visual, "down up");
+    keys(&mut visual, "down down down down up");
     let first = hit_row(&view, &visual, 0).label;
     activate_focused(&mut visual);
 

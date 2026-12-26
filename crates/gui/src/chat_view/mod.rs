@@ -185,7 +185,7 @@ pub const ATTACHMENTS_SELECTOR: &str = "chat-attachments";
 /// Names the prompt over the composer card while files are dragged over it.
 pub const DROP_TO_ATTACH_SELECTOR: &str = "chat-drop-to-attach";
 /// Names the paste row's button that pastes the path as text.
-pub const PASTE_AS_TEXT_SELECTOR: &str = "chat-paste-as-text";
+const PASTE_AS_TEXT_SELECTOR: &str = "chat-paste-as-text";
 /// Names the paste row's button that attaches the pasted path's file.
 pub const PASTE_ATTACH_SELECTOR: &str = "chat-paste-attach";
 /// Names each line that says why a file was refused.

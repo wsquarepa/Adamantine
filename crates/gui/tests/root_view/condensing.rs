@@ -1,6 +1,6 @@
 //! Condensing a long conversation: the trigger after a reply, a send that condenses first or
-//! waits, cancelling, failure with its banner, the unit boundary, the rolling summary, and how
-//! the Summary row and the messages above it are shown.
+//! waits, cancelling, failure with its banner, the rolling summary, and how the Summary row and
+//! the messages above it are shown.
 
 use std::time::Duration;
 

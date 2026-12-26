@@ -186,7 +186,7 @@ fn block_hover(pointer: Entity<Pointer>) -> impl IntoElement {
 }
 
 /// What the Copy button of a code block whose fence names `lang` is called.
-pub(crate) fn code_block_copy_label(lang: Option<&str>) -> String {
+fn code_block_copy_label(lang: Option<&str>) -> String {
     match lang {
         Some(lang) => format!("Copy {lang} code"),
         None => "Copy code".to_owned(),
