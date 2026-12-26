@@ -29,7 +29,7 @@ use adamantine_core::regex_rules::RegexRule;
 use adamantine_core::sampling::SamplingOverrides;
 use adamantine_core::segmented_text::SegmentedText;
 use adamantine_core::session::{Message, NodeId, Role, Session};
-use adamantine_core::system_block::SystemBlockInputs;
+use adamantine_core::system_block::{GroupCast, SystemBlockInputs};
 use adamantine_core::system_prompt::built_in_for;
 use adamantine_core::text::error_chain;
 use adamantine_core::thought::{
@@ -47,7 +47,7 @@ use uuid::Uuid;
 use crate::attachments::Attachment;
 use crate::characters::DeletedCharacter;
 use crate::chat::failure::{FrontEnd, ReplyFailure};
-use crate::chat::group_turn::{GroupTurnSettings, group_reply, load_group_turn};
+use crate::chat::group_turn::group_reply;
 use crate::chat::turn::{Turn, TurnEnd, TurnEvent};
 use crate::file_summarizer::SummariesInFlight;
 use crate::presets::PresetLibrary;
@@ -514,11 +514,15 @@ impl TurnOverrides {
 /// The one way the prompt of `turn` is read, for sending it and for counting it. `session` is its
 /// session as the turn sees it, possibly with unsent messages added or its head moved.
 ///
-/// In a group the prompt is the turn prompt of `speaker` (see [`load_group_turn`]). Without a
-/// speaker it is that of the member the speaker mode would most likely choose
+/// In a group the prompt is that of `speaker`'s turn: rendered with the whole cast in the story
+/// string and `speaker` as the character, ending with the nudge and `speaker`'s name. A `speaker`
+/// who is not a member of the cast is described as the speaker and not as a member. Without a
+/// speaker it is the turn of the member the speaker mode would most likely choose
 /// ([`likely_next_speaker`]), or, when the mode chooses none (Directed, or no member eligible),
 /// of the first member, which only counting and condensing ask for. Outside a group `speaker` is
 /// not read.
+///
+/// Errors when a card, persona, system prompt or World book the prompt names cannot be read.
 pub(crate) fn load_turn_prompt(
     ctx: &ChatContext,
     db: &Database,
@@ -531,50 +535,49 @@ pub(crate) fn load_turn_prompt(
         Some(id) => db.session_system_prompt(id)?,
         None => db.load_system_prompt(built_in_for(session.character_presence()))?,
     };
-    let presets = TurnPresets {
-        instruct: &ctx.instruct_preset,
-        reasoning: ctx.reasoning_preset.as_ref(),
-        context: &ctx.context_preset,
-    };
+    let members = session
+        .is_group()
+        .then(|| {
+            let cards = session
+                .characters
+                .iter()
+                .map(|member| db.load_character(&member.id));
+            cards.collect::<Result<Vec<_>, _>>()
+        })
+        .transpose()?;
     let group_speaker = session.is_group().then(|| {
         speaker
             .cloned()
             .or_else(|| likely_next_speaker(session))
             .or_else(|| session.characters.first().map(|member| member.id.clone()))
     });
-    let prompt = match group_speaker.flatten() {
-        Some(speaker) => load_group_turn(
-            session,
-            db,
-            &speaker,
-            &GroupTurnSettings {
-                global_worldbooks: &ctx.worldbooks,
-                regex: &ctx.regex,
-                presets,
-                linked_prompt: &linked.content,
-                run_override: overrides.system_prompt.as_deref(),
-                nudge: &ctx.group_chat.nudge_prompt,
-            },
-        )?,
-        None => {
-            let card = session_card(session, db)?;
-            TurnPrompt::load(
-                session,
-                db,
-                &ctx.worldbooks,
-                &ctx.regex,
-                &presets,
-                &SystemBlockInputs {
-                    linked_prompt: &linked.content,
-                    card: card.as_ref(),
-                    group: None,
-                    persona: None,
-                    run_override: overrides.system_prompt.as_deref(),
-                },
-            )?
-        }
+    let card = match group_speaker.flatten() {
+        Some(speaker) => Some(db.load_character(&speaker)?),
+        None => session_card(session, db)?,
     };
-    let prompt = prompt.with_files(&ctx.files);
+    let prompt = TurnPrompt::load(
+        session,
+        db,
+        &ctx.worldbooks,
+        &ctx.regex,
+        &TurnPresets {
+            instruct: &ctx.instruct_preset,
+            reasoning: ctx.reasoning_preset.as_ref(),
+            context: &ctx.context_preset,
+        },
+        &SystemBlockInputs {
+            linked_prompt: &linked.content,
+            card: card.as_ref(),
+            group: members.as_deref().map(|members| GroupCast {
+                members,
+                scenario: session.scenario.as_deref(),
+            }),
+            persona: None,
+            run_override: overrides.system_prompt.as_deref(),
+        },
+    )?
+    .with_nudge(&ctx.group_chat.nudge_prompt)
+    .with_files(&ctx.files);
     Ok(match &overrides.author_note {
         Some(note) => prompt.with_session_note(note.clone()),
         None => prompt,

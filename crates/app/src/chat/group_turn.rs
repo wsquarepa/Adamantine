@@ -1,80 +1,8 @@
-//! One group turn: the turn prompt of the cast member who speaks, rendered through the single
-//! render path with per-speaker inputs, and the reply it stores (ADR-0019).
+//! What a group turn stores: the reply of the cast member who speaks (ADR-0019).
 
-use adamantine_core::character::{CharacterCard, CharacterId};
+use adamantine_core::character::CharacterId;
 use adamantine_core::group_chat::ActionValueSnapshot;
-use adamantine_core::regex_rules::RegexRule;
-use adamantine_core::session::{Message, Role, Session};
-use adamantine_core::system_block::{GroupCast, SystemBlockInputs};
-use adamantine_storage::DbError;
-use adamantine_storage::db::Database;
-use uuid::Uuid;
-
-use crate::prompt::{TurnPresets, TurnPrompt};
-
-/// What a group turn's prompt is rendered with besides the session and its speaker.
-pub(crate) struct GroupTurnSettings<'a> {
-    /// The global World books, which apply ahead of the session's own.
-    pub global_worldbooks: &'a [Uuid],
-    /// The stored regex rules.
-    pub regex: &'a [RegexRule],
-    pub presets: TurnPresets<'a>,
-    /// The body of the system prompt the session links.
-    pub linked_prompt: &'a str,
-    /// Replaces the system slot for one run, winning over the speaker's card.
-    pub run_override: Option<&'a str>,
-    /// The `[group_chat] nudge_prompt` template; blank sends no nudge.
-    pub nudge: &'a str,
-}
-
-/// The prompt of `speaker`'s turn in the group `session`, whose branch ends where the reply goes:
-/// the single turn prompt (see [`TurnPrompt::load`]) rendered with the whole cast in the story
-/// string and `speaker` as the character, ending with the nudge and `speaker`'s name. `speaker`
-/// is expected to be a member of the cast; one that is not is described as the speaker and not
-/// as a member. Errors when a card, persona or World book the prompt names cannot be read.
-pub(crate) fn load_group_turn(
-    session: &Session,
-    db: &Database,
-    speaker: &CharacterId,
-    settings: &GroupTurnSettings<'_>,
-) -> Result<TurnPrompt, DbError> {
-    let members = session
-        .characters
-        .iter()
-        .map(|member| db.load_character(&member.id))
-        .collect::<Result<Vec<CharacterCard>, _>>()?;
-    let outsider;
-    let card = match session
-        .characters
-        .iter()
-        .zip(&members)
-        .find(|(member, _)| member.id == *speaker)
-    {
-        Some((_, card)) => card,
-        None => {
-            outsider = db.load_character(speaker)?;
-            &outsider
-        }
-    };
-    let prompt = TurnPrompt::load(
-        session,
-        db,
-        settings.global_worldbooks,
-        settings.regex,
-        &settings.presets,
-        &SystemBlockInputs {
-            linked_prompt: settings.linked_prompt,
-            card: Some(card),
-            group: Some(GroupCast {
-                members: &members,
-                scenario: session.scenario.as_deref(),
-            }),
-            persona: None,
-            run_override: settings.run_override,
-        },
-    )?;
-    Ok(prompt.with_nudge(settings.nudge))
-}
+use adamantine_core::session::{Message, Role};
 
 /// The reply `body` as a group reply by `speaker` is stored: the body alone, without the name the
 /// prompt opened it with, recording `speaker` and `snapshot`, the action values of the cast as
