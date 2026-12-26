@@ -38,7 +38,7 @@ use adamantine_core::thought::{
 };
 use adamantine_protocol::ApiError;
 use adamantine_protocol::client::ApiClient;
-use adamantine_protocol::tokenizer::{HeuristicTokenizer, TokenCounter, TokenizerBackend};
+use adamantine_protocol::tokenizer::{TokenCounter, TokenizerBackend, estimate_tokens};
 use adamantine_storage::DbError;
 use adamantine_storage::db::{Database, SessionChanges, Under};
 use thiserror::Error;
@@ -226,7 +226,7 @@ fn context_limit(configured: usize, server: Option<usize>) -> usize {
 /// A counter that estimates from the character count, for use until the server's tokenizer has
 /// been probed.
 pub(crate) fn estimating_token_counter() -> TokenCounter {
-    TokenCounter::new_with_backend(TokenizerBackend::Heuristic(HeuristicTokenizer::standard()))
+    TokenCounter::new_with_backend(TokenizerBackend::Heuristic)
 }
 
 /// A reply that arrived but could not be stored: the message as it would have been stored, and
@@ -458,9 +458,7 @@ impl NextPrompt {
             }
         }
         PromptTokens {
-            count: self
-                .token_counter
-                .heuristic_count(&self.prompt.render(0).text, 1),
+            count: estimate_tokens(&self.prompt.render(0).text, 1),
             state: TokenizerState::Failed,
             dropped: 0,
         }
@@ -899,7 +897,6 @@ pub(crate) mod tests {
     use adamantine_core::regex_rules::{Scope, Target};
     use adamantine_core::sampling::DEFAULT_SAMPLING_PRESET_ID;
     use adamantine_core::worldinfo::{Entry, WorldBook};
-    use adamantine_protocol::tokenizer::{ServerTokenizeFlavor, ServerTokenizer};
     use serde_json::json;
     use tempfile::TempDir;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -1987,9 +1984,8 @@ pub(crate) mod tests {
             .mount(&server)
             .await;
         let mut ctx = context(&store, &api_url(&server));
-        ctx.token_counter = TokenCounter::new_with_backend(TokenizerBackend::Server(
-            ServerTokenizer::new(ctx.client.clone(), ServerTokenizeFlavor::LlamaCpp),
-        ));
+        ctx.token_counter =
+            TokenCounter::new_with_backend(TokenizerBackend::LlamaCpp(ctx.client.clone()));
         let stop = StopHandle::default();
         let mut running = start(&ctx, &store.session_id, say("Hello"), stop.clone());
         request_received(&server).await;
@@ -2420,7 +2416,7 @@ pub(crate) mod tests {
     }
 
     fn estimate(prompt: &str) -> usize {
-        HeuristicTokenizer::standard().count(prompt, 1)
+        estimate_tokens(prompt, 1)
     }
 
     /// Six messages the character estimate puts near 180 tokens each.
@@ -2449,9 +2445,8 @@ pub(crate) mod tests {
             .mount(&server)
             .await;
         let mut ctx = context(&store, &api_url(&server));
-        ctx.token_counter = TokenCounter::new_with_backend(TokenizerBackend::Server(
-            ServerTokenizer::new(ctx.client.clone(), ServerTokenizeFlavor::LlamaCpp),
-        ));
+        ctx.token_counter =
+            TokenCounter::new_with_backend(TokenizerBackend::LlamaCpp(ctx.client.clone()));
         // Sending trims nothing when the prompt cannot be counted.
         ctx.context_limit = 300;
         let whole = load_turn_prompt(

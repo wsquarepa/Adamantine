@@ -31,7 +31,7 @@ use adamantine_core::sampling::SamplingOverrides;
 use adamantine_core::session::{Message, NodeId, Role, Session};
 use adamantine_core::worldinfo::{Entry, WorldBook};
 use adamantine_protocol::client::ApiClient;
-use adamantine_protocol::tokenizer::{HeuristicTokenizer, TokenCounter, TokenizerBackend};
+use adamantine_protocol::tokenizer::{TokenCounter, TokenizerBackend, estimate_tokens};
 use adamantine_storage::db::Database;
 use tempfile::TempDir;
 use wiremock::matchers::{method, path};
@@ -211,7 +211,7 @@ fn builtin<P>(presets: Vec<Stored<P>>, wanted: impl Fn(&P) -> bool) -> P {
 }
 
 fn counter() -> TokenCounter {
-    TokenCounter::new_with_backend(TokenizerBackend::Heuristic(HeuristicTokenizer::standard()))
+    TokenCounter::new_with_backend(TokenizerBackend::Heuristic)
 }
 
 async fn attached(basename: &str, text: &str) -> Vec<Attachment> {
@@ -380,7 +380,7 @@ async fn every_ask_sends_the_prompt_it_always_has_and_that_is_the_one_counted_an
                 let requests = requests(&stage.server).await;
                 let first = &requests[0].1;
                 assert_eq!(&shown, first, "{chat:?}, {name}, {context_limit} tokens");
-                assert_eq!(count, HeuristicTokenizer::standard().count(first, 1));
+                assert_eq!(count, estimate_tokens(first, 1));
                 for (at, (stops, prompt)) in requests.iter().enumerate() {
                     writeln!(
                         sent,

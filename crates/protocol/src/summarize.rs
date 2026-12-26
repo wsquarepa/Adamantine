@@ -287,10 +287,8 @@ mod tests {
 
     #[tokio::test]
     async fn shed_to_fit_trims_until_prompt_under_budget() {
-        use crate::tokenizer::{HeuristicTokenizer, TokenCounter, TokenizerBackend};
-        let counter = TokenCounter::new_with_backend(TokenizerBackend::Heuristic(
-            HeuristicTokenizer::standard(),
-        ));
+        use crate::tokenizer::{TokenCounter, TokenizerBackend};
+        let counter = TokenCounter::new_with_backend(TokenizerBackend::Heuristic);
 
         let m1 = Message::new(Role::User, "a".repeat(400));
         let m2 = Message::new(Role::Assistant, "b".repeat(400));

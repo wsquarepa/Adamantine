@@ -554,9 +554,7 @@ mod tests {
     use adamantine_core::group_chat::CharacterAttachment;
     use adamantine_core::persona::PersonaFile;
     use adamantine_core::text::error_chain;
-    use adamantine_protocol::tokenizer::{
-        ServerTokenizeFlavor, ServerTokenizer, TokenCounter, TokenizerBackend,
-    };
+    use adamantine_protocol::tokenizer::{TokenCounter, TokenizerBackend, estimate_tokens};
 
     use adamantine_storage::db::{SessionChanges, Under};
 
@@ -834,7 +832,7 @@ mod tests {
         let (prompt, _) = read_branch(ctx, &db, session, &turn(&store.session_id, ask))
             .expect("the branch is read")
             .expect("part of the branch can be condensed");
-        ctx.token_counter.heuristic_count(&prompt.render(0).text, 1)
+        estimate_tokens(&prompt.render(0).text, 1)
     }
 
     #[tokio::test]
@@ -1240,9 +1238,8 @@ mod tests {
         let summarizing = summarizing_server("unused").await;
         let mut ctx = condensing_context(&store, &main);
         ctx.summarization.api_url = Some(api_url(&summarizing));
-        ctx.token_counter = TokenCounter::new_with_backend(TokenizerBackend::Server(
-            ServerTokenizer::new(ctx.client.clone(), ServerTokenizeFlavor::LlamaCpp),
-        ));
+        ctx.token_counter =
+            TokenCounter::new_with_backend(TokenizerBackend::LlamaCpp(ctx.client.clone()));
 
         let error = plan_regeneration(&ctx, &store.session_id, summary)
             .await

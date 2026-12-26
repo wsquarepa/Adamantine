@@ -22,7 +22,7 @@ use adamantine_core::sampling::SamplingOverrides;
 use adamantine_core::segmented_text::{Contributor, Segment};
 use adamantine_core::session::{Message, Role, Session};
 use adamantine_protocol::client::ApiClient;
-use adamantine_protocol::tokenizer::{HeuristicTokenizer, TokenCounter, TokenizerBackend};
+use adamantine_protocol::tokenizer::{TokenCounter, TokenizerBackend};
 use adamantine_storage::db::Database;
 use tempfile::TempDir;
 
@@ -67,9 +67,7 @@ fn data_dir(turns: &[&str]) -> DataDir {
         regex: Vec::new(),
         files: FilesConfig::default(),
         context_limit: 8192,
-        token_counter: TokenCounter::new_with_backend(TokenizerBackend::Heuristic(
-            HeuristicTokenizer::standard(),
-        )),
+        token_counter: TokenCounter::new_with_backend(TokenizerBackend::Heuristic),
         clock: system_clock(),
         summarization: SummarizationConfig::default(),
         group_chat: GroupChatConfig::default(),

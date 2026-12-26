@@ -2,7 +2,7 @@
 //! at about eight lines that scrolls, with a live token estimate for nonempty prompt text and an
 //! Expand control (button and Ctrl/Cmd+Shift+E) that enlarges it until Esc or Collapse.
 
-use adamantine_protocol::tokenizer::HeuristicTokenizer;
+use adamantine_protocol::tokenizer::estimate_tokens;
 use gpui::{
     App, AppContext as _, Context, DefiniteLength, Entity, EventEmitter, FocusHandle,
     Focusable as _, InteractiveElement as _, IntoElement, ParentElement as _, Pixels, Render,
@@ -144,7 +144,7 @@ impl LongTextField {
         // A deliberate estimate: the heuristic counts without a server round trip per edit. The
         // composer's probed `TokenCounter` gives exact counts when the server exposes a tokenizer,
         // and is the upgrade path if every long-text field should match the composer.
-        let count = HeuristicTokenizer::standard().count(value.as_str(), 0);
+        let count = estimate_tokens(value.as_str(), 0);
         Some(format!("≈{count} tokens"))
     }
 

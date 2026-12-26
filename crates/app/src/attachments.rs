@@ -188,9 +188,7 @@ fn within_context(attachment: Attachment, context_tokens: usize) -> Result<Attac
 mod tests {
     use adamantine_core::config::Auth;
     use adamantine_protocol::client::ApiClient;
-    use adamantine_protocol::tokenizer::{
-        HeuristicTokenizer, ServerTokenizeFlavor, ServerTokenizer, TokenizerBackend,
-    };
+    use adamantine_protocol::tokenizer::TokenizerBackend;
     use tempfile::TempDir;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -211,9 +209,7 @@ mod tests {
             .mount(&server)
             .await;
         let client = ApiClient::new(&format!("{}/v1", server.uri()), false, Auth::None);
-        let counter = TokenCounter::new_with_backend(TokenizerBackend::Server(
-            ServerTokenizer::new(client, ServerTokenizeFlavor::LlamaCpp),
-        ));
+        let counter = TokenCounter::new_with_backend(TokenizerBackend::LlamaCpp(client));
         (server, counter)
     }
 
@@ -260,9 +256,7 @@ mod tests {
     #[tokio::test]
     async fn a_counter_that_only_estimates_refuses_the_file_and_piped_stdin() {
         let dir = TempDir::new().unwrap();
-        let estimating = TokenCounter::new_with_backend(TokenizerBackend::Heuristic(
-            HeuristicTokenizer::standard(),
-        ));
+        let estimating = TokenCounter::new_with_backend(TokenizerBackend::Heuristic);
 
         let file = read_attachment(&notes(&dir), LIMITS, &estimating)
             .await

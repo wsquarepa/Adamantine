@@ -403,9 +403,7 @@ mod tests {
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
     use adamantine_core::config::Auth;
-    use adamantine_protocol::tokenizer::{
-        ServerTokenizeFlavor, ServerTokenizer, TokenCounter, TokenizerBackend,
-    };
+    use adamantine_protocol::tokenizer::{TokenCounter, TokenizerBackend};
 
     use super::*;
     use crate::chat::tests::{Store, api_url, context, store};
@@ -746,11 +744,8 @@ mod tests {
             .mount(&server)
             .await;
         let summarizer = open(ChatContext {
-            token_counter: TokenCounter::new_with_backend(TokenizerBackend::Server(
-                ServerTokenizer::new(
-                    ApiClient::new(&api_url(&server), false, Auth::None),
-                    ServerTokenizeFlavor::LlamaCpp,
-                ),
+            token_counter: TokenCounter::new_with_backend(TokenizerBackend::LlamaCpp(
+                ApiClient::new(&api_url(&server), false, Auth::None),
             )),
             ..context(&store, &api_url(&server))
         })

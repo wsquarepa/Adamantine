@@ -351,10 +351,10 @@ impl ApiClient {
         Ok(count)
     }
 
-    /// Calls `POST {server}/tokenize` with the given text and returns the token count.
-    /// When `add_special` is true, BOS/EOS tokens are included in the count.
-    pub async fn tokenize(&self, text: &str, add_special: bool) -> Result<usize> {
-        let body = serde_json::json!({ "content": text, "add_special": add_special });
+    /// Calls `POST {server}/tokenize` with the given text and returns the token count,
+    /// BOS/EOS tokens included.
+    pub async fn tokenize(&self, text: &str) -> Result<usize> {
+        let body = serde_json::json!({ "content": text, "add_special": true });
         self.tokenize_request("/tokenize", body, "client.tokenize", "tokens", |json| {
             json["tokens"].as_array().map(|a| a.len())
         })
