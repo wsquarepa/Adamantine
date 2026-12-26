@@ -1,4 +1,4 @@
-use crate::common;
+use crate::common::{self, assert_success, client_bin, plaintext_output};
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -18,7 +18,6 @@ use adamantine_core::persona::PersonaFile;
 use adamantine_core::text::format_size;
 use adamantine_storage::db::migrations::stamp::{stamp_newer_schema, stamp_older_schema};
 use adamantine_storage::db::{CURRENT_VERSION, Database};
-use common::client_bin;
 
 #[test]
 fn recover_list_after_backup() {
@@ -34,21 +33,8 @@ fn recover_list_after_backup() {
     let before = backup_files(&backups_dir);
     let _writer_lock = WriterLock::acquire(data_dir).expect("hold app writer lock");
 
-    let output = Command::new(client_bin())
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "--no-encrypt",
-            "recover",
-            "list",
-        ])
-        .output()
-        .expect("spawn client");
-    assert!(
-        output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let output = recover(data_dir, &["--no-encrypt"], &["list"]);
+    assert_success(&output);
     let row = |point: &BackupEntry, kind: &str| {
         format!(
             "{} {kind}   {:<12} {:<12} no         {}    n/a\n",
@@ -89,21 +75,7 @@ fn recover_verify_passes_clean_chain() {
     let before = backup_files(&backups_dir);
     let _writer_lock = WriterLock::acquire(data_dir).expect("hold app writer lock");
 
-    let output = Command::new(client_bin())
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "--no-encrypt",
-            "recover",
-            "verify",
-        ])
-        .output()
-        .expect("spawn client");
-    assert!(
-        output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    assert_success(&recover(data_dir, &["--no-encrypt"], &["verify"]));
     assert!(
         backup_files(&backups_dir) == before,
         "verifying a clean index changed the backups directory"
@@ -224,12 +196,7 @@ fn list_shows_the_points_of_a_pending_passkey_change_without_settling_it() {
         let before = backup_files(&backups_dir);
         let _writer_lock = WriterLock::acquire(dir.path()).unwrap();
 
-        let output = Command::new(client_bin())
-            .arg("-d")
-            .arg(dir.path())
-            .args(["--passkey", passkey, "recover", "list"])
-            .output()
-            .unwrap();
+        let output = recover(dir.path(), &["--passkey", passkey], &["list"]);
 
         let stdout = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -257,13 +224,7 @@ fn a_plaintext_directory_that_lost_its_database_lists_and_restores_its_backups()
     std::fs::remove_file(&db_path).unwrap();
 
     for arguments in [&["list"][..], &["restore", &point, "--yes"]] {
-        let output = Command::new(client_bin())
-            .arg("-d")
-            .arg(dir.path())
-            .args(["--no-encrypt", "recover"])
-            .args(arguments)
-            .output()
-            .unwrap();
+        let output = recover(dir.path(), &["--no-encrypt"], arguments);
 
         let stdout = String::from_utf8_lossy(&output.stdout);
         assert!(
@@ -289,12 +250,7 @@ fn a_rebuild_replaces_an_index_that_does_not_parse_after_copying_it_aside() {
     let index = backups_dir.join("index.json");
     std::fs::write(&index, "{").unwrap();
 
-    let output = Command::new(client_bin())
-        .arg("-d")
-        .arg(dir.path())
-        .args(["--no-encrypt", "recover", "rebuild-index"])
-        .output()
-        .unwrap();
+    let output = recover(dir.path(), &["--no-encrypt"], &["rebuild-index"]);
 
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{stderr}");
@@ -317,15 +273,7 @@ fn a_wrong_archived_passkey_is_named_and_the_one_it_names_restores() {
     let dir = directory_with_a_pending_passkey_change(false);
     let index = dir.path().join("backups/index.json");
     std::fs::remove_file(&index).unwrap();
-    let recover = |arguments: &[&str]| {
-        Command::new(client_bin())
-            .arg("-d")
-            .arg(dir.path())
-            .args(["--passkey", "old", "recover"])
-            .args(arguments)
-            .output()
-            .unwrap()
-    };
+    let recover = |arguments: &[&str]| recover(dir.path(), &["--passkey", "old"], arguments);
     assert!(recover(&["rebuild-index"]).status.success());
     let point = load_index(&index).unwrap().entries[0].id.clone();
     let restore =
@@ -591,13 +539,7 @@ fn a_pending_passkey_change_refuses_the_passkey_that_does_not_open_the_database(
             .id
             .clone();
         let recover = |passkey: &str, args: &[&str]| {
-            let output = Command::new(client_bin())
-                .arg("-d")
-                .arg(dir.path())
-                .args(["--passkey", passkey, "recover"])
-                .args(args)
-                .output()
-                .expect("spawn recovery command");
+            let output = recover(dir.path(), &["--passkey", passkey], args);
             let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
             (output.status.success(), stderr)
         };
@@ -669,21 +611,7 @@ fn recover_rebuild_index_preserves_diff_restore_points() {
 
     std::fs::remove_file(&index_path).expect("remove index.json");
 
-    let rebuild_output = Command::new(client_bin())
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "--no-encrypt",
-            "recover",
-            "rebuild-index",
-        ])
-        .output()
-        .expect("spawn client");
-    assert!(
-        rebuild_output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&rebuild_output.stderr)
-    );
+    assert_success(&recover(data_dir, &["--no-encrypt"], &["rebuild-index"]));
 
     {
         let db = Database::open(&db_path, None).expect("open db for post-diff mutation");
@@ -694,23 +622,8 @@ fn recover_rebuild_index_preserves_diff_restore_points() {
         .expect("insert carol");
     }
 
-    let restore_output = Command::new(client_bin())
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "--no-encrypt",
-            "recover",
-            "restore",
-            &diff_id,
-            "--yes",
-        ])
-        .output()
-        .expect("spawn client");
-    assert!(
-        restore_output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&restore_output.stderr)
-    );
+    let restore = ["restore", &diff_id, "--yes"];
+    assert_success(&recover(data_dir, &["--no-encrypt"], &restore));
 
     let db = Database::open(&db_path, None).expect("reopen db after restore");
     let personas = db.list_personas().expect("list personas");
@@ -776,22 +689,8 @@ fn recover_list_labels_archived_chain() {
     let (_dir_a, dir_b) = foreign_chain_dir();
     let data_dir_b = dir_b.path();
 
-    let output = Command::new(client_bin())
-        .args([
-            "-d",
-            data_dir_b.to_str().unwrap(),
-            "--passkey",
-            "pw-b",
-            "recover",
-            "list",
-        ])
-        .output()
-        .expect("spawn client");
-    assert!(
-        output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let output = recover(data_dir_b, &["--passkey", "pw-b"], &["list"]);
+    assert_success(&output);
     let stdout = String::from_utf8_lossy(&output.stdout);
     let archived_pos = stdout
         .find("archived ")
@@ -812,15 +711,8 @@ fn recover_no_subcommand_non_tty_prints_help() {
     let dir = common::temp_dir();
     let data_dir = dir.path();
 
-    let output = Command::new(client_bin())
-        .args(["-d", data_dir.to_str().unwrap(), "--no-encrypt", "recover"])
-        .output()
-        .expect("spawn client");
-    assert!(
-        output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let output = recover(data_dir, &["--no-encrypt"], &[]);
+    assert_success(&output);
     let combined = format!(
         "{}{}",
         String::from_utf8_lossy(&output.stdout),
@@ -962,12 +854,7 @@ fn recover_restore_with_passkey_holds_writer_lock_and_removes_sidecars() {
     assert!(!data_dir.join("pre_restore").exists());
     drop(guard);
 
-    let restored = restore();
-    assert!(
-        restored.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&restored.stderr)
-    );
+    assert_success(&restore());
     assert!(!wal_path.exists(), "stale wal must be removed");
     assert!(!shm_path.exists(), "stale shm must be removed");
     drop(live);
@@ -1072,16 +959,6 @@ fn recover_directory_with_archived_backup() -> tempfile::TempDir {
     dir_b
 }
 
-fn recover_with_a_passkey(data: &Path, arguments: &[&str]) -> Command {
-    let mut command = Command::new(client_bin());
-    command
-        .arg("-d")
-        .arg(data)
-        .args(["--passkey", "pw", "recover"])
-        .args(arguments);
-    command
-}
-
 #[test]
 fn a_read_only_recover_command_creates_nothing_in_an_empty_or_a_mistyped_directory() {
     for (command, said) in [
@@ -1092,7 +969,7 @@ fn a_read_only_recover_command_creates_nothing_in_an_empty_or_a_mistyped_directo
         let empty = parent.path().join("empty");
         std::fs::create_dir(&empty).unwrap();
         for data in [&empty, &parent.path().join("mistyped")] {
-            let output = recover_with_a_passkey(data, &[command]).output().unwrap();
+            let output = recover(data, &["--passkey", "pw"], &[command]);
 
             assert_eq!(output.status.code(), Some(0), "{output:?}");
             assert_eq!(String::from_utf8_lossy(&output.stdout), said);
@@ -1107,9 +984,8 @@ fn a_read_only_recover_command_creates_nothing_in_an_empty_or_a_mistyped_directo
 fn a_recover_command_that_writes_creates_no_salt() {
     let dir = common::temp_dir();
 
-    let output = recover_with_a_passkey(dir.path(), &["restore", "--yes", "nosuch"])
-        .output()
-        .unwrap();
+    let restore = ["restore", "--yes", "nosuch"];
+    let output = recover(dir.path(), &["--passkey", "pw"], &restore);
 
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(2), "{stderr}");
@@ -1120,21 +996,8 @@ fn a_recover_command_that_writes_creates_no_salt() {
 #[test]
 fn recover_verify_rejects_an_empty_archived_passkey() {
     let dir = recover_directory_with_archived_backup();
-    let output = Command::new(client_bin())
-        .arg("-d")
-        .arg(dir.path())
-        .args([
-            "--passkey",
-            "pw-b",
-            "recover",
-            "verify",
-            "--full",
-            "--archived-passkey",
-            "",
-        ])
-        .env_remove("ADAMANTINE_ASKPASS")
-        .output()
-        .expect("spawn verify");
+    let verify = ["verify", "--full", "--archived-passkey", ""];
+    let output = recover(dir.path(), &["--passkey", "pw-b"], &verify);
 
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(2), "{stderr}");
@@ -1419,11 +1282,7 @@ fn a_backup_of_a_version_that_cannot_be_opened_is_refused_and_leaves_the_directo
         let id = index.entries[0].id.as_str();
         let before = common::files_below(data_dir);
 
-        let output = Command::new(client_bin())
-            .args(["-d", data_dir.to_str().unwrap(), "--no-encrypt"])
-            .args(["recover", "restore", id, "--yes"])
-            .output()
-            .unwrap();
+        let output = recover(data_dir, &["--no-encrypt"], &["restore", id, "--yes"]);
 
         assert_eq!(String::from_utf8_lossy(&output.stderr), refusal);
         assert_eq!(output.status.code(), Some(code));
@@ -1485,13 +1344,7 @@ fn a_backup_index_of_another_version_is_refused_by_every_command_and_left_as_it_
             // Refused before the question, which would be answered no here.
             &["db", "import", copy],
         ] {
-            let output = Command::new(client_bin())
-                .arg("-d")
-                .arg(dir.path())
-                .arg("--no-encrypt")
-                .args(command)
-                .output()
-                .unwrap();
+            let output = plaintext_output(dir.path(), command);
 
             let stderr = String::from_utf8_lossy(&output.stderr);
             assert!(
@@ -1511,17 +1364,7 @@ fn recover_list_says_the_size_of_a_point_rebuild_index_could_not_read_is_unknown
     let data_dir_b = dir_b.path();
     std::fs::remove_file(data_dir_b.join("backups").join("index.json")).expect("remove index");
     let recover = |command: &str| {
-        let output = Command::new(client_bin())
-            .args([
-                "-d",
-                data_dir_b.to_str().unwrap(),
-                "--passkey",
-                "pw-b",
-                "recover",
-                command,
-            ])
-            .output()
-            .expect("spawn client");
+        let output = recover(data_dir_b, &["--passkey", "pw-b"], &[command]);
         assert!(
             output.status.success(),
             "recover {command} stderr: {}",
