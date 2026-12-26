@@ -3,6 +3,8 @@
 //! type, the `DEFAULT_DEPTH` constant, and the `inject_author_notes` function
 //! that inserts both notes into a message vec before the API call.
 
+use std::cmp::Reverse;
+
 use crate::session::{Message, Role};
 use serde::{Deserialize, Serialize};
 
@@ -43,15 +45,16 @@ pub fn inject_author_notes(
     session_note: Option<&AuthorNote>,
 ) {
     let original_len = messages.len();
-
-    if let Some(session) = session_note {
-        let pos = session.position(original_len);
-        messages.insert(pos, Message::new(Role::System, session.text.clone()));
-    }
-
-    if let Some(card) = card_note {
-        let pos = card.position(original_len);
-        messages.insert(pos, Message::new(Role::System, card.text.clone()));
+    let mut notes: Vec<(usize, &AuthorNote)> = [session_note, card_note]
+        .into_iter()
+        .flatten()
+        .map(|note| (note.position(original_len), note))
+        .collect();
+    // From the end up, so that no insertion moves the place of the next. On a tie the stable sort
+    // keeps the session's note first, which the card's then goes in above.
+    notes.sort_by_key(|(position, _)| Reverse(*position));
+    for (position, note) in notes {
+        messages.insert(position, Message::new(Role::System, note.text.clone()));
     }
 }
 
@@ -133,6 +136,14 @@ mod tests {
             session_idx > card_idx,
             "session at depth=1 should land further to the end than card"
         );
+    }
+
+    #[test]
+    fn a_card_note_below_the_session_note_keeps_its_depth() {
+        let mut messages = vec![user("a"), user("b"), user("c"), user("d"), user("e")];
+        inject_author_notes(&mut messages, Some(&note("C", 1)), Some(&note("S", 4)));
+        let order: Vec<&str> = messages.iter().map(|m| m.content.as_str()).collect();
+        assert_eq!(order, ["a", "S", "b", "c", "d", "C", "e"]);
     }
 
     #[test]

@@ -29,10 +29,10 @@ It rose over the bridge.<|im_end|>
 Keep it short.<|im_end|>
 <|im_start|>user
 What color was it, Alice?<|im_end|>
-<|im_start|>system
-Alice hums.<|im_end|>
 <|im_start|>assistant
 The color of<|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 Sing of the moon.<|im_end|>
 <|im_start|>system
@@ -72,13 +72,13 @@ Keep it short.<|im_end|>
 <|im_start|>assistant
 The color of<|im_end|>
 <|im_start|>system
-Alice hums.<|im_end|>
-<|im_start|>system
 The user has attached a file. Its name is "song.txt" and its contents follow between the <<<FILE song.txt>>> and <<<END song.txt>>> delimiters.
 
 <<<FILE song.txt>>>
 La la.
 <<<END song.txt>>><|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 And @song.txt?<|im_end|>
 <|im_start|>system
@@ -101,13 +101,13 @@ Keep it short.<|im_end|>
 <|im_start|>assistant
 Sit down, Trav. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. <|im_end|>
 <|im_start|>system
-Alice hums.<|im_end|>
-<|im_start|>system
 The user has attached a file. Its name is "notes.txt" and its contents follow between the <<<FILE notes.txt>>> and <<<END notes.txt>>> delimiters.
 
 <<<FILE notes.txt>>>
 The bridge is out.
 <<<END notes.txt>>><|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 Read [notes.txt] again.<|im_end|>
 <|im_start|>system
@@ -127,10 +127,10 @@ A traveller with a lantern.<|im_end|>
 Keep it short.<|im_end|>
 <|im_start|>user
 Good evening, Alice. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. <|im_end|>
-<|im_start|>system
-Alice hums.<|im_end|>
 <|im_start|>assistant
 Sit down, Trav. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. <|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 Never mind @notes.txt.<|im_end|>
 <|im_start|>system
@@ -162,13 +162,13 @@ The bridge is out.
 Keep it short.<|im_end|>
 <|im_start|>user
 Read [notes.txt] and tell me of the moon.<|im_end|>
-<|im_start|>system
-Alice hums.<|im_end|>
 <|im_start|>assistant
 <think>
 A song.
 </think>
 It rose over the bridge.<|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 What color was it, Alice?<|im_end|>
 <|im_start|>system
@@ -200,13 +200,13 @@ The bridge is out.
 Keep it short.<|im_end|>
 <|im_start|>user
 Read [notes.txt] and tell me of the moon.<|im_end|>
-<|im_start|>system
-Alice hums.<|im_end|>
 <|im_start|>assistant
 <think>
 A song.
 </think>
 It rose over the bridge.<|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 What color was it, Alice?<|im_end|>
 <|im_start|>system
@@ -231,13 +231,13 @@ Keep it short.<|im_end|>
 <|im_start|>assistant
 Sit down, Trav. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. <|im_end|>
 <|im_start|>system
-Alice hums.<|im_end|>
-<|im_start|>system
 The user has attached a file. Its name is "notes.txt" and its contents follow between the <<<FILE notes.txt>>> and <<<END notes.txt>>> delimiters.
 
 <<<FILE notes.txt>>>
 The bridge is out.
 <<<END notes.txt>>><|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 Read [notes.txt] and tell me of the moon.<|im_end|>
 <|im_start|>system
@@ -274,10 +274,10 @@ Keep it short.<|im_end|>
 A song.
 </think>
 It rose over the bridge.<|im_end|>
-<|im_start|>system
-Alice hums.<|im_end|>
 <|im_start|>user
 What color was it, Alice?<|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>system
 Stay Alice, Alice.<|im_end|>
 <|im_start|>assistant
@@ -309,10 +309,10 @@ It rose over the bridge.<|im_end|>
 Keep it short.<|im_end|>
 <|im_start|>user
 What color was it, Alice?<|im_end|>
-<|im_start|>system
-Alice hums.<|im_end|>
 <|im_start|>assistant
 The color of<|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 Sing of the moon.<|im_end|>
 <|im_start|>system
@@ -342,13 +342,13 @@ Keep it short.<|im_end|>
 <|im_start|>assistant
 The color of<|im_end|>
 <|im_start|>system
-Alice hums.<|im_end|>
-<|im_start|>system
 The user has attached a file. Its name is "song.txt" and its contents follow between the <<<FILE song.txt>>> and <<<END song.txt>>> delimiters.
 
 <<<FILE song.txt>>>
 La la.
 <<<END song.txt>>><|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 And @song.txt?<|im_end|>
 <|im_start|>system
@@ -369,13 +369,13 @@ Keep it short.<|im_end|>
 <|im_start|>assistant
 Sit down, Trav. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. <|im_end|>
 <|im_start|>system
-Alice hums.<|im_end|>
-<|im_start|>system
 The user has attached a file. Its name is "notes.txt" and its contents follow between the <<<FILE notes.txt>>> and <<<END notes.txt>>> delimiters.
 
 <<<FILE notes.txt>>>
 The bridge is out.
 <<<END notes.txt>>><|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 Read [notes.txt] again.<|im_end|>
 <|im_start|>system
@@ -395,10 +395,10 @@ A traveller with a lantern.<|im_end|>
 Keep it short.<|im_end|>
 <|im_start|>user
 Good evening, Alice. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. <|im_end|>
-<|im_start|>system
-Alice hums.<|im_end|>
 <|im_start|>assistant
 Sit down, Trav. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. <|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 Never mind @notes.txt.<|im_end|>
 <|im_start|>system
@@ -426,13 +426,13 @@ The bridge is out.
 Keep it short.<|im_end|>
 <|im_start|>user
 Read [notes.txt] and tell me of the moon.<|im_end|>
-<|im_start|>system
-Alice hums.<|im_end|>
 <|im_start|>assistant
 <think>
 A song.
 </think>
 It rose over the bridge.<|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 What color was it, Alice?<|im_end|>
 <|im_start|>system
@@ -460,13 +460,13 @@ The bridge is out.
 Keep it short.<|im_end|>
 <|im_start|>user
 Read [notes.txt] and tell me of the moon.<|im_end|>
-<|im_start|>system
-Alice hums.<|im_end|>
 <|im_start|>assistant
 <think>
 A song.
 </think>
 It rose over the bridge.<|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 What color was it, Alice?<|im_end|>
 <|im_start|>system
@@ -489,13 +489,13 @@ Keep it short.<|im_end|>
 <|im_start|>assistant
 Sit down, Trav. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. <|im_end|>
 <|im_start|>system
-Alice hums.<|im_end|>
-<|im_start|>system
 The user has attached a file. Its name is "notes.txt" and its contents follow between the <<<FILE notes.txt>>> and <<<END notes.txt>>> delimiters.
 
 <<<FILE notes.txt>>>
 The bridge is out.
 <<<END notes.txt>>><|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 Read [notes.txt] and tell me of the moon.<|im_end|>
 <|im_start|>system
@@ -528,10 +528,10 @@ Keep it short.<|im_end|>
 A song.
 </think>
 It rose over the bridge.<|im_end|>
-<|im_start|>system
-Alice hums.<|im_end|>
 <|im_start|>user
 What color was it, Alice?<|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>system
 Stay Alice, Alice.<|im_end|>
 <|im_start|>assistant
@@ -574,10 +574,10 @@ It rose over the bridge.<|im_end|>
 Keep it short.<|im_end|>
 <|im_start|>user
 What color was it, Alice?<|im_end|>
-<|im_start|>system
-Alice hums.<|im_end|>
 <|im_start|>assistant
 Alice: The color of<|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 Sing of the moon.<|im_end|>
 <|im_start|>system
@@ -627,10 +627,10 @@ What color was it, Bob?<|im_end|>
 Keep it short.<|im_end|>
 <|im_start|>assistant
 Alice: The color of<|im_end|>
-<|im_start|>system
-Bob hums.<|im_end|>
 <|im_start|>user
 Sing of the moon.<|im_end|>
+<|im_start|>system
+Bob hums.<|im_end|>
 <|im_start|>assistant
 Alice: <think>
  old moss.<|im_end|>
@@ -680,13 +680,13 @@ Keep it short.<|im_end|>
 <|im_start|>assistant
 Alice: The color of<|im_end|>
 <|im_start|>system
-Alice hums.<|im_end|>
-<|im_start|>system
 The user has attached a file. Its name is "song.txt" and its contents follow between the <<<FILE song.txt>>> and <<<END song.txt>>> delimiters.
 
 <<<FILE song.txt>>>
 La la.
 <<<END song.txt>>><|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 And @song.txt?<|im_end|>
 <|im_start|>system
@@ -740,10 +740,10 @@ The user has attached a file. Its name is "song.txt" and its contents follow bet
 <<<FILE song.txt>>>
 La la.
 <<<END song.txt>>><|im_end|>
-<|im_start|>system
-Bob hums.<|im_end|>
 <|im_start|>user
 And @song.txt?<|im_end|>
+<|im_start|>system
+Bob hums.<|im_end|>
 <|im_start|>assistant
 Alice: <think>
  old moss.<|im_end|>
@@ -776,13 +776,13 @@ Keep it short.<|im_end|>
 <|im_start|>assistant
 Bob: Sit down, Trav. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. <|im_end|>
 <|im_start|>system
-Alice hums.<|im_end|>
-<|im_start|>system
 The user has attached a file. Its name is "notes.txt" and its contents follow between the <<<FILE notes.txt>>> and <<<END notes.txt>>> delimiters.
 
 <<<FILE notes.txt>>>
 The bridge is out.
 <<<END notes.txt>>><|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 Read [notes.txt] again.<|im_end|>
 <|im_start|>system
@@ -819,10 +819,10 @@ The user has attached a file. Its name is "notes.txt" and its contents follow be
 <<<FILE notes.txt>>>
 The bridge is out.
 <<<END notes.txt>>><|im_end|>
-<|im_start|>system
-Bob hums.<|im_end|>
 <|im_start|>user
 Read [notes.txt] again.<|im_end|>
+<|im_start|>system
+Bob hums.<|im_end|>
 <|im_start|>assistant
 Alice: <think>
  old moss.<|im_end|>
@@ -852,10 +852,10 @@ A traveller with a lantern.<|im_end|>
 Keep it short.<|im_end|>
 <|im_start|>user
 Good evening, Alice. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. <|im_end|>
-<|im_start|>system
-Alice hums.<|im_end|>
 <|im_start|>assistant
 Bob: Sit down, Trav. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. <|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 Never mind @notes.txt.<|im_end|>
 <|im_start|>system
@@ -886,10 +886,10 @@ Good evening, Bob. It was a long and cold road up here. It was a long and cold r
 Keep it short.<|im_end|>
 <|im_start|>assistant
 Bob: Sit down, Trav. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. <|im_end|>
-<|im_start|>system
-Bob hums.<|im_end|>
 <|im_start|>user
 Never mind @notes.txt.<|im_end|>
+<|im_start|>system
+Bob hums.<|im_end|>
 <|im_start|>assistant
 Alice: <think>
  old moss.<|im_end|>
@@ -931,13 +931,13 @@ The bridge is out.
 Keep it short.<|im_end|>
 <|im_start|>user
 Read [notes.txt] and tell me of the moon.<|im_end|>
-<|im_start|>system
-Alice hums.<|im_end|>
 <|im_start|>assistant
 Alice: <think>
 A song.
 </think>
 It rose over the bridge.<|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 What color was it, Alice?<|im_end|>
 <|im_start|>system
@@ -983,10 +983,10 @@ Alice: <think>
 A song.
 </think>
 It rose over the bridge.<|im_end|>
-<|im_start|>system
-Bob hums.<|im_end|>
 <|im_start|>user
 What color was it, Bob?<|im_end|>
+<|im_start|>system
+Bob hums.<|im_end|>
 <|im_start|>assistant
 Alice: <think>
  old moss.<|im_end|>
@@ -1028,13 +1028,13 @@ The bridge is out.
 Keep it short.<|im_end|>
 <|im_start|>user
 Read [notes.txt] and tell me of the moon.<|im_end|>
-<|im_start|>system
-Alice hums.<|im_end|>
 <|im_start|>assistant
 Alice: <think>
 A song.
 </think>
 It rose over the bridge.<|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 What color was it, Alice?<|im_end|>
 <|im_start|>system
@@ -1068,13 +1068,13 @@ Keep it short.<|im_end|>
 <|im_start|>assistant
 Bob: Sit down, Trav. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. <|im_end|>
 <|im_start|>system
-Alice hums.<|im_end|>
-<|im_start|>system
 The user has attached a file. Its name is "notes.txt" and its contents follow between the <<<FILE notes.txt>>> and <<<END notes.txt>>> delimiters.
 
 <<<FILE notes.txt>>>
 The bridge is out.
 <<<END notes.txt>>><|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 Read [notes.txt] and tell me of the moon.<|im_end|>
 <|im_start|>system
@@ -1120,10 +1120,10 @@ Alice: <think>
 A song.
 </think>
 It rose over the bridge.<|im_end|>
-<|im_start|>system
-Alice hums.<|im_end|>
 <|im_start|>user
 What color was it, Alice?<|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>system
 Stay Alice, Alice.<|im_end|>
 <|im_start|>assistant
@@ -1166,10 +1166,10 @@ It rose over the bridge.<|im_end|>
 Keep it short.<|im_end|>
 <|im_start|>user
 What color was it, Bob?<|im_end|>
-<|im_start|>system
-Bob hums.<|im_end|>
 <|im_start|>assistant
 Alice: The color of<|im_end|>
+<|im_start|>system
+Bob hums.<|im_end|>
 <|im_start|>user
 Bob, the moon?<|im_end|>
 <|im_start|>system
@@ -1215,10 +1215,10 @@ Alice: <think>
 A song.
 </think>
 It rose over the bridge.<|im_end|>
-<|im_start|>system
-Alice hums.<|im_end|>
 <|im_start|>user
 What color was it, Alice?<|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>assistant
 Alice: The color of<|im_end|>
 <|im_start|>system
@@ -1264,10 +1264,10 @@ It rose over the bridge.<|im_end|>
 Keep it short.<|im_end|>
 <|im_start|>user
 What color was it, Bob?<|im_end|>
-<|im_start|>system
-Bob hums.<|im_end|>
 <|im_start|>assistant
 Alice: The color of<|im_end|>
+<|im_start|>system
+Bob hums.<|im_end|>
 <|im_start|>assistant
 Alice: <think>
  old moss.<|im_end|>
@@ -1314,10 +1314,10 @@ Alice: <think>
 A song.
 </think>
 It rose over the bridge.<|im_end|>
-<|im_start|>system
-Bob hums.<|im_end|>
 <|im_start|>user
 What color was it, Bob?<|im_end|>
+<|im_start|>system
+Bob hums.<|im_end|>
 <|im_start|>assistant
 Alice: The color of<|im_end|>
 <|im_start|>system
@@ -1355,10 +1355,10 @@ It rose over the bridge.<|im_end|>
 Keep it short.<|im_end|>
 <|im_start|>user
 What color was it, Alice?<|im_end|>
-<|im_start|>system
-Alice hums.<|im_end|>
 <|im_start|>assistant
 Alice: The color of<|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 Sing of the moon.<|im_end|>
 <|im_start|>system
@@ -1398,10 +1398,10 @@ What color was it, Bob?<|im_end|>
 Keep it short.<|im_end|>
 <|im_start|>assistant
 Alice: The color of<|im_end|>
-<|im_start|>system
-Bob hums.<|im_end|>
 <|im_start|>user
 Sing of the moon.<|im_end|>
+<|im_start|>system
+Bob hums.<|im_end|>
 <|im_start|>assistant
 Alice: <think>
  old moss.<|im_end|>
@@ -1434,13 +1434,13 @@ Keep it short.<|im_end|>
 <|im_start|>assistant
 Alice: The color of<|im_end|>
 <|im_start|>system
-Alice hums.<|im_end|>
-<|im_start|>system
 The user has attached a file. Its name is "song.txt" and its contents follow between the <<<FILE song.txt>>> and <<<END song.txt>>> delimiters.
 
 <<<FILE song.txt>>>
 La la.
 <<<END song.txt>>><|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 And @song.txt?<|im_end|>
 <|im_start|>system
@@ -1477,10 +1477,10 @@ The user has attached a file. Its name is "song.txt" and its contents follow bet
 <<<FILE song.txt>>>
 La la.
 <<<END song.txt>>><|im_end|>
-<|im_start|>system
-Bob hums.<|im_end|>
 <|im_start|>user
 And @song.txt?<|im_end|>
+<|im_start|>system
+Bob hums.<|im_end|>
 <|im_start|>assistant
 Alice: <think>
  old moss.<|im_end|>
@@ -1509,13 +1509,13 @@ A traveller with a lantern.<|im_end|>
 <|im_start|>system
 Keep it short.<|im_end|>
 <|im_start|>system
-Alice hums.<|im_end|>
-<|im_start|>system
 The user has attached a file. Its name is "notes.txt" and its contents follow between the <<<FILE notes.txt>>> and <<<END notes.txt>>> delimiters.
 
 <<<FILE notes.txt>>>
 The bridge is out.
 <<<END notes.txt>>><|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 Read [notes.txt] again.<|im_end|>
 <|im_start|>system
@@ -1548,10 +1548,10 @@ The user has attached a file. Its name is "notes.txt" and its contents follow be
 <<<FILE notes.txt>>>
 The bridge is out.
 <<<END notes.txt>>><|im_end|>
-<|im_start|>system
-Bob hums.<|im_end|>
 <|im_start|>user
 Read [notes.txt] again.<|im_end|>
+<|im_start|>system
+Bob hums.<|im_end|>
 <|im_start|>assistant
 Alice: <think>
  old moss.<|im_end|>
@@ -1579,10 +1579,10 @@ A tavern at night.
 A traveller with a lantern.<|im_end|>
 <|im_start|>system
 Keep it short.<|im_end|>
-<|im_start|>system
-Alice hums.<|im_end|>
 <|im_start|>assistant
 Bob: Sit down, Trav. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. <|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 Never mind @notes.txt.<|im_end|>
 <|im_start|>system
@@ -1611,10 +1611,10 @@ A traveller with a lantern.<|im_end|>
 Keep it short.<|im_end|>
 <|im_start|>assistant
 Bob: Sit down, Trav. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. It was a long and cold road up here. <|im_end|>
-<|im_start|>system
-Bob hums.<|im_end|>
 <|im_start|>user
 Never mind @notes.txt.<|im_end|>
+<|im_start|>system
+Bob hums.<|im_end|>
 <|im_start|>assistant
 Alice: <think>
  old moss.<|im_end|>
@@ -1646,13 +1646,13 @@ The moon is green.<|im_end|>
 Keep it short.<|im_end|>
 <|im_start|>user
 Read @notes.txt and tell me of the moon.<|im_end|>
-<|im_start|>system
-Alice hums.<|im_end|>
 <|im_start|>assistant
 Alice: <think>
 A song.
 </think>
 It rose over the bridge.<|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 What color was it, Alice?<|im_end|>
 <|im_start|>system
@@ -1688,10 +1688,10 @@ Alice: <think>
 A song.
 </think>
 It rose over the bridge.<|im_end|>
-<|im_start|>system
-Bob hums.<|im_end|>
 <|im_start|>user
 What color was it, Bob?<|im_end|>
+<|im_start|>system
+Bob hums.<|im_end|>
 <|im_start|>assistant
 Alice: <think>
  old moss.<|im_end|>
@@ -1723,13 +1723,13 @@ The moon is green.<|im_end|>
 Keep it short.<|im_end|>
 <|im_start|>user
 Read @notes.txt and tell me of the moon.<|im_end|>
-<|im_start|>system
-Alice hums.<|im_end|>
 <|im_start|>assistant
 Alice: <think>
 A song.
 </think>
 It rose over the bridge.<|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 What color was it, Alice?<|im_end|>
 <|im_start|>system
@@ -1759,13 +1759,13 @@ Keep it short.<|im_end|>
 <|im_start|>system
 The moon is green.<|im_end|>
 <|im_start|>system
-Alice hums.<|im_end|>
-<|im_start|>system
 The user has attached a file. Its name is "notes.txt" and its contents follow between the <<<FILE notes.txt>>> and <<<END notes.txt>>> delimiters.
 
 <<<FILE notes.txt>>>
 The bridge is out.
 <<<END notes.txt>>><|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>user
 Read [notes.txt] and tell me of the moon.<|im_end|>
 <|im_start|>system
@@ -1801,10 +1801,10 @@ Alice: <think>
 A song.
 </think>
 It rose over the bridge.<|im_end|>
-<|im_start|>system
-Alice hums.<|im_end|>
 <|im_start|>user
 What color was it, Alice?<|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>system
 Stay Alice, Alice.<|im_end|>
 <|im_start|>assistant
@@ -1837,10 +1837,10 @@ It rose over the bridge.<|im_end|>
 Keep it short.<|im_end|>
 <|im_start|>user
 What color was it, Bob?<|im_end|>
-<|im_start|>system
-Bob hums.<|im_end|>
 <|im_start|>assistant
 Alice: The color of<|im_end|>
+<|im_start|>system
+Bob hums.<|im_end|>
 <|im_start|>user
 Bob, the moon?<|im_end|>
 <|im_start|>system
@@ -1876,10 +1876,10 @@ Alice: <think>
 A song.
 </think>
 It rose over the bridge.<|im_end|>
-<|im_start|>system
-Alice hums.<|im_end|>
 <|im_start|>user
 What color was it, Alice?<|im_end|>
+<|im_start|>system
+Alice hums.<|im_end|>
 <|im_start|>assistant
 Alice: The color of<|im_end|>
 <|im_start|>system
@@ -1915,10 +1915,10 @@ It rose over the bridge.<|im_end|>
 Keep it short.<|im_end|>
 <|im_start|>user
 What color was it, Bob?<|im_end|>
-<|im_start|>system
-Bob hums.<|im_end|>
 <|im_start|>assistant
 Alice: The color of<|im_end|>
+<|im_start|>system
+Bob hums.<|im_end|>
 <|im_start|>assistant
 Alice: <think>
  old moss.<|im_end|>
@@ -1955,10 +1955,10 @@ Alice: <think>
 A song.
 </think>
 It rose over the bridge.<|im_end|>
-<|im_start|>system
-Bob hums.<|im_end|>
 <|im_start|>user
 What color was it, Bob?<|im_end|>
+<|im_start|>system
+Bob hums.<|im_end|>
 <|im_start|>assistant
 Alice: The color of<|im_end|>
 <|im_start|>system
