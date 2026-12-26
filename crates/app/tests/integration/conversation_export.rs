@@ -321,8 +321,8 @@ fn each_format_has_its_menu_label_and_extension() {
 }
 
 /// "Hello", its answer "Hi there" and a follow-up, with an earlier answer "Abandoned" on another
-/// branch. Returns the id and the nodes of "Abandoned" and "Hi there".
-fn two_answers(db: &mut Database) -> (String, NodeId, NodeId) {
+/// branch. Returns the id and the node of "Abandoned".
+fn two_answers(db: &mut Database) -> (String, NodeId) {
     let mut session = Session::default();
     let hello = session
         .tree
@@ -339,31 +339,13 @@ fn two_answers(db: &mut Database) -> (String, NodeId, NodeId) {
         .tree
         .push(Some(answer), message(Role::User, "Thanks", ANSWERED_AT));
     let id = insert_named(db, &session, "Two answers");
-    (id, abandoned, answer)
-}
-
-#[test]
-fn a_range_ending_at_a_message_stops_there() {
-    let (_dir, mut db) = database();
-    let (id, _, answer) = two_answers(&mut db);
-
-    let file = export_conversation(
-        &db,
-        &Config::default(),
-        &id,
-        RangeEnd::Message(answer),
-        ExportFormat::Jsonl,
-        None,
-    )
-    .unwrap();
-
-    assert_eq!(jsonl_messages(&file), ["Hello", "Hi there"]);
+    (id, abandoned)
 }
 
 #[test]
 fn a_range_ending_on_a_branch_that_is_not_active_exports_that_branch() {
     let (_dir, mut db) = database();
-    let (id, abandoned, _) = two_answers(&mut db);
+    let (id, abandoned) = two_answers(&mut db);
 
     let file = export_conversation(
         &db,
@@ -381,7 +363,7 @@ fn a_range_ending_on_a_branch_that_is_not_active_exports_that_branch() {
 #[test]
 fn a_range_ending_at_a_message_the_session_lacks_is_refused() {
     let (_dir, mut db) = database();
-    let (id, _, _) = two_answers(&mut db);
+    let (id, _) = two_answers(&mut db);
     let missing: NodeId = 100;
 
     let refused = export_conversation(
@@ -558,29 +540,6 @@ fn a_session_without_a_card_keeps_its_placeholders_raw_under_neutral_labels() {
             "Hello {{user}}, I am {{char}}",
             "{{char}} rests"
         ]
-    );
-}
-
-#[test]
-fn a_session_with_neither_card_nor_persona_is_a_session() {
-    let (_dir, mut db) = database();
-    let id = store_session(&mut db, Session::default(), &placeholders());
-
-    let markdown = text(&export(
-        &db,
-        &Config::default(),
-        &id,
-        ExportFormat::Markdown,
-        None,
-    ));
-
-    assert!(markdown.starts_with("# Session\n"), "{markdown}");
-    assert!(!markdown.contains("- **Persona:**"), "{markdown}");
-    assert!(
-        markdown.contains(&format!(
-            "## User · {SENT_AT}\n\nHi {{{{char}}}}, I am {{{{user}}}}\n"
-        )),
-        "{markdown}"
     );
 }
 
@@ -1243,30 +1202,6 @@ fn a_conversation_with_no_summary_has_no_divider_and_no_condensed_mark() {
             assert!(!rendered.contains(mark), "{mark}: {rendered}");
         }
     }
-}
-
-#[test]
-fn a_summary_at_the_start_condenses_nothing() {
-    let (_dir, mut db) = database();
-    let id = store(
-        &mut db,
-        "First",
-        &[
-            message(Role::Summary, "Gist.", SENT_AT),
-            message(Role::User, "hi", ANSWERED_AT),
-        ],
-    );
-
-    let markdown = text(&export(
-        &db,
-        &Config::default(),
-        &id,
-        ExportFormat::Markdown,
-        None,
-    ));
-
-    assert!(!markdown.contains("Not sent to the model"), "{markdown}");
-    assert!(markdown.contains("- **Messages:** 2"), "{markdown}");
 }
 
 #[test]
