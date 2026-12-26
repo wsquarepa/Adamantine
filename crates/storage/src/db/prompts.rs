@@ -7,6 +7,7 @@ use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehav
 use uuid::Uuid;
 
 use super::named_rows::{named_write_error, require_row, stored_name};
+use super::sessions::require_session;
 use super::{Database, is_constraint, read_rows, read_uuid};
 use crate::error::{DbError, ObjectKind, Result, query_error};
 
@@ -97,12 +98,7 @@ impl Database {
                     ))(source)
                 }
             })?;
-        if changed == 0 {
-            return Err(DbError::SessionNotFound {
-                id: session_id.to_owned(),
-            });
-        }
-        Ok(())
+        require_session(changed, session_id)
     }
 
     /// Stores a prompt that is not a built-in under `id`, with `name` trimmed.

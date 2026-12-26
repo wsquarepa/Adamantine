@@ -315,6 +315,14 @@ fn session_name(conn: &Connection, id: &str) -> Result<String> {
     .ok_or_else(|| DbError::SessionNotFound { id: id.to_owned() })
 }
 
+/// Errors with [`DbError::SessionNotFound`] when a write to the session `id` `changed` nothing.
+pub(super) fn require_session(changed: usize, id: &str) -> Result<()> {
+    match changed {
+        0 => Err(DbError::SessionNotFound { id: id.to_owned() }),
+        _ => Ok(()),
+    }
+}
+
 /// The message in `row`, without its children, and the child its branch follows.
 fn read_message(row: &Row<'_>) -> rusqlite::Result<(Node, Option<NodeId>)> {
     let node_id = |link: Option<i64>| link.map(|id| id as NodeId);
@@ -928,10 +936,7 @@ impl Database {
             .map_err(query_error(format_args!(
                 "failed to store the author's note of session {id}"
             )))?;
-        if affected == 0 {
-            return Err(DbError::SessionNotFound { id: id.to_owned() });
-        }
-        Ok(())
+        require_session(affected, id)
     }
 
     /// Every session, the last changed first. Text that is not UTF-8 shows replacement characters,
@@ -987,10 +992,7 @@ impl Database {
             let affected = self.conn
                 .execute("DELETE FROM sessions WHERE id = ?1", params![id])
                 .map_err(query_error("failed to delete session"))?;
-            if affected == 0 {
-                return Err(DbError::SessionNotFound { id: id.to_owned() });
-            }
-            Ok(())
+            require_session(affected, id)
         })
     }
 
@@ -1004,10 +1006,7 @@ impl Database {
                     params![name, id],
                 )
                 .map_err(query_error("failed to rename session"))?;
-            if affected == 0 {
-                return Err(DbError::SessionNotFound { id: id.to_owned() });
-            }
-            Ok(())
+            require_session(affected, id)
         })
     }
 

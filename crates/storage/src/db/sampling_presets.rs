@@ -9,6 +9,7 @@ use uuid::Uuid;
 use super::named_rows::require_row;
 use super::presets::{PresetRow, select};
 use super::session_usage::count;
+use super::sessions::require_session;
 use super::{Database, is_constraint, read_uuid};
 use crate::error::{DbError, ObjectKind, Result, query_error};
 
@@ -198,12 +199,7 @@ pub(super) fn link_session(conn: &Connection, session_id: &str, preset_id: Uuid)
                 ))(source)
             }
         })?;
-    if changed == 0 {
-        return Err(DbError::SessionNotFound {
-            id: session_id.to_owned(),
-        });
-    }
-    Ok(())
+    require_session(changed, session_id)
 }
 
 #[cfg(test)]
