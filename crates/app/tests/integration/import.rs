@@ -1611,6 +1611,30 @@ fn unknown_keys_are_ignored_missing_keys_default_and_a_missing_name_takes_the_fi
 }
 
 #[test]
+fn repeat_values_the_server_refuses_become_ones_it_takes() {
+    let (dir, db) = database();
+    for (name, window, penalty, sent) in [
+        ("whole context", "-1", "0", (32_767, 1.0)),
+        ("too large", "2147483648", "-0.5", (32_767, 1.0)),
+        ("off", "0", "0.05", (0, 0.05)),
+    ] {
+        let json = format!(
+            r#"{{"name": "{name}", "temperature": 1, "repeat_last_n": {window}, "repeat_penalty": {penalty}}}"#
+        );
+        let path = write(&dir, "repeat.json", json.as_bytes());
+        let id = uuid_of(&store(&db, &only_item(&path, None)));
+
+        let params = db.get_sampling_preset(id).unwrap().params;
+
+        assert_eq!(
+            (params.repeat_last_n, params.repeat_penalty),
+            sent,
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn each_preset_kind_previews_its_content_in_one_line() {
     let dir = tempfile::tempdir().unwrap();
     let previews = [

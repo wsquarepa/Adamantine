@@ -1,6 +1,6 @@
 //! Sampling parameter labels, concise preset summaries, and parsing for the editor.
 
-use adamantine_core::sampling::SamplingParams;
+use adamantine_core::sampling::{LARGEST_EDITED_REPEAT_WINDOW, SamplingParams};
 use thiserror::Error;
 
 /// Slider positions of a fractional parameter are spelled to this many steps per unit, which
@@ -97,8 +97,10 @@ impl Parameter {
             Self::Temperature => (0.0, 2.0, 0.05),
             Self::TopP | Self::MinP => (0.0, 1.0, 0.01),
             Self::TopK => (1.0, 100.0, 1.0),
-            Self::RepeatPenalty => (0.0, 2.0, 0.01),
-            Self::RepeatLastN | Self::MaxTokens => (-1.0, 32767.0, 1.0),
+            // llama.cpp refuses a penalty of 0 and a window of -1.
+            Self::RepeatPenalty => (0.01, 2.0, 0.01),
+            Self::RepeatLastN => (0.0, LARGEST_EDITED_REPEAT_WINDOW as f32, 1.0),
+            Self::MaxTokens => (-1.0, 32767.0, 1.0),
         };
         SliderRange { min, max, step }
     }
@@ -357,7 +359,8 @@ mod tests {
             (Parameter::Temperature, "2.5"),
             (Parameter::Temperature, "NaN"),
             (Parameter::TopK, "0"),
-            (Parameter::RepeatLastN, "-2"),
+            (Parameter::RepeatPenalty, "0"),
+            (Parameter::RepeatLastN, "-1"),
         ] {
             let error = read_parameters(&original, &with(&original, parameter, text)).unwrap_err();
 

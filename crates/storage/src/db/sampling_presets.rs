@@ -28,6 +28,9 @@ impl PresetRow for SamplingPreset {
         &self.name
     }
 
+    /// A stored repeat value that llama.cpp refuses is read as the one it takes, as
+    /// [`SamplingParams::with_accepted_repeat_values`] says, whether it was imported, edited as
+    /// JSON or written with SQL.
     fn read(row: &Row<'_>) -> rusqlite::Result<Self> {
         Ok(Self {
             id: read_uuid(row, 0)?,
@@ -40,7 +43,8 @@ impl PresetRow for SamplingPreset {
                 repeat_last_n: row.get(6)?,
                 repeat_penalty: row.get(7)?,
                 max_tokens: row.get(8)?,
-            },
+            }
+            .with_accepted_repeat_values(),
         })
     }
 

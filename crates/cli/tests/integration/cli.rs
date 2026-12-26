@@ -73,6 +73,33 @@ fn parse_sampling_overrides() {
 }
 
 #[test]
+fn a_repeat_value_the_server_refuses_is_refused_as_a_flag() {
+    let parse = |flag: &str| {
+        Args::try_parse_from(["admc", flag])
+            .map(|args| args.sampling_overrides())
+            .map_err(|error| error.kind())
+    };
+    for flag in [
+        "--repeat-last-n=-1",
+        "--repeat-last-n=2147483648",
+        "--repeat-penalty=0",
+        "--repeat-penalty=-1.1",
+        "--repeat-penalty=NaN",
+    ] {
+        assert_eq!(
+            parse(flag).err(),
+            Some(clap::error::ErrorKind::ValueValidation),
+            "{flag}"
+        );
+    }
+    assert_eq!(parse("--repeat-last-n=0").unwrap().repeat_last_n, Some(0));
+    assert_eq!(
+        parse("--repeat-penalty=0.05").unwrap().repeat_penalty,
+        Some(0.05)
+    );
+}
+
+#[test]
 fn parse_edit_subcommand() {
     let args = Args::try_parse_from(["admc", "edit", "character", "my_char"]).unwrap();
     match args.command {

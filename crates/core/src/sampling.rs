@@ -1,5 +1,7 @@
 //! Sampling parameter types and CLI override merging for the completions API.
 
+use std::ops::RangeInclusive;
+
 use serde::{Deserialize, Serialize};
 use uuid::{Uuid, uuid};
 
@@ -26,6 +28,23 @@ pub struct SamplingParams {
     pub repeat_last_n: i64,
     pub repeat_penalty: f64,
     pub max_tokens: i64,
+}
+
+/// The repeat windows llama.cpp takes, in tokens, where 0 turns the penalty off. It refuses a
+/// request with any other.
+pub const REPEAT_WINDOWS: RangeInclusive<i64> = 0..=i32::MAX as i64;
+
+/// The largest repeat window the preset editor offers. It stands in for a window llama.cpp
+/// refuses, as -1 is written in presets to mean the whole context.
+pub const LARGEST_EDITED_REPEAT_WINDOW: i64 = 32_767;
+
+/// The repeat penalty that changes nothing.
+const NO_REPEAT_PENALTY: f64 = 1.0;
+
+/// Whether llama.cpp takes `penalty`, which it reads as a single-precision number that must be
+/// above 0 and finite, itself and as a divisor of 1. It fails a request with any other.
+pub fn is_repeat_penalty(penalty: f64) -> bool {
+    (f32::MIN_POSITIVE..=f32::MAX).contains(&(penalty as f32))
 }
 
 impl Default for SamplingParams {
@@ -56,6 +75,19 @@ pub struct SamplingOverrides {
 }
 
 impl SamplingParams {
+    /// The parameters with the two repeat values llama.cpp refuses replaced: a window outside
+    /// [`REPEAT_WINDOWS`] by [`LARGEST_EDITED_REPEAT_WINDOW`], and a penalty that is no
+    /// [`is_repeat_penalty`] by 1, which penalizes nothing.
+    pub fn with_accepted_repeat_values(mut self) -> Self {
+        if !REPEAT_WINDOWS.contains(&self.repeat_last_n) {
+            self.repeat_last_n = LARGEST_EDITED_REPEAT_WINDOW;
+        }
+        if !is_repeat_penalty(self.repeat_penalty) {
+            self.repeat_penalty = NO_REPEAT_PENALTY;
+        }
+        self
+    }
+
     pub fn with_overrides(self, overrides: &SamplingOverrides) -> Self {
         Self {
             temperature: overrides.temperature.unwrap_or(self.temperature),

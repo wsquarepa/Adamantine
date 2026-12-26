@@ -11,9 +11,9 @@ use std::path::PathBuf;
 use adamantine_app::settings::ConnectionFlags;
 use adamantine_core::config::CliOverrides;
 use adamantine_core::preset::PresetKind;
-use adamantine_core::sampling::SamplingOverrides;
+use adamantine_core::sampling::{REPEAT_WINDOWS, SamplingOverrides, is_repeat_penalty};
 use adamantine_storage::ObjectKind;
-use anyhow::{Context, anyhow};
+use anyhow::{Context, anyhow, bail};
 use clap::{Parser, Subcommand};
 
 /// Client-side wrapper around `adamantine_core::config::AuthKind` for clap's `ValueEnum` parsing.
@@ -325,6 +325,15 @@ pub enum Command {
     },
 }
 
+/// Reads the value of `--repeat-penalty`, refusing one that llama.cpp fails every request with.
+fn parse_repeat_penalty(raw: &str) -> anyhow::Result<f64> {
+    let penalty = raw.parse()?;
+    if !is_repeat_penalty(penalty) {
+        bail!("it must be above 0");
+    }
+    Ok(penalty)
+}
+
 /// Parses a `"name=value,name=value"` talkativeness override string into a map keyed by
 /// member name.
 ///
@@ -442,12 +451,12 @@ pub struct Args {
     #[arg(long)]
     pub min_p: Option<f64>,
 
-    /// How many of the last tokens the repeat penalty looks at
-    #[arg(long)]
+    /// How many of the last tokens the repeat penalty looks at (0 turns it off)
+    #[arg(long, value_parser = clap::value_parser!(i64).range(REPEAT_WINDOWS))]
     pub repeat_last_n: Option<i64>,
 
-    /// Repeat penalty strength
-    #[arg(long)]
+    /// Repeat penalty strength, above 0 (1 turns it off)
+    #[arg(long, value_parser = parse_repeat_penalty)]
     pub repeat_penalty: Option<f64>,
 
     /// Maximum tokens to generate (-1 for unlimited)

@@ -106,7 +106,7 @@ admc preset restore --kind instruct --deleted # every deleted built-in at its or
 - `default` and `restore` cover only instruct, context and reasoning presets. Each session links to its own sampling preset, so sampling has no Settings default.
 - `restore` refuses a built-in that was never edited, and one whose name another preset now holds, in any case. `restore --deleted` names each it could not bring back on stderr and exits non-zero after restoring the others.
 - `export` replaces a file already at `<path>`. A sampling preset is one flat object of `name`, `temperature`, `top_k`, `top_p`, `min_p`, `repeat_last_n`, `repeat_penalty` and `max_tokens`; the other kinds have SillyTavern's shape.
-- `import` reads `<path>` as the given kind, whatever keys it has, and never replaces: a name already stored fails the command. A missing `name` takes the file name without its extension, a key the file lacks is empty (a sampling parameter takes its Default value), and keys the kind does not use are ignored. The file is `.json`, at most 1 MiB. An imported story string may have errors, which the desktop app then shows in the editor.
+- `import` reads `<path>` as the given kind, whatever keys it has, and never replaces: a name already stored fails the command. A missing `name` takes the file name without its extension, a key the file lacks is empty (a sampling parameter takes its Default value), a repeat value that llama.cpp refuses becomes one it takes (see [Sampling](#sampling)), and keys the kind does not use are ignored. The file is `.json`, at most 1 MiB. An imported story string may have errors, which the desktop app then shows in the editor.
 - `list`, `show` and `export` only read the database, so they work while the desktop app is open. The others need the [writer lock](cli.md#writer-lock).
 
 ### Importing preset files with `admc import`
@@ -126,6 +126,8 @@ The desktop app recognises the same files; see [importing](usage.md#importing-fi
 ## Sampling
 
 Each session uses the parameters of its linked sampling preset, which is Default until you choose another. `admc` flags override individual parameters for one run.
+
+llama.cpp refuses a request whose repeat window (`repeat_last_n`) is negative or whose repeat penalty is not above 0, so neither the editor nor the flags take such a value. In an imported or stored preset, a negative window, which stands for the whole context, is read as 32767 and such a penalty as 1, which is no penalty.
 
 An `admc` run with no saved session takes the parameters you leave unspecified from the first of these that applies:
 
