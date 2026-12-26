@@ -350,15 +350,7 @@ async fn a_row_without_a_character_shows_a_monogram_of_its_name(cx: &mut TestApp
 
     let portrait = bounds_of(&mut visual, leak(portrait_selector(&ids[0])));
     assert_eq!(portrait.size.width * 1.5, portrait.size.height);
-    let tile = visual.update(|window, _| {
-        let area = portrait.scale(window.scale_factor());
-        window
-            .painted_quads()
-            .into_iter()
-            .find(|quad| quad.bounds == area)
-            .map(|quad| quad.background)
-    });
-    let tile = tile.expect("the portrait paints a tile of its own");
+    let tile = fill_of(&mut visual, portrait).expect("the portrait paints a tile of its own");
     assert_ne!(tile, Background::from(muted), "not the grey user-icon tile");
 }
 
@@ -553,7 +545,7 @@ pub(crate) fn chats_heading(view: &Entity<AppView>, visual: &VisualTestContext) 
 pub(crate) fn search_chats(visual: &mut VisualTestContext, query: &str) {
     click(visual, SEARCH_FIELD_SELECTOR);
     press(visual, "ctrl-a backspace");
-    visual.simulate_input(query);
+    type_text(visual, query);
 }
 
 /// Whether typing goes into the search field, shown by typing there.
@@ -731,7 +723,7 @@ async fn ctrl_f_focuses_the_sidebar_search_from_anywhere_in_the_main_window(
         press(&mut visual, pane);
 
         press(&mut visual, filter_shortcut());
-        visual.simulate_input("alp");
+        type_text(&mut visual, "alp");
 
         assert_eq!(shown_names(&view, &visual), ["Alpha"], "from pane {index}");
         press(&mut visual, "ctrl-a backspace");
@@ -747,7 +739,7 @@ async fn ctrl_f_brings_a_collapsed_sidebar_back_to_search_it(cx: &mut TestAppCon
     let (view, mut visual) = open_visual_app_with_config(cx, config, startup);
 
     press(&mut visual, filter_shortcut());
-    visual.simulate_input("alp");
+    type_text(&mut visual, "alp");
 
     assert!(!view.read_with(&visual, |view, cx| view.sidebar_collapsed(cx)));
     assert_eq!(shown_names(&view, &visual), ["Alpha"]);
@@ -763,7 +755,7 @@ async fn ctrl_f_does_nothing_while_a_dialog_is_open(cx: &mut TestAppContext) {
     ask_to_delete(&view, &mut visual, &ids[0]);
 
     press(&mut visual, filter_shortcut());
-    visual.simulate_input("alp");
+    type_text(&mut visual, "alp");
 
     assert!(dialog_open(&mut visual));
     assert!(view.read_with(&visual, |view, cx| view.sidebar_collapsed(cx)));
@@ -1238,8 +1230,6 @@ async fn confirming_a_delete_removes_the_session_and_opens_the_next(cx: &mut Tes
     assert_eq!(saved_config().window.last_session, None);
 }
 
-/// Opening one session and then another before the first has been read shows the second, even
-/// though the first reading, of a long session, finishes last: it is dropped.
 #[gpui::test]
 async fn a_session_opened_after_another_stays_open_when_the_first_reading_finishes_last(
     cx: &mut TestAppContext,
@@ -1331,22 +1321,14 @@ async fn sidebar_arrows_select_without_opening_and_enter_opens_the_focused_row(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = seeded_startup(&[("First session", 1), ("Second session", 2)]);
+    let (startup, ids) = seeded_startup(&[("First session", 1), ("Second session", 2)]);
     let (view, mut visual) = open_visual_app_with(cx, startup);
-    let ids = view.read_with(&visual, |view, cx| {
-        view.sidebar()
-            .read(cx)
-            .sessions()
-            .iter()
-            .map(|s| s.id.clone())
-            .collect::<Vec<_>>()
-    });
     let originally_open = open_id(&view, &visual);
     visual.simulate_keystrokes(PANE_FOCUS_KEYS[0]);
     visual.simulate_keystrokes("down down");
     assert_eq!(open_id(&view, &visual), originally_open);
     activate_focused(&mut visual);
-    assert_eq!(open_id(&view, &visual).as_deref(), Some(ids[1].as_str()));
+    assert_eq!(open_id(&view, &visual).as_deref(), Some(ids[0].as_str()));
     assert_typing_reaches_the_composer(&view, &mut visual);
 }
 
