@@ -15,6 +15,7 @@ use gpui::{Context, Window};
 use super::AppView;
 
 /// What turns and the chat's display are built from that the database holds.
+#[derive(Clone)]
 pub(super) struct ChatLibrary {
     pub(super) presets: Arc<PresetLibrary>,
     /// The regex rules in their order.
@@ -44,14 +45,10 @@ impl AppView {
     /// reading the open session again through them. A library that could not be read stays as it
     /// is, still saying why.
     pub(super) fn use_regex_rules(&mut self, regex_rules: Vec<RegexRule>, cx: &mut Context<Self>) {
-        let Some(Ok(library)) = &self.session.library else {
+        let Some(Ok(library)) = &mut self.session.library else {
             return;
         };
-        let library = ChatLibrary {
-            presets: library.presets.clone(),
-            regex_rules,
-        };
-        self.session.library = Some(Ok(Arc::new(library)));
+        Arc::make_mut(library).regex_rules = regex_rules;
         self.load_display(cx);
         self.refresh_open_session(cx);
     }
@@ -65,14 +62,10 @@ impl AppView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(Ok(library)) = &self.session.library else {
+        let Some(Ok(library)) = &mut self.session.library else {
             return;
         };
-        let library = ChatLibrary {
-            presets,
-            regex_rules: library.regex_rules.clone(),
-        };
-        self.session.library = Some(Ok(Arc::new(library)));
+        Arc::make_mut(library).presets = presets;
         self.load_display(cx);
         if let Some(modal) = self.settings_modal().cloned() {
             self.publish_presets(&modal, window, cx);
