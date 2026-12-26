@@ -59,8 +59,6 @@ pub enum CondenseError {
     BlankEdit,
     #[error("message {node_id} of session {session_id} is not a summary")]
     NotSummary { session_id: String, node_id: NodeId },
-    #[error("summary {node_id} of session {session_id} has no earlier messages to summarize")]
-    NoSummaryRange { session_id: String, node_id: NodeId },
     #[error("message {node_id} of session {session_id} changed before the summary could be saved")]
     BranchChanged { session_id: String, node_id: NodeId },
     /// The database failed a read or a write, as the Summary is planned or stored.
@@ -268,7 +266,7 @@ pub(crate) async fn plan_read(
 
 /// Plans a new summary over the same range as Summary `node_id` in `session_id`.
 /// Its ancestors determine the range regardless of the active Branch or automatic trigger.
-/// Errors when the Summary or its range cannot be read, or no earlier messages exist.
+/// Errors when the Summary or its range cannot be read.
 async fn plan_regeneration(
     ctx: &ChatContext,
     session_id: &str,
@@ -280,12 +278,6 @@ async fn plan_regeneration(
         let summary = summary_node(&session, &session_id, node_id)?.clone();
         session.tree.set_head(summary.parent);
         let branch = session.tree.branch_path();
-        if branch.is_empty() {
-            return Err(CondenseError::NoSummaryRange {
-                session_id,
-                node_id,
-            });
-        }
         let span = after_last_summary(&branch)..branch.len();
         let destination = SummaryDestination::Replace(summary);
         Ok(CondensePlan::over(
@@ -1123,27 +1115,16 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn regenerating_is_refused_for_a_message_not_a_summary_or_a_summary_with_nothing_above() {
+    async fn regenerating_is_refused_for_a_message_that_is_not_a_summary() {
         let mut store = store();
-        let ids = store_branch(
-            &mut store,
-            vec![
-                Message::new(Role::Summary, "Nothing came before.".to_owned()),
-                long(Role::User, "apple"),
-            ],
-        );
+        let ids = store_branch(&mut store, vec![long(Role::User, "apple")]);
         let ctx = offline_context(&store);
 
-        let not_summary = plan_regeneration(&ctx, &store.session_id, ids[1]).await;
-        let no_range = plan_regeneration(&ctx, &store.session_id, ids[0]).await;
+        let not_summary = plan_regeneration(&ctx, &store.session_id, ids[0]).await;
 
         assert!(
-            matches!(not_summary, Err(CondenseError::NotSummary { node_id, .. }) if node_id == ids[1]),
+            matches!(not_summary, Err(CondenseError::NotSummary { node_id, .. }) if node_id == ids[0]),
             "{not_summary:?}"
-        );
-        assert!(
-            matches!(no_range, Err(CondenseError::NoSummaryRange { node_id, .. }) if node_id == ids[0]),
-            "{no_range:?}"
         );
     }
 
