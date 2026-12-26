@@ -50,6 +50,7 @@ fn read_only_commands_do_not_create_a_database() {
         &["db", "dump", dump_path.to_str().unwrap()],
         &["db", "shell"],
         &["search", "alice"],
+        &["preset", "list", "--kind", "instruct"],
     ];
 
     let missing_dir = dir.path().join("not-yet-created");
@@ -80,6 +81,40 @@ fn read_only_commands_do_not_create_a_database() {
                 assert!(!dump_path.exists());
             }
         }
+    }
+}
+
+/// `preset list` is refused the same way in `preset_subcommand`.
+#[test]
+fn read_only_commands_refuse_a_database_that_was_never_written() {
+    let dir = common::temp_dir();
+    let db_path = dir.path().join("data.db");
+    std::fs::write(&db_path, "").unwrap();
+    let dump = common::temp_dir();
+    let dump_path = dump.path().join("copy.db");
+    let commands: [&[&str]; 4] = [
+        &["search", "alice"],
+        &["db", "sql", "SELECT 1;"],
+        &["db", "shell"],
+        &["db", "dump", dump_path.to_str().unwrap()],
+    ];
+
+    for command in commands {
+        let output = Command::new(client_bin())
+            .args(["-d", dir.path().to_str().unwrap(), "--no-encrypt"])
+            .args(command)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(5), "{command:?}: {stderr}");
+        assert!(
+            stderr.contains("run any writing admc command or open the desktop app"),
+            "{command:?}: {stderr}"
+        );
+        assert!(std::fs::read(&db_path).unwrap().is_empty(), "{command:?}");
+        assert!(!dump_path.exists(), "{command:?}");
     }
 }
 

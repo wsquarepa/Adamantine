@@ -759,27 +759,6 @@ fn list_and_show_refuse_a_database_that_was_never_written_and_leave_it_as_it_is(
     assert!(std::fs::read(&db_path).unwrap().is_empty());
 }
 
-#[test]
-fn list_in_a_missing_directory_fails_without_creating_it() {
-    let dir = common::temp_dir();
-    let missing = dir.path().join("absent");
-
-    let output = preset(&missing, "list", &INSTRUCT, &[]);
-
-    assert_eq!(output.status.code(), Some(1), "{}", text(&output.stderr));
-    assert!(!missing.exists());
-}
-
-#[test]
-fn list_creates_no_database_where_there_is_none() {
-    let dir = common::temp_dir();
-
-    let output = preset(dir.path(), "list", &INSTRUCT, &[]);
-
-    assert!(!output.status.success());
-    assert!(!dir.path().join("data.db").exists());
-}
-
 #[cfg(unix)]
 #[test]
 fn edit_refuses_a_locked_preset_without_opening_the_editor() {
