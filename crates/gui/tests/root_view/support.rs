@@ -30,7 +30,7 @@ use adamantine_app::sampling_presets;
 use adamantine_app::sessions_store::{self, NewChat, SessionSummary};
 use adamantine_app::settings::{Environment, NumberSetting, SettingChange};
 use adamantine_app::update_check::UpdateCheck;
-use adamantine_backup::index::BackupType;
+use adamantine_backup::index::{BackupType, SCHEMA_VERSION, load_index};
 use adamantine_core::character::CharacterId;
 use adamantine_core::commands;
 use adamantine_core::config::{
@@ -1504,6 +1504,18 @@ pub(crate) fn backup_index_bytes() -> Vec<u8> {
     std::fs::read(backup_index_path()).expect("the backup index reads")
 }
 
+/// The index versions beside the one this build writes.
+pub(crate) const OTHER_INDEX_VERSIONS: [u32; 2] = [SCHEMA_VERSION - 1, SCHEMA_VERSION + 1];
+
+/// Puts a backup index of `version`, which is none of this build's, in the place of the stored one.
+/// Returns why it is refused.
+pub(crate) fn replace_index_with_version(version: u32) -> String {
+    let index = backup_index_path();
+    std::fs::write(&index, format!(r#"{{"version": {version}}}"#)).expect("the index is written");
+    let refusal = load_index(&index).expect_err("the index is of another version");
+    refusal.to_string()
+}
+
 pub(crate) fn take_points(count: usize) {
     for _ in 0..count {
         back_up_now(
@@ -1517,8 +1529,7 @@ pub(crate) fn take_points(count: usize) {
 
 pub(crate) fn damage_the_newest_point() {
     let backups = adamantine_config::data_dir().join("backups");
-    let index =
-        adamantine_backup::index::load_index(&backups.join("index.json")).expect("the index reads");
+    let index = load_index(&backups.join("index.json")).expect("the index reads");
     let newest = index.entries.last().expect("a point is taken");
     std::fs::write(backups.join(&newest.filename), "damaged").expect("the point is damaged");
 }

@@ -33,8 +33,8 @@ use adamantine_gui::settings_modal::{
     settings_row_selector, settings_status_selector,
 };
 use adamantine_gui::settings_modal::{
-    OPEN_PASSKEY_DIALOG_SELECTOR, REPLACE_DATABASE_SELECTOR, Section, SettingsEvent,
-    backup_point_date_selector, backup_point_selector, backup_point_status_selector,
+    OPEN_PASSKEY_DIALOG_SELECTOR, REBUILD_INDEX_SELECTOR, REPLACE_DATABASE_SELECTOR, Section,
+    SettingsEvent, backup_point_date_selector, backup_point_selector, backup_point_status_selector,
     check_with_passkey_selector, number_selector, restore_selector,
 };
 #[cfg(unix)]
@@ -1101,6 +1101,53 @@ async fn a_copy_of_another_schema_version_is_refused_inline_before_anything_happ
         view.read_with(&visual, |view, _| view.data_operations().running()),
         None
     );
+}
+
+#[gpui::test]
+async fn a_backup_index_of_another_version_is_named_by_every_row_and_stops_a_replace_unasked(
+    cx: &mut TestAppContext,
+) {
+    let shown = capture_feedback(cx);
+    for (version, window) in OTHER_INDEX_VERSIONS.into_iter().zip([NARROWEST, WIDE]) {
+        let _data_dir = isolated_data_dir();
+        let (startup, _) = seeded_startup(&[("kept", 1)]);
+        take_points(1);
+        let refusal = replace_index_with_version(version);
+        let index = backup_index_bytes();
+        let (_copy_dir, copy) = plaintext_copy_with_session("copied", "From the file");
+        let (view, mut visual) = open_visual_app_with(cx, startup);
+        resize(&mut visual, window);
+        open_settings_at(&mut visual, Section::DataSecurity);
+
+        wait_until(&mut visual, |visual| {
+            backup_points_status(&view, visual).is_some_and(|said| said.contains(&refusal))
+        });
+        click_in_settings(&mut visual, REBUILD_INDEX_SELECTOR);
+        wait_until(&mut visual, |visual| {
+            rebuild_result(&view, visual).is_some()
+        });
+        assert_eq!(
+            rebuild_result(&view, &visual),
+            Some(format!("Could not rebuild the backup index: {refusal}"))
+        );
+
+        scroll_settings_to(&mut visual, REPLACE_DATABASE_SELECTOR);
+        choose_replacement_file(&mut visual, &copy);
+        wait_until(&mut visual, |visual| {
+            replace_result(&view, visual).is_some()
+                || rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
+        });
+        assert_eq!(questions_asked(&shown, REPLACE_QUESTION), 0);
+        assert_eq!(
+            replace_result(&view, &visual),
+            Some(format!(
+                "The database was not replaced: the mandatory backup failed: {refusal}"
+            ))
+        );
+        assert_eq!(backup_index_bytes(), index);
+        let names: Vec<String> = stored_sessions().into_iter().map(|s| s.name).collect();
+        assert_eq!(names, ["kept"]);
+    }
 }
 
 #[gpui::test]

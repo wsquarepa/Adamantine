@@ -151,13 +151,9 @@ fn copy_schema_version(copy: &Path) -> Result<Option<i64>, DatabaseReplaceError>
     })
 }
 
-/// Errors with [`DatabaseReplaceError::OlderDatabase`] when a version before 4.0.0 made the
-/// plaintext copy at `copy`, and with [`DatabaseReplaceError::SchemaMismatch`] when it was not
-/// written at this build's schema version for another reason. A copy with tables and no version
-/// counts as older. Errors with [`DatabaseReplaceError::AnotherDatabase`] for the database of
-/// another program or an empty one, and with [`DatabaseReplaceError::ReadCopyVersion`] for a file
-/// that is missing or is not a plaintext `SQLite` database. Nothing is written to the copy.
-pub fn check_copy_version(copy: &Path) -> Result<(), DatabaseReplaceError> {
+/// That `copy` is an Adamantine database of this build's schema version, see
+/// [`check_copy_and_index`] for its errors. Nothing is written to it.
+fn check_copy_version(copy: &Path) -> Result<(), DatabaseReplaceError> {
     let path = || copy.to_path_buf();
     match copy_schema_version(copy)? {
         None => Err(DatabaseReplaceError::AnotherDatabase { path: path() }),
@@ -198,23 +194,39 @@ fn has_database(live: &Path) -> Result<bool, DatabaseReplaceError> {
     })
 }
 
-/// The checks [`replace_database`] starts with, for a caller that asks before it replaces: that of
-/// the copy ([`check_copy_version`]), then those of the live database, whose file may be missing or
-/// empty. It is refused with [`DatabaseReplaceError::Backup`] when the backup index is of another
-/// version, with [`DatabaseReplaceError::OlderDatabase`] when a version before 4.0.0 made it, and
-/// with [`DatabaseReplaceError::ReadDatabase`] when `keys` do not open it or it is damaged. The
-/// index comes first, because opening the database can change its file. The caller holds the writer
-/// lock.
+/// The checks of [`check_replacement`] that do not open the live database, for a caller that has it
+/// open while it asks. Nothing is written.
+///
+/// Errors with [`DatabaseReplaceError::OlderDatabase`] when a version before 4.0.0 made the
+/// plaintext copy at `copy`, and with [`DatabaseReplaceError::SchemaMismatch`] when it was not
+/// written at this build's schema version for another reason. A copy with tables and no version
+/// counts as older. Errors with [`DatabaseReplaceError::AnotherDatabase`] for the database of
+/// another program or an empty one, and with [`DatabaseReplaceError::ReadCopyVersion`] for a file
+/// that is missing or is not a plaintext `SQLite` database. Then errors with
+/// [`DatabaseReplaceError::Backup`] when the backup index is of another version, unless the live
+/// database is missing or empty and needs no backup.
+pub fn check_copy_and_index(data_dir: &Path, copy: &Path) -> Result<(), DatabaseReplaceError> {
+    check_copy_version(copy)?;
+    if has_database(&data_dir.join(DATABASE_FILE))? {
+        refuse_other_version(&data_dir.join(BACKUP_INDEX_FILE))
+            .map_err(DatabaseReplaceError::Backup)?;
+    }
+    Ok(())
+}
+
+/// The checks [`replace_database`] starts with, for a caller that asks before it replaces:
+/// [`check_copy_and_index`], then that of the live database, whose file may be missing or empty. It
+/// is refused with [`DatabaseReplaceError::OlderDatabase`] when a version before 4.0.0 made it, and
+/// with [`DatabaseReplaceError::ReadDatabase`] when `keys` do not open it or it is damaged. It
+/// comes last, because opening the database can change its file. The caller holds the writer lock.
 pub fn check_replacement(
     data_dir: &Path,
     keys: Option<&KeySet>,
     copy: &Path,
 ) -> Result<(), DatabaseReplaceError> {
-    check_copy_version(copy)?;
+    check_copy_and_index(data_dir, copy)?;
     let live = data_dir.join(DATABASE_FILE);
     if has_database(&live)? {
-        refuse_other_version(&data_dir.join(BACKUP_INDEX_FILE))
-            .map_err(DatabaseReplaceError::Backup)?;
         refuse_older_database(&live, keys.map(KeySet::db_key))?;
     }
     Ok(())

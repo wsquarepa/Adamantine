@@ -1,8 +1,8 @@
 //! Replace database of Settings › Data & security (ADR-0003, ADR-0024).
 //!
 //! The platform's open dialog chooses a plaintext copy, as Export database or `admc db dump`
-//! writes it, and its schema version is checked off the foreground: a copy of another version is
-//! refused in Settings and nothing else happens. A danger confirmation then names the file. Once
+//! writes it. Its schema version and that of the backup index are checked off the foreground: when
+//! either is of another version, Settings says so and nothing else happens. A danger confirmation then names the file. Once
 //! it is confirmed, the replace runs as the database replace data operation with the database
 //! lent to its worker (see [`AppView::lend_database`]), which takes the mandatory backup and
 //! replaces the database only when the backup succeeded. Until then, closing the file dialog or
@@ -55,9 +55,9 @@ fn consequence(copy: &Path) -> String {
     )
 }
 
-/// What Settings says about a copy that cannot replace the database.
-fn refusal(error: &DatabaseReplaceError) -> String {
-    match error {
+/// What Settings says when the checks before the question refuse the replace.
+fn refusal(error: DatabaseReplaceError) -> String {
+    match &error {
         DatabaseReplaceError::SchemaMismatch { found, expected } => format!(
             "That copy has schema version {found}, and this version of the app uses {expected}. \
              Only a copy of the same version can replace the database."
@@ -74,7 +74,10 @@ fn refusal(error: &DatabaseReplaceError) -> String {
                 }
                 None => "That file could not be read",
             };
-            format!("{summary}\n{}", error_chain(error))
+            format!("{summary}\n{}", error_chain(&error))
+        }
+        DatabaseReplaceError::Backup(_) | DatabaseReplaceError::FindDatabase { .. } => {
+            error_chain(&ReplaceError::from(error))
         }
         other => format!(
             "That file cannot replace the database: {}",
@@ -144,12 +147,15 @@ impl AppView {
         );
     }
 
-    /// Checks the schema version of `copy` off the foreground, then asks whether to replace the
-    /// database with it, or says inline why it cannot.
+    /// Checks `copy` and the backup index off the foreground, then asks whether to replace the
+    /// database with the copy, or says inline why it cannot be replaced.
     fn check_replacement(&mut self, copy: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(directory) = self.session.directory().cloned() else {
+            return;
+        };
         let checked = tokio_bridge::spawn_blocking(cx, {
             let copy = copy.clone();
-            move || database_replace::check_copy_version(&copy)
+            move || database_replace::check_copy_and_index(directory.path(), &copy)
         });
         cx.spawn_in(window, async move |this, cx| {
             let checked = checked.await;
@@ -173,7 +179,7 @@ impl AppView {
         }
         let problem = match checked {
             Ok(Ok(())) => None,
-            Ok(Err(error)) => Some(refusal(&error)),
+            Ok(Err(error)) => Some(refusal(error)),
             Err(error) => Some(format!(
                 "The file could not be checked: {}",
                 error_chain(&error)

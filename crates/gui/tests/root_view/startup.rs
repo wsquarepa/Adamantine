@@ -1068,6 +1068,38 @@ async fn a_damaged_database_names_the_way_back_where_there_are_backups(cx: &mut 
     );
 }
 
+#[gpui::test]
+async fn a_backup_index_of_another_version_is_named_beside_a_database_that_does_not_open(
+    cx: &mut TestAppContext,
+) {
+    for version in OTHER_INDEX_VERSIONS {
+        let dir = isolated_data_dir();
+        let startup = encrypted_dir_startup();
+        let keys = derived_keys(PASSKEY);
+        back_up_now(dir.path(), Some(&keys), &BackupConfig::default()).expect("a point is taken");
+        let refusal = replace_index_with_version(version);
+        let database = dir.path().join("data.db");
+        std::fs::write(&database, [0x5a; PAGE]).expect("the database is damaged");
+        let (window, view) = open_app_with(cx, Config::default(), startup);
+        let mut visual = VisualTestContext::from_window(window.into(), cx);
+        settle_stored_work(&mut visual);
+
+        unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
+
+        let said = unlock_error(&view, &visual).expect("the unlock is refused");
+        let unlisted = format!("The backups could not be listed: {refusal}.");
+        assert!(said.ends_with(&unlisted), "{said}");
+        close_app(window, view, visual, cx);
+
+        std::fs::remove_file(&database).expect("the database is lost");
+        let startup = launch::acquire(&Target::explicit(dir.path()));
+        let (view, visual) = open_visual_app_with(cx, startup);
+
+        let said = error_message(&view, &visual);
+        assert!(said.contains(&format!(", and {refusal}.")), "{said}");
+    }
+}
+
 /// A screen reader reads the alert out as it appears, after every typo.
 #[gpui::test]
 async fn a_wrong_passkey_is_announced_without_the_advice_behind_details(cx: &mut TestAppContext) {
