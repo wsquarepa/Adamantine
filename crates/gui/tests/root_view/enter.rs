@@ -31,9 +31,7 @@ async fn enter_on_nothing_says_to_type_a_message(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _) = open_chat(cx, CLOSED_API_URL, &[]);
     for typed in ["", "  "] {
-        type_message(&mut visual, typed);
-
-        press_enter(&mut visual);
+        send(&mut visual, typed);
 
         assert_eq!(chat_note(&view, &visual).as_deref(), Some(EMPTY));
         assert_eq!(send_unavailable(&view, &visual).as_deref(), Some(EMPTY));

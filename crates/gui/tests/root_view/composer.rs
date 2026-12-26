@@ -60,16 +60,9 @@ async fn send_is_disabled_while_the_draft_is_empty_or_only_whitespace(cx: &mut T
     focus_composer(&mut visual);
     for key in ["enter", primary_enter()] {
         press(&mut visual, key);
-        assert!(
-            !chat_value(&view, &visual, |chat, _| chat.is_generating()),
-            "{key} sends no blank draft"
-        );
+        assert!(!is_generating(&view, &visual), "{key} sends no blank draft");
         // A request the app refused would have ended by now and said why.
-        assert_eq!(
-            chat_value(&view, &visual, |chat, _| chat.error().map(str::to_owned)),
-            None,
-            "{key}"
-        );
+        assert_eq!(chat_error(&view, &visual), None, "{key}");
         assert_eq!(composer_text(&view, &visual).trim(), "", "{key}");
     }
     assert_eq!(stored_messages(&id), Vec::new());

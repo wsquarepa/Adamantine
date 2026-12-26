@@ -28,12 +28,6 @@ use adamantine_gui::library::editor::EDITOR_NAME_SELECTOR;
 use adamantine_gui::library::macro_editor::MACRO_EDITOR_TEMPLATE_SELECTOR;
 use adamantine_gui::library::{Kind, NEW_SELECTOR as LIBRARY_NEW_SELECTOR, rail_selector};
 
-/// Replaces the whole of the focused composer's text with `text`, as selecting it and typing does.
-fn replace_composer_text(visual: &mut VisualTestContext, text: &str) {
-    visual.simulate_keystrokes("ctrl-a backspace");
-    type_text(visual, text);
-}
-
 #[gpui::test]
 async fn the_drawer_opens_on_top_of_the_composer_and_lists_every_command(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
@@ -79,7 +73,7 @@ async fn the_drawer_opens_from_every_pane_and_again_on_the_command_being_typed(
         visual.simulate_keystrokes("escape");
         assert!(!drawer_open(&view, &visual), "{pane}");
         assert!(composer_focused(&view, &mut visual), "{pane}");
-        replace_composer_text(&mut visual, "");
+        type_anew(&mut visual, "");
     }
 }
 
@@ -148,7 +142,7 @@ async fn the_drawer_filters_by_name_alias_and_description(cx: &mut TestAppContex
         ("/cont", "/continue", "an alias"),
         ("/SCREEN", "/clear", "a description, in any case"),
     ] {
-        replace_composer_text(&mut visual, text);
+        type_anew(&mut visual, text);
         assert_eq!(
             drawer_commands(&view, &visual),
             [expected],
@@ -157,7 +151,7 @@ async fn the_drawer_filters_by_name_alias_and_description(cx: &mut TestAppContex
         assert!(rendered(&mut visual, leak(drawer_row_selector(expected))).is_some());
     }
 
-    replace_composer_text(&mut visual, "/zzz");
+    type_anew(&mut visual, "/zzz");
     assert!(!drawer_open(&view, &visual), "nothing matches");
     press_enter(&mut visual);
     assert_said_by_the_hint(&view, &mut visual, "Unknown command /zzz");
@@ -248,7 +242,7 @@ async fn the_drawer_floats_over_the_status_line_without_moving_it(cx: &mut TestA
 
     open_drawer_with_keys(&view, &mut visual);
     assert_docked_on_the_card(&mut visual, DRAWER_SELECTOR);
-    replace_composer_text(&mut visual, "Tell a story");
+    type_anew(&mut visual, "Tell a story");
     press_enter(&mut visual);
     wait_for_draft(&view, &mut visual, "A partial reply");
     let status_before = bounds_of(&mut visual, WRITING_STATUS_SELECTOR);
@@ -495,15 +489,12 @@ async fn the_open_drawer_covers_the_banner_that_stays_in_the_flow(cx: &mut TestA
 async fn moving_the_focus_elsewhere_closes_the_drawer(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _id) = open_chat(cx, "http://127.0.0.1:9/v1", &[]);
-    // GPUI reports focus changes only for the active window.
-    visual.update(|window, _| window.activate_window());
-    visual.run_until_parked();
+    activate_window(&mut visual);
     open_drawer_with_keys(&view, &mut visual);
 
     visual.deactivate_window();
     assert!(drawer_open(&view, &visual), "switching windows keeps it");
-    visual.update(|window, _| window.activate_window());
-    visual.run_until_parked();
+    activate_window(&mut visual);
 
     visual.simulate_keystrokes(PANE_FOCUS_KEYS[0]);
 
@@ -715,7 +706,7 @@ async fn a_failed_macro_list_stays_in_the_drawer_while_the_name_is_typed(cx: &mu
     assert_docked_on_the_card(&mut visual, DRAWER_SELECTOR);
     assert_eq!(bounds_of(&mut visual, COMPOSER_CARD_SELECTOR), card);
     assert_eq!(chat_note(&view, &visual), None);
-    replace_composer_text(&mut visual, "hello");
+    type_anew(&mut visual, "hello");
     assert_eq!(unlisted_macros(&view, &visual), None);
     assert!(rendered(&mut visual, DRAWER_UNLISTED_SELECTOR).is_none());
 }
@@ -755,7 +746,7 @@ async fn escape_puts_back_what_was_typed_before_the_drawer_filled_anything(
         ("/mac", "enter g", "/macro g", "/macro g"),
         ("/macro", "escape enter", "/macro ", "/macro"),
     ] {
-        replace_composer_text(&mut visual, typed);
+        type_anew(&mut visual, typed);
         for key in keys.split(' ') {
             match key {
                 "enter" => press_enter(&mut visual),
@@ -841,7 +832,7 @@ async fn tab_or_enter_on_a_macro_fills_its_name_for_arguments_and_closes_the_dra
     type_text(&mut visual, "Ada");
     assert_eq!(composer_text(&view, &visual), "/macro Greet Ada");
 
-    replace_composer_text(&mut visual, "/m GR");
+    type_anew(&mut visual, "/m GR");
     press(&mut visual, "down");
     assert_eq!(macro_list(&view, &visual), ["Greet", "grumble"]);
     press_enter(&mut visual);
@@ -858,21 +849,21 @@ async fn running_bare_macro_fills_it_and_shows_the_list(cx: &mut TestAppContext)
         open_chat_with_macros(cx, "http://127.0.0.1:9/v1", &[("greet", "Hello")]);
 
     for typed in ["/macro", "/m", "/macro  "] {
-        replace_composer_text(&mut visual, "");
+        type_anew(&mut visual, "");
         submit(&mut visual, typed);
         assert_eq!(composer_text(&view, &visual), "/macro ", "{typed:?}");
         assert_eq!(macro_list(&view, &visual), ["greet"], "{typed:?}");
         assert_eq!(chat_note(&view, &visual), None);
     }
 
-    replace_composer_text(&mut visual, "");
+    type_anew(&mut visual, "");
     open_drawer_with_keys(&view, &mut visual);
     type_text(&mut visual, "mac");
     press_enter(&mut visual);
     assert_eq!(composer_text(&view, &visual), "/macro ", "one Enter fills");
     assert_eq!(macro_list(&view, &visual), ["greet"]);
 
-    replace_composer_text(&mut visual, "");
+    type_anew(&mut visual, "");
     open_drawer_with_keys(&view, &mut visual);
     type_text(&mut visual, "mac");
     click(&mut visual, leak(drawer_row_selector("/macro")));
@@ -947,7 +938,7 @@ async fn enter_on_a_macro_typed_in_full_runs_it_and_tab_fills_it(cx: &mut TestAp
     assert_eq!(composer_text(&view, &visual), "/macro Summary ");
     assert!(stored_messages(&id).is_empty());
 
-    replace_composer_text(&mut visual, "");
+    type_anew(&mut visual, "");
     type_text(&mut visual, "/m SUMMARY");
     assert_eq!(macro_list(&view, &visual), ["Summary"]);
     press_enter(&mut visual);

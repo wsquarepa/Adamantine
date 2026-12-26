@@ -170,9 +170,8 @@ async fn a_server_error_is_shown_under_the_messages_with_url_and_status(cx: &mut
     );
     let feedback = capture_feedback(cx);
     let (view, mut visual, id) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
-    type_message(&mut visual, "Will this work?");
 
-    press_enter(&mut visual);
+    send(&mut visual, "Will this work?");
     wait_until(&mut visual, |visual| chat_error(&view, visual).is_some());
 
     let error = chat_error(&view, &visual).expect("an error is shown");
@@ -233,9 +232,8 @@ async fn a_first_message_whose_session_cannot_be_created_stays_in_the_composer(
     let startup = plaintext_startup();
     save_chat_config(&server, Some(&PersonaId::generate()));
     let (view, mut visual) = open_visual_app_with(cx, startup);
-    type_message(&mut visual, "Anyone home?");
 
-    press_enter(&mut visual);
+    send(&mut visual, "Anyone home?");
     wait_until(&mut visual, |visual| chat_error(&view, visual).is_some());
 
     let error = chat_error(&view, &visual).expect("an error is shown");
@@ -289,11 +287,7 @@ async fn a_chat_without_loaded_settings_says_why_it_cannot_send_and_keeps_the_te
     assert_eq!(composer_text(&view, &visual), "Anyone home?");
     assert_eq!(stored_messages(&ids[0]), Vec::new());
     assert!(
-        runtime
-            .block_on(server.received_requests())
-            .expect("requests are recorded")
-            .iter()
-            .all(|request| request.url.path() != "/v1/completions"),
+        completion_prompts(&runtime, &server).is_empty(),
         "nothing was sent"
     );
 
@@ -625,12 +619,7 @@ async fn a_message_is_stored_exactly_as_typed_including_its_outer_whitespace(
 
 #[gpui::test]
 async fn switching_sessions_before_the_request_starts_sends_no_request(cx: &mut TestAppContext) {
-    let (runtime, server, _data_dir) = server_fixture(start_mock_backend);
-    mount_completions(
-        &runtime,
-        &server,
-        ResponseTemplate::new(200).set_body_string(sse_body(&["Answer"])),
-    );
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (startup, ids) = seeded_startup(&[("Other", 0), ("Busy", 0)]);
     let (view, mut visual) = open_chatting(cx, &format!("{}/v1", server.uri()), startup);
     let (release, holder) = hold_write_lock();
@@ -649,16 +638,10 @@ async fn switching_sessions_before_the_request_starts_sends_no_request(cx: &mut 
         [(Role::User, "Please answer".to_owned())],
         "the message is kept and no reply is started for it"
     );
-    let requests = runtime
-        .block_on(server.received_requests())
-        .expect("requests are recorded");
-    let completions: Vec<_> = requests
-        .iter()
-        .filter(|request| request.url.path() == "/v1/completions")
-        .collect();
-    assert_eq!(completions.len(), 1, "only the second message is requested");
+    let prompts = completion_prompts(&runtime, &server);
+    assert_eq!(prompts.len(), 1, "only the second message is requested");
     assert!(
-        String::from_utf8_lossy(&completions[0].body).contains("Next question"),
+        prompts[0].contains("Next question"),
         "the one request is for the session now open"
     );
 }
@@ -687,15 +670,8 @@ async fn shift_enter_adds_a_line_and_enter_sends_every_line(cx: &mut TestAppCont
         stored_messages(&id)[0],
         (Role::User, "first line\nsecond line".to_owned())
     );
-    let requests = runtime
-        .block_on(server.received_requests())
-        .expect("requests are recorded");
-    let completion = requests
-        .iter()
-        .find(|request| request.url.path() == "/v1/completions")
-        .expect("a completion was requested");
     assert!(
-        String::from_utf8_lossy(&completion.body).contains("first line\\nsecond line"),
+        completion_prompts(&runtime, &server)[0].contains("first line\nsecond line"),
         "the whole message is in the prompt"
     );
 }
