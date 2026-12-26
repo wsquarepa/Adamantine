@@ -599,6 +599,10 @@ pub(crate) fn config_choosing(name: &str) -> Config {
     config
 }
 
+pub(crate) fn shown_theme(visual: &mut VisualTestContext) -> String {
+    visual.update(|_, cx| Theme::global(cx).theme_name().to_string())
+}
+
 /// Writes `theme` into the data directory's themes folder as a theme set holding only it, under
 /// its name. Call after the directory is set up: a folder there beforehand makes it look foreign.
 pub(crate) fn write_theme(theme: Value) {

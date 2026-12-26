@@ -854,11 +854,6 @@ async fn colours_in_every_form_the_toolkit_reads_load(cx: &mut TestAppContext) {
     assert_eq!(listed_themes(&view, &mut visual), ["Forms"]);
 }
 
-/// The theme the window shows.
-fn shown_theme(visual: &mut VisualTestContext) -> String {
-    visual.update(|_, cx| Theme::global(cx).theme_name().to_string())
-}
-
 #[gpui::test]
 async fn a_missing_custom_theme_falls_back_to_the_system_built_in_with_a_sticky_toast(
     cx: &mut TestAppContext,
@@ -898,9 +893,7 @@ async fn theme_toasts_wait_for_the_main_screen(cx: &mut TestAppContext) {
     let startup = encrypted_dir_startup();
     let config = config_choosing("Paper");
     adamantine_config::save(&config).expect("config.toml is saved");
-    let folder = adamantine_config::data_dir().join("themes");
-    fs::create_dir_all(&folder).expect("the themes folder is created");
-    fs::write(folder.join("broken.json"), "{").expect("the theme file is written");
+    save_theme_file("broken.json", b"{".to_vec());
     let (view, mut visual) = open_visual_app_with_config(cx, config, startup);
     assert_eq!(toasts(&shown), Vec::<String>::new());
 
@@ -1043,9 +1036,7 @@ fn border_of(visual: &mut VisualTestContext, selector: &'static str) -> Hsla {
 #[gpui::test]
 async fn a_swatch_of_the_panels_own_colour_still_has_an_edge(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let mut config = Config::default();
-    config.appearance.theme = ThemeChoice::Dark;
-    let (_view, mut visual) = open_with_themes(cx, config, []);
+    let (_view, mut visual) = open_with_themes(cx, dark_mode(), []);
     show_themes(&mut visual);
     click(&mut visual, theme_row("Dark"));
 
@@ -1484,6 +1475,7 @@ fn save_theme_file(file: &str, contents: Vec<u8>) {
 }
 
 /// Waits on the real filesystem events of the themes folder until `done` holds after a redraw.
+#[track_caller]
 fn wait_for_reload(
     visual: &mut VisualTestContext,
     mut done: impl FnMut(&mut VisualTestContext) -> bool,
@@ -1491,6 +1483,13 @@ fn wait_for_reload(
     wait_until(visual, |visual| {
         draw_again(visual);
         done(visual)
+    });
+}
+
+#[track_caller]
+fn wait_for_file_notice(visual: &mut VisualTestContext) {
+    wait_for_reload(visual, |visual| {
+        rendered(visual, THEME_FILE_NOTICE_SELECTOR).is_some()
     });
 }
 
@@ -1706,20 +1705,11 @@ fn colour_field(key: &str) -> &'static str {
 
 /// Replaces what the colour field of `key` holds with `text`, leaving the focus in it.
 fn set_colour(visual: &mut VisualTestContext, key: &str, text: &str) {
-    click(visual, colour_field(key));
-    press(visual, SELECT_ALL_KEYS);
-    press(visual, "backspace");
-    if !text.is_empty() {
-        type_text(visual, text);
-    }
+    replace_text(visual, colour_field(key), text);
 }
 
-/// Replaces the editor's name with `name`.
 fn set_theme_name(visual: &mut VisualTestContext, name: &str) {
-    click(visual, EDITOR_NAME_SELECTOR);
-    press(visual, SELECT_ALL_KEYS);
-    press(visual, "backspace");
-    type_text(visual, name);
+    replace_text(visual, EDITOR_NAME_SELECTOR, name);
 }
 
 #[gpui::test]
@@ -2365,10 +2355,7 @@ async fn filtering_colours_reveals_a_collapsed_field_and_editing_it_previews(
         rgb(0x2468ac).into()
     );
 
-    click(&mut visual, filter);
-    press(&mut visual, SELECT_ALL_KEYS);
-    press(&mut visual, "backspace");
-    type_text(&mut visual, "FoCuS RiNg");
+    replace_text(&mut visual, filter, "FoCuS RiNg");
     assert!(rendered(&mut visual, colour_field("ring")).is_some());
     assert!(rendered(&mut visual, popover).is_none());
 
@@ -2506,9 +2493,7 @@ async fn an_invalid_colour_remains_reachable_across_filters_and_after_a_refused_
     click(&mut visual, filter);
     type_text(&mut visual, "button");
     set_colour(&mut visual, key, "#zz");
-    click(&mut visual, filter);
-    press(&mut visual, SELECT_ALL_KEYS);
-    press(&mut visual, "backspace");
+    replace_text(&mut visual, filter, "");
     save_draft(&mut visual);
 
     assert!(rendered(&mut visual, EDITOR_ERROR_SELECTOR).is_some());
@@ -2572,9 +2557,7 @@ async fn a_hand_edit_to_the_edited_themes_file_offers_reload_which_loads_it_in_p
 
     save_theme_file("paper.json", paper("#abcdef"));
 
-    wait_for_reload(&mut visual, |visual| {
-        rendered(visual, THEME_FILE_NOTICE_SELECTOR).is_some()
-    });
+    wait_for_file_notice(&mut visual);
     assert_eq!(
         file_notice(&view, &visual).as_deref(),
         Some("This theme's file changed on disk")
@@ -2626,17 +2609,13 @@ async fn keep_editing_dismisses_the_notice_until_the_next_change_and_save_writes
     };
 
     save_theme_file("paper.json", hand_edit("#abcdef"));
-    wait_for_reload(&mut visual, |visual| {
-        rendered(visual, THEME_FILE_NOTICE_SELECTOR).is_some()
-    });
+    wait_for_file_notice(&mut visual);
     click(&mut visual, THEME_FILE_KEEP_EDITING_SELECTOR);
     assert_eq!(file_notice(&view, &visual), None);
     assert!(rendered(&mut visual, THEME_FILE_NOTICE_SELECTOR).is_none());
 
     save_theme_file("paper.json", hand_edit("#fedcba"));
-    wait_for_reload(&mut visual, |visual| {
-        rendered(visual, THEME_FILE_NOTICE_SELECTOR).is_some()
-    });
+    wait_for_file_notice(&mut visual);
     click(&mut visual, THEME_FILE_KEEP_EDITING_SELECTOR);
     save_draft(&mut visual);
 
@@ -2670,9 +2649,7 @@ async fn a_deleted_file_shows_the_notice_without_reload_and_save_writes_the_draf
     fs::remove_file(adamantine_config::data_dir().join("themes/paper.json"))
         .expect("the theme file is removed");
 
-    wait_for_reload(&mut visual, |visual| {
-        rendered(visual, THEME_FILE_NOTICE_SELECTOR).is_some()
-    });
+    wait_for_file_notice(&mut visual);
     assert_eq!(
         file_notice(&view, &visual).as_deref(),
         Some(
@@ -2748,9 +2725,7 @@ async fn a_file_turned_invalid_shows_why_without_reload_and_save_writes_every_co
 
     save_theme_file("paper.json", paper("not a colour"));
 
-    wait_for_reload(&mut visual, |visual| {
-        rendered(visual, THEME_FILE_NOTICE_SELECTOR).is_some()
-    });
+    wait_for_file_notice(&mut visual);
     let notice = file_notice(&view, &visual).expect("the notice shows");
     assert!(
         notice.starts_with("This theme's file changed on disk. It cannot be loaded: ")
@@ -2808,9 +2783,7 @@ async fn save_after_keep_editing_writes_every_colour_the_form_shows_including_al
             "link.hover": "#555555"
         })),
     );
-    wait_for_reload(&mut visual, |visual| {
-        rendered(visual, THEME_FILE_NOTICE_SELECTOR).is_some()
-    });
+    wait_for_file_notice(&mut visual);
     click(&mut visual, THEME_FILE_KEEP_EDITING_SELECTOR);
     save_draft(&mut visual);
 
@@ -2900,9 +2873,7 @@ async fn a_hand_edit_written_just_before_save_shows_the_notice_instead_of_mergin
         hand_edit,
         "the draft is not merged into the hand edit"
     );
-    wait_for_reload(&mut visual, |visual| {
-        rendered(visual, THEME_FILE_NOTICE_SELECTOR).is_some()
-    });
+    wait_for_file_notice(&mut visual);
     assert_eq!(
         file_notice(&view, &visual).as_deref(),
         Some("This theme's file changed on disk")
@@ -2927,9 +2898,7 @@ async fn after_keep_editing_the_preview_shows_what_save_writes(cx: &mut TestAppC
             "colors": { "background": "#abcdef" }
         })),
     );
-    wait_for_reload(&mut visual, |visual| {
-        rendered(visual, THEME_FILE_NOTICE_SELECTOR).is_some()
-    });
+    wait_for_file_notice(&mut visual);
     assert_eq!(
         active_look(&mut visual).radius,
         inherited,
@@ -2970,9 +2939,7 @@ async fn a_save_under_the_file_notice_says_to_keep_editing_until_that_is_pressed
         resize(&mut visual, window);
         let broken = "{".repeat(round + 1).into_bytes();
         save_theme_file("paper.json", broken.clone());
-        wait_for_reload(&mut visual, |visual| {
-            rendered(visual, THEME_FILE_NOTICE_SELECTOR).is_some()
-        });
+        wait_for_file_notice(&mut visual);
         let places = |visual: &mut VisualTestContext| {
             [THEME_FILE_NOTICE_SELECTOR, EDITOR_SAVE_SELECTOR].map(|part| bounds_of(visual, part))
         };
@@ -3024,9 +2991,7 @@ async fn a_save_over_a_file_just_deleted_does_not_ask_for_keep_editing(cx: &mut 
     fs::remove_file(adamantine_config::data_dir().join("themes/paper.json"))
         .expect("the theme file is removed");
     save_draft(&mut visual);
-    wait_for_reload(&mut visual, |visual| {
-        rendered(visual, THEME_FILE_NOTICE_SELECTOR).is_some()
-    });
+    wait_for_file_notice(&mut visual);
 
     assert_eq!(
         editor_error(&view, &visual),
@@ -3049,9 +3014,7 @@ async fn the_smallest_window_shows_the_file_notice_as_one_row_with_both_ways_out
     let mode = bounds_of(&mut visual, THEME_EDITOR_MODE_SELECTOR);
 
     save_theme_file("paper.json", b"{".to_vec());
-    wait_for_reload(&mut visual, |visual| {
-        rendered(visual, THEME_FILE_NOTICE_SELECTOR).is_some()
-    });
+    wait_for_file_notice(&mut visual);
 
     let notice = bounds_of(&mut visual, THEME_FILE_NOTICE_SELECTOR);
     assert!(notice.size.height <= px(40.), "{notice:?}");

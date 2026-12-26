@@ -49,7 +49,6 @@ use adamantine_gui::sidebar::{SEARCH_FIELD_SELECTOR, SETTINGS_BUTTON_SELECTOR};
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 use adamantine_protocol::client::ApiClient;
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, point, px, size};
-use gpui_component::Theme;
 use serde_json::{Value, json};
 use wiremock::matchers::{basic_auth, header, method, path, query_param};
 use wiremock::{Match, Mock, ResponseTemplate};
@@ -1358,10 +1357,6 @@ fn night() -> Value {
     json!({ "name": "Night", "mode": "dark", "colors": { "background": "#002b36" } })
 }
 
-fn active_theme_name(visual: &mut VisualTestContext) -> String {
-    visual.update(|_, cx| Theme::global(cx).theme_name().to_string())
-}
-
 #[gpui::test]
 async fn the_select_lists_every_custom_theme_in_name_order_and_shows_the_chosen_one(
     cx: &mut TestAppContext,
@@ -1393,12 +1388,12 @@ async fn an_appearance_pick_saves_the_choice_and_shows_the_theme(cx: &mut TestAp
 
     pick_theme(&mut visual, &custom("Paper"));
 
-    assert_eq!(active_theme_name(&mut visual), "Paper");
+    assert_eq!(shown_theme(&mut visual), "Paper");
     assert_eq!(saved_config().appearance.theme, custom("Paper"));
 
     pick_theme(&mut visual, &custom("Night"));
 
-    assert_eq!(active_theme_name(&mut visual), "Night");
+    assert_eq!(shown_theme(&mut visual), "Night");
     assert_eq!(saved_config().appearance.theme, custom("Night"));
     let chosen =
         settings_modal(&view, &visual).read_with(&visual, |settings, cx| settings.chosen_theme(cx));
@@ -1406,7 +1401,7 @@ async fn an_appearance_pick_saves_the_choice_and_shows_the_theme(cx: &mut TestAp
 
     pick_theme(&mut visual, &ThemeChoice::Default);
 
-    assert_eq!(active_theme_name(&mut visual), "Light");
+    assert_eq!(shown_theme(&mut visual), "Light");
     assert_eq!(saved_config().appearance.theme, ThemeChoice::Default);
 }
 
