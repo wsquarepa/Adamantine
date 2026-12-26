@@ -38,7 +38,7 @@
 const MAX_MACRO_PLACEHOLDER_RANGE: usize = 256;
 
 /// A stored Macro: its name and its template, kept as written whether or not it is valid.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Macro {
     pub name: String,
     pub template: String,

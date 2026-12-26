@@ -247,15 +247,7 @@ impl Library {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let stored = Macro {
-            name: String::new(),
-            template: String::new(),
-        };
-        let draft = MacroDraft {
-            original_name: None,
-            stored,
-        };
-        self.open_macro_draft(draft, arrival, window, cx);
+        self.open_macro_draft(MacroDraft::default(), arrival, window, cx);
     }
 
     /// Opens the editor on an unsaved copy of the macro `id`.

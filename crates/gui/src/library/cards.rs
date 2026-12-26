@@ -53,10 +53,7 @@ impl Library {
 
     /// Opens the editor on an empty new persona, which nothing stores until it is saved.
     pub(super) fn new_persona(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let blank = RoleStart::blank(PersonaFile {
-            name: String::new(),
-            persona: String::new(),
-        });
+        let blank = RoleStart::blank(PersonaFile::default());
         self.open_card(CardStart::Persona(blank), Arrival::List, window, cx);
     }
 

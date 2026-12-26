@@ -27,7 +27,7 @@ const PREVIEW_MAX_ROWS: usize = 12;
 const TEMPLATE: LongTextSelectors =
     LongTextSelectors::new(MACRO_EDITOR_TEMPLATE_SELECTOR, "macro-editor-expand");
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct MacroDraft {
     pub(crate) original_name: Option<String>,
     pub(crate) stored: Macro,
