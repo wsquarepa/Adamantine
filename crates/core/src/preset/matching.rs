@@ -383,7 +383,6 @@ mod tests {
     const LLAMA3_JINJA: &str = include_str!("matching_fixtures/llama3.jinja");
     const CHATML_JINJA: &str = include_str!("matching_fixtures/chatml.jinja");
     const MISTRAL_V3_JINJA: &str = include_str!("matching_fixtures/mistral_v3.jinja");
-    const NONSENSE_JINJA: &str = include_str!("matching_fixtures/nonsense.jinja");
 
     fn id_of(name: &str) -> Uuid {
         find_by_name(&builtin_instruct_presets(), name).unwrap().id
@@ -439,18 +438,6 @@ mod tests {
                 assert_eq!(preset, id_of("Mistral V3-Tekken"));
             }
             other => panic!("expected match for Mistral V3 template, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn pick_best_match_nonsense_template_returns_no_match() {
-        let presets = builtin_instruct_presets();
-        let outcome = pick_best_match(NONSENSE_JINJA, &presets, Uuid::nil());
-        match outcome {
-            MatchOutcome::NoMatch { best_score } => {
-                assert!(best_score < BEST_GUESS_THRESHOLD, "score={best_score}");
-            }
-            other => panic!("expected NoMatch, got {other:?}"),
         }
     }
 

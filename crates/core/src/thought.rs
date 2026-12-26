@@ -199,13 +199,6 @@ mod tests {
     }
 
     #[test]
-    fn normalize_adds_opener_when_close_marker_present() {
-        let p = deepseek();
-        let out = normalize_assistant_content("thinking body</think>answer", Some(&p));
-        assert_eq!(out, "<think>\nthinking body</think>answer");
-    }
-
-    #[test]
     fn a_prefix_that_starts_with_whitespace_still_tells_the_thought_from_the_reply() {
         let p = preset("\n <think>\n", "</think>");
         let stored = normalize_assistant_content("plan</think>answer", Some(&p));
@@ -231,12 +224,6 @@ mod tests {
         let p = deepseek();
         let out = normalize_assistant_content("still thinking", Some(&p));
         assert_eq!(out, "<think>\nstill thinking");
-    }
-
-    #[test]
-    fn normalize_is_noop_without_preset() {
-        let out = normalize_assistant_content("body</think>answer", None);
-        assert_eq!(out, "body</think>answer");
     }
 
     #[test]

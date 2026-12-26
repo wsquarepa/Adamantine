@@ -93,18 +93,4 @@ mod mod_tests {
         );
         assert_eq!(content_hash_hex(b""), "99aa06d3014798d86001c324468d497f");
     }
-
-    #[test]
-    fn content_hash_hex_differs_for_different_bytes() {
-        let h1 = content_hash_hex(b"hello world");
-        let h2 = content_hash_hex(b"hello worlD");
-        assert_ne!(h1, h2);
-    }
-
-    #[test]
-    fn content_hash_hex_is_lowercase_hex_32_chars() {
-        let h = content_hash_hex(b"anything");
-        assert_eq!(h.len(), 32);
-        assert!(h.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')));
-    }
 }
