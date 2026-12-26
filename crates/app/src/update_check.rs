@@ -203,8 +203,8 @@ pub struct UpdateCheck {
     pub github_token: Option<String>,
     /// `stable`, `preview`, a branch name, or [`DEV_CHANNEL`] for a developer build.
     pub channel: String,
-    /// Semantic version of the running build; compared against stable releases.
-    pub version: String,
+    /// Version of the running build; compared against stable releases.
+    pub version: semver::Version,
     /// Commit of the running build (as abbreviated by git); compared against the commit a preview
     /// or branch release was created from.
     pub commit: String,
@@ -214,6 +214,10 @@ impl UpdateCheck {
     /// The check for this binary, against the production API with the GitHub token of
     /// `environment`, or against the API base it names instead. That base is not sent the
     /// token, which is GitHub's.
+    #[expect(
+        clippy::expect_used,
+        reason = "Cargo builds no package whose version is not a semantic one"
+    )]
     pub fn for_this_build(environment: &Environment) -> Self {
         let (api_base, github_token) = match environment.update_api_base() {
             Some(api_base) => (api_base, None),
@@ -223,7 +227,9 @@ impl UpdateCheck {
             api_base: api_base.to_owned(),
             github_token: github_token.map(str::to_owned),
             channel: crate::build_info::CHANNEL.to_owned(),
-            version: crate::build_info::VERSION.to_owned(),
+            version: crate::build_info::VERSION
+                .parse()
+                .expect("the package version is a semantic version"),
             commit: crate::build_info::COMMIT.to_owned(),
         }
     }
@@ -266,12 +272,6 @@ pub enum UpdateCheckError {
         #[source]
         source: reqwest::Error,
     },
-    #[error("the running build's version {version:?} is not a semantic version")]
-    InvalidRunningVersion {
-        version: String,
-        #[source]
-        source: semver::Error,
-    },
 }
 
 pub type Result<T> = std::result::Result<T, UpdateCheckError>;
@@ -283,8 +283,7 @@ pub type Result<T> = std::result::Result<T, UpdateCheckError>;
 /// Developer builds have no channel, so no request is made and nothing is newer. Never
 /// downloads or installs.
 ///
-/// Returns a request, status or decode error when the API lookup fails,
-/// and [`UpdateCheckError::InvalidRunningVersion`] when a stable build's version does not parse.
+/// Returns a request, status or decode error when the API lookup fails.
 pub async fn check_for_update(check: &UpdateCheck) -> Result<Option<NewerRelease>> {
     if check.channel == DEV_CHANNEL {
         return Ok(None);
@@ -304,27 +303,21 @@ pub async fn check_for_update(check: &UpdateCheck) -> Result<Option<NewerRelease
 async fn lookup_update(check: &UpdateCheck) -> Result<Option<NewerRelease>> {
     let client = build_client(check.github_token.as_deref())?;
     let releases = fetch_releases(&client, &check.api_base).await?;
-    if check.channel == STABLE_CHANNEL {
+    Ok(if check.channel == STABLE_CHANNEL {
         newer_stable(&releases, &check.version)
     } else {
-        Ok(newer_on_channel(&releases, &check.channel, &check.commit))
-    }
+        newer_on_channel(&releases, &check.channel, &check.commit)
+    })
 }
 
-fn newer_stable(releases: &[Release], running_version: &str) -> Result<Option<NewerRelease>> {
-    let running = semver::Version::parse(running_version).map_err(|source| {
-        UpdateCheckError::InvalidRunningVersion {
-            version: running_version.to_owned(),
-            source,
-        }
-    })?;
+fn newer_stable(releases: &[Release], running: &semver::Version) -> Option<NewerRelease> {
     let latest = stable_releases(releases).into_iter().next();
-    Ok(latest
-        .filter(|(version, _)| version.cmp_precedence(&running).is_gt())
+    latest
+        .filter(|(version, _)| version.cmp_precedence(running).is_gt())
         .map(|(version, release)| NewerRelease {
             version: version.to_string(),
             html_url: release.html_url.clone(),
-        }))
+        })
 }
 
 fn newer_on_channel(
@@ -416,7 +409,7 @@ mod tests {
             api_base: server.uri(),
             github_token: None,
             channel: channel.to_owned(),
-            version: version.to_owned(),
+            version: version.parse().unwrap(),
             commit: commit.to_owned(),
         }
     }
@@ -604,18 +597,6 @@ mod tests {
             compare_commit("1234567", &parsed(MASTER)),
             CommitComparison::Unknown
         );
-    }
-
-    #[tokio::test]
-    async fn a_stable_build_with_an_unparseable_version_is_an_error() {
-        let server = serve(vec![release("v4.0.0", false, "")]).await;
-
-        let result = check_for_update(&check(&server, "stable", "not-a-version", "abc1234")).await;
-
-        assert!(matches!(
-            result,
-            Err(UpdateCheckError::InvalidRunningVersion { .. })
-        ));
     }
 
     #[tokio::test]

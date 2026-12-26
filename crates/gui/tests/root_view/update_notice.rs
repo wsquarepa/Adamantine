@@ -55,7 +55,7 @@ fn stable_check(server: &MockServer, running: &str) -> UpdateCheck {
         api_base: server.uri(),
         github_token: None,
         channel: "stable".to_owned(),
-        version: running.to_owned(),
+        version: running.parse().expect("a semantic version"),
         commit: "abc1234".to_owned(),
     }
 }

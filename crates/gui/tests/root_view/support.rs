@@ -236,7 +236,7 @@ pub(crate) fn dev_update_check() -> UpdateCheck {
         api_base: "http://127.0.0.1:9".to_owned(),
         github_token: None,
         channel: DEV_CHANNEL.to_owned(),
-        version: "4.0.0".to_owned(),
+        version: "4.0.0".parse().expect("a semantic version"),
         commit: "abc1234".to_owned(),
     }
 }

@@ -488,7 +488,7 @@ impl AppView {
             return;
         };
         let about = About {
-            version: self.update_check.version.clone(),
+            version: self.update_check.version.to_string(),
             channel: match self.update_check.channel.as_str() {
                 DEV_CHANNEL => "None (local build)",
                 channel => channel,

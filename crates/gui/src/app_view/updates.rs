@@ -37,7 +37,7 @@ impl AppView {
                     view.sidebar.update(cx, |sidebar, cx| {
                         sidebar.offer_update(
                             release.clone(),
-                            view.update_check.version.clone(),
+                            view.update_check.version.to_string(),
                             cx,
                         );
                     });
