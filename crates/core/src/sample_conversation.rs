@@ -47,7 +47,6 @@ const REPLY_BODY: &str =
 /// How long the sample reply's thinking took, for its "Thought for Ns" label.
 pub const SAMPLE_THOUGHT_SECONDS: u32 = 4;
 
-/// The sample character's card.
 pub fn sample_character() -> CharacterCard {
     CharacterCard {
         name: CHARACTER_NAME.to_owned(),
@@ -59,7 +58,6 @@ pub fn sample_character() -> CharacterCard {
     }
 }
 
-/// The sample persona.
 pub fn sample_persona() -> PersonaFile {
     PersonaFile {
         name: PERSONA_NAME.to_owned(),

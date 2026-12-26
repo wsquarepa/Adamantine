@@ -59,7 +59,6 @@ pub fn generate_session_id() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::character::CharacterId;
 
     #[test]
     fn a_session_is_a_group_from_its_second_character() {

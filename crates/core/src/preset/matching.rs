@@ -101,7 +101,6 @@ impl CanonicalContext {
     }
 }
 
-/// Error returned when rendering a Jinja chat template fails.
 #[derive(Debug, thiserror::Error)]
 pub enum RenderTemplateError {
     #[error("failed to parse server chat_template: {0}")]
@@ -213,9 +212,7 @@ pub enum MatchOutcome {
 /// score, and return the best outcome. Returns `NoMatch { best_score: 0.0 }` if `presets` is
 /// empty, and `Unreadable`, with a warning in the log, if the template cannot be rendered.
 ///
-/// `current` is the preset currently active in the caller. When it
-/// appears in the tie set, spec edge case 3 applies: the current preset wins so the caller's
-/// "already-current" check suppresses the popup without any user-visible disruption.
+/// `current` wins a tie, so a preset in use is not replaced by an equal match.
 ///
 /// Tiebreak (when multiple presets share the top score and the current preset is not among them):
 /// 1. preset with the smallest sum of byte lengths across distinctive sequence fields
@@ -349,7 +346,6 @@ mod tests {
 
     #[test]
     fn nfc_normalizes_decomposed_chars() {
-        // "é" composed vs decomposed
         let composed = "\u{00E9}"; // é
         let decomposed = "e\u{0301}"; // e + combining acute
         assert_eq!(normalize(decomposed), composed);
@@ -489,10 +485,7 @@ mod tests {
 
     #[test]
     fn pick_best_match_skips_tiebreak_when_current_is_in_tie_set() {
-        // Two presets that render identically (ChatML and ChatML-padded from the tiebreak test).
-        // Normally ChatML wins (shorter sequence sum). Here we set current to ChatML-padded,
-        // which would lose the tiebreak, but the current-in-tie-set rule must return it instead
-        // so the caller's "already-current" check suppresses any popup.
+        // ChatML-padded loses the tiebreak unless it is the current preset.
         let presets = chatml_and_a_padded_copy();
         let outcome = pick_best_match(CHATML_JINJA, &presets, presets[0].id);
         match outcome {

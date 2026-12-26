@@ -5,7 +5,6 @@ use std::fmt;
 use super::time::now_iso8601;
 use crate::character::CharacterId;
 
-/// The speaker role for a chat message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
     User,
@@ -25,7 +24,6 @@ impl fmt::Display for Role {
     }
 }
 
-/// Error returned when parsing a [`Role`] from an unrecognized string.
 #[derive(Debug, thiserror::Error)]
 #[error("unknown role: {0}")]
 pub struct ParseRoleError(pub String);

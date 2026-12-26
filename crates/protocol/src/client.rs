@@ -804,7 +804,6 @@ mod tests {
     #[tokio::test]
     async fn fetch_props_rejects_body_over_max_bytes() {
         let server = MockServer::start().await;
-        // Oversized body: padded JSON object larger than MAX_PROPS_BODY_BYTES.
         let padding = "x".repeat(MAX_PROPS_BODY_BYTES);
         let body = format!(r#"{{"chat_template":"{padding}"}}"#);
         assert!(body.len() > MAX_PROPS_BODY_BYTES);

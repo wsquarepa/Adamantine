@@ -1,12 +1,9 @@
-//! Typed error type for the protocol layer.
-
 use std::error::Error;
 
 use adamantine_core::text::error_chain;
 
 use crate::client::AuthError;
 
-/// All errors produced by the protocol layer (HTTP client, tokenizer, summarizer).
 #[derive(Debug, thiserror::Error)]
 pub enum ApiError {
     /// A reqwest transport, connection, or response-parse error. Its causes say why, such as a
@@ -46,7 +43,6 @@ pub enum ApiError {
     #[error("invalid JSON in the /props response")]
     InvalidProps(#[source] serde_json::Error),
 
-    /// A required field was absent from a successful server response.
     #[error("{endpoint} response missing `{field}`")]
     MissingField {
         endpoint: &'static str,
@@ -93,5 +89,4 @@ pub fn user_text(error: &(dyn Error + 'static)) -> String {
     }
 }
 
-/// Convenience alias used throughout the protocol crate.
 pub type Result<T> = std::result::Result<T, ApiError>;
