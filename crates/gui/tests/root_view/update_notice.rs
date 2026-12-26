@@ -10,6 +10,7 @@ use adamantine_gui::sidebar::{
 use gpui::{Entity, TestAppContext, VisualTestContext, WindowHandle};
 use gpui_component::Root;
 use serde_json::json;
+use tempfile::TempDir;
 use tokio::runtime::Runtime;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -26,6 +27,12 @@ fn mock_releases(runtime: &Runtime, status: u16, releases: serde_json::Value) ->
             .await;
         server
     })
+}
+
+/// [`server_fixture`] with [`mock_releases`].
+#[track_caller]
+fn releases_fixture(status: u16, releases: serde_json::Value) -> (Runtime, MockServer, TempDir) {
+    server_fixture(|runtime| mock_releases(runtime, status, releases))
 }
 
 fn stable_release(version: &str) -> serde_json::Value {
@@ -88,13 +95,10 @@ fn request_count(runtime: &Runtime, server: &MockServer) -> usize {
 
 #[gpui::test]
 async fn a_newer_release_offers_an_update_next_to_settings(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = mock_releases(
-        &runtime,
+    let (runtime, server, _data_dir) = releases_fixture(
         200,
         json!([stable_release("4.0.0"), stable_release("4.1.0")]),
     );
-    let _data_dir = isolated_data_dir();
     drop(plaintext_database());
 
     let (_, view, mut visual) = open_checking_view(cx, stable_check(&server, "4.0.0"));
@@ -120,9 +124,7 @@ async fn a_newer_release_offers_an_update_next_to_settings(cx: &mut TestAppConte
 async fn the_update_popover_opens_the_release_page_and_dismisses_only_that_release(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = mock_releases(&runtime, 200, json!([stable_release("4.1.0")]));
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = releases_fixture(200, json!([stable_release("4.1.0")]));
     drop(plaintext_database());
     let (window, view, mut visual) = open_checking_view(cx, stable_check(&server, "4.0.0"));
 
@@ -153,13 +155,10 @@ async fn the_update_popover_opens_the_release_page_and_dismisses_only_that_relea
 
 #[gpui::test]
 async fn an_equal_or_older_release_shows_nothing(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = mock_releases(
-        &runtime,
+    let (runtime, server, _data_dir) = releases_fixture(
         200,
         json!([stable_release("4.0.0"), stable_release("3.9.0")]),
     );
-    let _data_dir = isolated_data_dir();
     drop(plaintext_database());
 
     let (_, view, mut visual) = open_checking_view(cx, stable_check(&server, "4.0.0"));
@@ -174,9 +173,7 @@ async fn an_equal_or_older_release_shows_nothing(cx: &mut TestAppContext) {
 
 #[gpui::test]
 async fn a_failed_check_shows_nothing_and_the_app_keeps_working(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = mock_releases(&runtime, 500, json!({ "message": "boom" }));
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = releases_fixture(500, json!({ "message": "boom" }));
     drop(plaintext_database());
 
     let (_, view, mut visual) = open_checking_view(cx, stable_check(&server, "4.0.0"));

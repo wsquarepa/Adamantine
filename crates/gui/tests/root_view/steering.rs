@@ -67,9 +67,7 @@ fn release_until_idle(
 async fn in_directed_mode_the_banner_asks_who_speaks_and_a_member_button_forces_one_reply(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let replies = ScriptedReplies::start(&runtime, &["Bob here."]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, replies, _data_dir) = turns_fixture(&["Bob here."]);
     let (view, mut visual, id) = open_group_with(
         cx,
         Config::default(),
@@ -109,9 +107,7 @@ async fn in_directed_mode_the_banner_asks_who_speaks_and_a_member_button_forces_
 async fn while_disconnected_the_banner_stays_but_its_member_buttons_are_disabled(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let replies = ScriptedReplies::start(&runtime, &["Never asked"]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, replies, _data_dir) = turns_fixture(&["Never asked"]);
     let (view, mut visual, _) = open_group_with(
         cx,
         Config::default(),
@@ -145,9 +141,7 @@ async fn while_disconnected_the_banner_stays_but_its_member_buttons_are_disabled
 async fn a_round_in_which_everyone_spoke_shows_no_banner_and_next_runs_a_new_round(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let replies = ScriptedReplies::start(&runtime, &["A1", "B1", "A2", "B2"]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, replies, _data_dir) = turns_fixture(&["A1", "B1", "A2", "B2"]);
     let (view, mut visual, id) = open_group_with(
         cx,
         Config::default(),
@@ -176,9 +170,7 @@ async fn a_round_in_which_everyone_spoke_shows_no_banner_and_next_runs_a_new_rou
 async fn with_everyone_muted_in_action_value_mode_the_banner_asks_who_speaks(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let replies = ScriptedReplies::start(&runtime, &["Never asked"]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, replies, _data_dir) = turns_fixture(&["Never asked"]);
     let everyone_muted = GroupSetup {
         members: [(0.0, f32::INFINITY), (0.0, f32::INFINITY)],
         ..GroupSetup::default()
@@ -204,9 +196,7 @@ async fn with_everyone_muted_in_action_value_mode_the_banner_asks_who_speaks(
 async fn the_banner_stands_under_the_last_message_and_typing_moves_nothing(
     cx: &mut TestAppContext,
 ) {
-    let _data_dir = isolated_data_dir();
-    let runtime = Runtime::new().expect("test runtime starts");
-    let replies = ScriptedReplies::start(&runtime, &[]);
+    let (_runtime, replies, _data_dir) = turns_fixture(&[]);
     let (view, mut visual, _) = open_group_with(
         cx,
         Config::default(),
@@ -240,9 +230,7 @@ async fn the_banner_stands_under_the_last_message_and_typing_moves_nothing(
 async fn an_open_drawer_takes_the_banners_place_and_typing_a_message_hides_it(
     cx: &mut TestAppContext,
 ) {
-    let _data_dir = isolated_data_dir();
-    let runtime = Runtime::new().expect("test runtime starts");
-    let replies = ScriptedReplies::start(&runtime, &[]);
+    let (_runtime, replies, _data_dir) = turns_fixture(&[]);
     let (view, mut visual, _) = open_group_with(
         cx,
         Config::default(),
@@ -280,9 +268,7 @@ async fn an_open_drawer_takes_the_banners_place_and_typing_a_message_hides_it(
 async fn a_mention_with_text_posts_it_under_the_plain_name_and_that_muted_member_replies_once(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let replies = ScriptedReplies::start(&runtime, &["Bob here.", "Never asked"]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, replies, _data_dir) = turns_fixture(&["Bob here.", "Never asked"]);
     let muted_bob = GroupSetup {
         members: [(1.0, 0.0), (0.0, 0.5)],
         ..GroupSetup::default()
@@ -329,9 +315,7 @@ async fn a_mention_with_text_posts_it_under_the_plain_name_and_that_muted_member
 
 #[gpui::test]
 async fn a_mention_alone_has_that_member_reply_and_posts_nothing(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let replies = ScriptedReplies::start(&runtime, &["Ada again."]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, replies, _data_dir) = turns_fixture(&["Ada again."]);
     let (view, mut visual, id) = open_group_with(
         cx,
         Config::default(),
@@ -460,9 +444,7 @@ async fn a_name_that_takes_the_focus_is_scrolled_into_view(cx: &mut TestAppConte
         "Yolanda",
         "Zachariah",
     ];
-    let runtime = Runtime::new().expect("test runtime starts");
-    let replies = ScriptedReplies::start(&runtime, &[]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, replies, _data_dir) = turns_fixture(&[]);
     let setup = GroupSetup {
         others: &OTHERS,
         ..directed()
@@ -492,9 +474,7 @@ async fn a_name_that_takes_the_focus_is_scrolled_into_view(cx: &mut TestAppConte
 async fn a_name_longer_than_the_banner_stays_inside_it(cx: &mut TestAppContext) {
     const LONG_NAME: &str =
         "Bartholomew Ansel-Whittington the Younger, Keeper of the Lighthouse at Farthest Reach";
-    let runtime = Runtime::new().expect("test runtime starts");
-    let replies = ScriptedReplies::start(&runtime, &[]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, replies, _data_dir) = turns_fixture(&[]);
     let setup = GroupSetup {
         others: &[LONG_NAME],
         ..directed()
@@ -516,9 +496,7 @@ async fn a_name_longer_than_the_banner_stays_inside_it(cx: &mut TestAppContext) 
 
 #[gpui::test]
 async fn next_in_a_group_reruns_the_chain_from_the_head(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let replies = ScriptedReplies::start(&runtime, &["A1", "B1"]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, replies, _data_dir) = turns_fixture(&["A1", "B1"]);
     let (view, mut visual, id) = open_group_with(
         cx,
         Config::default(),
@@ -627,9 +605,7 @@ async fn up_and_down_wrap_through_the_mention_drawer_escape_closes_it_and_a_clic
 
 #[gpui::test]
 async fn a_refused_forced_send_comes_back_with_its_mention_chip(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let replies = ScriptedReplies::start(&runtime, &[]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, replies, _data_dir) = turns_fixture(&[]);
     let (view, mut visual, id) = open_group_with(
         cx,
         Config::default(),
@@ -679,9 +655,7 @@ fn backend_counting_bobs_turns(runtime: &Runtime) -> MockServer {
 
 #[gpui::test]
 async fn a_draft_that_names_a_member_is_counted_as_that_members_turn(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = backend_counting_bobs_turns(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(backend_counting_bobs_turns);
     let (view, mut visual, _) = open_group_with(
         cx,
         Config::default(),
