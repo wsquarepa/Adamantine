@@ -447,7 +447,7 @@ impl CondensePlan {
             .saturating_sub(MAX_CONVERSATION_SUMMARY_TOKENS + SAFETY_PAD);
         let summarized = tokio::select! {
             biased;
-            () = stop.summary_cancelled() => None,
+            () = stop.summary_cancelled() => return Ok(Condensed::Cancelled),
             summarized = async {
                 let file_summaries = if files.is_empty() {
                     HashMap::new()
@@ -475,12 +475,8 @@ impl CondensePlan {
                         failure: Box::new(ctx.summary_request_failure(&client, &source)),
                         source,
                     })
-            } => Some(summarized),
+            } => summarized?,
         };
-        let Some(summarized) = summarized else {
-            return Ok(Condensed::Cancelled);
-        };
-        let summarized = summarized?;
         let text = summarized.trim();
         if text.is_empty() {
             return Err(CondenseError::EmptySummary { url });
