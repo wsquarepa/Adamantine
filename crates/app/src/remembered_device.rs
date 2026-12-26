@@ -436,7 +436,7 @@ pub fn unlock(
 }
 
 /// The key set remembered for `path`, as [`unlock`] gets it and with its errors.
-pub(crate) fn remembered_keys(
+pub fn remembered_keys(
     store: &dyn CredentialStore,
     authenticator: &dyn OsAuthenticator,
     path: &Path,

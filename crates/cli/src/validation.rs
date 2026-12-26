@@ -6,7 +6,7 @@ use std::path::Path;
 
 use adamantine_app::askpass::{self, ARCHIVED_PASSKEY_PROMPT, PASSKEY_PROMPT};
 use adamantine_app::data_dir::{
-    DataDirState, classify, data_flag, made_before_4_0_0, made_by_newer_version, read_salt,
+    DataDirState, classify, data_flag, made_before_4_0_0, made_by_newer_version,
 };
 use adamantine_app::data_dir_validation::require_salt;
 use adamantine_app::os_reauth::OsAuthenticator;
@@ -316,21 +316,14 @@ fn consult_remembered(
         };
     }
 
-    let salt = match read_salt(data_dir) {
-        Ok(salt) => salt,
-        Err(error) => {
+    let keys = match remembered_device::remembered_keys(sources.store, sources.os_check(), data_dir)
+    {
+        Ok(keys) => keys,
+        Err(RememberedDeviceError::Salt(error)) => {
             return Ok(Remembered::NotUsed(format!(
                 "Warning: Remembered device not used: {}",
                 error_chain(&error)
             )));
-        }
-    };
-    let keys = match remembered_device::recall(sources.store, sources.os_check(), data_dir, &salt) {
-        Ok(Some(keys)) => keys,
-        Ok(None) => {
-            return Ok(Remembered::NotUsed(
-                "Warning: Remembered device not used: no remembered entry found".to_owned(),
-            ));
         }
         Err(error) => {
             return Ok(Remembered::NotUsed(format!(
@@ -479,7 +472,7 @@ pub(crate) fn resolve_key_set(
 
 #[cfg(test)]
 mod tests {
-    use adamantine_app::data_dir::set_up_passkey;
+    use adamantine_app::data_dir::{read_salt, set_up_passkey};
     use adamantine_app::os_reauth::{OsReauthError, ScriptedAuthenticator};
     use adamantine_app::remembered_device::{Gate, InMemoryCredentialStore};
     #[cfg(unix)]
