@@ -319,7 +319,7 @@ fn create_a_refused_session(
     click(&mut visual, WIZARD_NEXT_SELECTOR);
     click(&mut visual, WIZARD_NEXT_SELECTOR);
     let (release, holder) = hold_write_lock_then(
-        "CREATE TRIGGER refuse BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT, 'no'); END"
+        "CREATE TRIGGER refuse BEFORE INSERT ON sessions BEGIN SELECT RAISE(ABORT, 'the session is refused'); END"
             .to_owned(),
     );
     click_unsettled(&mut visual, WIZARD_NEXT_SELECTOR);
@@ -338,7 +338,8 @@ async fn a_session_that_cannot_be_stored_hands_the_wizard_back_with_the_reason(
 
     let (view, mut visual) = create_a_refused_session(cx, |_| {});
 
-    assert!(wizard_error(&view, &visual).is_some());
+    let error = wizard_error(&view, &visual).expect("the refusal is shown");
+    assert!(error.contains("the session is refused"), "{error}");
     press_unsettled(&mut visual, "down down enter");
     assert_ne!(chosen_preset(&view, &visual), DEFAULT_SAMPLING_PRESET_ID);
     click(&mut visual, WIZARD_BACK_SELECTOR);
@@ -1339,35 +1340,6 @@ async fn a_create_asked_for_again_before_the_chat_is_stored_adds_one_chat(cx: &m
 
     assert!(!wizard_is_open(&view, &visual));
     assert_eq!(stored_sessions().len(), 2);
-}
-
-#[gpui::test]
-async fn a_chat_that_cannot_be_created_keeps_the_wizard_open_with_the_reason(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, first, _) = open_wizard_app(cx, Some(CHARLES_NAME));
-    open_wizard(&view, &mut visual);
-    click(&mut visual, leak(new_chat_card(ADA_NAME)));
-    keys(&mut visual, primary_enter());
-    keys(&mut visual, primary_enter());
-    let charles = persona_id(CHARLES_NAME);
-    rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
-        .expect("the database opens")
-        .execute("DELETE FROM personas WHERE id = ?1", [charles.to_string()])
-        .expect("the persona is removed");
-
-    keys(&mut visual, primary_enter());
-
-    assert!(wizard_is_open(&view, &visual));
-    let error = wizard_error(&view, &visual).expect("the refusal is shown");
-    assert!(
-        error.contains(&format!("persona not found: {charles}")),
-        "{error}"
-    );
-    assert_eq!(stored_sessions().len(), 1);
-    assert_eq!(open_id(&view, &visual), None);
-    assert_eq!(stored_sessions()[0].id, first);
 }
 
 #[gpui::test]

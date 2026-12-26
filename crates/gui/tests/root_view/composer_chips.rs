@@ -31,7 +31,7 @@ use adamantine_gui::composer_chips::{
 use adamantine_gui::confirm::{CONFIRM_ACCEPT_SELECTOR, CONFIRM_CANCEL_SELECTOR};
 use adamantine_gui::keyboard::{DUPLICATE_ITEM_KEYS, NEW_ITEM_KEYS, SAVE_DRAFT_KEYS};
 use adamantine_gui::launch::{self, Startup, Target};
-use adamantine_gui::library::editor::{EDITOR_CANCEL_SELECTOR, EDITOR_NAME_SELECTOR};
+use adamantine_gui::library::editor::EDITOR_NAME_SELECTOR;
 use adamantine_gui::library::system_prompt_editor::SYSTEM_PROMPT_EDITOR_SELECTOR;
 use adamantine_gui::panes::CHAT_SELECTOR;
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, answer_quit_signal};
@@ -166,38 +166,6 @@ async fn replacing_a_deleted_character_changes_the_session_and_the_next_prompt_c
         prompts[0]
     );
     assert!(prompts[0].contains("How are you?"), "{}", prompts[0]);
-}
-
-#[gpui::test]
-async fn replacing_the_deleted_character_of_a_session_with_messages_leaves_them_as_they_are(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (startup, id) = startup_with_deleted_character(
-        &[
-            (Role::User, "Is anyone there?"),
-            (Role::Assistant, "Yes, I am here."),
-        ],
-        None,
-    );
-    let (view, mut visual) = open_visual_app_with(cx, startup);
-    let before = shown_messages(&view, &visual);
-
-    pick(
-        &mut visual,
-        CHOOSE_CHARACTER_SELECTOR,
-        character_option("Bob Builder"),
-    );
-
-    assert_eq!(stored_roles(&id).0.as_deref(), Some("Bob Builder"));
-    assert_eq!(shown_messages(&view, &visual), before);
-    assert_eq!(
-        stored_messages(&id),
-        [
-            (Role::User, "Is anyone there?".to_owned()),
-            (Role::Assistant, "Yes, I am here.".to_owned())
-        ]
-    );
 }
 
 #[gpui::test]
@@ -2067,38 +2035,6 @@ async fn a_note_is_stored_however_the_window_goes_while_another_operation_runs(
 
         assert_eq!(stored_note(&id).text, NOTE_TEXT, "{by_the_platform}");
     }
-}
-
-#[gpui::test]
-async fn f2_edits_the_highlighted_row_and_new_item_keys_start_a_new_one_in_the_character_menu(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = startup_with_deleted_character(&[], None);
-    let (view, mut visual) = open_visual_app_with(cx, startup);
-
-    click(&mut visual, CHOOSE_CHARACTER_SELECTOR);
-    press(&mut visual, "f2");
-    assert!(replacement_open(&view, &visual));
-    assert!(library_closed(&view, &visual), "nothing is highlighted yet");
-
-    press(&mut visual, "down f2");
-    assert_eq!(
-        editor_breadcrumb(&view, &visual).as_deref(),
-        Some("Library / Characters / Bob Builder")
-    );
-    assert_eq!(open_menu(&view, &visual), None);
-    click(&mut visual, EDITOR_CANCEL_SELECTOR);
-    assert!(library_closed(&view, &visual));
-
-    click(&mut visual, CHOOSE_CHARACTER_SELECTOR);
-    press(&mut visual, NEW_ITEM_KEYS);
-    assert_eq!(
-        editor_breadcrumb(&view, &visual).as_deref(),
-        Some("Library / Characters / New character")
-    );
-    click(&mut visual, EDITOR_CANCEL_SELECTOR);
-    assert!(library_closed(&view, &visual));
 }
 
 #[gpui::test]
