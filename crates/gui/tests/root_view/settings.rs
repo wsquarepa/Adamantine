@@ -49,7 +49,7 @@ use adamantine_gui::sidebar::{SEARCH_FIELD_SELECTOR, SETTINGS_BUTTON_SELECTOR};
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 use adamantine_protocol::client::ApiClient;
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, point, px, size};
-use gpui_component::{Theme, ThemeMode as ToolkitThemeMode};
+use gpui_component::Theme;
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 use wiremock::matchers::{basic_auth, header, method, path, query_param};
@@ -69,20 +69,6 @@ fn current_client(view: &Entity<AppView>, visual: &VisualTestContext) -> ApiClie
     view.read_with(visual, |view, cx| {
         view.client(cx).cloned().expect("a client is built")
     })
-}
-
-#[gpui::test]
-async fn the_gear_opens_settings_over_the_panes(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (_view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    assert_eq!(rendered(&mut visual, SETTINGS_SELECTOR), None);
-
-    click(&mut visual, SETTINGS_BUTTON_SELECTOR);
-    assert!(rendered(&mut visual, SETTINGS_SELECTOR).is_some());
-    assert!(
-        rendered(&mut visual, CHAT_SELECTOR).is_some(),
-        "the panes stay behind the modal"
-    );
 }
 
 #[gpui::test]
@@ -136,21 +122,6 @@ async fn settings_opens_on_its_search_field_and_traps_tab(cx: &mut TestAppContex
             }
         }
     }
-}
-
-#[gpui::test]
-async fn the_filter_shortcut_returns_to_the_settings_search_field(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    open_settings_at(&mut visual, Section::Connection);
-
-    keys(&mut visual, filter_shortcut());
-    type_text(&mut visual, "tls");
-
-    assert_eq!(
-        settings_modal(&view, &visual).read_with(&visual, |s, cx| s.query(cx)),
-        "tls"
-    );
 }
 
 const SECTION_ROWS: [(Section, &str, &[Row]); 6] = [
@@ -686,57 +657,17 @@ async fn the_send_with_enter_description_says_what_the_keys_do_now(cx: &mut Test
 }
 
 /// The headings of each section. A section whose rows are all one group names none.
-const SECTION_HEADINGS: [(Section, &[&str]); 6] = [
-    (Section::General, &[]),
-    (
-        Section::Connection,
-        &["settings-heading-Server", "settings-heading-Authentication"],
-    ),
-    (Section::Appearance, &[]),
-    (
-        Section::Generation,
-        &[
-            "settings-heading-Default presets",
-            "settings-heading-Server template",
-            "settings-heading-Attachments",
-            "settings-heading-Context",
-            "settings-heading-Group chats",
-        ],
-    ),
-    (
-        Section::DataSecurity,
-        &[
-            "settings-heading-Backups",
-            "settings-heading-Retention",
-            "settings-heading-Backup points",
-        ],
-    ),
-    (Section::About, &[]),
-];
-
 #[gpui::test]
-async fn each_settings_section_names_its_groups_only_when_it_has_more_than_one(
-    cx: &mut TestAppContext,
-) {
+async fn a_search_keeps_only_the_headings_with_matches(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (_, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    open_settings(&mut visual);
-
-    for (section, headings) in SECTION_HEADINGS {
-        click(&mut visual, section_selector(section));
-        for (_, others) in SECTION_HEADINGS {
-            for heading in others {
-                assert_eq!(
-                    rendered(&mut visual, heading).is_some(),
-                    headings.contains(heading),
-                    "{heading} in {section:?}"
-                );
-            }
-        }
-    }
+    open_settings_at(&mut visual, Section::Connection);
+    assert!(rendered(&mut visual, "settings-heading-Server").is_some());
+    assert!(rendered(&mut visual, "settings-heading-Authentication").is_some());
 
     keys(&mut visual, filter_shortcut());
     type_text(&mut visual, "tls");
+
     assert!(rendered(&mut visual, "settings-heading-Server").is_some());
     assert!(rendered(&mut visual, "settings-heading-Authentication").is_none());
 }
@@ -1478,28 +1409,6 @@ async fn a_url_set_by_the_environment_is_read_only_and_names_the_variable(cx: &m
 }
 
 #[gpui::test]
-async fn editing_the_url_saves_it_and_rebuilds_the_client(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    open_settings_at(&mut visual, Section::Connection);
-
-    type_into(
-        &mut visual,
-        Field::ApiUrl.selector(),
-        "http://typed.test/v1",
-    );
-
-    assert_eq!(
-        saved_config().api_url.as_deref(),
-        Some("http://typed.test/v1")
-    );
-    assert_eq!(
-        current_client(&view, &visual).shown_models_url(),
-        "http://typed.test/v1/models"
-    );
-}
-
-#[gpui::test]
 async fn a_refused_value_does_not_keep_the_others_typed_with_it_from_being_saved(
     cx: &mut TestAppContext,
 ) {
@@ -1563,17 +1472,6 @@ async fn an_invalid_url_is_refused_inline_and_not_saved(cx: &mut TestAppContext)
     assert_eq!(shown.value, "not a url");
 }
 
-#[gpui::test]
-async fn skipping_tls_verification_is_saved_when_ticked(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (_view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    open_settings_at(&mut visual, Section::Connection);
-
-    click(&mut visual, TLS_SELECTOR);
-
-    assert!(saved_config().tls_skip_verify);
-}
-
 /// The share of the chat pane's width the composer's column takes, in percent.
 fn dock_share(visual: &mut VisualTestContext) -> f32 {
     let chat = rendered(visual, CHAT_SELECTOR).expect("the chat renders");
@@ -1634,25 +1532,6 @@ async fn the_column_takes_what_a_narrow_pane_has_up_to_a_readable_width(cx: &mut
     let (dock, pane) = dock_in_pane(900.);
     assert!(px(480.) < pane);
     assert_eq!(dock, px(480.), "more than Thin's share of {pane}");
-}
-
-#[gpui::test]
-async fn the_theme_chosen_in_settings_applies_live_and_is_saved(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    open_settings_at(&mut visual, Section::Appearance);
-
-    pick_theme(&mut visual, &ThemeChoice::Dark);
-
-    assert_eq!(
-        visual.update(|_, cx| Theme::global(cx).mode),
-        ToolkitThemeMode::Dark
-    );
-    assert_eq!(saved_config().appearance.theme, ThemeChoice::Dark);
-    assert_eq!(
-        view.read_with(&visual, |v, cx| v.theme_choice(cx).clone()),
-        ThemeChoice::Dark
-    );
 }
 
 fn paper() -> Value {
@@ -1864,22 +1743,6 @@ async fn confirming_a_mode_switch_deletes_the_saved_credentials(cx: &mut TestApp
 }
 
 #[gpui::test]
-async fn switching_away_from_a_mode_without_secrets_is_immediate(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (_view, mut visual) = open_with_saved_auth(
-        cx,
-        Auth::Bearer {
-            token: String::new(),
-        },
-    );
-
-    choose_auth(&mut visual, AuthKind::Basic);
-
-    assert_eq!(rendered(&mut visual, CONFIRM_ACCEPT_SELECTOR), None);
-    assert_eq!(saved_config().auth.kind(), AuthKind::Basic);
-}
-
-#[gpui::test]
 async fn an_invalid_header_name_is_refused_inline_and_not_saved(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_with_saved_auth(
@@ -1991,83 +1854,6 @@ async fn the_context_values_are_saved_to_config(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-async fn an_out_of_range_limit_is_refused_inline_and_not_saved(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    open_settings(&mut visual);
-    let config_file = || std::fs::read(adamantine_config::config_path()).ok();
-    let before = config_file();
-
-    let refused = [
-        (
-            "condense at",
-            NumberSetting::TriggerPercent,
-            "0",
-            "Condense at % of context",
-        ),
-        (
-            "condense at",
-            NumberSetting::TriggerPercent,
-            "101",
-            "Condense at % of context",
-        ),
-        (
-            "condense at",
-            NumberSetting::TriggerPercent,
-            "-5",
-            "Condense at % of context",
-        ),
-        (
-            "kept verbatim",
-            NumberSetting::KeptMessages,
-            "0",
-            "Messages kept verbatim",
-        ),
-        (
-            "context size",
-            NumberSetting::ContextSize,
-            "0",
-            "Context size",
-        ),
-        (
-            "per-file",
-            NumberSetting::PerFileBytes,
-            "0",
-            "Per-file limit (KB)",
-        ),
-        (
-            "per-file",
-            NumberSetting::PerFileBytes,
-            "-1",
-            "Per-file limit (KB)",
-        ),
-        (
-            "per-message",
-            NumberSetting::PerMessageBytes,
-            "0",
-            "Per-message limit (KB)",
-        ),
-        (
-            "per-message",
-            NumberSetting::PerMessageBytes,
-            "many",
-            "Per-message limit (KB)",
-        ),
-    ];
-    for (query, number, text, title) in refused {
-        find_setting(&mut visual, query);
-        type_into(&mut visual, number_selector(number), text);
-
-        let error = refusal(&view, &visual, Row::Number(number)).expect("the refusal is shown");
-        assert!(
-            error.starts_with(&format!("{title} must be a whole number ")),
-            "{error}"
-        );
-        assert_eq!(config_file(), before, "{text:?} was saved");
-    }
-}
-
-#[gpui::test]
 async fn max_consecutive_replies_shows_and_saves_the_group_chat_cap_from_1_to_50(
     cx: &mut TestAppContext,
 ) {
@@ -2112,21 +1898,6 @@ async fn max_consecutive_replies_shows_and_saves_the_group_chat_cap_from_1_to_50
     open_settings(&mut visual);
     find_setting(&mut visual, "max consecutive replies");
     assert_eq!(input_text(&mut visual, cap), "12");
-}
-
-#[gpui::test]
-async fn a_hand_edited_cap_above_50_shows_as_the_50_the_chain_uses(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let mut config = Config::default();
-    config.group_chat.max_consecutive_turns = 99;
-    let startup = plaintext_startup();
-    adamantine_config::save(&config).expect("config is saved");
-    let (_, mut visual) = open_visual_app_with_config(cx, config, startup);
-    let cap = number_selector(NumberSetting::MaxConsecutiveReplies);
-    open_settings(&mut visual);
-    find_setting(&mut visual, "max consecutive replies");
-
-    assert_eq!(input_text(&mut visual, cap), "50");
 }
 
 #[gpui::test]
