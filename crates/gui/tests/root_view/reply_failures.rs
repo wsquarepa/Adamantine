@@ -416,6 +416,7 @@ async fn what_a_save_holds_back_says_so_and_keeps_its_text(cx: &mut TestAppConte
 
 /// An address that refuses every connection. The socket holds the port, which it never listens on,
 /// so no other server can get it while the socket lives.
+#[track_caller]
 fn address_without_a_server() -> (TcpSocket, String) {
     let socket = TcpSocket::new_v4().expect("a socket is made");
     socket

@@ -177,11 +177,13 @@ pub(crate) fn resize(visual: &mut VisualTestContext, (width, height): (f32, f32)
 }
 
 /// A start-up whose directory is plaintext, so the view goes straight to the layout.
+#[track_caller]
 pub(crate) fn plaintext_startup() -> Startup {
     startup_after(|_| ())
 }
 
 /// A start-up over a plaintext database that `prepare` has changed first.
+#[track_caller]
 pub(crate) fn startup_after(prepare: impl FnOnce(&mut Database)) -> Startup {
     let mut db = plaintext_database();
     prepare(&mut db);
@@ -445,6 +447,7 @@ pub(crate) fn close_and_wait_for_the_question(
     wait_for_the_question(visual, shown)
 }
 
+#[track_caller]
 pub(crate) fn wait_for_the_question(
     visual: &mut VisualTestContext,
     shown: &RefCell<Vec<FeedbackText>>,
@@ -490,6 +493,7 @@ pub(crate) fn assert_toast_stays(visual: &mut VisualTestContext) {
 }
 
 /// Lets `seconds` go by one at a time, as a timer that starts the next one needs.
+#[track_caller]
 pub(crate) fn wait_seconds(visual: &VisualTestContext, seconds: u32) {
     for _ in 0..seconds {
         advance_feedback_clock(visual, Duration::from_secs(1));
@@ -577,6 +581,7 @@ pub(crate) fn open_visual_app_with_config(
 
 /// Key derivation and database work run on the GUI's tokio runtime, so their completion is
 /// awaited by polling with real sleeps while the test executor is allowed to park.
+#[track_caller]
 pub(crate) fn wait_until(
     visual: &mut VisualTestContext,
     mut done: impl FnMut(&mut VisualTestContext) -> bool,
@@ -601,6 +606,7 @@ pub(crate) fn let_dropped_work_end(visual: &mut VisualTestContext) {
 }
 
 /// [`wait_until`] that runs one task at a time, and tells `done` whether there was one to run.
+#[track_caller]
 pub(crate) fn wait_until_ticking(
     visual: &mut VisualTestContext,
     mut done: impl FnMut(&mut VisualTestContext, bool) -> bool,
@@ -654,6 +660,7 @@ pub(crate) fn showing_layout(view: &Entity<AppView>, visual: &VisualTestContext)
 }
 
 /// Waits for the layout and for the first listing, before which the chat pane is blank.
+#[track_caller]
 pub(crate) fn wait_for_layout(view: &Entity<AppView>, visual: &mut VisualTestContext) {
     wait_until(visual, |visual| showing_layout(view, visual));
     settle_stored_work(visual);
@@ -670,6 +677,7 @@ pub(crate) fn stored_sessions() -> Vec<SessionSummary> {
 
 /// A plaintext start-up whose database already holds one session per entry of `seeds`, oldest
 /// first, as `(name, message count)`. Returns the ids in the same order.
+#[track_caller]
 pub(crate) fn seeded_startup(seeds: &[(&str, usize)]) -> (Startup, Vec<String>) {
     let mut db = plaintext_database();
     let ids = seeds
@@ -872,6 +880,7 @@ pub(crate) fn submit_passkey_question(visual: &mut VisualTestContext) {
 }
 
 /// Lets the app run until the closing backup holds its data operation, and not until it is taken.
+#[track_caller]
 pub(crate) fn wait_for_the_closing_backup_to_begin(
     view: &Entity<AppView>,
     visual: &mut VisualTestContext,
@@ -893,6 +902,7 @@ pub(crate) fn turn_backups_off_in_the_config_file() {
 }
 
 /// Lets the app run until the closing backup is over, with the window kept open by a write.
+#[track_caller]
 pub(crate) fn wait_for_the_closing_backup_to_end(
     view: &Entity<AppView>,
     visual: &mut VisualTestContext,
@@ -1171,6 +1181,7 @@ pub(crate) fn unlock_remembering(view: &Entity<AppView>, visual: &mut VisualTest
 /// Waits until a device not remembered before is remembered, or the app says why not, which can
 /// be after the layout shows. An app closed before then either forgets the device again or, while
 /// the setting is being saved, still holds the writer lock, so that a launch hands over to it.
+#[track_caller]
 pub(crate) fn wait_until_remembered(visual: &mut VisualTestContext) {
     wait_until(visual, |visual| {
         adamantine_config::load().is_ok_and(|config| config.unlock.remember_device)
@@ -1264,6 +1275,7 @@ pub(crate) fn click_in_settings(visual: &mut VisualTestContext, selector: &'stat
 }
 
 /// Scrolls Settings until all of the control named `selector` is in view.
+#[track_caller]
 pub(crate) fn scroll_settings_to(visual: &mut VisualTestContext, selector: &'static str) {
     let dialog = rendered(visual, SETTINGS_SELECTOR).expect("Settings is open");
     let rows = point(dialog.right() - px(40.), dialog.center().y);
@@ -1348,6 +1360,7 @@ pub(crate) fn verify_result(view: &Entity<AppView>, visual: &VisualTestContext) 
 }
 
 /// Waits for the check that runs to end and returns what the "Check backups" row shows of it.
+#[track_caller]
 pub(crate) fn wait_for_verify_result(
     view: &Entity<AppView>,
     visual: &mut VisualTestContext,
@@ -1600,6 +1613,7 @@ pub(crate) fn push_branch(tree: &mut MessageTree, messages: &[(Role, &str)]) {
 }
 
 /// [`open_chat_configured`] with what `prepare` stores before the app opens.
+#[track_caller]
 fn open_chat_prepared(
     cx: &mut TestAppContext,
     config: Config,
@@ -1715,6 +1729,7 @@ pub(crate) fn type_message(visual: &mut VisualTestContext, text: &str) {
     visual.run_until_parked();
 }
 
+#[track_caller]
 pub(crate) fn wait_for_draft(
     view: &Entity<AppView>,
     visual: &mut VisualTestContext,
@@ -1726,6 +1741,7 @@ pub(crate) fn wait_for_draft(
 }
 
 /// Waits for the generation to end and for the sessions to be read again after it.
+#[track_caller]
 pub(crate) fn wait_for_idle_chat(view: &Entity<AppView>, visual: &mut VisualTestContext) {
     wait_until(visual, |visual| !is_generating(view, visual));
     settle_stored_work(visual);
@@ -1822,6 +1838,7 @@ impl HeldConfigWrite {
 pub(crate) const COUNT_PAUSE: Duration = Duration::from_millis(500);
 
 /// Lets the pause before a count pass until the context strip reads as `expected` accepts.
+#[track_caller]
 pub(crate) fn wait_for_strip(
     view: &Entity<AppView>,
     visual: &mut VisualTestContext,
@@ -1844,6 +1861,7 @@ pub(crate) const STRIP_WAIT_STEPS: u32 = 400;
 
 /// Lets the pause before a turn prompt preview pass until `pane` shows a prompt that `expected`
 /// accepts along with the source it was rendered from.
+#[track_caller]
 pub(crate) fn wait_for_turn_prompt_preview(
     visual: &mut VisualTestContext,
     pane: &Entity<TurnPromptPreviewPane>,
@@ -1863,6 +1881,7 @@ pub(crate) fn wait_for_turn_prompt_preview(
     panic!("the turn prompt preview still reads {last:?}");
 }
 
+#[track_caller]
 pub(crate) fn wait_for_strip_reading(
     view: &Entity<AppView>,
     visual: &mut VisualTestContext,
@@ -1873,6 +1892,7 @@ pub(crate) fn wait_for_strip_reading(
 
 /// Waits for the context size, which the backend probe reports last. Until the probe reports the
 /// tokenizer just before it, every file attached is refused and every count is an estimate.
+#[track_caller]
 pub(crate) fn wait_for_backend_probe(view: &Entity<AppView>, visual: &mut VisualTestContext) {
     wait_until(visual, |visual| {
         backend(view, visual).context_size.is_some()
@@ -2128,6 +2148,7 @@ pub(crate) fn click_unsettled(visual: &mut VisualTestContext, selector: &'static
 
 /// Waits for the reads and writes of every window's queue, `config.toml` writes included. Data
 /// operations, probes of the server and what the chat itself runs are left in flight.
+#[track_caller]
 pub(crate) fn settle_stored_work(cx: &mut TestAppContext) {
     // A save asked for on the way out closes the window, so the windows are looked up each time.
     let busy = |cx: &mut TestAppContext| {
@@ -2518,7 +2539,8 @@ pub(crate) fn new_blank_chat(view: &Entity<AppView>, visual: &mut VisualTestCont
     settle_stored_work(visual);
 }
 
-/// Written out per platform, as `Keystroke::parse`, which some tests give it to, refuses `secondary-`.
+/// Written out per platform, as `Keystroke::parse`, which some tests give it to, refuses
+/// `secondary-`.
 pub(crate) const PASTE_KEYS: &str = if cfg!(target_os = "macos") {
     "cmd-v"
 } else {
@@ -3231,6 +3253,7 @@ pub(crate) fn commit_import(view: &Entity<AppView>, visual: &mut VisualTestConte
 
 /// Waits until `import` shows its commit as ended and what the commit changed is read again. The
 /// data operation ends on a worker thread before the view hears of it.
+#[track_caller]
 pub(crate) fn wait_for_commit_end(import: &Entity<ImportView>, visual: &mut VisualTestContext) {
     wait_until(visual, |visual| {
         !import.read_with(visual, |import, _| import.is_committing())
@@ -3264,6 +3287,7 @@ pub(crate) fn input_blocked(view: &Entity<AppView>, visual: &VisualTestContext) 
 
 /// Waits until a restore or a replace has run and the window takes input again. A replace begins
 /// only once the writes asked for before it are over, so those are waited for first.
+#[track_caller]
 pub(crate) fn wait_for_restore(view: &Entity<AppView>, visual: &mut VisualTestContext) {
     settle_stored_work(visual);
     wait_until(visual, |visual| {
@@ -3484,6 +3508,7 @@ pub(crate) fn summary_shown(
         .expect("the viewer is open")
 }
 
+#[track_caller]
 pub(crate) fn wait_for_summary(
     view: &Entity<AppView>,
     visual: &mut VisualTestContext,
@@ -3495,6 +3520,7 @@ pub(crate) fn wait_for_summary(
 }
 
 /// Waits for a file with no summary yet: the action and nothing to read beside it.
+#[track_caller]
 pub(crate) fn wait_for_summarize_offer(view: &Entity<AppView>, visual: &mut VisualTestContext) {
     wait_until(visual, |visual| {
         summary_shown(view, visual) == (None, Some(SUMMARIZE_NOW))

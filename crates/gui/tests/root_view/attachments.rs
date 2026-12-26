@@ -1516,9 +1516,8 @@ async fn a_pasted_path_is_pasted_then_asked_about_with_paste_as_text_focused_and
 async fn a_key_typed_right_after_escape_closes_the_paste_question_reaches_the_draft(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_runtime, server, _data_dir) = counting_fixture(&[]);
+    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", "zebra")]);
     let text = paths[0].display().to_string();
     paste_path(&view, &mut visual, &text);
