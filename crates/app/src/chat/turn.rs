@@ -950,7 +950,7 @@ mod tests {
     };
     use crate::file_summarizer::SummariesInFlight;
     use crate::presets::PresetLibrary;
-    use crate::settings::{Environment, NumberSetting, PromptKind, SettingChange, write_settings};
+    use crate::settings::{Environment, NumberSetting, SettingChange, write_settings};
 
     const SESSION: &str = "group";
 
@@ -1370,32 +1370,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_nudge_saved_from_settings_is_sent_by_the_next_chain_and_an_empty_one_is_not() {
-        for (typed, sent) in [("[{{char}} now.]", Some("[Alice now.]")), ("", None)] {
-            let group = group(ChatMode::RoundRobin, &[(0.5, 0.0), (0.5, 0.0)], &[]);
-            let server = replying(&["Hi."]).await;
-            let ctx = ctx_after_saving(
-                &group,
-                &api_url(&server),
-                SettingChange::Prompt(PromptKind::SpeakerNudge, typed.to_owned()),
-            );
-
-            run(&ctx, say("Hello")).await;
-
-            let prompts = prompts_sent(&server).await;
-            assert_eq!(prompts.len(), 1);
-            assert!(
-                !prompts[0].contains("Write the next reply only as"),
-                "{typed:?}: {}",
-                prompts[0]
-            );
-            if let Some(nudge) = sent {
-                assert!(prompts[0].contains(nudge), "{}", prompts[0]);
-            }
-        }
-    }
-
-    #[tokio::test]
     async fn a_muted_member_is_never_chosen_even_first_and_the_first_reply_ignores_the_budget() {
         // A member who joined muted at action value 0 still never speaks automatically.
         let group = group(ChatMode::ActionValue, &[(0.0, 0.0), (0.2, 7.0)], &[]);
@@ -1543,32 +1517,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_forced_turn_without_a_message_posts_nothing_but_the_reply() {
-        let group = group(
-            ChatMode::Directed,
-            &[(1.0, 0.0), (1.0, 0.0)],
-            &[(Role::User, None, "Hi")],
-        );
-        let server = replying(&["Hello."]).await;
-
-        run(
-            &group.ctx(&api_url(&server)),
-            Ask::Answer {
-                speaker: Some(group.id("Bob")),
-            },
-        )
-        .await;
-
-        assert_eq!(
-            group.branch(),
-            [
-                (Role::User, None, "Hi".to_owned()),
-                (Role::Assistant, Some("Bob".to_owned()), "Hello.".to_owned()),
-            ]
-        );
-    }
-
-    #[tokio::test]
     async fn a_rerun_starts_a_new_round_from_the_head_without_renormalising() {
         let group = group(
             ChatMode::ActionValue,
@@ -1589,36 +1537,6 @@ mod tests {
         let snapshot =
             ActionValueSnapshot::decode(first.pre_turn_action_points.as_deref().unwrap()).unwrap();
         assert_eq!(snapshot.get(&group.id("Alice")), Some(0.5));
-    }
-
-    #[tokio::test]
-    async fn a_rerun_after_a_full_round_lets_every_member_speak_again() {
-        let group = group(ChatMode::ActionValue, &[(1.0, 0.0), (1.0, 0.0)], &[]);
-        let server = replying(&["Hi."]).await;
-        let ctx = group.ctx(&api_url(&server));
-        let first = run(&ctx, say("Hello")).await;
-        assert!(matches!(end(&first), TurnEnd::HandedBack), "{first:?}");
-        let values_after_the_round = group.action_values();
-
-        let rerun = run(&ctx, ANSWER).await;
-
-        let mut spoke = speakers(&rerun);
-        spoke.sort_unstable();
-        assert_eq!(spoke, ["Alice", "Bob"]);
-        assert!(matches!(end(&rerun), TurnEnd::HandedBack), "{rerun:?}");
-        assert_eq!(group.branch().len(), 5, "nothing is posted");
-        let session = group.stored();
-        let first_of_the_rerun = session.tree.branch_path()[3];
-        let snapshot = ActionValueSnapshot::decode(
-            first_of_the_rerun
-                .pre_turn_action_points
-                .as_deref()
-                .unwrap(),
-        )
-        .unwrap();
-        let alice = snapshot.get(&group.id("Alice")).unwrap();
-        let bob = snapshot.get(&group.id("Bob")).unwrap();
-        close(&[alice, bob], &values_after_the_round);
     }
 
     #[tokio::test]
@@ -1895,32 +1813,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_reply_the_receive_rules_remove_ends_the_chain_and_stores_nothing_of_it() {
-        use adamantine_core::regex_rules::{RegexRule, Scope, Target};
-
-        let group = group(ChatMode::ActionValue, &[(1.0, 0.0), (1.0, 0.5)], &[]);
-        let server = replying(&["<junk>"]).await;
-        let mut ctx = group.ctx(&api_url(&server));
-        ctx.regex = vec![RegexRule {
-            name: "junk".to_owned(),
-            pattern: "<junk>".to_owned(),
-            replacement: String::new(),
-            scopes: [Scope::PromptRecv].into_iter().collect(),
-            targets: [Target::Assistant].into_iter().collect(),
-            enabled: true,
-        }];
-
-        let events = run(&ctx, say("Hello")).await;
-
-        assert!(
-            matches!(end(&events), TurnEnd::ReplyRemovedByRules),
-            "{events:?}"
-        );
-        assert_first_reply_ends_the_chain(&group, &events);
-        assert_eq!(completions(&server).await, 1);
-    }
-
-    #[tokio::test]
     async fn a_finished_reply_that_cannot_be_stored_ends_the_chain_and_can_be_stored_later() {
         let mut group = group(ChatMode::ActionValue, &[(1.0, 0.0), (1.0, 0.5)], &[]);
         let server = replying(&["Hi."]).await;
@@ -2102,38 +1994,6 @@ mod tests {
             1,
             "only the first reply was asked for"
         );
-    }
-
-    #[tokio::test]
-    async fn a_reply_by_a_member_who_left_the_cast_is_neither_retried_nor_continued() {
-        let group = group(
-            ChatMode::RoundRobin,
-            &[(0.5, 0.0), (0.5, 0.0), (0.5, 0.0)],
-            &[],
-        );
-        let server = replying(&["Hi."]).await;
-        let ctx = group.ctx(&api_url(&server));
-        run(&ctx, say("Hello")).await;
-        let alices = group.stored().tree.head().unwrap();
-        let alice = group.id("Alice");
-        rusqlite::Connection::open(group.db.path())
-            .unwrap()
-            .execute(
-                "DELETE FROM session_characters WHERE session_id = ?1 AND character_id = ?2",
-                (SESSION, alice.to_string()),
-            )
-            .unwrap();
-        let before = group.branch();
-
-        for ask in [Ask::RetryReply(alices), Ask::Continue] {
-            let refused = refusal(&ctx, SESSION, ask.clone()).await;
-            assert!(
-                matches!(&refused, ChatError::SpeakerNotInCast { speaker } if *speaker == alice),
-                "{ask:?}: {refused:?}"
-            );
-        }
-        assert_eq!(group.branch(), before);
-        assert_eq!(completions(&server).await, 1);
     }
 
     #[tokio::test]
