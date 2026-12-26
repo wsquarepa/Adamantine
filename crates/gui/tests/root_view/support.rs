@@ -465,7 +465,7 @@ pub(crate) fn set_theme(cx: &mut TestAppContext, view: &Entity<AppView>, choice:
         panic!("more than one window is open");
     };
     change_setting(cx, window, view, SettingChange::Theme(choice));
-    settle_config_writes(cx);
+    settle_stored_work(cx);
 }
 
 /// The theme choice that names the custom theme `name`.
@@ -2099,9 +2099,10 @@ pub(crate) fn click_unsettled(visual: &mut VisualTestContext, selector: &'static
     visual.run_until_parked();
 }
 
-/// Waits for the `config.toml` writes of every window on the GUI's tokio runtime, for a test
-/// without a visual context.
-pub(crate) fn settle_config_writes(cx: &mut TestAppContext) {
+/// Waits for the reads and writes of every window's queue, `config.toml` writes included. Data
+/// operations, probes of the server and what the chat itself runs are left in flight.
+pub(crate) fn settle_stored_work(cx: &mut TestAppContext) {
+    // A save asked for on the way out closes the window, so the windows are looked up each time.
     let busy = |cx: &mut TestAppContext| {
         cx.windows().into_iter().any(|window| {
             cx.update_window(window, |_, window, cx| {
@@ -2119,28 +2120,7 @@ pub(crate) fn settle_config_writes(cx: &mut TestAppContext) {
         }
         std::thread::sleep(WAIT_STEP);
     }
-    panic!("the config writes did not settle within {WAIT_STEPS} polls");
-}
-
-/// Waits for the reads and writes of every window's queue, `config.toml` writes included. Data
-/// operations, probes of the server and what the chat itself runs are left in flight.
-pub(crate) fn settle_stored_work(visual: &mut VisualTestContext) {
-    visual.run_until_parked();
-    // A save asked for on the way out closes the window, so the windows are looked up each time.
-    let busy = |visual: &mut VisualTestContext| {
-        visual.windows().into_iter().any(|window| {
-            visual
-                .update_window(window, |_, window, cx| {
-                    let root = window.root::<Root>().flatten()?;
-                    let view = root.read(cx).view().clone().downcast::<AppView>().ok()?;
-                    Some(view.read(cx).work_busy())
-                })
-                .is_ok_and(|busy| busy == Some(true))
-        })
-    };
-    if busy(visual) {
-        wait_until(visual, |visual| !busy(visual));
-    }
+    panic!("the stored work did not settle within {WAIT_STEPS} polls");
 }
 
 pub(crate) fn chevron_rendered(visual: &mut VisualTestContext, kind: ChipKind, open: bool) -> bool {
@@ -3352,10 +3332,6 @@ pub(crate) fn settings_error(view: &Entity<AppView>, visual: &VisualTestContext)
     settings_modal(view, visual).read_with(visual, |settings, _| settings.error())
 }
 
-/// Room left under a row scrolled into view. The page's end leaves no more than its bottom
-/// padding under the last one.
-const SETTINGS_BOTTOM_MARGIN: f32 = 4.;
-
 /// Waits until the open Settings lists `count` backup points, then scrolls Settings until the
 /// last of them is in view, so a click reaches every row.
 pub(crate) fn show_listed_points(
@@ -3374,22 +3350,7 @@ pub(crate) fn show_listed_points(
             .expect("listed");
         points.last().expect("a point is listed").id.clone()
     });
-    let row = leak(backup_point_selector(&last));
-    for _ in 0..5 {
-        let shown = rendered(visual, SETTINGS_SELECTOR).expect("Settings is open");
-        let bounds = rendered(visual, row).expect("the row is drawn");
-        let overflow = bounds.bottom() - (shown.bottom() - px(SETTINGS_BOTTOM_MARGIN));
-        if overflow <= px(0.) {
-            return;
-        }
-        visual.simulate_event(ScrollEvent {
-            position: point(shown.right() - px(40.), shown.center().y),
-            delta: ScrollDelta::Pixels(point(px(0.), -overflow)),
-            ..ScrollEvent::default()
-        });
-        visual.run_until_parked();
-    }
-    panic!("Settings never scrolled the backup points into view");
+    scroll_settings_to(visual, leak(backup_point_selector(&last)));
 }
 
 /// Writes a plaintext database copy, as Export database or `admc db dump` writes it, holding

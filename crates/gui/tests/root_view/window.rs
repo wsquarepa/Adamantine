@@ -291,7 +291,7 @@ async fn resizing_the_window_saves_the_geometry_once_it_settles(cx: &mut TestApp
     );
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(1));
-    settle_config_writes(cx);
+    settle_stored_work(cx);
 
     let saved = saved_config().window;
     assert_eq!((saved.width, saved.height), (1100.0, 720.0));
@@ -312,7 +312,7 @@ async fn dragging_a_divider_saves_the_pane_width(cx: &mut TestAppContext) {
         MouseButton::Left,
         Modifiers::none(),
     );
-    settle_config_writes(&mut cx);
+    settle_stored_work(&mut cx);
 
     assert_eq!(saved_config().window.sidebar_width, 330.0);
 }
@@ -332,7 +332,7 @@ async fn saving_a_pane_toggle_keeps_edits_made_to_other_sections_while_running(
     .expect("config.toml is writable");
 
     cx.dispatch_action(window.into(), ToggleSidebar);
-    settle_config_writes(cx);
+    settle_stored_work(cx);
 
     let saved = saved_config();
     assert!(saved.window.sidebar_collapsed);
@@ -488,7 +488,7 @@ async fn the_saved_geometry_leaves_out_the_shadow_on_the_sides_that_have_one(
         cx.simulate_window_resize(window.into(), size(px(outer), px(840.)));
         cx.executor()
             .advance_clock(std::time::Duration::from_secs(1));
-        settle_config_writes(cx);
+        settle_stored_work(cx);
 
         let saved = saved_config().window;
         assert_eq!((saved.width, saved.height), (inner, 800.));
