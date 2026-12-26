@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::fmt;
 use std::fs::Metadata;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use adamantine_core::crypto::{KeySet, write_atomic};
 use chrono::{DateTime, NaiveDateTime, Utc};
@@ -176,7 +176,7 @@ pub struct BackupIndex {
     pub version: u32,
     pub entries: Vec<BackupEntry>,
     /// The ids of the backup files the rebuild that made this index could not use, which tells
-    /// them from files the index lost. Only looked at while `entries` is empty.
+    /// them from files the index lost.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unusable: Vec<String>,
 }
@@ -478,25 +478,30 @@ pub fn backup_file_ids(backups_dir: &Path) -> Result<HashSet<String>> {
 }
 
 /// Whether a full backup in `backups_dir` says on its own that it is encrypted, whatever the index
-/// lists. Reads only the first bytes of each, so it stays cheap beside large backups. A diff and a
-/// base with a damaged header do not say so. A missing directory has none. Errors with
-/// [`BackupError::Io`], which names the directory or the file that cannot be read.
+/// lists. A missing directory has none. Errors with [`BackupError::Io`], which names the directory or
+/// the file that cannot be read.
 pub fn holds_encrypted_base(backups_dir: &Path) -> Result<bool> {
     for id in backup_file_ids(backups_dir)? {
-        let base = backups_dir.join(backup_filename(&id, &BackupFileKind::Base));
-        match file_has_header(&base) {
-            Ok(false) => {}
-            Ok(true) => return Ok(true),
-            // The id is that of a diff.
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => {
-                return Err(BackupError::io("a backup file could not be read", &base)(
-                    error,
-                ));
-            }
+        if encrypted_base(backups_dir, &id)?.is_some() {
+            return Ok(true);
         }
     }
     Ok(false)
+}
+
+/// The path of the full backup `id` in `backups_dir` when its file says that it is encrypted. Reads
+/// only the first bytes, so it stays cheap beside large backups. `None` for a diff and for a full
+/// backup with a damaged header. Errors with [`BackupError::Io`].
+pub(crate) fn encrypted_base(backups_dir: &Path, id: &str) -> Result<Option<PathBuf>> {
+    let base = backups_dir.join(backup_filename(id, &BackupFileKind::Base));
+    match file_has_header(&base) {
+        Ok(encrypted) => Ok(encrypted.then_some(base)),
+        // The id is that of a diff.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(BackupError::io("a backup file could not be read", &base)(
+            error,
+        )),
+    }
 }
 
 /// Returns true when `name` is safe to use as a backup filename inside the backups directory.

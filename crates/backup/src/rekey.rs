@@ -18,8 +18,8 @@ use crate::error::{BackupError, RekeyJournalUnresolvable, Result};
 use crate::format::{decode_base_blob, encode_base_blob};
 use crate::hash::hash_bytes;
 use crate::index::{
-    BackupEntry, BackupIndex, BackupType, FingerprintField, WrappedDek, load_index, open_index,
-    refuse_other_version, save_index,
+    BackupEntry, BackupIndex, BackupType, FingerprintField, WrappedDek, backup_file_ids,
+    encrypted_base, load_index, open_index, refuse_other_version, save_index,
 };
 use crate::kill_point;
 use crate::restore::read_backup_file;
@@ -76,17 +76,30 @@ fn read_journal(backups_dir: &Path) -> Result<Option<RekeyJournal>> {
         })
 }
 
-/// Errors with [`BackupError::MissingFullBackup`] for the first chain under `keys` whose base file is
-/// missing, and with [`BackupError::Io`] when that cannot be found out. [`prepare_rekey`] refuses
-/// such a chain too; a caller that writes something before it asks here first. Writes nothing.
+/// Errors when a passkey change would leave a chain behind under the passkey of `keys`: with
+/// [`BackupError::MissingFullBackup`] for the first one whose base file is missing, and with
+/// [`BackupError::UnlistedFullBackup`] for an encrypted base file that the index does not know,
+/// whatever its passkey. A base that the last rebuild could not use is known. Errors with
+/// [`BackupError::Io`] when that cannot be found out. A caller asks this before it writes anything.
+/// Writes nothing.
 ///
 /// An index that cannot be loaded is left for the next step that opens it to report.
 pub fn require_full_backups(data_dir: &Path, keys: &KeySet) -> Result<()> {
     let backups_dir = data_dir.join("backups");
-    load_index(&backups_dir.join("index.json")).map_or(Ok(()), |index| {
-        let fingerprint = compute_kek_fingerprint(keys.backup_key());
-        require_bases_under(&backups_dir, &index, &fingerprint)
-    })
+    let Ok(index) = load_index(&backups_dir.join("index.json")) else {
+        return Ok(());
+    };
+    let fingerprint = compute_kek_fingerprint(keys.backup_key());
+    require_bases_under(&backups_dir, &index, &fingerprint)?;
+    for id in backup_file_ids(&backups_dir)? {
+        if index.find_entry(&id).is_none()
+            && !index.unusable.contains(&id)
+            && let Some(path) = encrypted_base(&backups_dir, &id)?
+        {
+            return Err(BackupError::UnlistedFullBackup { path });
+        }
+    }
+    Ok(())
 }
 
 fn require_bases_under(backups_dir: &Path, index: &BackupIndex, fingerprint: &str) -> Result<()> {

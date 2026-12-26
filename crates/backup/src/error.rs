@@ -275,6 +275,14 @@ pub enum BackupError {
     )]
     MissingFullBackup { path: PathBuf },
 
+    /// The index does not list an encrypted full backup, so a passkey change would leave it under the
+    /// old passkey without a word.
+    #[error(
+        "the full backup {path} is not in the backup index; use Rebuild index (`admc recover \
+         rebuild-index`), then try again"
+    )]
+    UnlistedFullBackup { path: PathBuf },
+
     /// The header of an active base holds another key than the index.
     #[error(
         "the key in the file of the full backup {id} is not the one in the backup index; \

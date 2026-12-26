@@ -222,7 +222,7 @@ mod tests {
     use std::fs::File;
     use std::path::{Path, PathBuf};
 
-    use adamantine_backup::index::{KeyStatus, load_index};
+    use adamantine_backup::index::{BackupEntry, BackupIndex, KeyStatus, load_index, save_index};
     use adamantine_backup::kill_point::recording::{State, states_during};
     use adamantine_backup::rekey::journal_path;
     use adamantine_backup::snapshot::create_snapshot;
@@ -608,14 +608,69 @@ mod tests {
             )
         );
 
+        rebuild_and_save(dir.path(), &keys);
+        change_passkey(dir.path(), &mut db, &keys, passkey(NEW), &BACKUP, None).unwrap();
+    }
+
+    /// Rebuilds the backup index of `dir` with `keys` and saves it.
+    fn rebuild_and_save(dir: &Path, keys: &KeySet) {
         let progress = OperationProgress::default();
-        let Rebuild::Ready(rebuilt) =
-            rebuild_backup_index(dir.path(), Some(&keys), &progress).unwrap()
+        let Rebuild::Ready(rebuilt) = rebuild_backup_index(dir, Some(keys), &progress).unwrap()
         else {
             panic!("the rebuild was not cancelled");
         };
         rebuilt.save().unwrap();
-        change_passkey(dir.path(), &mut db, &keys, passkey(NEW), &BACKUP, None).unwrap();
+    }
+
+    #[test]
+    fn a_full_backup_the_index_does_not_list_stops_the_change_until_the_index_is_rebuilt() {
+        let (dir, mut db, keys) = encrypted_dir();
+        create_snapshot(dir.path(), Some(&keys), &BACKUP).unwrap();
+        let backups = dir.path().join("backups");
+        let index = backups.join("index.json");
+        let lost = load_index(&index).unwrap().entries.remove(0);
+        // The index was lost, then one of another chain took its place, or none.
+        for with_another_chain in [false, true] {
+            let mut other = BackupIndex::new();
+            if with_another_chain {
+                other.entries.push(BackupEntry {
+                    id: "another".to_owned(),
+                    encrypted: false,
+                    kek_fingerprint: None,
+                    ..lost.clone()
+                });
+                save_index(&index, &other).unwrap();
+            } else {
+                std::fs::remove_file(&index).unwrap();
+            }
+            let before = files(&backups);
+
+            let error = change_passkey(dir.path(), &mut db, &keys, passkey(NEW), &BACKUP, None)
+                .err()
+                .expect("the full backup is not listed");
+
+            assert!(files(&backups) == before, "the backups are as they were");
+            assert_eq!(
+                error_chain(&error),
+                format!(
+                    "The backups could not be re-wrapped, so nothing was changed: the full backup \
+                     {} is not in the backup index; use Rebuild index (`admc recover \
+                     rebuild-index`), then try again",
+                    backups.join(&lost.filename).display()
+                )
+            );
+        }
+
+        rebuild_and_save(dir.path(), &keys);
+        let changed =
+            change_passkey(dir.path(), &mut db, &keys, passkey(NEW), &BACKUP, None).unwrap();
+        let points = list_backup_points(dir.path(), Some(&changed.keys)).unwrap();
+        assert!(
+            points
+                .iter()
+                .all(|point| point.key_status == KeyStatus::Current),
+            "{points:?}"
+        );
     }
 
     #[test]
