@@ -3,9 +3,6 @@ name = "adamantine-gui"
 version.workspace = true
 edition.workspace = true
 
-[lib]
-name = "adamantine_gui"
-
 [[bin]]
 name = "adamantine"
 path = "src/main.rs"
