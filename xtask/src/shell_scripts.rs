@@ -156,3 +156,21 @@ fn the_installer_asks_for_the_branch_again_after_an_answer_that_is_not_in_the_li
     assert!(terminal.contains("Installed admc (beta)"), "{terminal}");
     assert!(dir.path().join("bin/admc").exists());
 }
+
+#[test]
+fn the_installer_never_installs_stable_for_a_user_who_chose_a_branch() {
+    let stable = release_json("v1.0.0", false);
+    for (list_status, reason) in [
+        (403, "Error: GitHub API returned 403."),
+        (200, "Error: no branch builds available."),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        stub_curl(dir.path(), list_status, &stable);
+        let output = run_installer(dir.path(), "3\n");
+        let terminal = String::from_utf8_lossy(&output.stdout);
+        assert!(!output.status.success(), "{terminal}");
+        assert!(terminal.contains(reason), "{terminal}");
+        assert!(!terminal.contains("Falling back"), "{terminal}");
+        assert!(!dir.path().join("bin/admc").exists(), "{terminal}");
+    }
+}
