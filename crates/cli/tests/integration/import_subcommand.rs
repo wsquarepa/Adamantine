@@ -1,13 +1,15 @@
-use crate::common;
+#![expect(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "test helpers: a failed setup step should panic at its call site"
+)]
 
-use std::process::Command;
+use crate::common::{self, assert_success, fixture, plaintext_run};
 
 use adamantine_core::preset::InstructPreset;
 use adamantine_storage::db::Database;
-use common::client_bin;
 
 /// Every stored system prompt as `(name, content)`, in list order.
-#[expect(clippy::expect_used, reason = "the imported database must be listable")]
 fn prompt_contents(db: &Database) -> Vec<(String, String)> {
     db.list_system_prompts()
         .expect("list prompts")
@@ -33,9 +35,8 @@ fn import_fails_only_the_prompt_whose_name_is_taken_ignoring_case() {
     std::fs::write(&built_in, "Be helpful.").expect("write");
     std::fs::write(&other, "Be keen.").expect("write");
 
-    let output = Command::new(client_bin())
-        .args(["-d", data_dir.to_str().unwrap(), "--no-encrypt", "import"])
-        .args(["--type", "prompt"])
+    let output = plaintext_run(&data_dir)
+        .args(["import", "--type", "prompt"])
         .args([&muse, &taken, &built_in, &other])
         .output()
         .expect("spawn client");
@@ -67,18 +68,7 @@ fn import_rejects_unknown_type() {
     let txt_path = dir.path().join("file.txt");
     std::fs::write(&txt_path, "content").expect("write txt");
 
-    let output = Command::new(client_bin())
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "--no-encrypt",
-            "import",
-            "--type",
-            "bogus",
-            txt_path.to_str().unwrap(),
-        ])
-        .output()
-        .expect("spawn client");
+    let output = admc_import(&data_dir, &["--type", "bogus"], &txt_path);
     assert!(
         !output.status.success(),
         "expected non-zero exit for unknown --type"
@@ -98,16 +88,8 @@ fn import_reads_a_png_with_both_chunks_from_ccv3() {
     let original = include_bytes!("../fixtures/ada-card-v3.png");
     std::fs::write(&png_path, original).unwrap();
 
-    let output = Command::new(client_bin())
-        .args(["-d", data_dir.to_str().unwrap(), "--no-encrypt", "import"])
-        .arg(&png_path)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let output = admc_import(&data_dir, &[], &png_path);
+    assert_success(&output);
 
     let db = Database::open(&data_dir.join("data.db"), None).unwrap();
     assert_eq!(db.list_characters().unwrap().len(), 1);
@@ -128,12 +110,7 @@ fn import_rejects_a_persona_whose_stem_is_empty() {
     let txt_path = dir.path().join("   .txt");
     std::fs::write(&txt_path, "Nameless.").unwrap();
 
-    let output = Command::new(client_bin())
-        .args(["-d", data_dir.to_str().unwrap(), "--no-encrypt", "import"])
-        .args(["--type", "persona"])
-        .arg(&txt_path)
-        .output()
-        .unwrap();
+    let output = admc_import(&data_dir, &["--type", "persona"], &txt_path);
 
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "stderr: {stderr}");
@@ -151,11 +128,7 @@ fn import_does_not_detect_a_theme_set_since_admc_does_not_import_themes() {
     )
     .expect("write json");
 
-    let output = Command::new(client_bin())
-        .args(["-d", data_dir.to_str().unwrap(), "--no-encrypt", "import"])
-        .arg(&json_path)
-        .output()
-        .expect("spawn client");
+    let output = admc_import(&data_dir, &[], &json_path);
 
     assert!(!output.status.success(), "expected non-zero exit");
     let stderr = String::from_utf8_lossy(&output.stderr);
@@ -185,8 +158,8 @@ fn import_fails_only_the_item_whose_name_is_taken() {
     std::fs::write(&taken, r#"{"name": "ADA", "description": "second"}"#).expect("write");
     std::fs::write(&other, r#"{"name": "Bob", "description": "other"}"#).expect("write");
 
-    let output = Command::new(client_bin())
-        .args(["-d", data_dir.to_str().unwrap(), "--no-encrypt", "import"])
+    let output = plaintext_run(&data_dir)
+        .arg("import")
         .args([&first, &taken, &other])
         .output()
         .expect("spawn client");
@@ -212,34 +185,19 @@ fn import_fails_only_the_item_whose_name_is_taken() {
     );
 }
 
-#[expect(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    reason = "test helper: a failed setup step should panic at its call site"
-)]
 fn admc_import(
     data_dir: &std::path::Path,
     args: &[&str],
     file: &std::path::Path,
 ) -> std::process::Output {
-    Command::new(client_bin())
-        .args(["-d", data_dir.to_str().unwrap(), "--no-encrypt", "import"])
+    plaintext_run(data_dir)
+        .arg("import")
         .args(args)
         .arg(file)
         .output()
         .expect("spawn client")
 }
 
-fn fixture(name: &str) -> std::path::PathBuf {
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures")
-        .join(name)
-}
-
-#[expect(
-    clippy::unwrap_used,
-    reason = "test helper: a failed read should panic at its call site"
-)]
 fn instruct_preset_names(db: &Database) -> Vec<String> {
     db.list_presets::<InstructPreset>()
         .unwrap()
@@ -299,7 +257,7 @@ fn a_master_export_imported_twice_fails_every_item_whose_name_is_taken() {
     let dir = common::temp_dir();
     let data_dir = dir.path().join("data");
     let master = fixture("preset-master-export.json");
-    assert!(admc_import(&data_dir, &[], &master).status.success());
+    assert_success(&admc_import(&data_dir, &[], &master));
 
     let again = admc_import(&data_dir, &[], &master);
 
@@ -336,11 +294,7 @@ fn import_takes_a_macro_file_for_a_macro_not_a_card_without_type() {
 
     let output = admc_import(&data_dir, &[], &path);
 
-    assert!(
-        output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    assert_success(&output);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
         stderr.contains("Imported macro: \"greet\""),

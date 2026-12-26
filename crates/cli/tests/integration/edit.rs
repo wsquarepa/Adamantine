@@ -19,7 +19,7 @@ use adamantine_core::preset::ContextPreset;
 use adamantine_storage::db::Database;
 use rustix::process::{Pid, Signal, kill_process, kill_process_group};
 
-use crate::common;
+use crate::common::{self, assert_success};
 
 const TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -50,16 +50,8 @@ fn data_dir() -> (tempfile::TempDir, PathBuf) {
 fn edit(data: &Path, item: &[&str], script: &str) -> Command {
     let out = data.parent().unwrap();
     let editor = common::executable_script(out, "editor", script);
-    let mut command = Command::new(common::client_bin());
-    command
-        .arg("-d")
-        .arg(data)
-        .arg("--no-encrypt")
-        .args(item)
-        .env_remove("ADAMANTINE_PASSKEY")
-        .env("EDITOR", editor)
-        .env("OUT", out)
-        .stdin(Stdio::null());
+    let mut command = common::plaintext_run(data);
+    command.args(item).env("EDITOR", editor).env("OUT", out);
     command
 }
 
@@ -67,14 +59,10 @@ fn stderr(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
-fn assert_saved(output: &Output) {
-    assert!(output.status.success(), "{}", stderr(output));
-}
-
 /// The JSON the editor is handed for `item`, which an edit that changes nothing saves back.
 fn stored(data: &Path, item: &[&str]) -> String {
     let output = edit(data, item, r#"cp "$1" "$OUT/seen""#).output().unwrap();
-    assert_saved(&output);
+    assert_success(&output);
     std::fs::read_to_string(data.with_file_name("seen")).unwrap()
 }
 
@@ -184,7 +172,7 @@ fn the_editor_may_be_a_command_with_arguments() {
         let editor = data.with_file_name("editor");
         command.env("EDITOR", format!("'{}' --wait", editor.display()));
 
-        assert_saved(&command.output().unwrap());
+        assert_success(&command.output().unwrap());
 
         let arguments = std::fs::read_to_string(data.with_file_name("arguments")).unwrap();
         let [count, flag, file] = arguments.lines().collect::<Vec<_>>().try_into().unwrap();
@@ -207,7 +195,7 @@ fn a_blank_editor_is_vi() {
     path.push(":");
     path.push(std::env::var_os("PATH").unwrap());
 
-    assert_saved(
+    assert_success(
         &command
             .env("EDITOR", " ")
             .env("PATH", path)
@@ -284,7 +272,7 @@ fn a_copy_left_by_a_killed_run_is_never_reused() {
         .output()
         .unwrap();
 
-    assert_saved(&output);
+    assert_success(&output);
     let path = std::fs::read_to_string(data.with_file_name("path")).unwrap();
     assert!(!Path::new(&path).starts_with(&left[0]), "{path}");
 }
@@ -325,7 +313,7 @@ cp "$1" "$OUT/copy"; : > "$OUT/ready"; while :; do sleep 0.05; done"#;
 
     kill_process_group(Pid::from_child(&admc), Signal::INT).unwrap();
 
-    assert_saved(&finish(admc));
+    assert_success(&finish(admc));
     assert!(stored(&data, CHARACTER).contains("A programmer."));
     assert_eq!(copies(&data), NO_COPIES);
 }

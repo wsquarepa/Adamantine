@@ -5,7 +5,6 @@
 )]
 
 use std::path::Path;
-use std::process::Command;
 #[cfg(unix)]
 use std::process::Output;
 
@@ -15,26 +14,9 @@ use adamantine_core::author_note::AuthorNote;
 use adamantine_core::sampling::DEFAULT_SAMPLING_PRESET_ID;
 use adamantine_storage::db::Database;
 
-use crate::common;
-
-fn plaintext_run(data: &Path) -> Command {
-    let mut command = Command::new(common::client_bin());
-    command
-        .arg("-d")
-        .arg(data)
-        .arg("--no-encrypt")
-        .env_remove("ADAMANTINE_PASSKEY");
-    command
-}
-
 #[cfg(unix)]
-fn assert_success(output: &Output) {
-    assert!(
-        output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-}
+use crate::common::assert_success;
+use crate::common::{self, plaintext_run};
 
 /// Runs `admc edit character <name>` with `$EDITOR` running `script` on the file, whose path is
 /// `$1`.

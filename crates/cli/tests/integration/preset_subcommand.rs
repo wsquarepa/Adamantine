@@ -6,7 +6,7 @@
 )]
 
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use adamantine_app::data_dir::set_up_plaintext;
 use adamantine_app::writer_lock::WriterLock;
@@ -16,36 +16,14 @@ use uuid::Uuid;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::common;
+use crate::common::{self, assert_success, fixture, output_of, plaintext_ok, plaintext_run};
 
 const CHATML_TEMPLATE: &str = "{% for message in messages %}<|im_start|>{{ message['role'] }}\n\
     {{ message['content'] }}<|im_end|>\n{% endfor %}\
     {% if add_generation_prompt %}<|im_start|>assistant\n{% endif %}";
 
-fn admc(data_dir: &std::path::Path, args: &[&str]) -> Command {
-    let mut command = Command::new(common::client_bin());
-    command
-        .arg("-d")
-        .arg(data_dir)
-        .arg("--no-encrypt")
-        .args(args)
-        .env_remove("ADAMANTINE_PASSKEY")
-        .env_remove("ADAMANTINE_ASKPASS")
-        .stdin(std::process::Stdio::null());
-    command
-}
-
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
-}
-
-fn assert_succeeded(output: &Output) {
-    assert!(
-        output.status.success(),
-        "stdout: {}\nstderr: {}",
-        text(&output.stdout),
-        text(&output.stderr)
-    );
 }
 
 /// One preset kind and what its commands are tried on.
@@ -100,15 +78,17 @@ fn new_data_dir() -> tempfile::TempDir {
 }
 
 fn preset(dir: &Path, command: &str, kind: &Kind, rest: &[&str]) -> Output {
-    admc(dir, &["preset", command, "--kind", kind.name])
+    plaintext_run(dir)
+        .args(["preset", command, "--kind", kind.name])
         .args(rest)
         .output()
         .unwrap()
 }
 
 /// What a command that must succeed printed on stdout.
+#[track_caller]
 fn succeeds(output: Output) -> String {
-    assert_succeeded(&output);
+    assert_success(&output);
     text(&output.stdout)
 }
 
@@ -422,7 +402,8 @@ fn edit(dir: &Path, kind: &Kind, name: &str, replacement: &str) -> Output {
         "editor",
         r#"printf '%s' "$REPLACEMENT" > "$1""#,
     );
-    admc(dir, &["preset", "edit", "--kind", kind.name, name])
+    plaintext_run(dir)
+        .args(["preset", "edit", "--kind", kind.name, name])
         .env("EDITOR", editor)
         .env("REPLACEMENT", replacement)
         .output()
@@ -440,12 +421,13 @@ fn edit_opens_the_presets_json_in_the_editor_and_saves_what_it_leaves() {
         let scripts = common::temp_dir();
         let capture = scripts.path().join("seen.json");
         let editor = common::executable_script(scripts.path(), "editor", r#"cp "$1" "$CAPTURE""#);
-        let unchanged = admc(dir.path(), &["preset", "edit", "--kind", kind.name, &copy])
+        let unchanged = plaintext_run(dir.path())
+            .args(["preset", "edit", "--kind", kind.name, &copy])
             .env("EDITOR", editor)
             .env("CAPTURE", &capture)
             .output()
             .unwrap();
-        assert_succeeded(&unchanged);
+        assert_success(&unchanged);
         let seen: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&capture).unwrap()).unwrap();
         assert_eq!(seen, shown(dir.path(), &kind, &copy), "{}", kind.name);
@@ -712,7 +694,8 @@ fn edit_refuses_a_locked_preset_without_opening_the_editor() {
         let opened = scripts.path().join("opened");
         let editor = common::executable_script(scripts.path(), "editor", r#"touch "$OPENED""#);
 
-        let output = admc(dir.path(), &["preset", "edit", "--kind", kind.name, locked])
+        let output = plaintext_run(dir.path())
+            .args(["preset", "edit", "--kind", kind.name, locked])
             .env("EDITOR", editor)
             .env("OPENED", &opened)
             .output()
@@ -732,11 +715,8 @@ fn forget_dismissals_clears_every_dismissed_template_and_says_how_many() {
     db.record_template_dismissal("second").unwrap();
     drop(db);
 
-    let output = admc(dir.path(), &["preset", "forget-dismissals"])
-        .output()
-        .unwrap();
+    let output = plaintext_ok(dir.path(), &["preset", "forget-dismissals"]);
 
-    assert_succeeded(&output);
     assert_eq!(
         text(&output.stdout),
         "Forgot 2 dismissed template suggestions.\n"
@@ -744,11 +724,8 @@ fn forget_dismissals_clears_every_dismissed_template_and_says_how_many() {
     let db = Database::open(&dir.path().join("data.db"), None).unwrap();
     assert_eq!(db.count_dismissed_templates().unwrap(), 0);
 
-    let again = admc(dir.path(), &["preset", "forget-dismissals"])
-        .output()
-        .unwrap();
+    let again = plaintext_ok(dir.path(), &["preset", "forget-dismissals"]);
 
-    assert_succeeded(&again);
     assert_eq!(
         text(&again.stdout),
         "Forgot 0 dismissed template suggestions.\n"
@@ -756,11 +733,8 @@ fn forget_dismissals_clears_every_dismissed_template_and_says_how_many() {
 
     db.record_template_dismissal("third").unwrap();
     drop(db);
-    let one = admc(dir.path(), &["preset", "forget-dismissals"])
-        .output()
-        .unwrap();
+    let one = plaintext_ok(dir.path(), &["preset", "forget-dismissals"]);
 
-    assert_succeeded(&one);
     assert_eq!(
         text(&one.stdout),
         "Forgot 1 dismissed template suggestion.\n"
@@ -787,28 +761,17 @@ async fn a_message_never_suggests_an_instruct_preset_for_the_server_template() {
         ))
         .mount(&server)
         .await;
-    let command = admc(dir.path(), &["--api-url", &server.uri(), "-m", "hello"]);
+    let mut command = plaintext_run(dir.path());
+    command.args(["--api-url", &server.uri(), "-m", "hello"]);
 
-    let output = tokio::task::spawn_blocking(move || {
-        let mut command = command;
-        command.output()
-    })
-    .await
-    .unwrap()
-    .unwrap();
+    let output = output_of(command).await;
 
-    assert_succeeded(&output);
+    assert_success(&output);
     let printed = format!("{}{}", text(&output.stdout), text(&output.stderr));
     assert!(printed.contains("reply-marker"), "{printed}");
     for hint in ["ChatML", "template", "instruct preset"] {
         assert!(!printed.contains(hint), "{hint} in {printed}");
     }
-}
-
-fn fixture(name: &str) -> std::path::PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures")
-        .join(name)
 }
 
 /// The fixture file a kind imports and the name it holds.

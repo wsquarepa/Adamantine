@@ -1,4 +1,12 @@
-use crate::common;
+#![expect(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    reason = "test helpers: a failed setup step should panic at its call site"
+)]
+
+use crate::common::{
+    self, assert_success, client_bin, plaintext_ok, plaintext_output, plaintext_run,
+};
 
 use std::io::Write as _;
 use std::path::Path;
@@ -8,7 +16,6 @@ use adamantine_app::writer_lock::WriterLock;
 use adamantine_core::persona::PersonaFile;
 use adamantine_storage::db::Database;
 use adamantine_storage::db::migrations::stamp::{stamp_newer_schema, stamp_older_schema};
-use common::client_bin;
 
 #[test]
 fn import_rejects_schema_version_mismatch() {
@@ -22,18 +29,8 @@ fn import_rejects_schema_version_mismatch() {
     stamp_newer_schema(&rusqlite::Connection::open(&bad).unwrap()).unwrap();
     let before = common::files_below(data_dir);
 
-    let output = Command::new(client_bin())
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "--no-encrypt",
-            "db",
-            "import",
-            "--yes",
-            bad.to_str().unwrap(),
-        ])
-        .output()
-        .expect("spawn client");
+    let bad = bad.to_str().unwrap();
+    let output = plaintext_output(data_dir, &["db", "import", "--yes", bad]);
 
     assert_eq!(output.status.code(), Some(3), "expected exit code 3");
 
@@ -100,12 +97,7 @@ fn read_only_commands_refuse_a_database_that_was_never_written() {
     ];
 
     for command in commands {
-        let output = Command::new(client_bin())
-            .args(["-d", dir.path().to_str().unwrap(), "--no-encrypt"])
-            .args(command)
-            .stdin(Stdio::null())
-            .output()
-            .unwrap();
+        let output = plaintext_output(dir.path(), command);
 
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(5), "{command:?}: {stderr}");
@@ -120,11 +112,6 @@ fn read_only_commands_refuse_a_database_that_was_never_written() {
 
 /// Runs commands that read and commands that write on `data_dir`, each with `flags`, and gives
 /// `check` what each did. Asserts that none dumped the database.
-#[expect(
-    clippy::unwrap_used,
-    clippy::expect_used,
-    reason = "a test helper fails the test when a command cannot be run"
-)]
 fn run_every_command(data_dir: &Path, flags: &[&str], check: impl Fn(&[&str], &Output)) {
     let outside = common::temp_dir();
     let dump_path = outside.path().join("copy.db");
@@ -235,11 +222,8 @@ fn import_refuses_an_older_copy_as_an_older_database() {
         let files = || [dir.path(), older.path()].map(common::files_below);
         let before = files();
 
-        let output = Command::new(client_bin())
-            .args(["-d", dir.path().to_str().unwrap(), "--no-encrypt"])
-            .args(["db", "import", "--yes", copy.to_str().unwrap()])
-            .output()
-            .expect("spawn client");
+        let older = copy.to_str().unwrap();
+        let output = plaintext_output(dir.path(), &["db", "import", "--yes", older]);
 
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(stderr, made_before_4_0_0(&copy));
@@ -302,23 +286,8 @@ fn import_round_trip_unencrypted() {
     let alice = common::seed_persona_db(&data_dir.join("data.db"));
 
     let dump_path = dir.path().join("dump.db");
-    let output = Command::new(client_bin())
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "--no-encrypt",
-            "db",
-            "dump",
-            dump_path.to_str().unwrap(),
-        ])
-        .output()
-        .expect("spawn dump");
-    assert!(
-        output.status.success(),
-        "dump failed: stdout={} stderr={}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr),
-    );
+    let dump = dump_path.to_str().unwrap();
+    plaintext_ok(data_dir, &["db", "dump", dump]);
 
     let carol = {
         let mut plain = Database::open(&dump_path, None).expect("open dump");
@@ -333,24 +302,7 @@ fn import_round_trip_unencrypted() {
 
     let empty = common::temp_dir();
     for target in [data_dir, empty.path()] {
-        let output = Command::new(client_bin())
-            .args([
-                "-d",
-                target.to_str().unwrap(),
-                "--no-encrypt",
-                "db",
-                "import",
-                "--yes",
-                dump_path.to_str().unwrap(),
-            ])
-            .output()
-            .expect("spawn import");
-        assert!(
-            output.status.success(),
-            "import failed: stdout={} stderr={}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr),
-        );
+        plaintext_ok(target, &["db", "import", "--yes", dump]);
 
         let after = Database::open(&target.join("data.db"), None).expect("reopen data.db");
         let personas = after.list_personas().expect("list");
@@ -376,42 +328,11 @@ fn import_backs_up_with_the_users_backup_config() {
     )
     .expect("config is written");
     let dump_path = dir.path().join("dump.db");
-    let data = data_dir.to_str().unwrap();
-    let dump = Command::new(client_bin())
-        .args([
-            "-d",
-            data,
-            "--no-encrypt",
-            "db",
-            "dump",
-            dump_path.to_str().unwrap(),
-        ])
-        .output()
-        .expect("spawn dump");
-    assert!(
-        dump.status.success(),
-        "{}",
-        String::from_utf8_lossy(&dump.stderr)
-    );
+    let dump = dump_path.to_str().unwrap();
+    plaintext_ok(data_dir, &["db", "dump", dump]);
 
-    let output = Command::new(client_bin())
-        .args([
-            "-d",
-            data,
-            "--no-encrypt",
-            "db",
-            "import",
-            "--yes",
-            dump_path.to_str().unwrap(),
-        ])
-        .output()
-        .expect("spawn import");
+    plaintext_ok(data_dir, &["db", "import", "--yes", dump]);
 
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
     let index = adamantine_backup::index::load_index(&data_dir.join("backups").join("index.json"))
         .expect("the backup index reads");
     let types: Vec<_> = index.entries.iter().map(|entry| entry.entry_type).collect();
@@ -432,41 +353,15 @@ fn import_failure_leaves_original_intact() {
     common::seed_persona_db(&db_path);
 
     let dump_path = dir.path().join("dump.db");
-    let output = Command::new(client_bin())
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "--no-encrypt",
-            "db",
-            "dump",
-            dump_path.to_str().unwrap(),
-        ])
-        .output()
-        .expect("spawn dump");
-    assert!(
-        output.status.success(),
-        "dump failed: stdout={} stderr={}",
-        String::from_utf8_lossy(&output.stdout),
-        String::from_utf8_lossy(&output.stderr),
-    );
+    let dump = dump_path.to_str().unwrap();
+    plaintext_ok(data_dir, &["db", "dump", dump]);
 
     let original_bytes = std::fs::read(&db_path).expect("read pre-import data.db");
 
     let blocker = data_dir.join("data.db.import.tmp");
     std::fs::create_dir(&blocker).expect("create blocker dir");
 
-    let output = Command::new(client_bin())
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "--no-encrypt",
-            "db",
-            "import",
-            "--yes",
-            dump_path.to_str().unwrap(),
-        ])
-        .output()
-        .expect("spawn import");
+    let output = plaintext_output(data_dir, &["db", "import", "--yes", dump]);
     assert!(!output.status.success(), "import should have failed");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("the database was not replaced"), "{stderr}");
@@ -537,13 +432,7 @@ fn writer_lock_refuses_writers_with_pid_but_allows_readers() {
         vec!["recover", "rebuild-index"],
     ];
     for command in writers {
-        let output = Command::new(client_bin())
-            .arg("-d")
-            .arg(data_dir)
-            .arg("--no-encrypt")
-            .args(&command)
-            .output()
-            .expect("spawn writer");
+        let output = plaintext_output(data_dir, &command);
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(4), "{command:?}: {stderr}");
         assert!(
@@ -566,13 +455,7 @@ fn writer_lock_refuses_writers_with_pid_but_allows_readers() {
         vec!["recover", "verify"],
     ];
     for command in readers {
-        let output = Command::new(client_bin())
-            .arg("-d")
-            .arg(data_dir)
-            .arg("--no-encrypt")
-            .args(&command)
-            .output()
-            .expect("spawn reader");
+        let output = plaintext_output(data_dir, &command);
         assert!(
             output.status.success(),
             "{command:?}: {}",
@@ -581,17 +464,7 @@ fn writer_lock_refuses_writers_with_pid_but_allows_readers() {
     }
     drop(guard);
 
-    let output = Command::new(client_bin())
-        .arg("-d")
-        .arg(data_dir)
-        .args(["--no-encrypt", "db", "sql", "--write", "SELECT 1;"])
-        .output()
-        .expect("spawn writer after release");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    plaintext_ok(data_dir, &["db", "sql", "--write", "SELECT 1;"]);
 }
 
 #[test]
@@ -634,17 +507,8 @@ fn sql_read_only_rejects_update() {
     let data_dir = dir.path();
     common::seed_persona_db(&data_dir.join("data.db"));
 
-    let output = Command::new(client_bin())
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "--no-encrypt",
-            "db",
-            "sql",
-            "UPDATE personas SET name = 'X' WHERE name = 'alice';",
-        ])
-        .output()
-        .expect("spawn client");
+    let update = "UPDATE personas SET name = 'X' WHERE name = 'alice';";
+    let output = plaintext_output(data_dir, &["db", "sql", update]);
     assert!(!output.status.success(), "expected failure exit code");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -660,24 +524,8 @@ fn sql_write_allows_update() {
     let db_path = data_dir.join("data.db");
     let alice = common::seed_persona_db(&db_path);
 
-    let output = Command::new(client_bin())
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "--no-encrypt",
-            "db",
-            "sql",
-            "--write",
-            "UPDATE personas SET name = 'AliceX' WHERE name = 'alice';",
-        ])
-        .output()
-        .expect("spawn client");
-    assert!(
-        output.status.success(),
-        "exit status: {:?}, stderr: {}",
-        output.status.code(),
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let update = "UPDATE personas SET name = 'AliceX' WHERE name = 'alice';";
+    plaintext_ok(data_dir, &["db", "sql", "--write", update]);
 
     let db = Database::open(&db_path, None).expect("open db");
     let loaded = db.load_persona(&alice).expect("load alice");
@@ -710,12 +558,7 @@ fn sql_runs_one_statement_with_or_without_its_semicolon_and_names_what_else_it_g
             Err("a quote or comment is never closed: SELECT 1 /* WHERE 0"),
         ),
     ] {
-        let output = Command::new(client_bin())
-            .arg("-d")
-            .arg(dir.path())
-            .args(["--no-encrypt", "db", "sql", "--format", "csv", query])
-            .output()
-            .expect("spawn client");
+        let output = plaintext_output(dir.path(), &["db", "sql", "--format", "csv", query]);
 
         let stderr = String::from_utf8_lossy(&output.stderr);
         let code = if expected.is_ok() { 0 } else { 2 };
@@ -815,44 +658,16 @@ fn shell_runs_scripted_select() {
     let data_dir = dir.path();
     common::seed_persona_db(&data_dir.join("data.db"));
 
-    let mut child = Command::new(client_bin())
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "--no-encrypt",
-            "db",
-            "shell",
-            "--private",
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("spawn shell");
-    {
-        let stdin = child.stdin.as_mut().expect("stdin");
-        writeln!(stdin, ".mode pipe").unwrap();
-        writeln!(stdin, ".headers off").unwrap();
-        writeln!(stdin, "SELECT name FROM personas;").unwrap();
-        writeln!(stdin, ".quit").unwrap();
-    }
-    let output = child.wait_with_output().expect("wait");
-    assert!(
-        output.status.success(),
-        "exit: {:?} stderr: {}",
-        output.status,
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let script = ".mode pipe\n.headers off\nSELECT name FROM personas;\n.quit\n";
+    let output = run_shell(data_dir, None, &["--private"], script);
+
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.contains("alice"), "stdout: {stdout}");
 }
 
 /// Feeds `input` to `db shell` with `flags` on `data_dir`, which is plaintext without a `passkey`,
 /// and returns what it printed.
-#[expect(
-    clippy::expect_used,
-    reason = "a test helper fails the test when the shell does not run"
-)]
+#[track_caller]
 fn run_shell(
     data_dir: &std::path::Path,
     passkey: Option<&str>,
@@ -880,7 +695,7 @@ fn run_shell(
         .write_all(input.as_bytes())
         .expect("the shell reads its input");
     let output = child.wait_with_output().expect("wait");
-    assert!(output.status.success(), "{output:?}");
+    assert_success(&output);
     output
 }
 
@@ -1115,13 +930,8 @@ END;
             );
         }
 
-        let output = Command::new(client_bin())
-            .arg("-d")
-            .arg(dir.path())
-            .args(["--no-encrypt", "db", "sql", "--write"])
-            .arg(sql.replace("TRIGGER t ", "TRIGGER one_shot "))
-            .output()
-            .expect("spawn client");
+        let one_shot = sql.replace("TRIGGER t ", "TRIGGER one_shot ");
+        let output = plaintext_output(dir.path(), &["db", "sql", "--write", &one_shot]);
         assert_eq!(output.status.success(), stored == 1, "{output:?}");
         assert_eq!(count("personas"), 1);
     }
@@ -1175,17 +985,7 @@ fn sql_rejects_query_only_pragma_in_read_only_mode() {
     let data_dir = dir.path();
     common::seed_persona_db(&data_dir.join("data.db"));
 
-    let output = Command::new(client_bin())
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "--no-encrypt",
-            "db",
-            "sql",
-            "PRAGMA query_only = OFF;",
-        ])
-        .output()
-        .expect("spawn client");
+    let output = plaintext_output(data_dir, &["db", "sql", "PRAGMA query_only = OFF;"]);
     assert!(!output.status.success(), "expected non-zero exit");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -1239,12 +1039,7 @@ fn writer_rejects_data_file_with_directory_validation_error() {
     let dir = common::temp_dir();
     let file = dir.path().join("notes.txt");
     std::fs::write(&file, "keep this content").unwrap();
-    let output = Command::new(client_bin())
-        .arg("-d")
-        .arg(&file)
-        .args(["--no-encrypt", "db", "sql", "--write", "SELECT 1;"])
-        .output()
-        .expect("spawn writer against file");
+    let output = plaintext_output(&file, &["db", "sql", "--write", "SELECT 1;"]);
     assert_eq!(output.status.code(), Some(1));
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -1317,10 +1112,6 @@ fn a_missing_passkey_of_the_default_directory_names_the_data_flag() {
 }
 
 #[cfg(unix)]
-#[expect(
-    clippy::expect_used,
-    reason = "test helper: a failed setup step should panic at its call site"
-)]
 fn encrypted_dir_with_askpass_env() -> tempfile::TempDir {
     let dir = common::temp_dir();
     let key = common::test_key(dir.path());
@@ -1331,11 +1122,6 @@ fn encrypted_dir_with_askpass_env() -> tempfile::TempDir {
 /// Runs `db sql` against `data_dir` with no passkey given, so only askpass can supply one.
 /// Stdin is null: a terminal prompt could not be answered, and would show in stderr.
 #[cfg(unix)]
-#[expect(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    reason = "test helper: a failed setup step should panic at its call site"
-)]
 fn sql_with_askpass(data_dir: &std::path::Path, askpass: &std::path::Path) -> std::process::Output {
     Command::new(client_bin())
         .env("ADAMANTINE_ASKPASS", askpass)
@@ -1410,11 +1196,7 @@ fn a_given_passkey_outranks_askpass() {
         .output()
         .expect("spawn sql");
 
-    assert!(
-        output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    assert_success(&output);
 }
 
 #[cfg(unix)]
@@ -1458,10 +1240,6 @@ const DETACHED_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30)
 /// A copy of the test binary is needed because std offers no safe way to start a child in a new
 /// session or to give it a controlling terminal.
 #[cfg(target_os = "linux")]
-#[expect(
-    clippy::expect_used,
-    reason = "test helper: a failed setup step should panic at its call site"
-)]
 fn become_detached_sql_if_requested() {
     use std::os::unix::process::CommandExt as _;
 
@@ -1489,11 +1267,6 @@ fn become_detached_sql_if_requested() {
 /// with no passkey source, with `terminal` as its controlling terminal. Panics, after killing it,
 /// when it is still running after [`DETACHED_TIMEOUT`].
 #[cfg(target_os = "linux")]
-#[expect(
-    clippy::expect_used,
-    clippy::unwrap_used,
-    reason = "test helper: a failed setup step should panic at its call site"
-)]
 fn run_sql_in_new_session(
     test_name: &str,
     data_dir: &std::path::Path,
@@ -1581,23 +1354,9 @@ fn dump_skips_an_uncommitted_write_and_reports_only_on_stderr() {
         .unwrap();
     let out = common::temp_dir();
     let dump_path = out.path().join("copy.db");
-    let output = Command::new(client_bin())
-        .args([
-            "-d",
-            dir.path().to_str().unwrap(),
-            "--no-encrypt",
-            "db",
-            "dump",
-            dump_path.to_str().unwrap(),
-        ])
-        .output()
-        .unwrap();
+    let output = plaintext_output(dir.path(), &["db", "dump", dump_path.to_str().unwrap()]);
     writer.execute_batch("ROLLBACK;").unwrap();
-    assert!(
-        output.status.success(),
-        "stderr={}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    assert_success(&output);
     assert!(output.stdout.is_empty(), "dump wrote to stdout");
     assert_eq!(
         String::from_utf8_lossy(&output.stderr).trim(),
@@ -1622,14 +1381,8 @@ fn dump_onto_the_live_database_is_refused_before_asking_to_overwrite() {
     common::seed_persona_db(&db_path);
     let before = std::fs::read(&db_path).unwrap();
 
-    let mut child = Command::new(client_bin())
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "--no-encrypt",
-            "db",
-            "dump",
-        ])
+    let mut child = plaintext_run(data_dir)
+        .args(["db", "dump"])
         .arg(&db_path)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -1666,11 +1419,8 @@ fn a_declined_dump_or_import_exits_with_2_and_replaces_nothing() {
     let before = files();
 
     for (command, question) in [("dump", "Overwrite "), ("import", "Replace contents of ")] {
-        let mut admc = Command::new(client_bin());
-        admc.arg("-d")
-            .arg(dir.path())
-            .args(["--no-encrypt", "db", command])
-            .arg(&copy);
+        let mut admc = plaintext_run(dir.path());
+        admc.args(["db", command]).arg(&copy);
 
         let (code, screen) = common::answer_at_terminal(admc, &[(question, "n\n")]);
 
@@ -1681,10 +1431,6 @@ fn a_declined_dump_or_import_exits_with_2_and_replaces_nothing() {
 
 /// Runs `admc` with `args` on `data_dir`, unlocked by `test-passkey`, and returns how many keys
 /// its timings report says it derived.
-#[expect(
-    clippy::unwrap_used,
-    reason = "test helper: a failed setup step should panic at its call site"
-)]
 fn derived_keys(data_dir: &std::path::Path, args: &[&str]) -> usize {
     let reports = common::temp_dir();
     let timings = reports.path().join("timings.log");

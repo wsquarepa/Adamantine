@@ -219,15 +219,11 @@ async fn send_in_app(data: &Path, server: &MockServer, id: &str) -> anyhow::Resu
 
 /// Has `admc` send [`MESSAGE`] with `args`, and returns the session it names.
 async fn send_in_admc(data: &Path, server: &MockServer, args: &[&str]) -> anyhow::Result<String> {
-    let mut command = std::process::Command::new(common::client_bin());
+    let mut command = common::plaintext_run(data);
     command
-        .arg("-d")
-        .arg(data)
-        .args(["--no-encrypt", "--api-url", &format!("{}/v1", server.uri())])
+        .args(["--api-url", &format!("{}/v1", server.uri())])
         .args(["-m", MESSAGE])
-        .args(args)
-        .env_remove("ADAMANTINE_PASSKEY")
-        .stdin(std::process::Stdio::null());
+        .args(args);
     let output = tokio::task::spawn_blocking(move || command.output()).await??;
     let stderr = String::from_utf8(output.stderr)?;
     anyhow::ensure!(output.status.success(), "{stderr}");

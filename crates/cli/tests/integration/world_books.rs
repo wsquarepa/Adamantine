@@ -6,20 +6,17 @@
     reason = "test helpers: a failed setup step should panic at its call site"
 )]
 
-use crate::common;
+use crate::common::{self, assert_success, output_of, plaintext_run, replying};
 
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 use adamantine_core::group_chat::CharacterAttachment;
 use adamantine_core::persona::PersonaFile;
 use adamantine_core::session::{Message, Role, Session};
 use adamantine_core::worldinfo::WorldBook;
 use adamantine_storage::db::Database;
-use common::client_bin;
 use uuid::Uuid;
-use wiremock::matchers::{method, path};
-use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const SESSION: &str = "existing";
 const MIDDLE_EARTH_LORE: &str = "The Shire lies in the north-west.";
@@ -55,43 +52,18 @@ fn middle_earth() -> WorldBook {
     )
 }
 
-fn plaintext_run(data: &Path) -> Command {
-    let mut command = Command::new(client_bin());
-    command
-        .arg("-d")
-        .arg(data)
-        .arg("--no-encrypt")
-        .env_remove("ADAMANTINE_PASSKEY");
-    command
-}
-
 /// Continues the seeded session with "tell me of the shire" against a mock server, writing the
 /// debug log to `log`. Returns the run's output and the prompt the server received.
 async fn continue_session(data: &Path, log: &Path) -> (Output, String) {
-    let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/completions"))
-        .respond_with(ResponseTemplate::new(200).set_body_string(
-            "data: {\"choices\":[{\"text\":\"reply-marker\"}]}\n\ndata: [DONE]\n\n",
-        ))
-        .mount(&server)
-        .await;
+    let server = replying("reply-marker").await;
     let mut command = plaintext_run(data);
     command
         .arg("--debug")
         .arg(log)
         .args(["--continue", SESSION, "--api-url", &server.uri()])
-        .args(["-m", "tell me of the shire"])
-        .stdin(std::process::Stdio::null());
-    let output = tokio::task::spawn_blocking(move || command.output())
-        .await
-        .unwrap()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+        .args(["-m", "tell me of the shire"]);
+    let output = output_of(command).await;
+    assert_success(&output);
     let requests = server.received_requests().await.unwrap();
     let request = requests
         .iter()
@@ -187,14 +159,11 @@ fn edit_worldbook(data: &Path, name: &str, script: &str, capture: &Path) -> Outp
 
 /// The JSON `admc edit worldbook <name>` hands the editor, which saves it unchanged.
 #[cfg(unix)]
+#[track_caller]
 fn edited_json(data: &Path, name: &str) -> serde_json::Value {
     let capture = data.join("captured.json");
     let output = edit_worldbook(data, name, r#"cp "$1" "$CAPTURE""#, &capture);
-    assert!(
-        output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    assert_success(&output);
     serde_json::from_str(&std::fs::read_to_string(capture).unwrap()).unwrap()
 }
 
@@ -214,11 +183,7 @@ async fn editing_a_book_found_in_any_capitalisation_renames_it_under_the_same_uu
         &dir.path().join("unused"),
     );
 
-    assert!(
-        output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    assert_success(&output);
     let json = edited_json(dir.path(), "arda");
     assert_eq!(json["name"], "Arda");
     assert!(json.get("id").is_none(), "{json}");
@@ -335,11 +300,7 @@ fn a_legacy_import_names_its_entries_by_their_comments() {
 
     let output = import(&data, &file);
 
-    assert!(
-        output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    assert_success(&output);
     assert_eq!(
         edited_json(&data, "Legacy")["entries"],
         serde_json::json!([

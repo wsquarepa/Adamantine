@@ -3,13 +3,13 @@
     reason = "test helpers: a failed setup step should panic at its call site"
 )]
 
-use crate::common;
+use crate::common::{self, assert_success, output_of, plaintext_run, replying, streaming};
 
-use std::process::{Command, Output};
+use std::process::Output;
 
 use adamantine_core::group_chat::{CharacterAttachment, ChatMode};
 use adamantine_core::session::{Message, Role, Session};
-use common::{client_bin, import_card, import_persona, temp_dir};
+use common::{import_card, import_persona, temp_dir};
 
 fn workspace_with(chars: &[(&str, &str)], persona: Option<&str>) -> tempfile::TempDir {
     let ws = temp_dir();
@@ -22,40 +22,21 @@ fn workspace_with(chars: &[(&str, &str)], persona: Option<&str>) -> tempfile::Te
     ws
 }
 
-/// A mock completions server whose every reply is `reply`.
-async fn replying(reply: &str) -> wiremock::MockServer {
-    streaming(reply, "[DONE]").await
-}
-
-/// A server whose every completion streams `reply` and then the event `ending`.
-async fn streaming(reply: &str, ending: &str) -> wiremock::MockServer {
-    let server = wiremock::MockServer::start().await;
-    wiremock::Mock::given(wiremock::matchers::method("POST"))
-        .and(wiremock::matchers::path("/completions"))
-        .respond_with(
-            wiremock::ResponseTemplate::new(200).set_body_string(format!(
-                "data: {}\n\ndata: {ending}\n\n",
-                serde_json::json!({ "choices": [{ "text": reply }] })
-            )),
-        )
-        .mount(&server)
-        .await;
-    server
-}
-
 /// Runs `admc` in the plaintext data directory `data` against `server` with `args`.
 async fn run(data: &std::path::Path, server: &wiremock::MockServer, args: &[&str]) -> Output {
-    let mut command = Command::new(client_bin());
-    command
-        .args(["-d", data.to_str().unwrap(), "--no-encrypt"])
-        .args(["--api-url", &server.uri()])
-        .args(args)
-        .env_remove("ADAMANTINE_PASSKEY")
-        .stdin(std::process::Stdio::null());
-    tokio::task::spawn_blocking(move || command.output())
-        .await
-        .unwrap()
-        .unwrap()
+    let mut command = plaintext_run(data);
+    command.args(["--api-url", &server.uri()]).args(args);
+    output_of(command).await
+}
+
+/// [`run`] that starts a group of Alice and Bob under the persona "me", with `args` added.
+async fn start_group(
+    data: &std::path::Path,
+    server: &wiremock::MockServer,
+    args: &[&str],
+) -> Output {
+    let group = ["-c", "alice", "-c", "bob", "-p", "me"];
+    run(data, server, &[&group[..], args].concat()).await
 }
 
 /// The id of the session a successful run started, from its `Session:` line.
@@ -73,14 +54,7 @@ fn started_session(output: &Output) -> String {
 async fn speaker_makes_that_member_reply_and_prints_the_reply_after_their_name() {
     let ws = workspace_with(&[("alice", "Alice"), ("bob", "Bob")], Some("me"));
     let server = replying("Grr.").await;
-    let group = started_session(
-        &run(
-            ws.path(),
-            &server,
-            &["-c", "alice", "-c", "bob", "-p", "me", "-m", "hello"],
-        )
-        .await,
-    );
+    let group = started_session(&start_group(ws.path(), &server, &["-m", "hello"]).await);
 
     let forced = run(
         ws.path(),
@@ -89,11 +63,7 @@ async fn speaker_makes_that_member_reply_and_prints_the_reply_after_their_name()
     )
     .await;
 
-    assert!(
-        forced.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&forced.stderr)
-    );
+    assert_success(&forced);
     assert_eq!(String::from_utf8_lossy(&forced.stdout), "Bob: Grr.\n");
 }
 
@@ -104,14 +74,7 @@ async fn speaker_outside_the_cast_or_in_a_solo_chat_exits_2() {
         Some("me"),
     );
     let server = replying("Hi.").await;
-    let group = started_session(
-        &run(
-            ws.path(),
-            &server,
-            &["-c", "alice", "-c", "bob", "-p", "me", "-m", "hello"],
-        )
-        .await,
-    );
+    let group = started_session(&start_group(ws.path(), &server, &["-m", "hello"]).await);
     let solo = started_session(
         &run(
             ws.path(),
@@ -222,11 +185,7 @@ async fn a_group_reply_is_sent_once_after_its_speakers_name_also_when_that_membe
     )
     .await;
 
-    assert!(
-        forced.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&forced.stderr)
-    );
+    assert_success(&forced);
     let requests = server.received_requests().await.unwrap();
     let request = requests
         .iter()
@@ -258,21 +217,10 @@ async fn a_message_to_a_new_group_runs_the_chain_and_prints_each_reply_after_its
     let ws = workspace_with(&[("alice", "Alice"), ("bob", "Bob")], Some("me"));
     let server = replying("Grr.").await;
 
-    let output = run(
+    let output = start_group(
         ws.path(),
         &server,
-        &[
-            "-c",
-            "alice",
-            "-c",
-            "bob",
-            "-p",
-            "me",
-            "--talkativeness",
-            "alice=1,bob=0.5",
-            "-m",
-            "hello",
-        ],
+        &["--talkativeness", "alice=1,bob=0.5", "-m", "hello"],
     )
     .await;
 
@@ -296,12 +244,7 @@ async fn an_empty_first_reply_in_a_new_group_names_the_session_that_keeps_the_me
     let ws = workspace_with(&[("alice", "Alice"), ("bob", "Bob")], Some("me"));
     let server = replying("").await;
 
-    let output = run(
-        ws.path(),
-        &server,
-        &["-c", "alice", "-c", "bob", "-p", "me", "-m", "hello"],
-    )
-    .await;
+    let output = start_group(ws.path(), &server, &["-m", "hello"]).await;
 
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
@@ -325,12 +268,7 @@ async fn a_group_reply_that_breaks_off_is_stored_and_the_error_names_its_session
     let ws = workspace_with(&[("alice", "Alice"), ("bob", "Bob")], Some("me"));
     let server = streaming("Half a", "{\"error\":{\"message\":\"model failed\"}}").await;
 
-    let output = run(
-        ws.path(),
-        &server,
-        &["-c", "alice", "-c", "bob", "-p", "me", "-m", "hello"],
-    )
-    .await;
+    let output = start_group(ws.path(), &server, &["-m", "hello"]).await;
 
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
@@ -364,21 +302,10 @@ async fn continuing_a_round_robin_group_runs_the_chain_from_the_next_member() {
     let ws = workspace_with(&[("alice", "Alice"), ("bob", "Bob")], Some("me"));
     let server = replying("Hi.").await;
     let group = started_session(
-        &run(
+        &start_group(
             ws.path(),
             &server,
-            &[
-                "-c",
-                "alice",
-                "-c",
-                "bob",
-                "-p",
-                "me",
-                "--chat-mode",
-                "round-robin",
-                "-m",
-                "hello",
-            ],
+            &["--chat-mode", "round-robin", "-m", "hello"],
         )
         .await,
     );
@@ -434,21 +361,10 @@ async fn speaker_on_a_newly_launched_group_forces_that_member() {
     let ws = workspace_with(&[("alice", "Alice"), ("bob", "Bob")], Some("me"));
     let server = replying("Me first.").await;
 
-    let output = run(
+    let output = start_group(
         ws.path(),
         &server,
-        &[
-            "-c",
-            "alice",
-            "-c",
-            "bob",
-            "-p",
-            "me",
-            "--speaker",
-            "bob",
-            "-m",
-            "who speaks?",
-        ],
+        &["--speaker", "bob", "-m", "who speaks?"],
     )
     .await;
 
@@ -461,21 +377,10 @@ async fn directed_mode_without_a_speaker_posts_the_message_prints_no_reply_and_h
     let ws = workspace_with(&[("alice", "Alice"), ("bob", "Bob")], Some("me"));
     let server = replying("Hi.").await;
 
-    let output = run(
+    let output = start_group(
         ws.path(),
         &server,
-        &[
-            "-c",
-            "alice",
-            "-c",
-            "bob",
-            "-p",
-            "me",
-            "--chat-mode",
-            "directed",
-            "-m",
-            "hello",
-        ],
+        &["--chat-mode", "directed", "-m", "hello"],
     )
     .await;
 
@@ -506,21 +411,10 @@ async fn continuing_a_group_with_another_cast_persona_or_setting_exits_2_and_cha
     import_persona(ws.path(), "you");
     let server = replying("Hi.").await;
     let group = started_session(
-        &run(
+        &start_group(
             ws.path(),
             &server,
-            &[
-                "-c",
-                "alice",
-                "-c",
-                "bob",
-                "-p",
-                "me",
-                "--chat-mode",
-                "directed",
-                "-m",
-                "hello",
-            ],
+            &["--chat-mode", "directed", "-m", "hello"],
         )
         .await,
     );
@@ -624,23 +518,10 @@ async fn a_run_system_prompt_and_note_reach_every_group_turn_and_the_note_is_not
     let ws = workspace_with(&[("alice", "Alice"), ("bob", "Bob")], Some("me"));
     let server = replying("Grr.").await;
 
-    let output = run(
+    let output = start_group(
         ws.path(),
         &server,
-        &[
-            "-c",
-            "alice",
-            "-c",
-            "bob",
-            "-p",
-            "me",
-            "-r",
-            "RUN-SYSTEM",
-            "--note",
-            "RUN-NOTE",
-            "-m",
-            "hello",
-        ],
+        &["-r", "RUN-SYSTEM", "--note", "RUN-NOTE", "-m", "hello"],
     )
     .await;
 

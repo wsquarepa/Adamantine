@@ -1,4 +1,11 @@
-use crate::common;
+#![expect(
+    clippy::unwrap_used,
+    reason = "test helpers: a failed setup step should panic at its call site"
+)]
+
+use crate::common::{
+    self, assert_success, output_of, plaintext_ok, plaintext_output, plaintext_run, replying,
+};
 
 use adamantine_app::sampling_presets;
 use adamantine_app::sessions_store::NewChat;
@@ -191,18 +198,12 @@ fn editing_a_character_name_keeps_its_id_and_its_picture() {
         "editor",
         r#"sed 's/"Ada"/"Ada Lovelace"/' "$1" > "$1.tmp" && mv "$1.tmp" "$1""#,
     );
-    let output = std::process::Command::new(common::client_bin())
-        .arg("-d")
-        .arg(dir.path())
-        .args(["--no-encrypt", "edit", "character", "ada"])
+    let output = plaintext_run(dir.path())
+        .args(["edit", "character", "ada"])
         .env("EDITOR", &editor)
         .output()
         .unwrap();
-    assert!(
-        output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    assert_success(&output);
 
     let db = adamantine_storage::db::Database::open(&db_path, None).unwrap();
     assert_eq!(
@@ -301,11 +302,7 @@ fn a_name_or_an_id_that_nothing_has_exits_with_2() {
         ),
     ];
     for (arguments, expected) in cases {
-        let output = plaintext_run(data.path())
-            .args(arguments)
-            .stdin(std::process::Stdio::null())
-            .output()
-            .expect("spawn client");
+        let output = plaintext_output(data.path(), arguments);
 
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(2), "{arguments:?}: {stderr}");
@@ -320,11 +317,7 @@ fn a_name_or_an_id_that_nothing_has_exits_with_2() {
 fn a_blank_message_exits_with_2() {
     let data = directory_with_my_template();
 
-    let output = plaintext_run(data.path())
-        .args(["-m", " "])
-        .stdin(std::process::Stdio::null())
-        .output()
-        .expect("spawn client");
+    let output = plaintext_output(data.path(), &["-m", " "]);
 
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(2), "{stderr}");
@@ -493,21 +486,8 @@ fn search_text_output_lists_hits() {
         ("beta", "user", "unrelated message"),
     ]);
 
-    let output = std::process::Command::new(common::client_bin())
-        .arg("-d")
-        .arg(dir.path())
-        .arg("--no-encrypt")
-        .arg("search")
-        .arg("redact")
-        .output()
-        .expect("client search did not run");
+    let output = plaintext_ok(dir.path(), &["search", "redact"]);
 
-    assert!(
-        output.status.success(),
-        "exit status: {} stderr: {}",
-        output.status,
-        String::from_utf8_lossy(&output.stderr)
-    );
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(stdout.contains("[alpha"), "missing hit header: {stdout}");
     assert!(stdout.contains("redact"));
@@ -534,13 +514,7 @@ fn search_punctuated_words_match_indexed_text() {
         ("東京/大阪", "**東京/大阪**"),
         ("!!! foo-bar", "**foo-bar**"),
     ] {
-        let output = std::process::Command::new(common::client_bin())
-            .arg("-d")
-            .arg(dir.path())
-            .arg("--no-encrypt")
-            .args(["search", query])
-            .output()
-            .expect("client search did not run");
+        let output = plaintext_output(dir.path(), &["search", query]);
 
         assert!(
             output.status.success(),
@@ -561,10 +535,7 @@ fn search_keeps_the_words_of_two_lines_apart() {
     let dir = common::seed_search_db(&[("alpha", "user", "first line\r\n\nsecond line\tthird")]);
 
     for extra in [&[][..], &["--full"]] {
-        let output = std::process::Command::new(common::client_bin())
-            .arg("-d")
-            .arg(dir.path())
-            .arg("--no-encrypt")
+        let output = plaintext_run(dir.path())
             .args(["search", "second"])
             .args(extra)
             .output()
@@ -583,19 +554,8 @@ fn search_keeps_the_words_of_two_lines_apart() {
 fn search_prints_nothing_of_a_stored_escape_sequence_a_match_falls_inside() {
     let dir = common::seed_search_db(&[("alpha", "user", "before \u{1b}]52;c;redact\u{7} after")]);
 
-    let output = std::process::Command::new(common::client_bin())
-        .arg("-d")
-        .arg(dir.path())
-        .arg("--no-encrypt")
-        .args(["search", "redact"])
-        .output()
-        .expect("client search did not run");
+    let output = plaintext_ok(dir.path(), &["search", "redact"]);
 
-    assert!(
-        output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
     let stdout = String::from_utf8(output.stdout).unwrap();
     let body: Vec<&str> = stdout
         .lines()
@@ -609,20 +569,9 @@ fn search_prints_nothing_of_a_stored_escape_sequence_a_match_falls_inside() {
 fn search_drops_a_term_of_combining_marks_alone() {
     let dir = common::seed_search_db(&[("alpha", "user", "hello world")]);
 
-    let output = std::process::Command::new(common::client_bin())
-        .arg("-d")
-        .arg(dir.path())
-        .arg("--no-encrypt")
-        .args(["search", "hello \u{345}"])
-        .output()
-        .expect("client search did not run");
+    let output = plaintext_ok(dir.path(), &["search", "hello \u{345}"]);
 
     let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(
-        output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
     assert!(
         stdout.contains("**hello**") && stdout.contains("1 hit."),
         "stdout: {stdout}"
@@ -633,16 +582,8 @@ fn search_drops_a_term_of_combining_marks_alone() {
 fn search_no_hits_exits_zero() {
     let dir = common::seed_search_db(&[("alpha", "user", "hello world")]);
 
-    let output = std::process::Command::new(common::client_bin())
-        .arg("-d")
-        .arg(dir.path())
-        .arg("--no-encrypt")
-        .arg("search")
-        .arg("zzznothing")
-        .output()
-        .expect("client search did not run");
+    let output = plaintext_ok(dir.path(), &["search", "zzznothing"]);
 
-    assert!(output.status.success());
     let stdout = String::from_utf8(output.stdout).unwrap();
     assert!(stdout.contains("0 hits."));
 }
@@ -651,14 +592,7 @@ fn search_no_hits_exits_zero() {
 fn search_query_parse_error_exits_two() {
     let dir = common::seed_search_db(&[("alpha", "user", "hello")]);
 
-    let output = std::process::Command::new(common::client_bin())
-        .arg("-d")
-        .arg(dir.path())
-        .arg("--no-encrypt")
-        .arg("search")
-        .arg("role:bogus x")
-        .output()
-        .expect("client search did not run");
+    let output = plaintext_output(dir.path(), &["search", "role:bogus x"]);
 
     assert_eq!(output.status.code(), Some(2));
     let stderr = String::from_utf8(output.stderr).unwrap();
@@ -673,13 +607,7 @@ fn search_match_expression_the_index_rejects_exits_two() {
     let dir = common::seed_search_db(&[("alpha", "user", "hello")]);
 
     for query in ["m:foo AND", "m:((("] {
-        let output = std::process::Command::new(common::client_bin())
-            .arg("-d")
-            .arg(dir.path())
-            .arg("--no-encrypt")
-            .args(["search", query])
-            .output()
-            .expect("client search did not run");
+        let output = plaintext_output(dir.path(), &["search", query]);
 
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(2), "{query:?} stderr: {stderr}");
@@ -713,13 +641,10 @@ fn a_command_that_ends_with_an_exit_code_of_its_own_writes_its_timings_report() 
         .into_iter()
         .filter(|(command, code)| {
             let report = work.path().join("timings.log");
-            let output = std::process::Command::new(common::client_bin())
-                .arg("-d")
-                .arg(dir.path())
-                .args(["--no-encrypt", "--debug", &path("debug.log"), "--timings"])
+            let output = plaintext_run(dir.path())
+                .args(["--debug", &path("debug.log"), "--timings"])
                 .arg(&report)
                 .args(*command)
-                .stdin(std::process::Stdio::null())
                 .output()
                 .unwrap();
             assert_eq!(output.status.code(), Some(*code), "{output:?}");
@@ -733,19 +658,8 @@ fn a_command_that_ends_with_an_exit_code_of_its_own_writes_its_timings_report() 
 fn search_json_keeps_its_fields_and_raw_highlight_markers() {
     let dir = common::seed_search_db(&[("alpha", "user", "please redact the redaction log")]);
 
-    let output = std::process::Command::new(common::client_bin())
-        .arg("-d")
-        .arg(dir.path())
-        .arg("--no-encrypt")
-        .args(["search", "redact", "--json"])
-        .output()
-        .expect("client search did not run");
+    let output = plaintext_ok(dir.path(), &["search", "redact", "--json"]);
 
-    assert!(
-        output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let hit = value[0].as_object().expect("expected one hit object");
     let mut keys: Vec<&str> = hit.keys().map(String::as_str).collect();
@@ -781,13 +695,7 @@ fn search_a_stored_row_with_a_corrupt_role_fails_as_a_database_error() {
         ("alpha", "wizard", "redact this"),
     ]);
 
-    let output = std::process::Command::new(common::client_bin())
-        .arg("-d")
-        .arg(dir.path())
-        .arg("--no-encrypt")
-        .args(["search", "redact"])
-        .output()
-        .expect("client search did not run");
+    let output = plaintext_output(dir.path(), &["search", "redact"]);
 
     let stderr = String::from_utf8(output.stderr).unwrap();
     assert_eq!(output.status.code(), Some(1), "stderr: {stderr}");
@@ -812,13 +720,7 @@ fn search_a_storage_failure_is_a_database_error_and_not_a_query_error() {
         .unwrap();
 
     for query in ["session:alpha redact", "redact"] {
-        let output = std::process::Command::new(common::client_bin())
-            .arg("-d")
-            .arg(dir.path())
-            .arg("--no-encrypt")
-            .args(["search", query])
-            .output()
-            .expect("client search did not run");
+        let output = plaintext_output(dir.path(), &["search", query]);
 
         let stderr = String::from_utf8(output.stderr).unwrap();
         assert_eq!(output.status.code(), Some(1), "{query:?} stderr: {stderr}");
@@ -833,23 +735,9 @@ fn search_a_storage_failure_is_a_database_error_and_not_a_query_error() {
     }
 }
 
-#[expect(
-    clippy::unwrap_used,
-    reason = "a test helper fails the test when its fixture cannot be built or observed"
-)]
+#[track_caller]
 fn search_json_hits(dir: &tempfile::TempDir, query: &str) -> Vec<serde_json::Value> {
-    let output = std::process::Command::new(common::client_bin())
-        .arg("-d")
-        .arg(dir.path())
-        .arg("--no-encrypt")
-        .args(["search", query, "--json"])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    let output = plaintext_ok(dir.path(), &["search", query, "--json"]);
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
@@ -871,10 +759,7 @@ fn search_full_prints_the_whole_message_where_the_default_prints_a_snippet() {
     let dir = common::seed_search_db(&[("alpha", "user", &message)]);
 
     for (extra, whole) in [(&[][..], false), (&["--full"][..], true)] {
-        let output = std::process::Command::new(common::client_bin())
-            .arg("-d")
-            .arg(dir.path())
-            .arg("--no-encrypt")
+        let output = plaintext_run(dir.path())
             .args(["search", "redact"])
             .args(extra)
             .output()
@@ -918,11 +803,7 @@ fn debug_log_redacts_current_and_archived_passkeys() {
         .args(["--archived-passkey", "archived-secret"])
         .output()
         .unwrap();
-    assert!(
-        output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+    assert_success(&output);
     let contents = std::fs::read_to_string(log).unwrap();
     assert!(
         !contents.contains("current-secret"),
@@ -1018,12 +899,7 @@ fn debug_log_hides_secrets_and_private_text() {
 #[tokio::test]
 async fn askpass_unlocks_an_encrypted_directory_and_saves_a_message() {
     let dir = common::temp_dir();
-    let (opened, keys) = adamantine_app::data_dir::set_up_passkey(
-        dir.path(),
-        zeroize::Zeroizing::new("test-passkey".to_owned()),
-    )
-    .unwrap();
-    drop(opened);
+    let keys = encrypted_directory(dir.path());
     let tools = common::temp_dir();
     let askpass = common::askpass_script(tools.path(), "echo test-passkey");
     let mut command = std::process::Command::new(common::client_bin());
@@ -1087,11 +963,9 @@ fn an_empty_passkey_variable_counts_as_unset_with_no_encrypt() {
     let dir = common::temp_dir();
     drop(adamantine_storage::db::Database::open(&dir.path().join("data.db"), None).unwrap());
     let select = |flag: Option<&str>| {
-        std::process::Command::new(common::client_bin())
-            .arg("-d")
-            .arg(dir.path())
+        plaintext_run(dir.path())
             .args(flag)
-            .args(["--no-encrypt", "db", "sql", "select 1"])
+            .args(["db", "sql", "select 1"])
             .env("ADAMANTINE_PASSKEY", "")
             .output()
             .unwrap()
@@ -1100,8 +974,7 @@ fn an_empty_passkey_variable_counts_as_unset_with_no_encrypt() {
     let with_variable = select(None);
     let with_flag = select(Some("--passkey="));
 
-    let stderr = String::from_utf8_lossy(&with_variable.stderr);
-    assert!(with_variable.status.success(), "{stderr}");
+    assert_success(&with_variable);
     assert_eq!(with_flag.status.code(), Some(2));
 }
 
@@ -1139,15 +1012,7 @@ fn no_encrypt_ignores_the_passkey_of_the_environment_and_refuses_a_typed_one() {
 
 #[tokio::test]
 async fn a_run_takes_the_url_from_its_flag_and_the_token_from_the_environment() {
-    let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/completions"))
-        .respond_with(
-            ResponseTemplate::new(200)
-                .set_body_string("data: {\"choices\":[{\"text\":\"ok\"}]}\n\ndata: [DONE]\n\n"),
-        )
-        .mount(&server)
-        .await;
+    let server = replying("ok").await;
     let data = tempfile::tempdir().unwrap();
     std::fs::write(data.path().join("data.db"), []).unwrap();
     std::fs::write(
@@ -1157,22 +1022,12 @@ async fn a_run_takes_the_url_from_its_flag_and_the_token_from_the_environment() 
     )
     .unwrap();
 
-    let output = tokio::process::Command::new(common::client_bin())
+    let mut command = plaintext_run(data.path());
+    command
         .env("ADAMANTINE_API_URL", "http://127.0.0.1:1/environment")
         .env("ADAMANTINE_AUTH_BEARER_TOKEN", "from-environment")
-        .arg("--data")
-        .arg(data.path())
-        .args(["--no-encrypt", "-m", "hello", "--api-url", &server.uri()])
-        .stdin(std::process::Stdio::null())
-        .output()
-        .await
-        .unwrap();
-
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
+        .args(["-m", "hello", "--api-url", &server.uri()]);
+    assert_success(&output_of(command).await);
     let requests = server.received_requests().await.unwrap();
     assert_eq!(
         requests[0].headers["authorization"],
@@ -1209,36 +1064,18 @@ async fn continuing_a_session_uses_its_preset_with_per_run_flags() {
     .unwrap();
     drop(db);
 
-    let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/completions"))
-        .respond_with(ResponseTemplate::new(200).set_body_string(
-            "data: {\"choices\":[{\"text\":\"reply-marker\"}]}\n\ndata: [DONE]\n\n",
-        ))
-        .mount(&server)
-        .await;
+    let server = replying("reply-marker").await;
 
     for args in [
         &["--continue", "existing", "--temperature", "0.21"][..],
         &["--continue", "existing"],
         &[],
     ] {
-        let mut command = std::process::Command::new(common::client_bin());
+        let mut command = plaintext_run(data.path());
         command
-            .arg("-d")
-            .arg(data.path())
-            .args(["--no-encrypt", "--api-url", &server.uri(), "-m", "hello"])
-            .args(args)
-            .env_remove("ADAMANTINE_PASSKEY");
-        let output = tokio::task::spawn_blocking(move || command.output())
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "stderr: {}",
-            String::from_utf8_lossy(&output.stderr),
-        );
+            .args(["--api-url", &server.uri(), "-m", "hello"])
+            .args(args);
+        assert_success(&output_of(command).await);
     }
 
     let requests = server.received_requests().await.unwrap();
@@ -1268,30 +1105,16 @@ async fn continuing_a_session_uses_its_preset_with_per_run_flags() {
     );
 }
 
-#[expect(
-    clippy::unwrap_used,
-    reason = "a test helper fails the test when its fixture cannot be built or observed"
-)]
 /// Sends one message to a mock server and returns what the run printed to stderr together with
 /// the request body it sent. `command` carries everything but the connection and the message.
 async fn send_one_message(mut command: std::process::Command) -> (String, serde_json::Value) {
-    let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/completions"))
-        .respond_with(ResponseTemplate::new(200).set_body_string(
-            "data: {\"choices\":[{\"text\":\"reply-marker\"}]}\n\ndata: [DONE]\n\n",
-        ))
-        .mount(&server)
-        .await;
+    let server = replying("reply-marker").await;
     command
         .args(["--api-url", &server.uri(), "-m", "hello"])
         .stdin(std::process::Stdio::null());
-    let output = tokio::task::spawn_blocking(move || command.output())
-        .await
-        .unwrap()
-        .unwrap();
+    let output = output_of(command).await;
+    assert_success(&output);
     let stderr = String::from_utf8(output.stderr).unwrap();
-    assert!(output.status.success(), "stderr: {stderr}");
     let requests = server.received_requests().await.unwrap();
     let request = requests
         .iter()
@@ -1300,10 +1123,6 @@ async fn send_one_message(mut command: std::process::Command) -> (String, serde_
     (stderr, serde_json::from_slice(&request.body).unwrap())
 }
 
-#[expect(
-    clippy::unwrap_used,
-    reason = "a test helper fails the test when its fixture cannot be built or observed"
-)]
 fn temperature_and_top_k(body: &serde_json::Value) -> (f64, i64) {
     (
         body["temperature"].as_f64().unwrap(),
@@ -1314,10 +1133,14 @@ fn temperature_and_top_k(body: &serde_json::Value) -> (f64, i64) {
 const LOCKED_PRESET_NOTICE: &str =
     "using built-in sampling because the Default preset is in the encrypted database";
 
-#[expect(
-    clippy::unwrap_used,
-    reason = "a test helper fails the test when its fixture cannot be built or observed"
-)]
+/// Sets `dir` up encrypted under the passkey `test-passkey` and returns its keys.
+fn encrypted_directory(dir: &std::path::Path) -> KeySet {
+    let passkey = zeroize::Zeroizing::new("test-passkey".to_owned());
+    adamantine_app::data_dir::set_up_passkey(dir, passkey)
+        .unwrap()
+        .1
+}
+
 fn encrypted_directory_with_default(dir: &std::path::Path, params: &SamplingParams) -> KeySet {
     let (opened, keys) = adamantine_app::data_dir::set_up_passkey(
         dir,
@@ -1602,10 +1425,6 @@ async fn a_run_without_a_session_says_why_it_did_not_read_an_older_database() {
     assert_eq!(std::fs::read_dir(&data).unwrap().count(), 1);
 }
 
-#[expect(
-    clippy::unwrap_used,
-    reason = "a test helper fails the test when its fixture cannot be built or observed"
-)]
 fn directory_with_my_template() -> tempfile::TempDir {
     let data = tempfile::tempdir().unwrap();
     adamantine_app::data_dir::set_up_plaintext(data.path())
@@ -1621,16 +1440,6 @@ fn directory_with_my_template() -> tempfile::TempDir {
         )
         .unwrap();
     data
-}
-
-fn plaintext_run(data: &std::path::Path) -> std::process::Command {
-    let mut command = std::process::Command::new(common::client_bin());
-    command
-        .arg("-d")
-        .arg(data)
-        .arg("--no-encrypt")
-        .env_remove("ADAMANTINE_PASSKEY");
-    command
 }
 
 #[tokio::test]
@@ -1655,7 +1464,6 @@ fn an_unknown_persona_name_exits_with_2() {
     let output = plaintext_run(data.path())
         .args(["-p", "ghost", "--api-url", "http://127.0.0.1:9/v1"])
         .args(["-m", "hello"])
-        .stdin(std::process::Stdio::null())
         .output()
         .expect("spawn client");
 
@@ -1671,7 +1479,6 @@ fn an_unknown_template_name_fails_and_lists_the_valid_names() {
     let output = plaintext_run(data.path())
         .args(["-t", "llama2", "--api-url", "http://127.0.0.1:9/v1"])
         .args(["-m", "hello"])
-        .stdin(std::process::Stdio::null())
         .output()
         .expect("spawn client");
 
@@ -1819,10 +1626,7 @@ async fn a_failed_one_shot_leaves_the_existing_branch_unchanged() {
         "-m",
         "new message",
     ]);
-    let output = tokio::task::spawn_blocking(move || command.output())
-        .await
-        .unwrap()
-        .unwrap();
+    let output = output_of(command).await;
 
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
@@ -1869,10 +1673,7 @@ async fn a_one_shot_reply_the_receive_rules_remove_says_so_without_saving_a_sess
         .await;
     let mut command = plaintext_run(data.path());
     command.args(["--api-url", &server.uri(), "-m", "hello"]);
-    let output = tokio::task::spawn_blocking(move || command.output())
-        .await
-        .unwrap()
-        .unwrap();
+    let output = output_of(command).await;
 
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
@@ -1983,14 +1784,11 @@ async fn thinking_with_only_a_closing_tag_is_printed_as_it_arrives_and_stored_ap
     ])
     .await?;
     let mut command = plaintext_run(data.path());
-    command
-        .args(["--api-url", &url, "-m", "Sing"])
-        .stdin(std::process::Stdio::null());
+    command.args(["--api-url", &url, "-m", "Sing"]);
 
     let output = tokio::task::spawn_blocking(move || command.output()).await??;
 
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(output.status.success(), "{stderr}");
+    assert_success(&output);
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
         "\nA song it is.\n</think>\n\nLa la.\n"
@@ -2010,20 +1808,12 @@ async fn thinking_with_only_a_closing_tag_is_printed_as_it_arrives_and_stored_ap
 #[tokio::test]
 async fn a_reply_that_cannot_be_written_out_is_not_saved() -> anyhow::Result<()> {
     let data = tempfile::tempdir()?;
-    let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/completions"))
-        .respond_with(ResponseTemplate::new(200).set_body_string(
-            "data: {\"choices\":[{\"text\":\"reply-marker\"}]}\n\ndata: [DONE]\n\n",
-        ))
-        .mount(&server)
-        .await;
+    let server = replying("reply-marker").await;
     let (reader, writer) = std::io::pipe()?;
     drop(reader);
     let mut command = plaintext_run(data.path());
     command
         .args(["--api-url", &server.uri(), "-m", "hello"])
-        .stdin(std::process::Stdio::null())
         .stdout(writer);
 
     let output = tokio::task::spawn_blocking(move || command.output()).await??;
@@ -2111,10 +1901,6 @@ async fn a_continued_session_fills_the_deleted_persona_name_without_its_descript
     );
 }
 
-#[expect(
-    clippy::unwrap_used,
-    reason = "a test helper fails the test when its fixture cannot be observed"
-)]
 /// The prompt one `admc -m hello` run in the plaintext directory `data` sends, with `args`
 /// added, and the id of the session the run stored.
 async fn sent_prompt(data: &std::path::Path, args: &[&str]) -> (String, String) {
@@ -2532,11 +2318,7 @@ async fn a_character_session_links_roleplay_and_renders_the_card_at_every_turn()
         .env("EDITOR", &editor)
         .output()
         .unwrap();
-    assert!(
-        edited.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&edited.stderr)
-    );
+    assert_success(&edited);
     let (next, _) = sent_prompt(data.path(), &["--continue", &session]).await;
 
     assert_eq!(
@@ -2562,12 +2344,7 @@ async fn a_character_session_links_roleplay_and_renders_the_card_at_every_turn()
 #[test]
 fn the_tls_warning_comes_before_the_passkey_is_asked_for() {
     let dir = common::temp_dir();
-    let (opened, _) = adamantine_app::data_dir::set_up_passkey(
-        dir.path(),
-        zeroize::Zeroizing::new("test-passkey".to_owned()),
-    )
-    .unwrap();
-    drop(opened);
+    encrypted_directory(dir.path());
     std::fs::write(dir.path().join("config.toml"), "tls_skip_verify = true\n").unwrap();
     let tools = common::temp_dir();
     let askpass = common::askpass_script(tools.path(), "exit 1");

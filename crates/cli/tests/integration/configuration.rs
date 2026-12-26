@@ -1,8 +1,6 @@
 use crate::common;
 use adamantine_app::data_dir_validation::{DataDirContents, validate_data_dir};
 
-use std::process::Command;
-
 // ---------------------------------------------------------------------------
 // Config tests
 // ---------------------------------------------------------------------------
@@ -15,14 +13,10 @@ fn a_message_command_rejects_malformed_config_without_overwriting() {
     std::fs::write(&path, contents).unwrap();
     std::fs::write(dir.path().join("data.db"), []).unwrap();
 
-    let output = Command::new(common::client_bin())
-        .arg("-d")
-        .arg(dir.path())
-        .args(["--no-encrypt", "--api-url", "http://127.0.0.1:1/v1"])
-        .args(["-m", "hi"])
-        .env_remove("ADAMANTINE_PASSKEY")
-        .output()
-        .unwrap();
+    let output = common::plaintext_output(
+        dir.path(),
+        &["--api-url", "http://127.0.0.1:1/v1", "-m", "hi"],
+    );
     let stderr = String::from_utf8_lossy(&output.stderr);
 
     assert_eq!(std::fs::read(&path).unwrap(), contents);

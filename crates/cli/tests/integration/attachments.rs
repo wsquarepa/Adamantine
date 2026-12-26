@@ -74,24 +74,19 @@ impl Fixture {
         stdin: Option<&[u8]>,
         home: Option<&Path>,
     ) -> Outcome {
-        let mut command = std::process::Command::new(common::client_bin());
+        let mut command = common::plaintext_run(self.data.path());
         if let Some(home) = home {
             command.env("HOME", home);
         }
         command
             .current_dir(self.files.path())
-            .arg("-d")
-            .arg(self.data.path())
-            .args(["--no-encrypt", "--api-url", &server.uri()])
+            .args(["--api-url", &server.uri()])
             .args(["--continue", SESSION, "-m", message])
-            .env_remove("ADAMANTINE_PASSKEY")
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .stdin(if stdin.is_some() {
-                Stdio::piped()
-            } else {
-                Stdio::null()
-            });
+            .stderr(Stdio::piped());
+        if stdin.is_some() {
+            command.stdin(Stdio::piped());
+        }
         let stdin = stdin.map(<[u8]>::to_vec);
         let output = tokio::task::spawn_blocking(move || {
             let mut child = command.spawn().unwrap();

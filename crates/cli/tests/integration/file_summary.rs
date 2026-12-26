@@ -1,7 +1,10 @@
 //! Integration tests for `admc` condensing a continued session before its send, with the summaries
 //! of its attached files.
 
-use std::process::Stdio;
+#![expect(
+    clippy::unwrap_used,
+    reason = "test helpers: a failed setup step should panic at its call site"
+)]
 
 use adamantine_app::writer_lock::WriterLock;
 use adamantine_core::files::{FileSummary, build_snapshot_body, content_hash_hex};
@@ -11,7 +14,7 @@ use tempfile::TempDir;
 use wiremock::matchers::{body_partial_json, method, path};
 use wiremock::{Mock, MockServer, Request, ResponseTemplate};
 
-use crate::common;
+use crate::common::{output_of, plaintext_run};
 
 const SESSION: &str = "existing";
 const SUMMARY_TEXT: &str = "SUMMARY-MARKER";
@@ -49,10 +52,6 @@ struct Fixture {
     data: TempDir,
 }
 
-#[expect(
-    clippy::unwrap_used,
-    reason = "a test helper fails the test when its fixture cannot be built or observed"
-)]
 impl Fixture {
     fn new(history: &[(Role, String)], config: &str) -> Self {
         let data = tempfile::tempdir().unwrap();
@@ -75,21 +74,13 @@ impl Fixture {
 
     /// Continues `existing` with `message` against `server`, with `flags` added.
     async fn send(&self, server: &MockServer, message: &str, flags: &[&str]) -> Run {
-        let mut command = std::process::Command::new(common::client_bin());
+        let mut command = plaintext_run(self.data.path());
         command
             .current_dir(self.files.path())
-            .arg("-d")
-            .arg(self.data.path())
-            .args(["--no-encrypt", "--api-url", &server.uri()])
+            .args(["--api-url", &server.uri()])
             .args(["--continue", SESSION, "-m", message])
-            .args(flags)
-            .env_remove("ADAMANTINE_PASSKEY")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
-        let output = tokio::task::spawn_blocking(move || command.output().unwrap())
-            .await
-            .unwrap();
+            .args(flags);
+        let output = output_of(command).await;
         Run {
             code: output.status.code(),
             stdout: String::from_utf8(output.stdout).unwrap(),
@@ -117,10 +108,6 @@ enum SummaryAnswer {
 
 /// A server whose tokenizer counts a token per four bytes, whose streamed reply is
 /// [`REPLY_TEXT`], and whose non-streamed request, which only condensing makes, gets `answer`.
-#[expect(
-    clippy::unwrap_used,
-    reason = "a test helper fails the test when its fixture cannot be built or observed"
-)]
 async fn server(answer: SummaryAnswer) -> MockServer {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
@@ -156,10 +143,6 @@ async fn server(answer: SummaryAnswer) -> MockServer {
 }
 
 /// The prompts of the completion requests that stream (the send) or do not (the summary).
-#[expect(
-    clippy::unwrap_used,
-    reason = "a test helper fails the test when its fixture cannot be built or observed"
-)]
 async fn prompts(server: &MockServer, streaming: bool) -> Vec<String> {
     server
         .received_requests()

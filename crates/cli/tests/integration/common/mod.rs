@@ -7,6 +7,7 @@
 use std::collections::BTreeMap;
 use std::fs::Permissions;
 use std::path::{Path, PathBuf};
+use std::process::{Command, Output, Stdio};
 
 use adamantine_core::character::{CharacterCard, CharacterId};
 use adamantine_core::crypto::DerivedKey;
@@ -14,6 +15,8 @@ use adamantine_core::persona::PersonaFile;
 use adamantine_core::persona::PersonaId;
 use adamantine_core::session::{Message, MessageTree, Role, Session};
 use adamantine_core::worldinfo::{Entry, WorldBook};
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 /// Create a temporary directory for a single test.
 ///
@@ -125,6 +128,80 @@ pub fn worldbook_entry(keys: Vec<&str>, content: &str) -> Entry {
 /// Spawn it with `.output()`, not `.status()`, so a failing assertion can print its stderr.
 pub fn client_bin() -> std::path::PathBuf {
     std::path::PathBuf::from(env!("CARGO_BIN_EXE_admc"))
+}
+
+/// `admc` on the plaintext data directory `data`, with no passkey in its environment and nothing
+/// on its standard input.
+pub fn plaintext_run(data: &Path) -> Command {
+    let mut command = Command::new(client_bin());
+    command
+        .arg("-d")
+        .arg(data)
+        .arg("--no-encrypt")
+        .env_remove("ADAMANTINE_PASSKEY")
+        .env_remove("ADAMANTINE_ASKPASS")
+        .stdin(Stdio::null());
+    command
+}
+
+/// What [`plaintext_run`] with `args` did, whether it succeeded or not.
+#[track_caller]
+pub fn plaintext_output(data: &Path, args: &[&str]) -> Output {
+    plaintext_run(data).args(args).output().expect("spawn admc")
+}
+
+/// [`plaintext_output`] of a run that must succeed.
+#[track_caller]
+pub fn plaintext_ok(data: &Path, args: &[&str]) -> Output {
+    let output = plaintext_output(data, args);
+    assert_success(&output);
+    output
+}
+
+/// Fails the test, showing what the command printed, unless it succeeded.
+#[track_caller]
+pub fn assert_success(output: &Output) {
+    assert!(
+        output.status.success(),
+        "{}\nstdout: {}\nstderr: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// Runs `command` on a blocking thread, which leaves the test's async runtime free.
+pub async fn output_of(mut command: Command) -> Output {
+    tokio::task::spawn_blocking(move || command.output())
+        .await
+        .expect("the run does not panic")
+        .expect("spawn the command")
+}
+
+/// A mock completions server whose every reply is `reply`.
+pub async fn replying(reply: &str) -> MockServer {
+    streaming(reply, "[DONE]").await
+}
+
+/// A server whose every completion streams `reply` and then the event `ending`.
+pub async fn streaming(reply: &str, ending: &str) -> MockServer {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/completions"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(format!(
+            "data: {}\n\ndata: {ending}\n\n",
+            serde_json::json!({ "choices": [{ "text": reply }] })
+        )))
+        .mount(&server)
+        .await;
+    server
+}
+
+/// The path of the file `name` in `tests/fixtures`.
+pub fn fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name)
 }
 
 /// Writes an executable `/bin/sh` script named `name` that runs `body` into `dir` and returns
@@ -298,21 +375,7 @@ pub fn import_card(data_dir: &std::path::Path, stem: &str, name: &str) {
         r#"{{"name":"{name}","description":"","personality":"","scenario":"","first_mes":"","mes_example":""}}"#
     );
     std::fs::write(&card_path, json).unwrap();
-    let out = std::process::Command::new(client_bin())
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "--no-encrypt",
-            "import",
-            card_path.to_str().unwrap(),
-        ])
-        .output()
-        .expect("failed to spawn import");
-    assert!(
-        out.status.success(),
-        "import {stem} failed: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    plaintext_ok(data_dir, &["import", card_path.to_str().unwrap()]);
 }
 
 /// Import a persona (plain-text file) into `data_dir` using the CLI binary.
@@ -324,21 +387,6 @@ pub fn import_persona(data_dir: &std::path::Path, name: &str) {
     let tmp = temp_dir();
     let persona_path = tmp.path().join(format!("{name}.txt"));
     std::fs::write(&persona_path, format!("Name: {name}\nA test persona.\n")).unwrap();
-    let out = std::process::Command::new(client_bin())
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "--no-encrypt",
-            "import",
-            "--type",
-            "persona",
-            persona_path.to_str().unwrap(),
-        ])
-        .output()
-        .expect("failed to spawn import persona");
-    assert!(
-        out.status.success(),
-        "import persona {name} failed: {}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    let path = persona_path.to_str().unwrap();
+    plaintext_ok(data_dir, &["import", "--type", "persona", path]);
 }
