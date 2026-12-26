@@ -79,7 +79,7 @@ pub(super) fn render(ctx: &BannerContext<'_>) -> String {
     );
 
     writeln!(&mut out, "{}", subborder).expect("writing to an in-memory String is infallible");
-    write_row(&mut out, "Terminal", &format_terminal(ctx.terminal));
+    write_row(&mut out, "Terminal", &ctx.terminal.term);
     write_row(&mut out, "Shell", &ctx.terminal.shell);
     write_row(&mut out, "Locale", &ctx.terminal.locale);
 
@@ -144,13 +144,6 @@ fn format_memory(bytes: u64) -> String {
     format!("{:.1} GiB total", bytes as f64 / GIB)
 }
 
-fn format_terminal(info: &TerminalInfo) -> String {
-    match (info.columns, info.rows) {
-        (Some(c), Some(r)) => format!("{}  ({} x {})", info.term, c, r),
-        _ => info.term.clone(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,8 +168,6 @@ mod tests {
         };
         let terminal = TerminalInfo {
             term: "xterm-256color".to_owned(),
-            columns: Some(158),
-            rows: Some(42),
             shell: "/usr/bin/fish".to_owned(),
             locale: "en_US.UTF-8".to_owned(),
         };
@@ -211,7 +202,7 @@ mod tests {
         assert!(out.contains("Run mode      single_message"));
         assert!(out.contains("CPU           Saturn V Core (16 logical cores)"));
         assert!(out.contains("Memory        64.0 GiB total"));
-        assert!(out.contains("Terminal      xterm-256color  (158 x 42)"));
+        assert!(out.contains("Terminal      xterm-256color\n"));
         assert!(out.contains("Filter        info  (source: default)"));
         assert!(out.ends_with("Events:\n\n"));
         for line in out
