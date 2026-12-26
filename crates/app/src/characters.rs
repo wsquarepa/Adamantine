@@ -321,76 +321,47 @@ pub fn list_library(db: &Database) -> Result<LibraryEntries, SessionStoreError> 
     })
 }
 
-/// An imported character card as the picker lists it.
+/// A stored character or persona as the picker lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CharacterEntry {
+pub struct RoleEntry<Id> {
     /// The id a session stores.
-    pub id: CharacterId,
-    /// The name on the card.
+    pub id: Id,
     pub name: String,
-    /// Why the card cannot be read, when it cannot. Such a card is listed but cannot be chosen.
-    pub problem: Option<String>,
-}
-
-/// A stored persona as the picker lists it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PersonaEntry {
-    /// The id a session stores.
-    pub id: PersonaId,
-    /// The name the persona gives the user.
-    pub name: String,
-    /// Why the persona cannot be read, when it cannot. Such a persona is listed but cannot be
-    /// chosen.
+    /// Why it cannot be read, when it cannot. Such a one is listed but cannot be chosen.
     pub problem: Option<String>,
 }
 
 /// Every imported character card, ordered by name. A card that cannot be read is listed with
-/// the reason in [`CharacterEntry::problem`], so one bad card does not hide the
-/// others.
-pub fn list_characters(db: &Database) -> Result<Vec<CharacterEntry>, SessionStoreError> {
-    Ok(db
-        .list_characters()?
-        .into_iter()
-        .map(|(id, name)| match db.load_character(&id) {
-            Ok(_) => CharacterEntry {
-                id,
-                name,
-                problem: None,
-            },
-            Err(error) => {
-                tracing::warn!(%id, error = %error_chain(&error), "characters.unreadable_card");
-                CharacterEntry {
-                    name,
-                    id,
-                    problem: Some(error_chain(&error)),
-                }
-            }
+/// the reason in [`RoleEntry::problem`], so one bad card does not hide the others.
+pub fn list_characters(db: &Database) -> Result<Vec<RoleEntry<CharacterId>>, SessionStoreError> {
+    Ok(role_entries(db.list_characters()?, |id| {
+        db.load_character(id).inspect_err(|error| {
+            tracing::warn!(%id, error = %error_chain(error), "characters.unreadable_card");
         })
-        .collect())
+    }))
 }
 
-/// Every stored persona, ordered by name. One that cannot be read is listed with
-/// the reason in [`PersonaEntry::problem`].
-pub fn list_personas(db: &Database) -> Result<Vec<PersonaEntry>, SessionStoreError> {
-    Ok(db
-        .list_personas()?
-        .into_iter()
-        .map(|(id, name)| match db.load_persona(&id) {
-            Ok(_) => PersonaEntry {
-                id,
-                name,
-                problem: None,
-            },
-            Err(error) => {
-                tracing::warn!(%id, error = %error_chain(&error), "characters.unreadable_persona");
-                PersonaEntry {
-                    name,
-                    id,
-                    problem: Some(error_chain(&error)),
-                }
-            }
+/// Every stored persona, ordered by name, as [`list_characters`] lists the cards.
+pub fn list_personas(db: &Database) -> Result<Vec<RoleEntry<PersonaId>>, SessionStoreError> {
+    Ok(role_entries(db.list_personas()?, |id| {
+        db.load_persona(id).inspect_err(|error| {
+            tracing::warn!(%id, error = %error_chain(error), "characters.unreadable_persona");
         })
-        .collect())
+    }))
+}
+
+fn role_entries<Id, Document>(
+    listed: Vec<(Id, String)>,
+    load: impl Fn(&Id) -> Result<Document, DbError>,
+) -> Vec<RoleEntry<Id>> {
+    listed
+        .into_iter()
+        .map(|(id, name)| RoleEntry {
+            problem: load(&id).err().map(|error| error_chain(&error)),
+            id,
+            name,
+        })
+        .collect()
 }
 
 /// The character of a one-character session once it is a deleted character, which leaves the

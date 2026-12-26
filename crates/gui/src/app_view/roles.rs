@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 use std::sync::Arc;
 
-use adamantine_app::characters::{self, CharacterEntry};
+use adamantine_app::characters::{self, RoleEntry};
 use adamantine_app::sessions_store::SessionStoreError;
 use adamantine_core::character::CharacterId;
 use adamantine_core::text::error_chain;
@@ -87,7 +87,7 @@ where
 
 /// The stored characters with their pictures, as one read found them.
 struct ReplacementsRead {
-    cards: Vec<CharacterEntry>,
+    cards: Vec<RoleEntry<CharacterId>>,
     pictures: Vec<ReadPicture<CharacterId>>,
 }
 

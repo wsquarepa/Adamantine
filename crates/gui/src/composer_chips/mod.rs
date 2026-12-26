@@ -17,7 +17,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use adamantine_app::characters::CharacterEntry;
+use adamantine_app::characters::RoleEntry;
 use adamantine_app::prompt::Activation;
 use adamantine_app::session_prompt::PromptChoices;
 use adamantine_app::worldbooks::SessionBook;
@@ -218,7 +218,7 @@ pub(crate) enum ChipChange {
 /// The stored characters that may replace a deleted one, and their pictures. One without a
 /// picture draws a monogram.
 struct Replacements {
-    characters: Vec<CharacterEntry>,
+    characters: Vec<RoleEntry<CharacterId>>,
     pictures: HashMap<CharacterId, Arc<Image>>,
 }
 
@@ -369,7 +369,7 @@ impl ComposerChips {
         }
     }
 
-    pub fn characters(&self) -> &[CharacterEntry] {
+    pub fn characters(&self) -> &[RoleEntry<CharacterId>] {
         self.replacements
             .loaded()
             .map_or(&[], |replacements| &replacements.characters)
@@ -580,7 +580,7 @@ impl ComposerChips {
     /// Replaces the characters on offer in place of the deleted one.
     pub fn show(
         &mut self,
-        characters: Vec<CharacterEntry>,
+        characters: Vec<RoleEntry<CharacterId>>,
         pictures: HashMap<CharacterId, Arc<Image>>,
         cx: &mut Context<Self>,
     ) {

@@ -2,7 +2,8 @@
 //! characters in its place: each with its Edit action, and "New character…" below them. A card
 //! that cannot be read is listed but neither chosen nor edited.
 
-use adamantine_app::characters::CharacterEntry;
+use adamantine_app::characters::RoleEntry;
+use adamantine_core::character::CharacterId;
 use uuid::Uuid;
 
 use super::menu::{Footer, Menu, NewRow, Picture, Row, RowAction};
@@ -20,7 +21,7 @@ pub fn character_edit_selector(id: Uuid) -> String {
 
 /// One row per stored character, in order. None is checked, because the chat's own is deleted.
 pub(super) fn menu(replacements: &Replacements) -> Menu {
-    let row = |entry: &CharacterEntry| {
+    let row = |entry: &RoleEntry<CharacterId>| {
         let uuid = entry.id.uuid();
         let readable = entry.problem.is_none();
         Row {
