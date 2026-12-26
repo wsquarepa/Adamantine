@@ -124,7 +124,6 @@ impl AppView {
         );
     }
 
-    /// Opens the wizard in a dialog.
     fn show_new_chat(
         &mut self,
         wizard: &Entity<NewChatWizard>,
@@ -181,7 +180,10 @@ impl AppView {
             "create_chat",
             SessionWrite::CreateChat(wizard.entity_id()),
             move |db| store_chat(db, &chosen),
-            move |view, id, window, cx| view.open_new_chat_stored(&stored, id, window, cx),
+            move |view, id, window, cx| {
+                view.close_new_chat(&stored, window, cx);
+                view.show_session_from_start(id, cx);
+            },
             move |view, message, window, cx| {
                 if view.new_chat_wizard() == Some(&failed) {
                     failed.update(cx, |wizard, cx| wizard.fail(message, window, cx));
@@ -191,17 +193,6 @@ impl AppView {
             },
             cx,
         );
-    }
-
-    fn open_new_chat_stored(
-        &mut self,
-        wizard: &Entity<NewChatWizard>,
-        id: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.close_new_chat(wizard, window, cx);
-        self.show_session_from_start(id, cx);
     }
 
     /// Closes `wizard` for the chat it led to, unless it was cancelled while the chat was being

@@ -11,8 +11,6 @@ use super::{AppView, feedback};
 use crate::library::editing::Arrival;
 use crate::settings_modal::Section;
 
-const PRESETS_UNREAD: &str = "The presets are still being read. Try again in a moment.";
-
 impl AppView {
     /// Opens the editor of the preset of `kind` Settings uses, in place of Settings, which
     /// finishing the editor opens again.
@@ -28,10 +26,7 @@ impl AppView {
                 feedback::failure(PRESET_EDITOR.not_opened, error_chain(&**error), window, cx);
                 return;
             }
-            None => {
-                feedback::failure(PRESET_EDITOR.not_opened, PRESETS_UNREAD, window, cx);
-                return;
-            }
+            None => return,
         };
         let chosen = chat_library.presets.chosen_id(kind, self.saved(cx));
         self.edit_global_preset(kind, chosen, Arrival::Settings(Section::Generation), cx);

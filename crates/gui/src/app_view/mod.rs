@@ -215,7 +215,6 @@ pub struct AppView {
     /// Applies what the latest probe reports. Replacing it closes the replaced probe's
     /// channels, so nothing a former server reports is applied.
     probe: Option<Task<()>>,
-    /// The Server template match.
     server_template: ServerTemplate,
     /// The modals open, each over the one before: at most one, or the Library over the new-chat
     /// wizard, which chooses what is made there.
@@ -304,7 +303,7 @@ impl AppView {
                 .unwrap_or(true)
         });
         window_geometry::add_shadow_to_opened_size(window);
-        let subscriptions = vec![
+        let mut subscriptions = vec![
             cx.subscribe(&panes, |view, panes, _: &ResizablePanelEvent, cx| {
                 view.save_sidebar_width(&panes, cx);
             }),
@@ -340,7 +339,6 @@ impl AppView {
             let environment = process.environment.clone();
             SettingsStore::new(config, environment, adamantine_config::config_path())
         });
-        let mut subscriptions = subscriptions;
         subscriptions.push(cx.subscribe_in(
             &sidebar,
             window,

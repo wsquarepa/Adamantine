@@ -40,7 +40,6 @@ pub(super) enum RowReport {
 }
 
 impl RowReport {
-    /// What the place says.
     fn result(&self) -> RowResult {
         let (text, tone, file) = match self {
             Self::Said(text) => (text.clone(), Tone::Quiet, None),

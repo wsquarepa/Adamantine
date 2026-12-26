@@ -285,9 +285,6 @@ impl AppView {
             );
             return;
         };
-        if self.session.open.is_none() {
-            return;
-        }
         self.read(
             Read::ImportReplacement,
             move |db| {

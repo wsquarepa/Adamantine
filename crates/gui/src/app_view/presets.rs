@@ -18,7 +18,6 @@ use super::AppView;
 #[derive(Clone)]
 pub(super) struct ChatLibrary {
     pub(super) presets: Arc<PresetLibrary>,
-    /// The regex rules in their order.
     pub(super) regex_rules: Vec<RegexRule>,
 }
 
