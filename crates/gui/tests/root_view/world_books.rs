@@ -51,8 +51,8 @@ use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 use adamantine_storage::ObjectKind;
 use adamantine_storage::db::Database;
 use gpui::{
-    Entity, KeyUpEvent, Keystroke, Modifiers, Pixels, ScrollDelta, ScrollEvent, Size,
-    TestAppContext, VisualTestContext, point, px, size,
+    Entity, KeyUpEvent, Keystroke, Modifiers, Pixels, Size, TestAppContext, VisualTestContext,
+    point, px, size,
 };
 use serde_json::json;
 use tokio::runtime::Runtime;
@@ -1231,11 +1231,7 @@ async fn the_hint_and_the_number_errors_each_keep_their_own_place(cx: &mut TestA
         let field = bounds_of(visual, ENTRY_DEPTH_SELECTOR).center();
         let position = point(field.x, px(MIN_WINDOW_HEIGHT / 2.));
         let by = position.y - bounds_of(visual, selector).center().y;
-        visual.simulate_event(ScrollEvent {
-            position,
-            delta: ScrollDelta::Pixels(point(px(0.), by)),
-            ..ScrollEvent::default()
-        });
+        scroll(visual, position, by);
         draw_again(visual);
     };
 
@@ -1496,11 +1492,7 @@ async fn a_narrow_editor_shows_its_list_or_its_form(cx: &mut TestAppContext) {
 
     click(&mut visual, NEW_ENTRY_SELECTOR);
     assert_eq!(shown(&mut visual), form, "a new entry opens its form");
-    visual.simulate_event(ScrollEvent {
-        position: library.center(),
-        delta: ScrollDelta::Pixels(point(px(0.), px(-2000.))),
-        ..ScrollEvent::default()
-    });
+    scroll(&mut visual, library.center(), px(-2000.));
     type_into(&mut visual, ENTRY_ORDER_SELECTOR, "first");
     press(&mut visual, "escape");
     press(&mut visual, SAVE_DRAFT_KEYS);

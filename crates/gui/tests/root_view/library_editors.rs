@@ -34,8 +34,8 @@ use adamantine_gui::library::{
 #[cfg(unix)]
 use gpui::Image;
 use gpui::{
-    ClipboardItem, Entity, EntityInputHandler as _, FileDropEvent, Pixels, ScrollDelta,
-    ScrollEvent, TestAppContext, VisualTestContext, point, px,
+    ClipboardItem, Entity, EntityInputHandler as _, FileDropEvent, Pixels, TestAppContext,
+    VisualTestContext, px,
 };
 use gpui_component::WindowExt as _;
 use gpui_component::input::AnyInputState;
@@ -748,12 +748,7 @@ async fn a_second_close_while_a_save_runs_asks_only_about_what_was_typed_since(
 /// Scrolls the page of the open character editor by `delta`, down when it is negative.
 fn scroll_page(visual: &mut VisualTestContext, delta: Pixels) {
     let page = bounds_of(visual, CHARACTER_EDITOR_FIELDS_SELECTOR);
-    visual.simulate_event(ScrollEvent {
-        position: page.center(),
-        delta: ScrollDelta::Pixels(point(px(0.), delta)),
-        ..ScrollEvent::default()
-    });
-    visual.run_until_parked();
+    scroll(visual, page.center(), delta);
 }
 
 #[gpui::test]

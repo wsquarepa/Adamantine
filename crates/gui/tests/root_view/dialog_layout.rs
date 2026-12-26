@@ -54,10 +54,7 @@ use adamantine_gui::settings_modal::{
 };
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 use adamantine_storage::db::Database;
-use gpui::{
-    Entity, Pixels, ScrollDelta, ScrollEvent, Size, TestAppContext, VisualTestContext, point, px,
-    size,
-};
+use gpui::{Entity, Pixels, Size, TestAppContext, VisualTestContext, point, px, size};
 use serde_json::json;
 use uuid::Uuid;
 
@@ -192,12 +189,7 @@ fn scroll_into(
         } else {
             return Some(at);
         };
-        visual.simulate_event(ScrollEvent {
-            position: point(at.center().x, (top + bottom) / 2.),
-            delta: ScrollDelta::Pixels(point(px(0.), overflow)),
-            ..ScrollEvent::default()
-        });
-        visual.run_until_parked();
+        scroll(visual, point(at.center().x, (top + bottom) / 2.), overflow);
         let moved = rendered(visual, selector)?;
         if moved == at {
             return Some(at);
@@ -644,11 +636,7 @@ async fn tab_brings_the_control_it_reaches_into_view(cx: &mut TestAppContext) {
         press(visual, &["down"; LORE_ENTRIES - 1].join(" "));
         assert_in_view(visual, entry_row_selector(last), page.clone());
         let row = bounds_of(visual, leak(entry_row_selector(last)));
-        visual.simulate_event(ScrollEvent {
-            position: row.center(),
-            delta: ScrollDelta::Pixels(point(px(0.), NORMAL.height)),
-            ..ScrollEvent::default()
-        });
+        scroll(visual, row.center(), NORMAL.height);
         press_until_focused(visual, "shift-tab", "Name");
         press_until_focused(visual, "tab", &format!("Entry {last}"));
         assert_in_view(visual, entry_row_selector(last), page);

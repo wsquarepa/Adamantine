@@ -29,10 +29,7 @@ use adamantine_gui::ordered_list::{
     handle_selector as ordered_handle_selector, row_selector as ordered_row_selector,
 };
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
-use gpui::{
-    Entity, FileDropEvent, Modifiers, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext,
-    point, px, size,
-};
+use gpui::{Entity, FileDropEvent, Modifiers, TestAppContext, VisualTestContext, point, px, size};
 use uuid::Uuid;
 
 use crate::support::*;
@@ -473,12 +470,7 @@ async fn the_rule_that_takes_a_deleted_ones_place_is_scrolled_into_view(cx: &mut
     click(&mut visual, rule_row(ids[0]));
     press(&mut visual, "delete");
     let list = rendered(&mut visual, rule_row(ids[5])).expect("the row is drawn");
-    visual.simulate_event(ScrollEvent {
-        position: list.center(),
-        delta: ScrollDelta::Pixels(point(px(0.), px(-4000.))),
-        ..ScrollEvent::default()
-    });
-    visual.run_until_parked();
+    scroll(&mut visual, list.center(), px(-4000.));
     let first = rendered(&mut visual, rule_row(ids[1])).expect("the row is drawn");
     assert!(first.bottom() < px(0.), "the list scrolled away: {first:?}");
 
@@ -1195,11 +1187,7 @@ async fn the_preview_applies_only_the_draft_even_when_it_is_disabled_and_applies
     assert!(!outlined(&mut visual, REGEX_EDITOR_PREVIEW_SELECTOR));
     // The footer covers the box until the form is scrolled to its end.
     let position = bounds_of(&mut visual, REGEX_EDITOR_SAMPLE_SELECTOR).center();
-    visual.simulate_event(ScrollEvent {
-        position,
-        delta: ScrollDelta::Pixels(point(px(0.), px(-600.))),
-        ..ScrollEvent::default()
-    });
+    scroll(&mut visual, position, px(-600.));
     click(&mut visual, REGEX_EDITOR_PREVIEW_SELECTOR);
     assert!(outlined(&mut visual, REGEX_EDITOR_PREVIEW_SELECTOR));
     visual.simulate_keystrokes("ctrl-a ctrl-c");

@@ -21,10 +21,7 @@ use adamantine_gui::chat_view::{
 use adamantine_gui::launch::Startup;
 use adamantine_gui::panes::{CHAT_SELECTOR, SIDEBAR_SELECTOR};
 use adamantine_gui::sidebar::{SEARCH_FIELD_SELECTOR, SESSION_LIST_SELECTOR, row_selector};
-use gpui::{
-    Bounds, Entity, Keystroke, Pixels, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext,
-    point, px,
-};
+use gpui::{Bounds, Entity, Keystroke, Pixels, TestAppContext, VisualTestContext, px};
 use tokio::runtime::Runtime;
 
 use crate::fake_servers::*;
@@ -487,13 +484,7 @@ async fn what_is_being_read_stays_at_the_top_edge_when_the_window_changes_size(
             })
             .expect("a message is in view")
     };
-    let list = bounds_of(&mut visual, MESSAGE_LIST_SELECTOR);
-    visual.simulate_event(ScrollEvent {
-        position: list.center(),
-        delta: ScrollDelta::Pixels(point(px(0.), px(500.))),
-        ..ScrollEvent::default()
-    });
-    draw_again(&mut visual);
+    wheel(&mut visual, 500.);
     let read = top_row(&mut visual);
     assert!((3..11).contains(&read), "{read}");
 

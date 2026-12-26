@@ -98,7 +98,7 @@ use gpui::{
     App, AppContext as _, Background, Bounds, ClipboardItem, Context, Entity, ExternalPaths,
     FileDropEvent, Focusable as _, Global, InputEvent as _, InteractiveElement as _, KeyDownEvent,
     KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent,
-    ParentElement as _, Pixels, ScaledPixels, ScrollDelta, ScrollEvent, TestAppContext,
+    ParentElement as _, Pixels, Point, ScaledPixels, ScrollDelta, ScrollEvent, TestAppContext,
     VisualTestContext, WindowHandle, div, point, px, size,
 };
 use gpui_component::{Root, Theme, WindowExt as _};
@@ -1231,12 +1231,7 @@ pub(crate) fn scroll_settings_to(visual: &mut VisualTestContext, selector: &'sta
         } else {
             return;
         };
-        visual.simulate_event(ScrollEvent {
-            position: rows,
-            delta: ScrollDelta::Pixels(point(px(0.), step)),
-            ..ScrollEvent::default()
-        });
-        visual.run_until_parked();
+        scroll(visual, rows, step);
     }
     panic!("{selector} cannot be scrolled into Settings");
 }
@@ -2656,14 +2651,19 @@ pub(crate) fn rows_showing_actions(visual: &mut VisualTestContext, count: usize)
         .collect()
 }
 
+/// Turns the wheel at `position` by `delta_y`, up when it is positive.
+pub(crate) fn scroll(visual: &mut VisualTestContext, position: Point<Pixels>, delta_y: Pixels) {
+    visual.simulate_event(ScrollEvent {
+        position,
+        delta: ScrollDelta::Pixels(point(px(0.), delta_y)),
+        ..ScrollEvent::default()
+    });
+}
+
 /// Scrolls the message list up by `delta_y`, or down by a negative one.
 pub(crate) fn wheel(visual: &mut VisualTestContext, delta_y: f32) {
     let list = bounds_of(visual, MESSAGE_LIST_SELECTOR);
-    visual.simulate_event(ScrollEvent {
-        position: list.center(),
-        delta: ScrollDelta::Pixels(point(px(0.), px(delta_y))),
-        ..ScrollEvent::default()
-    });
+    scroll(visual, list.center(), px(delta_y));
     draw_again(visual);
 }
 

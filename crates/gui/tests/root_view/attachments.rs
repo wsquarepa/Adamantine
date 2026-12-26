@@ -2198,11 +2198,7 @@ async fn the_files_room_shows_a_refusal_once_as_it_comes_and_once_as_reading_end
     };
     assert!(last_is_shown(&mut visual), "a new refusal is in view");
 
-    visual.simulate_event(gpui::ScrollEvent {
-        position: room.center(),
-        delta: gpui::ScrollDelta::Pixels(point(px(0.), px(1000.))),
-        ..gpui::ScrollEvent::default()
-    });
+    scroll(&mut visual, room.center(), px(1000.));
     for _ in 0..2 {
         view.read_with(&visual, |view, _| view.chat().clone())
             .update(&mut visual, |_, cx| cx.notify());

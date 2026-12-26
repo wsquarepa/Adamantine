@@ -18,9 +18,7 @@ use adamantine_gui::confirm::{CONFIRM_ACCEPT_SELECTOR, CONFIRM_CANCEL_SELECTOR};
 use adamantine_gui::copy_feedback::COPIED_SELECTOR;
 use adamantine_gui::sidebar::row_selector;
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, answer_quit_signal};
-use gpui::{
-    Entity, Pixels, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px, size,
-};
+use gpui::{Entity, Pixels, TestAppContext, VisualTestContext, point, px, size};
 use gpui_component::Root;
 use tokio::net::TcpListener;
 use tokio::runtime::Runtime;
@@ -641,12 +639,11 @@ async fn details_scrolls_the_raw_error_under_the_words_and_copies_both(cx: &mut 
     let text = bounds_of(&mut visual, FEEDBACK_REPORT_SELECTOR);
     assert!(text.bottom() > copy.top(), "{text:?} needs scrolling");
     assert!(copy.bottom() < px(MIN_WINDOW_HEIGHT), "{copy:?}");
-    visual.simulate_event(ScrollEvent {
-        position: copy.origin - point(px(40.), px(40.)),
-        delta: ScrollDelta::Pixels(point(px(0.), px(-9000.))),
-        ..ScrollEvent::default()
-    });
-    visual.run_until_parked();
+    scroll(
+        &mut visual,
+        copy.origin - point(px(40.), px(40.)),
+        px(-9000.),
+    );
     let end = bounds_of(&mut visual, FEEDBACK_REPORT_SELECTOR).bottom();
     assert!(end <= copy.top(), "{end:?} over {copy:?}");
     let copy = bounds_of(&mut visual, FEEDBACK_REPORT_COPY_SELECTOR);

@@ -28,8 +28,8 @@ use adamantine_gui::screens::UNLOCK_SELECTOR;
 use adamantine_gui::settings_modal::{CLOSE_SELECTOR, Field, SEND_WITH_ENTER_SELECTOR, Section};
 use adamantine_gui::sidebar::row_selector;
 use gpui::{
-    Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ScrollDelta, ScrollEvent,
-    TestAppContext, VisualTestContext, point, px, size,
+    Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext, px,
+    size,
 };
 use tokio::runtime::Runtime;
 use wiremock::matchers::{header, method, path};
@@ -776,12 +776,7 @@ async fn shift_enter_adds_a_line_and_enter_sends_every_line(cx: &mut TestAppCont
 
 fn scroll_list(visual: &mut VisualTestContext, delta_y: f32) {
     let list = rendered(visual, MESSAGE_LIST_SELECTOR).expect("the message list renders");
-    visual.simulate_event(ScrollEvent {
-        position: list.center(),
-        delta: ScrollDelta::Pixels(point(px(0.), px(delta_y))),
-        ..ScrollEvent::default()
-    });
-    visual.run_until_parked();
+    scroll(visual, list.center(), px(delta_y));
 }
 
 fn following(view: &Entity<AppView>, visual: &VisualTestContext) -> bool {

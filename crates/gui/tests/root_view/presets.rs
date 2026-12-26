@@ -64,8 +64,8 @@ use adamantine_gui::row_menu::ROW_MENU_SELECTOR;
 use adamantine_gui::settings_modal::{Section, section_selector};
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 use gpui::{
-    Background, Bounds, Entity, Keystroke, Pixels, ScrollDelta, ScrollEvent, TestAppContext,
-    VisualTestContext, point, px, size,
+    Background, Bounds, Entity, Keystroke, Pixels, TestAppContext, VisualTestContext, point, px,
+    size,
 };
 use gpui_component::Theme;
 use tokio::runtime::Runtime;
@@ -1414,12 +1414,7 @@ fn click_in_instruct_editor(visual: &mut VisualTestContext, selector: &'static s
         let over = rendered(visual, EDITOR_NAME_SELECTOR)
             .expect("the name field is drawn")
             .center();
-        visual.simulate_event(ScrollEvent {
-            position: point(over.x, footer.top() - px(40.)),
-            delta: ScrollDelta::Pixels(point(px(0.), -overflow)),
-            ..ScrollEvent::default()
-        });
-        visual.run_until_parked();
+        scroll(visual, point(over.x, footer.top() - px(40.)), -overflow);
     }
     panic!("the instruct editor never scrolled {selector} into view");
 }
@@ -1593,12 +1588,7 @@ async fn system_same_as_user_disables_both_system_fields_in_place(cx: &mut TestA
     let show_system = |visual: &mut VisualTestContext| {
         let footer = bounds_of(visual, EDITOR_CANCEL_SELECTOR);
         let form_x = bounds_of(visual, EDITOR_NAME_SELECTOR).center().x;
-        visual.simulate_event(ScrollEvent {
-            position: point(form_x, footer.top() - px(40.)),
-            delta: ScrollDelta::Pixels(point(px(0.), px(2000.))),
-            ..ScrollEvent::default()
-        });
-        visual.run_until_parked();
+        scroll(visual, point(form_x, footer.top() - px(40.)), px(2000.));
     };
     show_system(&mut visual);
     let before = selectors.map(|selector| bounds_of(&mut visual, selector));

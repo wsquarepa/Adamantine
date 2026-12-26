@@ -39,7 +39,7 @@ use adamantine_gui::startup::{
     MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, ProcessInputs, init, open_main_window,
 };
 use adamantine_storage::db::migrations::stamp::{stamp_newer_schema, stamp_older_schema};
-use gpui::{Entity, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px, size};
+use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
 use gpui_component::WindowExt as _;
 use rusqlite::Connection;
 #[cfg(unix)]
@@ -310,11 +310,7 @@ async fn first_run_scrolls_to_its_last_line_in_the_smallest_window(cx: &mut Test
         assert_eq!(form.top(), screen.top());
 
         let scroll_by = |visual: &mut VisualTestContext, height| {
-            visual.simulate_event(ScrollEvent {
-                position: screen.center(),
-                delta: ScrollDelta::Pixels(point(px(0.), height)),
-                ..ScrollEvent::default()
-            });
+            scroll(visual, screen.center(), height);
             bounds_of(visual, FIRST_RUN_FORM_SELECTOR)
         };
         let end = scroll_by(&mut visual, -screen.size.height);

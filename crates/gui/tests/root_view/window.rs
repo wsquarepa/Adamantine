@@ -31,8 +31,8 @@ use adamantine_gui::startup::{
 #[cfg(target_os = "linux")]
 use gpui::{Decorations, Tiling};
 use gpui::{
-    Focusable as _, Modifiers, MouseButton, OwnedMenuItem, ScrollDelta, ScrollEvent,
-    TestAppContext, VisualTestContext, point, px, size,
+    Focusable as _, Modifiers, MouseButton, OwnedMenuItem, TestAppContext, VisualTestContext,
+    point, px, size,
 };
 use gpui_component::Theme;
 use tokio::runtime::Runtime;
@@ -246,12 +246,7 @@ async fn a_notification_with_a_long_text_keeps_its_button_in_a_low_window(cx: &m
     assert_eq!(button.intersect(&card), button, "{card:?}");
     let text = |visual: &mut VisualTestContext| bounds_of(visual, FEEDBACK_MESSAGE_SELECTOR);
     assert!(text(&mut visual).bottom() > button.top());
-    visual.simulate_event(ScrollEvent {
-        position: card.center(),
-        delta: ScrollDelta::Pixels(point(px(0.), px(-10_000.))),
-        ..Default::default()
-    });
-    visual.run_until_parked();
+    scroll(&mut visual, card.center(), px(-10_000.));
     assert!(text(&mut visual).bottom() <= button.top());
     assert_eq!(bounds_of(&mut visual, OPEN_THEMES), button);
 

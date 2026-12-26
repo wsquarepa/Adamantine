@@ -11,10 +11,7 @@ use adamantine_gui::chat_view::{
     attachment_chip_selector, body_selector, message_selector, prompt_tick_selector, raw_selector,
     raw_toggle_selector,
 };
-use gpui::{
-    Bounds, Entity, Modifiers, MouseButton, Pixels, ScrollDelta, ScrollEvent, TestAppContext,
-    VisualTestContext, px,
-};
+use gpui::{Bounds, Entity, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext, px};
 use gpui_base::TextSelection;
 use tokio::runtime::Runtime;
 
@@ -539,12 +536,7 @@ async fn the_rail_marks_where_a_scroll_came_to_rest_without_another_event(cx: &m
     // Beside the messages, as one that comes under the pointer asks for another frame too.
     let list = bounds_of(&mut visual, MESSAGE_LIST_SELECTOR);
     let position = gpui::point(list.left() + px(10.), list.center().y);
-    let delta = ScrollDelta::Pixels(gpui::point(px(0.), px(2000.)));
-    visual.simulate_event(ScrollEvent {
-        position,
-        delta,
-        ..ScrollEvent::default()
-    });
+    scroll(&mut visual, position, px(2000.));
 
     let (first, _) = rows_in_view(&mut visual, 40)[0];
     assert!(first < 30, "{first}");

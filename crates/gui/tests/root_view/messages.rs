@@ -23,8 +23,7 @@ use adamantine_gui::keyboard::PANE_FOCUS_KEYS;
 use adamantine_gui::panes::CHAT_SELECTOR;
 use adamantine_gui::row_menu::ROW_MENU_SELECTOR;
 use gpui::{
-    Entity, Image, ImageFormat, Modifiers, ScrollDelta, ScrollEvent, TestAppContext,
-    VisualTestContext, point, px, size,
+    Entity, Image, ImageFormat, Modifiers, TestAppContext, VisualTestContext, point, px, size,
 };
 use tokio::runtime::Runtime;
 
@@ -924,15 +923,7 @@ async fn the_action_pill_follows_a_scroll_under_a_still_pointer(cx: &mut TestApp
     );
     let list = rendered(&mut visual, MESSAGE_LIST_SELECTOR).expect("the message list renders");
     let pointer = list.center();
-    let scroll = |visual: &mut VisualTestContext, delta_y: f32| {
-        visual.simulate_event(ScrollEvent {
-            position: pointer,
-            delta: ScrollDelta::Pixels(point(px(0.), px(delta_y))),
-            ..ScrollEvent::default()
-        });
-        visual.run_until_parked();
-    };
-    scroll(&mut visual, 100_000.);
+    scroll(&mut visual, pointer, px(100_000.));
     visual.simulate_mouse_move(pointer, None, Modifiers::none());
     visual.run_until_parked();
     let at_top = rows_showing_actions(&mut visual, 3);
@@ -942,7 +933,7 @@ async fn the_action_pill_follows_a_scroll_under_a_still_pointer(cx: &mut TestApp
         "the row under the pointer shows its actions"
     );
 
-    scroll(&mut visual, -100_000.);
+    scroll(&mut visual, pointer, px(-100_000.));
 
     let at_bottom = rows_showing_actions(&mut visual, 3);
     assert_eq!(at_bottom.len(), 1);

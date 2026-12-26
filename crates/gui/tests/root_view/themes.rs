@@ -43,8 +43,8 @@ use adamantine_gui::sidebar::message_hits::{SnippetColours, snippet_colours};
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 use adamantine_gui::theme::contrast::{WCAG_AA_TEXT_CONTRAST, contrast_ratio};
 use gpui::{
-    Entity, Hsla, Pixels, ScaledPixels, ScrollDelta, ScrollEvent, SharedString, TestAppContext,
-    VisualTestContext, point, px, rgb, size,
+    Entity, Hsla, Pixels, ScaledPixels, SharedString, TestAppContext, VisualTestContext, px, rgb,
+    size,
 };
 use gpui_component::highlighter::{HighlightTheme, HighlightThemeStyle};
 use gpui_component::{
@@ -2420,21 +2420,11 @@ async fn filtering_colours_reveals_a_collapsed_field_and_editing_it_previews(
     let group = leak(colour_group_selector("popover"));
     let position = rendered(&mut visual, filter).unwrap().center();
     let distance = rendered(&mut visual, group).unwrap().center().y - position.y;
-    visual.simulate_event(ScrollEvent {
-        position,
-        delta: ScrollDelta::Pixels(point(px(0.), -distance)),
-        ..ScrollEvent::default()
-    });
-    visual.run_until_parked();
+    scroll(&mut visual, position, -distance);
     click(&mut visual, group);
     assert!(rendered(&mut visual, popover).is_some());
 
-    visual.simulate_event(ScrollEvent {
-        position,
-        delta: ScrollDelta::Pixels(point(px(0.), distance)),
-        ..ScrollEvent::default()
-    });
-    visual.run_until_parked();
+    scroll(&mut visual, position, distance);
     click(&mut visual, filter);
     type_text(&mut visual, "Focus ring");
     assert!(rendered(&mut visual, popover).is_none());

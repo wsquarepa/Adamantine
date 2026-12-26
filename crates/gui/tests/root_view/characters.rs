@@ -36,7 +36,7 @@ use adamantine_gui::settings_modal::{DEFAULT_PERSONA_MARKER_SELECTOR, Section, s
 use adamantine_gui::sidebar::SETTINGS_BUTTON_SELECTOR;
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 use gpui::size;
-use gpui::{App, Entity, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px};
+use gpui::{App, Entity, TestAppContext, VisualTestContext, px};
 use tokio::runtime::Runtime;
 
 use crate::fake_servers::*;
@@ -97,12 +97,7 @@ fn click_in_page(visual: &mut VisualTestContext, selector: &'static str) {
         } else {
             px(80.)
         };
-        visual.simulate_event(ScrollEvent {
-            position: page.center(),
-            delta: ScrollDelta::Pixels(point(px(0.), delta)),
-            ..Default::default()
-        });
-        visual.run_until_parked();
+        scroll(visual, page.center(), delta);
     }
     panic!("{selector} never scrolled into view");
 }
@@ -1196,12 +1191,7 @@ async fn a_depth_that_cannot_be_read_takes_the_place_of_its_hint_and_save_goes_t
         );
 
         let page = bounds_of(&mut visual, CHARACTER_EDITOR_FIELDS_SELECTOR);
-        visual.simulate_event(ScrollEvent {
-            position: page.center(),
-            delta: ScrollDelta::Pixels(point(px(0.), px(10000.))),
-            ..Default::default()
-        });
-        visual.run_until_parked();
+        scroll(&mut visual, page.center(), px(10000.));
         click(&mut visual, EDITOR_NAME_SELECTOR);
         press(&mut visual, SAVE_DRAFT_KEYS);
 

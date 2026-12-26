@@ -46,8 +46,8 @@ use adamantine_gui::row_menu::ROW_MENU_SELECTOR;
 use adamantine_gui::sidebar::LIBRARY_BUTTON_SELECTOR;
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 use gpui::{
-    Bounds, Entity, Focusable as _, Image, Modifiers, Pixels, Point, ScaledPixels, ScrollDelta,
-    ScrollEvent, TestAppContext, VisualTestContext, point, px, size,
+    Bounds, Entity, Focusable as _, Image, Modifiers, Pixels, Point, ScaledPixels, TestAppContext,
+    VisualTestContext, point, px, size,
 };
 use gpui_component::Theme;
 use uuid::Uuid;
@@ -830,11 +830,7 @@ async fn library_grid_is_virtualized_reflows_and_follows_the_arrow_keys(cx: &mut
 
 /// Turns the wheel over the card grid at `position`, down by a negative `delta_y`.
 fn wheel_cards(visual: &mut VisualTestContext, position: Point<Pixels>, delta_y: f32) {
-    visual.simulate_event(ScrollEvent {
-        position,
-        delta: ScrollDelta::Pixels(point(px(0.), px(delta_y))),
-        ..ScrollEvent::default()
-    });
+    scroll(visual, position, px(delta_y));
     draw_again(visual);
 }
 
@@ -1664,12 +1660,7 @@ async fn library_details_of_another_card_start_at_the_top(cx: &mut TestAppContex
         .top();
 
     let detail = rendered(&mut visual, LIBRARY_DETAIL_SELECTOR).expect("the details show");
-    visual.simulate_event(ScrollEvent {
-        position: point(detail.center().x, top),
-        delta: ScrollDelta::Pixels(point(px(0.), px(-120.))),
-        ..Default::default()
-    });
-    visual.run_until_parked();
+    scroll(&mut visual, point(detail.center().x, top), px(-120.));
     assert!(
         rendered(&mut visual, LIBRARY_CHANGE_PICTURE_SELECTOR)
             .is_some_and(|button| button.top() < top),

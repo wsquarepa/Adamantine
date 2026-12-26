@@ -33,8 +33,8 @@ use adamantine_gui::library::system_prompt_editor::SYSTEM_PROMPT_EDITOR_SELECTOR
 use adamantine_gui::panes::CHAT_SELECTOR;
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, answer_quit_signal};
 use gpui::{
-    Decorations, Entity, Keystroke, Modifiers, Pixels, ScrollDelta, ScrollEvent, TestAppContext,
-    Tiling, VisualTestContext, WindowHandle, point, px, size,
+    Decorations, Entity, Keystroke, Modifiers, Pixels, TestAppContext, Tiling, VisualTestContext,
+    WindowHandle, px, size,
 };
 use gpui_component::{Root, window_paddings};
 use tokio::runtime::Runtime;
@@ -1742,12 +1742,7 @@ async fn the_prompt_menu_of_a_short_window_opens_at_the_chosen_prompt_and_scroll
         assert!(row.bottom() <= menu.bottom(), "{key}: {row:?}");
     }
 
-    visual.simulate_event(ScrollEvent {
-        position: menu.center(),
-        delta: ScrollDelta::Pixels(point(px(0.), px(-2000.))),
-        ..ScrollEvent::default()
-    });
-    visual.run_until_parked();
+    scroll(&mut visual, menu.center(), px(-2000.));
     let new = bounds_of(&mut visual, PROMPT_NEW_SELECTOR);
     let note = bounds_of(&mut visual, PROMPT_NOTE_SELECTOR);
     let depth = bounds_of(&mut visual, PROMPT_DEPTH_SELECTOR);
