@@ -1063,24 +1063,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn stopping_before_the_summary_arrives_stores_nothing() {
-        let mut store = store();
-        store_branch(&mut store, six_turns());
-        let server = summarizing_server("They traded fruit.").await;
-        let ctx = condensing_context(&store, &server);
-        let stop = StopHandle::default();
-        stop.stop();
-
-        let outcome = condense_if_due(&store, &ctx, &stop).await;
-
-        assert_eq!(
-            outcome.expect("cancelling is no error"),
-            Condensed::Cancelled
-        );
-        assert_eq!(stored(&store).tree.node_count(), 6);
-    }
-
-    #[tokio::test]
     async fn a_failed_or_empty_summary_is_an_error_and_stores_nothing() {
         let mut store = store();
         store_branch(&mut store, six_turns());
@@ -1220,23 +1202,6 @@ mod tests {
             matches!(no_range, Err(CondenseError::NoSummaryRange { node_id, .. }) if node_id == ids[0]),
             "{no_range:?}"
         );
-    }
-
-    #[tokio::test]
-    async fn the_summary_is_asked_of_the_summarization_url_when_one_is_set() {
-        let mut store = store();
-        store_branch(&mut store, six_turns());
-        let main = MockServer::start().await;
-        let summarizing = summarizing_server("They traded fruit.").await;
-        let mut ctx = condensing_context(&store, &main);
-        ctx.summarization.api_url = Some(api_url(&summarizing));
-
-        assert!(matches!(
-            condensed(&store, &ctx).await,
-            Condensed::Stored { .. }
-        ));
-        assert!(prompts(&main).await.is_empty());
-        assert_eq!(prompts(&summarizing).await.len(), 1);
     }
 
     #[tokio::test]

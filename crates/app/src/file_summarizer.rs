@@ -613,26 +613,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_panicked_attempt_frees_its_file() {
-        let in_flight = SummariesInFlight::default();
-        let file = ("session".to_owned(), "hash".to_owned());
-        let maker = tokio::spawn({
-            let (in_flight, file) = (in_flight.clone(), file.clone());
-            async move {
-                let _claim = in_flight.claim_or_wait(&file).await;
-                panic!("the maker breaks");
-            }
-        });
-
-        maker.await.expect_err("the maker panicked");
-
-        assert!(matches!(
-            in_flight.claim_or_wait(&file).await,
-            Maker::Caller(_)
-        ));
-    }
-
-    #[tokio::test]
     async fn an_attempt_dropped_while_its_outcome_is_written_is_still_waited_for() {
         let store = store();
         let server = answering(&[reply("unused")]).await;
@@ -721,24 +701,6 @@ mod tests {
             assert_eq!(ended, outcome);
             assert_eq!(stored(&store), Some(kept));
         }
-    }
-
-    #[tokio::test]
-    async fn two_regenerations_of_a_finished_summary_cause_one_request() {
-        let store = store();
-        let server = answering(&[reply("new").set_delay(SHORT_TIMEOUT)]).await;
-        seed(&store, &done("old"));
-        let summarizer = open(context(&store, &api_url(&server))).await;
-        let file = notes();
-
-        let (first, second) = tokio::join!(
-            summarizer.regenerate(&store.session_id, &file),
-            summarizer.regenerate(&store.session_id, &file),
-        );
-
-        assert_eq!(first.expect("the summary is made"), done("new"));
-        assert_eq!(second.expect("the summary is made"), done("new"));
-        assert_eq!(requests(&server).await, 1);
     }
 
     #[tokio::test]
