@@ -28,8 +28,7 @@ pub fn run(ctx: &mut DbContext, write: bool, format: &str, query: &str) -> Resul
 
     let rows = db.execute_query(query)?;
     if rows.headers.is_empty() {
-        let affected = db.changes();
-        eprintln!("{affected} row(s) affected");
+        eprintln!("{} row(s) affected", rows.affected);
     } else {
         let output = format.render(&rows.headers, &rows.rows, true);
         io::stdout()

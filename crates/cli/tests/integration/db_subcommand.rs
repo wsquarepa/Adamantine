@@ -915,8 +915,8 @@ fn shell_runs_scripted_select() {
     assert!(stdout.contains("alice"), "stdout: {stdout}");
 }
 
-/// Runs `SELECT 1;` and ` SELECT 2;` in `db shell` with `flags` on `data_dir`, which is plaintext
-/// without a `passkey`, and returns what it printed.
+/// Feeds `input` to `db shell` with `flags` on `data_dir`, which is plaintext without a `passkey`,
+/// and returns what it printed.
 #[expect(
     clippy::expect_used,
     reason = "a test helper fails the test when the shell does not run"
@@ -925,6 +925,7 @@ fn run_shell(
     data_dir: &std::path::Path,
     passkey: Option<&str>,
     flags: &[&str],
+    input: &str,
 ) -> std::process::Output {
     let mut command = Command::new(client_bin());
     command.arg("-d").arg(data_dir);
@@ -944,7 +945,7 @@ fn run_shell(
         .stdin
         .take()
         .expect("stdin")
-        .write_all(b"SELECT 1;\n SELECT 2;\n.quit\n")
+        .write_all(input.as_bytes())
         .expect("the shell reads its input");
     let output = child.wait_with_output().expect("wait");
     assert!(output.status.success(), "{output:?}");
@@ -963,7 +964,7 @@ fn the_shell_keeps_its_history_only_in_a_plaintext_directory_and_not_when_privat
         let key = passkey.map(|_| common::test_key(dir.path()));
         drop(Database::open(&dir.path().join("data.db"), key.as_ref()).expect("open db"));
 
-        run_shell(dir.path(), passkey, flags);
+        run_shell(dir.path(), passkey, flags, "SELECT 1;\n SELECT 2;\n.quit\n");
 
         let history = std::fs::read_to_string(dir.path().join(".db_shell_history")).ok();
         let statements = history.as_deref().map(|history| {
@@ -978,6 +979,35 @@ fn the_shell_keeps_its_history_only_in_a_plaintext_directory_and_not_when_privat
             "{passkey:?}, {flags:?}"
         );
     }
+}
+
+#[test]
+fn the_shell_counts_only_the_rows_a_statement_changed() {
+    let dir = common::temp_dir();
+    common::seed_persona_db(&dir.path().join("data.db"));
+
+    let output = run_shell(
+        dir.path(),
+        None,
+        &["--write", "--private"],
+        ".write on
+CREATE TABLE a(b);
+INSERT INTO a VALUES (1), (2), (3);
+CREATE TABLE u(b);
+PRAGMA user_version = 7;
+DROP TABLE u;
+BEGIN;
+UPDATE a SET b = 0 WHERE b < 3;
+COMMIT;
+",
+    );
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let counts: Vec<_> = stderr
+        .lines()
+        .filter_map(|line| line.strip_suffix(" row(s) affected"))
+        .collect();
+    assert_eq!(counts, ["0", "3", "0", "0", "0", "0", "2", "0"], "{stderr}");
 }
 
 #[test]

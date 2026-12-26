@@ -204,10 +204,14 @@ fn enable_foreign_keys(conn: &Connection) -> Result<()> {
         .map_err(query_error("failed to enable foreign keys"))
 }
 
-/// Result set returned by `Database::execute_query`.
+/// What a statement run by `Database::execute_query` gave. Without result columns, as for a plain
+/// `INSERT` or `PRAGMA name = value`, `headers` is empty.
 pub struct QueryRows {
     pub headers: Vec<String>,
     pub rows: Vec<Vec<rusqlite::types::Value>>,
+    /// Rows the statement inserted, updated or deleted itself, without those its triggers and
+    /// foreign key actions changed.
+    pub affected: u64,
 }
 
 /// Handle to an open SQLite/SQLCipher database with methods for all persistent entity operations.
@@ -395,21 +399,19 @@ impl Database {
         })
     }
 
-    /// Execute a single SQL statement that returns rows.
+    /// Execute a single SQL statement.
     /// Errors propagate the underlying rusqlite error verbatim, including
     /// `attempt to write a readonly database` when called on a connection
     /// opened with `PRAGMA query_only = ON`.
     ///
-    /// Statements without result columns (plain `INSERT`, `UPDATE`, ...) yield
-    /// no headers; callers read [`Database::changes`] afterwards for the
-    /// affected-row count. Routing every statement through here handles
-    /// `INSERT ... RETURNING`, bare `VALUES`, and comment-leading SQL uniformly,
-    /// so callers must not reintroduce a leading-keyword heuristic.
+    /// Routing every statement through here handles `INSERT ... RETURNING`, bare `VALUES`, and
+    /// comment-leading SQL uniformly, so callers must not reintroduce a leading-keyword heuristic.
     pub fn execute_query(&self, sql: &str) -> Result<QueryRows> {
         let mut stmt = self
             .conn
             .prepare(sql)
             .map_err(query_error("failed to prepare query"))?;
+        let changes_before = self.conn.total_changes();
         let headers: Vec<String> = stmt.column_names().into_iter().map(str::to_owned).collect();
         let column_count = headers.len();
         let mut rows = Vec::new();
@@ -423,14 +425,17 @@ impl Database {
             }
             rows.push(values);
         }
-        Ok(QueryRows { headers, rows })
-    }
-
-    /// Number of rows affected by the most recent INSERT/UPDATE/DELETE
-    /// on this connection. Returns 0 for statements that did not modify rows
-    /// (including SELECT, PRAGMA, schema changes, or no statement at all).
-    pub fn changes(&self) -> u64 {
-        self.conn.changes()
+        // SQLite's own count stays at that of the last statement that changed rows.
+        let affected = if self.conn.total_changes() == changes_before {
+            0
+        } else {
+            self.conn.changes()
+        };
+        Ok(QueryRows {
+            headers,
+            rows,
+            affected,
+        })
     }
 
     /// Expose the raw connection for crate-internal modules that build

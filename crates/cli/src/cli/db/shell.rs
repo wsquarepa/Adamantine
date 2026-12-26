@@ -249,8 +249,7 @@ fn run_statement(state: &ShellState, sql: &str) -> Result<()> {
     let started = std::time::Instant::now();
     let rows = state.db.execute_query(sql)?;
     if rows.headers.is_empty() {
-        let affected = state.db.changes();
-        eprintln!("{affected} row(s) affected");
+        eprintln!("{} row(s) affected", rows.affected);
     } else {
         print_rows(state, &rows)?;
     }
