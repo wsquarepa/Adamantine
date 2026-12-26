@@ -369,6 +369,10 @@ pub(crate) fn parse(text: &str) -> Option<Node> {
         .ok()
 }
 
+/// How many times [`prepare`] reads a text to find the blocks that nest too deep. Showing one as
+/// written can make another nest too deep, so a text can be made to need a reading for each block.
+const MAX_READINGS: usize = 4;
+
 /// A message's text as the markdown renderer is handed it.
 pub(crate) struct PreparedMarkdown {
     /// The text with its single newlines kept as line breaks (see [`keep_line_breaks`]).
@@ -383,39 +387,48 @@ pub(crate) struct PreparedMarkdown {
 ///
 /// The toolkit calls itself for each level that blocks, marks and tags nest, and a stack that
 /// overflows ends the app. So a top-level block that nests deeper than [`MAX_NESTING`] is shown as
-/// written, whether it does so in `text` or only in what the toolkit reads for it.
+/// written, whether it does so in `text` or only in what the toolkit reads for it. When there are
+/// more such blocks than [`MAX_READINGS`] find, all of `text` is shown as written.
 pub(crate) fn prepare(text: &str) -> PreparedMarkdown {
-    let mut text = Cow::Borrowed(text);
+    let mut shown = Cow::Borrowed(text);
     // Without a deep block's link definitions, marks in another block may pair up and nest deeper.
-    loop {
-        let (root, literal) = match read_shallow(&text) {
-            Ok(read) => Some(read),
-            Err(MarkdownError::TooDeep { blocks }) => {
-                text = Cow::Owned(with_blocks_as_written(&text, &blocks));
-                continue;
-            }
-            Err(error) => {
-                tracing::warn!(%error, "markdown.parse");
-                None
-            }
+    for _ in 0..MAX_READINGS {
+        match prepare_shallow(&shown) {
+            Ok(prepared) => return prepared,
+            Err(blocks) => shown = Cow::Owned(with_blocks_as_written(&shown, &blocks)),
         }
-        .unzip();
-        let markdown =
-            keep_line_breaks(&text, root.as_ref(), literal.as_deref().unwrap_or_default());
-        // The toolkit reads other marks than this did only where there is math, or where a blank
-        // line written as `\r\r\n` came out as the one line ending `\r\n`.
-        if (markdown.contains('$') || text.contains('\r'))
-            && let Err(MarkdownError::TooDeep { blocks }) = toolkit_reading::read(&markdown)
-        {
-            let lines = same_lines(&text, &markdown, &blocks);
-            text = Cow::Owned(with_blocks_as_written(&text, &lines));
-            continue;
-        }
-        return PreparedMarkdown {
-            markdown: markdown.into_owned(),
-            has_table: root.as_ref().is_some_and(contains_table),
-        };
     }
+    let written = with_blocks_as_written(text, std::slice::from_ref(&(0..text.len())));
+    PreparedMarkdown {
+        markdown: keep_line_breaks(&written, parse(&written).as_ref(), &[]).into_owned(),
+        has_table: false,
+    }
+}
+
+/// [`prepare`] for a text in which no block nests too deep. Errors with the bytes of each top-level
+/// block of `text` that does, in order.
+fn prepare_shallow(text: &str) -> Result<PreparedMarkdown, Vec<Range<usize>>> {
+    let (root, literal) = match read_shallow(text) {
+        Ok(read) => Some(read),
+        Err(MarkdownError::TooDeep { blocks }) => return Err(blocks),
+        Err(error) => {
+            tracing::warn!(%error, "markdown.parse");
+            None
+        }
+    }
+    .unzip();
+    let markdown = keep_line_breaks(text, root.as_ref(), literal.as_deref().unwrap_or_default());
+    // The toolkit reads other marks than this did only where there is math, or where a blank
+    // line written as `\r\r\n` came out as the one line ending `\r\n`.
+    if (markdown.contains('$') || text.contains('\r'))
+        && let Err(MarkdownError::TooDeep { blocks }) = toolkit_reading::read(&markdown)
+    {
+        return Err(same_lines(text, &markdown, &blocks));
+    }
+    Ok(PreparedMarkdown {
+        markdown: markdown.into_owned(),
+        has_table: root.as_ref().is_some_and(contains_table),
+    })
 }
 
 /// The lines of `text` that `blocks`, bytes of `prepared` in order, stand on, as bytes of `text` in
@@ -789,7 +802,7 @@ fn after_tag(tag: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::{
-        CodeBlockSource, code_blocks, literal_markdown, parse, prepare, tab_stops,
+        CodeBlockSource, MAX_READINGS, code_blocks, literal_markdown, parse, prepare, tab_stops,
         without_trailing_line_endings,
     };
 
@@ -877,6 +890,34 @@ mod tests {
             format!("a \\<x\\> *b* {} *c*", literal_markdown(&deep))
                 .split_whitespace()
                 .collect::<Vec<_>>()
+        );
+    }
+
+    #[test]
+    fn a_text_whose_blocks_nest_too_deep_one_after_the_other_is_escaped_whole() {
+        // Each block defines the link that keeps the next one shallow.
+        let chain = |blocks: usize| {
+            let blocks = (0..blocks).map(|block| {
+                let next = block + 1;
+                format!(
+                    "> {}y{}\n>\n> [r{next}]: u\n\n",
+                    format!("[*a ][r{block}]").repeat(60),
+                    format!("[ b*][r{block}]").repeat(60)
+                )
+            });
+            format!("{}*c*", blocks.collect::<String>())
+        };
+        let words = |text: &str| {
+            text.split_whitespace()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+
+        assert!(prepare(&chain(MAX_READINGS - 1)).markdown.ends_with("*c*"));
+        let long = chain(MAX_READINGS);
+        assert_eq!(
+            words(&prepare(&long).markdown),
+            words(&literal_markdown(&long))
         );
     }
 
