@@ -28,23 +28,7 @@ impl ComposerConfig {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::config::Config;
-
-    #[test]
-    fn enter_sends_when_the_table_is_missing_or_empty() {
-        assert!(
-            toml::from_str::<Config>("")
-                .unwrap()
-                .composer
-                .send_with_enter
-        );
-        assert!(
-            toml::from_str::<ComposerConfig>("")
-                .unwrap()
-                .send_with_enter
-        );
-    }
 
     #[test]
     fn the_switch_round_trips_and_a_default_table_is_not_written() {

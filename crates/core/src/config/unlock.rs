@@ -26,12 +26,6 @@ mod tests {
     use crate::config::Config;
 
     #[test]
-    fn remembering_is_off_when_the_table_is_missing_or_empty() {
-        assert!(!toml::from_str::<Config>("").unwrap().unlock.remember_device);
-        assert!(!toml::from_str::<UnlockConfig>("").unwrap().remember_device);
-    }
-
-    #[test]
     fn the_flag_round_trips_and_a_default_table_is_not_written() {
         let on = toml::from_str::<Config>("[unlock]\nremember_device = true\n").unwrap();
         assert!(on.unlock.remember_device);

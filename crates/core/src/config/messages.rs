@@ -20,14 +20,7 @@ impl MessagesConfig {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::config::Config;
-
-    #[test]
-    fn thinking_is_hidden_when_the_table_is_missing_or_empty() {
-        assert!(!toml::from_str::<Config>("").unwrap().messages.show_thinking);
-        assert!(!toml::from_str::<MessagesConfig>("").unwrap().show_thinking);
-    }
 
     #[test]
     fn the_switch_round_trips_and_a_default_table_is_not_written() {

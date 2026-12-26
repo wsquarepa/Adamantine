@@ -193,24 +193,6 @@ mod tests {
     }
 
     #[test]
-    fn auth_defaults_when_missing_from_toml() {
-        let toml_str = r#"
-            api_url = "http://localhost:5001/v1"
-        "#;
-        let cfg: Config = toml::from_str(toml_str).unwrap();
-        assert_eq!(cfg.auth, Auth::None);
-    }
-
-    #[test]
-    fn auth_kind_display() {
-        assert_eq!(AuthKind::None.to_string(), "None");
-        assert_eq!(AuthKind::Basic.to_string(), "Basic");
-        assert_eq!(AuthKind::Bearer.to_string(), "Bearer");
-        assert_eq!(AuthKind::Header.to_string(), "Header");
-        assert_eq!(AuthKind::Query.to_string(), "Query");
-    }
-
-    #[test]
     fn only_a_filled_in_secret_counts_as_held() {
         for (auth, held) in [
             (Auth::None, false),

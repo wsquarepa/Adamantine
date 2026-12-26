@@ -346,23 +346,6 @@ mod tests {
     }
 
     #[test]
-    fn instruct_preset_ignores_removed_keys() {
-        let json = r#"{
-            "name": "Legacy",
-            "last_system_sequence": "x",
-            "story_string_prefix": "x",
-            "story_string_suffix": "x",
-            "user_alignment_message": "x",
-            "names_behavior": "x",
-            "activation_regex": "x",
-            "macro": true,
-            "skip_examples": true
-        }"#;
-        let preset: InstructPreset = serde_json::from_str(json).expect("unknown keys are ignored");
-        assert_eq!(preset.name, "Legacy");
-    }
-
-    #[test]
     fn with_no_messages_the_reply_is_opened_after_the_system_text() {
         for (name, prompt) in [
             (

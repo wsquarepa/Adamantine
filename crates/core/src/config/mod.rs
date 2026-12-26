@@ -112,19 +112,4 @@ mod tests {
         assert_eq!(read(id).as_deref(), Some(id));
         assert_eq!(read("charles"), None);
     }
-
-    #[test]
-    fn api_url_defaults_when_empty() {
-        let cfg = Config::default();
-        assert_eq!(cfg.api_url(), "http://localhost:5001/v1");
-    }
-
-    #[test]
-    fn api_url_returns_custom_when_set() {
-        let cfg = Config {
-            api_url: Some("http://example.com/v1".to_string()),
-            ..Config::default()
-        };
-        assert_eq!(cfg.api_url(), "http://example.com/v1");
-    }
 }

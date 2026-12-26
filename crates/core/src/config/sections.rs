@@ -196,7 +196,10 @@ mod tests {
             "[Write the next reply only as {{char}}.]"
         );
 
-        for empty in ["", "[summarization]\n[backup]\n[files]\n[group_chat]\n"] {
+        for empty in [
+            "",
+            "[summarization]\n[backup]\n[files]\n[group_chat]\n[composer]\n[messages]\n[unlock]\n",
+        ] {
             let config: Config = toml::from_str(empty).unwrap();
             assert_eq!(config.summarization.keep_last, 4, "{empty:?}");
             assert_eq!(config.backup.keep_all_days, 7, "{empty:?}");

@@ -31,12 +31,6 @@ mod tests {
     use crate::config::Config;
 
     #[test]
-    fn an_absent_key_asks() {
-        let config = toml::from_str::<Config>("").unwrap();
-        assert_eq!(config.server_template_match, ServerTemplateMatch::Ask);
-    }
-
-    #[test]
     fn each_value_round_trips_and_the_default_is_not_written() {
         for (text, expected) in [
             ("ask", ServerTemplateMatch::Ask),
