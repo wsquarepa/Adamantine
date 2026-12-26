@@ -2674,13 +2674,27 @@ mod tests {
             .node(0)
             .unwrap()
             .clone();
-        edited.message.content = "Hello again".to_owned();
+        edited.message.content = "Goodbye".to_owned();
 
         db.upsert_message("sess-upsert", &edited).unwrap();
 
         let loaded = db.load_session("sess-upsert").unwrap();
-        assert_eq!(loaded.tree.node(0).unwrap().message.content, "Hello again");
+        assert_eq!(loaded.tree.node(0).unwrap().message.content, "Goodbye");
         assert_eq!(loaded.tree.preferred_child_map().get(&0), Some(&1));
+        let hits = |term: &str| -> i64 {
+            db.conn()
+                .query_row(
+                    "SELECT COUNT(*) FROM messages_fts WHERE messages_fts MATCH ?1",
+                    [term],
+                    |row| row.get(0),
+                )
+                .unwrap()
+        };
+        assert_eq!(
+            (hits("hello"), hits("goodbye")),
+            (0, 1),
+            "the search index holds the new text alone"
+        );
     }
 
     #[test]
@@ -2760,84 +2774,6 @@ mod tests {
                 .map(|note| note.depth),
             Some(DEFAULT_DEPTH)
         );
-    }
-
-    #[test]
-    fn upsert_message_replace_does_not_leave_stale_fts_terms() {
-        let mut db = Database::in_memory();
-
-        db.conn()
-            .execute(
-                "INSERT INTO sessions (id, created_at, updated_at) VALUES ('s1', 'now', 'now')",
-                [],
-            )
-            .unwrap();
-
-        db.upsert_message(
-            "s1",
-            &adamantine_core::session::Node {
-                id: 0,
-                parent: None,
-                children: vec![],
-                message: adamantine_core::session::Message {
-                    role: adamantine_core::session::Role::User,
-                    content: "uniqueold".to_owned(),
-                    timestamp: "now".to_owned(),
-                    thought_seconds: None,
-                    speaker: None,
-                    pre_turn_action_points: None,
-                },
-            },
-        )
-        .unwrap();
-
-        let before: i64 = db
-            .conn()
-            .query_row(
-                "SELECT COUNT(*) FROM messages_fts WHERE messages_fts MATCH 'uniqueold'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(before, 1, "first upsert should index term");
-
-        db.upsert_message(
-            "s1",
-            &adamantine_core::session::Node {
-                id: 0,
-                parent: None,
-                children: vec![],
-                message: adamantine_core::session::Message {
-                    role: adamantine_core::session::Role::User,
-                    content: "uniquenew".to_owned(),
-                    timestamp: "now".to_owned(),
-                    thought_seconds: None,
-                    speaker: None,
-                    pre_turn_action_points: None,
-                },
-            },
-        )
-        .unwrap();
-
-        let stale: i64 = db
-            .conn()
-            .query_row(
-                "SELECT COUNT(*) FROM messages_fts WHERE messages_fts MATCH 'uniqueold'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(stale, 0, "stale FTS term should be removed after replace");
-
-        let fresh: i64 = db
-            .conn()
-            .query_row(
-                "SELECT COUNT(*) FROM messages_fts WHERE messages_fts MATCH 'uniquenew'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(fresh, 1, "new FTS term should be indexed after replace");
     }
 
     #[test]
