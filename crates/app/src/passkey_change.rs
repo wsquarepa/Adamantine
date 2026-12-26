@@ -117,7 +117,9 @@ pub struct PasskeyChange {
     pub keys: KeySet,
     /// The backup taken before the change.
     pub backup: Snapshot,
-    /// The files of the safety copies that restores left, which still open with the old passkey.
+    /// The files of the safety copies that restores left. The change leaves them as they are, so each
+    /// opens with the passkey it had when it was made, which can be an earlier one than the old one,
+    /// or with none.
     pub safety_files: Vec<PathBuf>,
     pub cleanup_failures: Vec<CleanupFailure>,
 }

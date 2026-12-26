@@ -122,7 +122,7 @@ async fn a_safety_copy_that_keeps_the_old_passkey_is_named_before_and_after_the_
         &feedback,
         &[
             "The passkey is changed.",
-            "still opens with the old passkey",
+            "is not changed and opens with the passkey it had then, or with none.",
             &copy.display().to_string(),
         ],
     );

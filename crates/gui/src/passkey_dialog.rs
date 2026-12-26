@@ -29,17 +29,17 @@ pub const CANCEL_PASSKEY_SELECTOR: &str = "passkey-dialog-cancel";
 const TITLE: &str = "Change passkey";
 const WARNING: &str = "Changing the passkey re-encrypts your sessions and backups. It cannot be \
     recovered if you forget it.";
-/// What a passkey change leaves under the old passkey: the `safety_files` that restores left. `None`
-/// when there are none.
-pub(crate) fn kept_under_the_old_passkey(safety_files: &[PathBuf]) -> Option<String> {
+/// What a passkey change leaves as it is: the `safety_files` that restores left. `None` when there are
+/// none.
+pub(crate) fn unchanged_safety_copies(safety_files: &[PathBuf]) -> Option<String> {
     let paths: Vec<_> = safety_files
         .iter()
         .map(|path| path.display().to_string())
         .collect();
     (!paths.is_empty()).then(|| {
         format!(
-            "The data that a restore replaced still opens with the old passkey. Delete it when you \
-             no longer need it: {}",
+            "The data that a restore replaced is not changed and opens with the passkey it had then, \
+             or with none. Delete it when you no longer need it: {}",
             paths.join(", ")
         )
     })
@@ -61,7 +61,7 @@ pub struct PasskeyDialog {
     current: Entity<InputState>,
     new: Entity<InputState>,
     confirmation: Entity<InputState>,
-    /// What the change leaves under the old passkey.
+    /// What the change leaves as it is.
     kept: Option<SharedString>,
     error: Option<SharedString>,
     busy: bool,
@@ -87,7 +87,7 @@ impl PasskeyDialog {
             current,
             new,
             confirmation,
-            kept: kept_under_the_old_passkey(safety_files).map(Into::into),
+            kept: unchanged_safety_copies(safety_files).map(Into::into),
             error: None,
             busy: false,
             scroll: ScrollHandle::new(),
