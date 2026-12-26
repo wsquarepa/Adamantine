@@ -336,11 +336,7 @@ impl ChatView {
         let entries = self.attachments.entries();
         let next = entries
             .get(position)
-            .or_else(|| {
-                position
-                    .checked_sub(1)
-                    .and_then(|before| entries.get(before))
-            })
+            .or_else(|| entries.last())
             .map(|entry| entry.focus.clone());
         let focus = next.unwrap_or_else(|| self.composer_focus(cx));
         window.focus(&focus, cx);
