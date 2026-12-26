@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Duration;
 
+use adamantine_core::text::counted;
 use gpui::{
     Anchor, AnyWindowHandle, App, AppContext as _, ClickEvent, Context, Display, Entity, EntityId,
     FocusHandle, Global, InteractiveElement as _, IntoElement, ParentElement as _, Rems,
@@ -645,10 +646,9 @@ pub(super) fn regex_rules_skipped(count: usize, view: WeakEntity<AppView>) -> To
 
 /// The sticky toast for the reportable count of invalid theme files (ADR-0012).
 pub(super) fn themes_not_loaded(count: usize, view: WeakEntity<AppView>) -> Toast {
-    let noun = if count == 1 { "theme" } else { "themes" };
     Toast::new(
         Level::Warning,
-        format!("{count} {noun} could not be loaded"),
+        format!("{} could not be loaded", counted(count, "theme")),
     )
     .id(THEMES_NOT_LOADED)
     .action(ToastAction::opens_themes(

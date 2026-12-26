@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use adamantine_core::session::Role;
+use adamantine_core::text::counted;
 use gpui::{App, ClipboardItem, Context, WeakEntity, Window};
 use gpui_component::menu::{PopupMenu, PopupMenuItem};
 
@@ -37,12 +38,7 @@ pub(super) struct CopyFeedback {
 
 /// The label of the submenu entry for block `number` (from 1) of a message.
 fn entry_label(number: usize, block: &CodeBlockSource) -> String {
-    let lines = block.code.lines().count();
-    let lines = if lines == 1 {
-        "1 line".to_owned()
-    } else {
-        format!("{lines} lines")
-    };
+    let lines = counted(block.code.lines().count(), "line");
     match &block.lang {
         Some(lang) => format!("{number}. {lang}, {lines}"),
         None => format!("{number}. {lines}"),
