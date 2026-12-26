@@ -1246,23 +1246,13 @@ mod tests {
         };
         let reply = *reply;
         let session = stored(&store);
-        let mut ancestors = Vec::new();
-        let mut current = Some(reply);
-        while let Some(id) = current {
-            assert!(
-                !ancestors.contains(&id),
-                "the tree has a cycle: {ancestors:?}"
-            );
-            ancestors.push(id);
-            current = session
-                .tree
-                .node(id)
-                .expect("every ancestor is stored")
-                .parent;
-        }
+        assert_eq!(session.tree.head(), Some(reply));
+        let path = session.tree.current_branch_ids();
+        let first = session.tree.node(path[0]).expect("the start is stored");
+        assert_eq!(first.parent, None, "the tree has a cycle: {path:?}");
         let summary_node = session.tree.node(summary).expect("the summary is kept");
         assert_eq!(summary_node.message.content, "They traded fruit.");
-        assert!(ancestors.contains(&summary), "{ancestors:?}");
+        assert!(path.contains(&summary), "{path:?}");
         let reply_node = session.tree.node(reply).expect("the reply is stored");
         assert_eq!(reply_node.message.content, "The end.");
         assert_eq!(
