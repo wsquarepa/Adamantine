@@ -3,11 +3,10 @@
 use std::path::Path;
 use std::time::Instant;
 
+use adamantine_app::build_info::TARGET;
 use adamantine_app::update_check::{Asset, Release};
 use anyhow::{Context, Result};
 use reqwest::Client;
-
-use super::TARGET;
 
 /// The asset of `release` that holds `admc` built for this platform, if the release has one.
 pub(super) fn release_asset(release: &Release) -> Option<&Asset> {

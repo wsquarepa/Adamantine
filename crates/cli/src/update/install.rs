@@ -6,6 +6,7 @@ use std::time::Instant;
 
 use anyhow::{Context, Result};
 
+use adamantine_app::build_info::TARGET;
 use adamantine_app::update_check::{
     Asset, CommitComparison, Release, compare_commit, fetch_release_by_tag, fetch_releases,
     parse_release_hash, parse_version_tag, stable_releases,
@@ -14,7 +15,7 @@ use adamantine_core::crypto::with_suffix;
 use adamantine_core::text::error_chain;
 
 use super::asset::{download_asset, release_asset, write_executable};
-use super::{TARGET, confirm_downgrade};
+use super::confirm_downgrade;
 use crate::interactive::ask;
 
 /// Whether the running binary is `release`. Commits are compared when the release records one.

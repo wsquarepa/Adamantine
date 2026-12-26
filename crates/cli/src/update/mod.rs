@@ -17,33 +17,6 @@ use crate::exit::ExitError;
 
 pub const CHANNEL: &str = adamantine_app::build_info::CHANNEL;
 
-pub const TARGET: &str = const {
-    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-    {
-        "x86_64-unknown-linux-gnu"
-    }
-    #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
-    {
-        "aarch64-unknown-linux-gnu"
-    }
-    #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
-    {
-        "x86_64-apple-darwin"
-    }
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    {
-        "aarch64-apple-darwin"
-    }
-    #[cfg(all(target_os = "windows", target_arch = "x86_64"))]
-    {
-        "x86_64-pc-windows-msvc"
-    }
-    #[cfg(all(target_os = "windows", target_arch = "aarch64"))]
-    {
-        "aarch64-pc-windows-msvc"
-    }
-};
-
 /// GitHub answers 404 rather than 403 for a private repository the request may not see.
 const ACCESS_DENIED_STATUSES: [u16; 2] = [401, 404];
 

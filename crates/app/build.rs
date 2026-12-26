@@ -1,13 +1,18 @@
+use std::env::VarError;
 use std::path::Path;
 use std::process::Command;
 
-fn main() {
+fn main() -> Result<(), VarError> {
+    println!(
+        "cargo:rustc-env=ADAMANTINE_TARGET={}",
+        std::env::var("TARGET")?
+    );
     println!("cargo:rerun-if-env-changed=ADAMANTINE_CHANNEL");
     let Ok(channel) = std::env::var("ADAMANTINE_CHANNEL") else {
         // A developer build names no commit. Watching the commit would rebuild this crate and
         // every crate and test binary above it after each `git commit`.
         stamp("unknown", "unknown", "", "-dev");
-        return;
+        return Ok(());
     };
     // Cargo runs a build script on every build while a watched path is missing, so a repeated
     // channel build names the commit and the changes it was made from.
@@ -26,6 +31,7 @@ fn main() {
         dirty,
         &format!("{separator}{commit}{dirty}"),
     );
+    Ok(())
 }
 
 struct Checkout {
