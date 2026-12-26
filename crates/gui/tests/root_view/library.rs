@@ -1718,7 +1718,7 @@ async fn system_prompt_drafts_create_validate_and_rename_in_place(cx: &mut TestA
     let mut db = stored_database();
     db.insert_session("plain", &Session::default(), None)
         .unwrap();
-    link_prompt_for_fixture(created.id);
+    db.set_session_system_prompt("plain", created.id).unwrap();
     click(&mut visual, LIBRARY_CLOSE_SELECTOR);
     press_library_button(&mut visual);
     click(&mut visual, leak(rail_selector(Kind::SystemPrompt)));
@@ -1747,27 +1747,17 @@ async fn system_prompt_drafts_create_validate_and_rename_in_place(cx: &mut TestA
     );
 }
 
-#[expect(clippy::unwrap_used, reason = "test fixture must seed the prompt link")]
-fn link_prompt_for_fixture(id: Uuid) {
-    // Session creation only accepts built-in system prompts on this ticket's base.
-    let db = rusqlite::Connection::open(adamantine_config::data_dir().join("data.db")).unwrap();
-    db.execute(
-        "UPDATE sessions SET system_prompt_id = ?1",
-        [id.to_string()],
-    )
-    .unwrap();
-}
-
 #[gpui::test]
 async fn a_built_in_prompts_editor_has_no_name_field_and_says_who_a_save_changes(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
-    stored_database()
-        .insert_session("plain", &Session::default(), None)
+    let mut db = stored_database();
+    db.insert_session("plain", &Session::default(), None)
         .unwrap();
-    link_prompt_for_fixture(ASSISTANT_SYSTEM_PROMPT_ID);
+    db.set_session_system_prompt("plain", ASSISTANT_SYSTEM_PROMPT_ID)
+        .unwrap();
     let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
     click(&mut visual, leak(rail_selector(Kind::SystemPrompt)));
     let row = system_prompt_row(ASSISTANT_SYSTEM_PROMPT_ID);
@@ -1805,7 +1795,9 @@ async fn system_prompt_list_filters_and_delete_relinks_plain_and_group_sessions(
         ..Session::default()
     };
     db.insert_session("group", &group, None).unwrap();
-    link_prompt_for_fixture(id);
+    for session in ["plain", "group"] {
+        db.set_session_system_prompt(session, id).unwrap();
+    }
     drop(db);
     let (_window, view, mut visual) = open_library(cx, acquire_startup(), WIDE_WINDOW);
 
