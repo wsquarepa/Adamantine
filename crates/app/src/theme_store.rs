@@ -135,13 +135,6 @@ pub struct StoredTheme {
     pub theme: Map<String, Value>,
 }
 
-impl StoredTheme {
-    /// Whether this theme is the one called `name`. Names match case-insensitively.
-    fn is_named(&self, name: &str) -> bool {
-        same_theme_name(&self.name, name)
-    }
-}
-
 /// Whether `a` and `b` name the same theme. Theme names are unique case-insensitively.
 pub fn same_theme_name(a: &str, b: &str) -> bool {
     theme_name_key(a) == theme_name_key(b)
@@ -761,10 +754,20 @@ fn parse_theme_set(path: PathBuf, bytes: &[u8]) -> Result<ThemeSetFile, ThemeFil
     let Value::Object(mut set) = set else {
         return Err(ThemeFileError::NotThemeSet { path, value: None });
     };
-    match only_theme(&mut set) {
-        Ok(theme) => Ok(ThemeSetFile { set, theme }),
-        Err(OnlyTheme::NotThemeSet(value)) => Err(ThemeFileError::NotThemeSet { path, value }),
-        Err(OnlyTheme::Count(count)) => Err(ThemeFileError::ThemeCount { path, count }),
+    let themes = match set.get_mut(THEMES_KEY).map(Value::take) {
+        Some(Value::Array(themes)) => themes,
+        value => return Err(ThemeFileError::NotThemeSet { path, value }),
+    };
+    match <[Value; 1]>::try_from(themes) {
+        Ok([Value::Object(theme)]) => Ok(ThemeSetFile { set, theme }),
+        Ok([value]) => Err(ThemeFileError::NotThemeSet {
+            path,
+            value: Some(Value::Array(vec![value])),
+        }),
+        Err(themes) => Err(ThemeFileError::ThemeCount {
+            path,
+            count: themes.len(),
+        }),
     }
 }
 
@@ -799,7 +802,10 @@ fn check_theme(
         path,
         theme,
     };
-    if built_ins.iter().any(|built_in| theme.is_named(built_in)) {
+    if built_ins
+        .iter()
+        .any(|built_in| same_theme_name(&theme.name, built_in))
+    {
         return Err(ThemeFileError::BuiltInName {
             theme: Box::new(theme),
         });
@@ -822,29 +828,8 @@ fn unknown_app_colour(theme: &Map<String, Value>) -> Option<(&String, &Value)> {
 fn namesake<'a>(names: &'a [(String, PathBuf)], theme: &StoredTheme) -> Option<&'a Path> {
     names
         .iter()
-        .find(|(name, path)| theme.is_named(name) && *path != theme.path)
+        .find(|(name, path)| same_theme_name(&theme.name, name) && *path != theme.path)
         .map(|(_, path)| path.as_path())
-}
-
-/// Why a theme set does not hold exactly one theme.
-enum OnlyTheme {
-    /// It has no `themes` array, or its one entry is not an object.
-    NotThemeSet(Option<Value>),
-    /// Its `themes` array holds this many entries, not one.
-    Count(usize),
-}
-
-/// The one theme of the theme set `set`, taken out of its `themes` array.
-fn only_theme(set: &mut Map<String, Value>) -> Result<Map<String, Value>, OnlyTheme> {
-    let themes = match set.get_mut(THEMES_KEY).map(Value::take) {
-        Some(Value::Array(themes)) => themes,
-        value => return Err(OnlyTheme::NotThemeSet(value)),
-    };
-    match <[Value; 1]>::try_from(themes) {
-        Ok([Value::Object(theme)]) => Ok(theme),
-        Ok([value]) => Err(OnlyTheme::NotThemeSet(Some(Value::Array(vec![value])))),
-        Err(themes) => Err(OnlyTheme::Count(themes.len())),
-    }
 }
 
 /// Where [`ThemeStore::save`] left a theme.
