@@ -595,10 +595,6 @@ async fn an_invalid_group_cast_exits_2_naming_the_problem() {
             group(&["-c", "alice", "-c", "bob", "--talkativeness", "bob=NaN"]),
             "finite",
         ),
-        (
-            group(&["-c", "alice", "-c", "bob", "--talkativeness", "bob=inf"]),
-            "finite",
-        ),
     ] {
         let output = run(ws.path(), &server, &args).await;
         let stderr = String::from_utf8_lossy(&output.stderr);

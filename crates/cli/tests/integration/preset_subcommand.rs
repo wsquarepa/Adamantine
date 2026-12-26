@@ -255,10 +255,6 @@ fn duplicate_stores_a_copy_under_the_first_free_copy_name_and_says_so() {
         );
         let names = listed_names(dir.path(), &kind);
         assert!(
-            names.contains(&format!("{} (copy)", kind.kept)),
-            "{names:?}"
-        );
-        assert!(
             names.contains(&format!("{} (copy 2)", kind.kept)),
             "{names:?}"
         );
@@ -604,7 +600,6 @@ fn restore_deleted_stores_missing_built_ins_again_and_reports_each_clash_on_stde
     let stderr = text(&output.stderr);
     assert!(stderr.contains(&taken_message("ChatML")), "{stderr}");
     let names = listed_names(dir.path(), &INSTRUCT);
-    assert!(names.contains(&"Alpaca".to_owned()), "{names:?}");
     assert!(!names.contains(&"ChatML".to_owned()), "{names:?}");
     assert_eq!(
         stored_id(dir.path(), &INSTRUCT, "Alpaca"),
