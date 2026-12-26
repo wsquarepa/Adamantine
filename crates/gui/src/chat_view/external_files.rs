@@ -6,7 +6,6 @@ use std::fs::Metadata;
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use adamantine_core::text::{error_chain, format_size};
@@ -18,7 +17,7 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::Escape;
 use gpui_component::{ActiveTheme as _, Sizable as _, h_flex};
-use tokio::sync::oneshot;
+use tokio::sync::{OwnedSemaphorePermit, oneshot};
 use url::Url;
 
 use super::attach::basename;
@@ -38,7 +37,7 @@ const LOOKUP_LIMIT: Duration = Duration::from_secs(1);
 /// How many lookups may hold a thread at once. A lookup stuck in the filesystem keeps its thread
 /// past its limit, until the filesystem answers, so without a bound every paste of a path on a
 /// hung mount would park one more; beyond it a pasted path is not offered.
-const MAX_RUNNING_LOOKUPS: usize = 4;
+pub(super) const MAX_RUNNING_LOOKUPS: usize = 4;
 const LOOKUP_THREAD_NAME: &str = "adamantine-paste-lookup";
 /// The share of the theme's primary colour that tints the composer card during a drag.
 const DROP_TINT_ALPHA: f32 = 0.1;
@@ -62,31 +61,6 @@ pub(super) struct PasteOffer {
     _lookup: Task<()>,
 }
 
-/// Holds one of the [`MAX_RUNNING_LOOKUPS`] places counted by `running` until its thread is done.
-struct LookupSlot {
-    running: Arc<AtomicUsize>,
-}
-
-impl LookupSlot {
-    /// Takes one of the places `running` counts, or `None` while every one is held.
-    fn take(running: &Arc<AtomicUsize>) -> Option<Self> {
-        running
-            .try_update(Ordering::AcqRel, Ordering::Acquire, |held| {
-                (held < MAX_RUNNING_LOOKUPS).then_some(held + 1)
-            })
-            .ok()
-            .map(|_| Self {
-                running: Arc::clone(running),
-            })
-    }
-}
-
-impl Drop for LookupSlot {
-    fn drop(&mut self) {
-        self.running.fetch_sub(1, Ordering::AcqRel);
-    }
-}
-
 /// Why a lookup of a pasted path found nothing.
 #[derive(Debug, thiserror::Error)]
 enum LookupError {
@@ -108,7 +82,7 @@ enum LookupError {
 /// runtime among them, while the app quits. A stat stuck on a hung mount would then keep the app
 /// from quitting. A thread of its own is left behind instead and ends with the process.
 async fn look_up_within(
-    slot: LookupSlot,
+    slot: OwnedSemaphorePermit,
     limit: Duration,
     stat: impl FnOnce() -> Option<u64> + Send + 'static,
 ) -> Result<Option<u64>, LookupError> {
@@ -141,10 +115,7 @@ fn pasted_range(
 ) -> Option<Range<usize>> {
     let kept_before = before.get(..selection.start)?;
     let kept_after = before.get(selection.end..)?;
-    let one_paste = after.len() == kept_before.len() + text.len() + kept_after.len()
-        && after.starts_with(kept_before)
-        && after.ends_with(kept_after)
-        && after.get(selection.start..selection.start + text.len()) == Some(text);
+    let one_paste = after == [kept_before, text, kept_after].concat();
     one_paste.then(|| selection.start..selection.start + text.len())
 }
 
@@ -225,7 +196,6 @@ impl ChatView {
             .filter(|offer| offer.draft == draft)
     }
 
-    /// Whether the row's Paste as text has the keyboard focus.
     pub fn paste_as_text_focused(&self, window: &Window) -> bool {
         self.paste_focus.is_focused(window)
     }
@@ -285,7 +255,7 @@ impl ChatView {
         let Some(range) = pasted_range(before, selection, text, &draft) else {
             return;
         };
-        let Some(slot) = LookupSlot::take(&self.running_lookups) else {
+        let Ok(slot) = Arc::clone(&self.lookup_slots).try_acquire_owned() else {
             tracing::warn!(
                 running = MAX_RUNNING_LOOKUPS,
                 result = "skipped",
@@ -346,12 +316,7 @@ impl ChatView {
     /// change to the draft, which comes from the keyboard in the composer, so the row never has
     /// the focus to give back.
     pub(super) fn drop_stale_paste_offer(&mut self, cx: &mut Context<Self>) {
-        let draft = self.composer.read(cx).value();
-        if self
-            .paste_offer
-            .as_ref()
-            .is_some_and(|offer| offer.draft != draft)
-        {
+        if self.paste_offer.is_some() && self.current_paste_offer(cx).is_none() {
             self.paste_offer = None;
             cx.notify();
         }
@@ -370,11 +335,6 @@ impl ChatView {
         }
         cx.notify();
         Some(offer)
-    }
-
-    /// Paste as text: keeps the pasted text and attaches nothing.
-    fn keep_pasted_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.end_paste_offer(window, cx);
     }
 
     /// Attach: takes the pasted text out of the draft and attaches its file instead.
@@ -401,7 +361,9 @@ impl ChatView {
             .primary()
             .track_focus(&self.paste_focus)
             .label(PASTE_AS_TEXT_LABEL)
-            .on_click(cx.listener(|view, _, window, cx| view.keep_pasted_text(window, cx)));
+            .on_click(cx.listener(|view, _, window, cx| {
+                view.end_paste_offer(window, cx);
+            }));
         let attach = Button::new(PASTE_ATTACH_SELECTOR)
             .small()
             .outline()
@@ -420,7 +382,7 @@ impl ChatView {
                 .text_color(theme.foreground)
                 .track_focus(&self.paste_row_focus)
                 .on_action(cx.listener(|view, _: &Escape, window, cx| {
-                    view.keep_pasted_text(window, cx);
+                    view.end_paste_offer(window, cx);
                 }))
                 .child(div().min_w_0().truncate().child(question))
                 .child(
@@ -472,15 +434,13 @@ impl ChatView {
 mod tests {
     use std::path::PathBuf;
     use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::mpsc;
     use std::thread;
     use std::time::{Duration, Instant};
 
-    use super::{
-        LookupError, LookupSlot, MAX_RUNNING_LOOKUPS, look_up_within, pasted_file_path,
-        pasted_range,
-    };
+    use tokio::sync::Semaphore;
+
+    use super::{LookupError, look_up_within, pasted_file_path, pasted_range};
 
     const PATIENCE: Duration = Duration::from_secs(5);
 
@@ -503,32 +463,16 @@ mod tests {
     }
 
     #[test]
-    fn no_more_than_the_cap_of_lookups_hold_a_slot_at_once() {
-        let running = Arc::new(AtomicUsize::new(0));
-        let mut taken: Vec<LookupSlot> = (0..MAX_RUNNING_LOOKUPS)
-            .map(|_| LookupSlot::take(&running).expect("a slot is free"))
-            .collect();
-        assert!(LookupSlot::take(&running).is_none(), "the cap is reached");
-        assert!(
-            LookupSlot::take(&Arc::default()).is_some(),
-            "another chat counts its own lookups"
-        );
-        taken.pop();
-        assert!(
-            LookupSlot::take(&running).is_some(),
-            "a freed slot is taken again"
-        );
-    }
-
-    #[test]
     fn a_stuck_lookup_times_out_keeps_its_slot_and_never_holds_up_its_runtime() {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_time()
             .build()
             .expect("the runtime starts");
         let (release, released) = mpsc::channel::<()>();
-        let running = Arc::new(AtomicUsize::new(0));
-        let slot = LookupSlot::take(&running).expect("a slot is free");
+        let slots = Arc::new(Semaphore::new(1));
+        let slot = Arc::clone(&slots)
+            .try_acquire_owned()
+            .expect("the slot is free");
 
         let answer = runtime.block_on(look_up_within(slot, Duration::from_millis(10), move || {
             released.recv().ok();
@@ -536,7 +480,7 @@ mod tests {
         }));
 
         assert!(matches!(answer, Err(LookupError::TimedOut)), "{answer:?}");
-        assert_eq!(running.load(Ordering::Acquire), 1);
+        assert_eq!(slots.available_permits(), 0);
         let (dropped, runtime_dropped) = mpsc::channel();
         thread::spawn(move || {
             drop(runtime);
@@ -548,7 +492,7 @@ mod tests {
         );
         release.send(()).expect("the lookup still waits");
         let deadline = Instant::now() + PATIENCE;
-        while running.load(Ordering::Acquire) != 0 {
+        while slots.available_permits() == 0 {
             assert!(Instant::now() < deadline, "the slot is never given back");
             thread::sleep(Duration::from_millis(5));
         }

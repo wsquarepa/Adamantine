@@ -11,7 +11,6 @@ use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
 use std::time::{Duration, Instant};
 
 use adamantine_app::attachments::Attachment;
@@ -43,7 +42,7 @@ use gpui::{
 use gpui_component::input::{Enter, Escape, InputContent, InputEvent, TextareaState};
 use gpui_component::text::TextViewState;
 use gpui_component::{ActiveTheme as _, v_flex};
-use tokio::sync::oneshot;
+use tokio::sync::{Semaphore, oneshot};
 
 pub use self::attach::thumbnail_selector;
 use self::attachment_viewer::AttachmentViewer;
@@ -1027,9 +1026,9 @@ pub struct ChatView {
     file_drag_over_composer: bool,
     /// A pasted path to a file, offered for attaching in its text's place.
     paste_offer: Option<external_files::PasteOffer>,
-    /// How many lookups of pasted paths hold a thread now, shared with each lookup's thread,
-    /// which gives its place back when the filesystem answers.
-    running_lookups: Arc<AtomicUsize>,
+    /// The places for lookups of pasted paths. Each lookup's thread holds one, and gives it back
+    /// when the filesystem answers.
+    lookup_slots: Arc<Semaphore>,
     /// Paste as text, which takes the focus when the row is shown.
     paste_focus: FocusHandle,
     /// The paste row, which tells whether anything in it has the focus.
@@ -1118,7 +1117,7 @@ impl ChatView {
             in_flight: InFlight::default(),
             file_drag_over_composer: false,
             paste_offer: None,
-            running_lookups: Arc::default(),
+            lookup_slots: Arc::new(Semaphore::new(external_files::MAX_RUNNING_LOOKUPS)),
             paste_focus: cx.focus_handle().tab_stop(true),
             paste_row_focus: cx.focus_handle(),
             attachments: PendingAttachments::default(),
