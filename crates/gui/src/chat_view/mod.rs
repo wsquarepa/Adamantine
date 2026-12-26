@@ -1763,7 +1763,11 @@ impl ChatView {
                 connection_guard: Some(connection_guard),
                 ..connection.read_context()?
             };
-            let display = Arc::new(DisplaySettings::of_turn(&context));
+            // The rules and the reasoning preset that the turn's prompt is built with.
+            let display = Arc::new(DisplaySettings::new(
+                &context.regex,
+                context.reasoning_preset.clone(),
+            ));
             let (work, events) = run_turn(context, turn, lane, turn_stop);
             tokio::spawn(async move {
                 let _in_flight = in_flight;

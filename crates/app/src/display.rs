@@ -8,15 +8,12 @@
 //! storing it will rewrite it, then goes through the same steps, so it reads the way it will once
 //! it is stored. A file snapshot is never touched by a rule.
 
-use adamantine_core::config::Config;
 use adamantine_core::preset::ReasoningPreset;
 use adamantine_core::regex_rules::{self, CompiledRule, RegexRule, Scope};
 use adamantine_core::session::{Role, Session};
 use adamantine_core::thought::split_first_think_block;
 
-use crate::chat::ChatContext;
 use crate::message_header::MessageAuthors;
-use crate::presets::PresetLibrary;
 use crate::prompt::RoleNames;
 
 /// A private-use character that [`DisplaySettings::reasoning_holds`] puts at a stored offset to
@@ -35,17 +32,6 @@ impl DisplaySettings {
             rules: crate::regex_rules::compile(rules),
             reasoning,
         }
-    }
-
-    /// Takes the stored `rules` and the reasoning preset of `presets` that `config` chooses.
-    pub fn from_config(config: &Config, presets: &PresetLibrary, rules: &[RegexRule]) -> Self {
-        Self::new(rules, Some(presets.reasoning(config).preset.clone()))
-    }
-
-    /// Takes the rules and the reasoning preset of a turn's context, which are the ones its
-    /// prompt is built with.
-    pub fn of_turn(context: &ChatContext) -> Self {
-        Self::new(&context.regex, context.reasoning_preset.clone())
     }
 
     /// A stored message of `role` with text `raw` as the chat shows it. `names` fills
