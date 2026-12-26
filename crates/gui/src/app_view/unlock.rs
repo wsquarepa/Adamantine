@@ -1,9 +1,10 @@
+use std::error::Error;
 use std::path::Path;
 use std::sync::Arc;
 
 use adamantine_app::data_dir::{
     self, DataDirError, DataDirState, MainDatabase, OpenedDataDir, OpeningReport, UnlockError,
-    older_database,
+    made_before_4_0_0,
 };
 use adamantine_app::file_summarizer::SummariesInFlight;
 use adamantine_app::passkey_sources::{self, AutomaticUnlockError, KeySource};
@@ -12,7 +13,6 @@ use adamantine_config::ConfigError;
 use adamantine_core::config::Config;
 use adamantine_core::crypto::KeySet;
 use adamantine_core::text::error_chain;
-use adamantine_storage::OlderDatabase;
 use gpui::{App, AppContext as _, Context, Entity, Window};
 use tokio::sync::OwnedMutexGuard;
 use zeroize::Zeroizing;
@@ -96,13 +96,13 @@ enum UnlockFailure {
 }
 
 impl UnlockFailure {
-    /// The refusal of the `older` database when there is one, else what `said` gives.
+    /// The `refusal` of a database made before 4.0.0 when there is one, else what `said` gives.
     fn of(
-        older: Option<&OlderDatabase>,
+        refusal: Option<&(dyn Error + 'static)>,
         said: impl FnOnce() -> (String, Option<RememberedProblem>),
     ) -> Self {
-        match older {
-            Some(older) => Self::OlderDatabase(older.to_string()),
+        match refusal {
+            Some(refusal) => Self::OlderDatabase(refusal.to_string()),
             None => {
                 let (message, remembered_problem) = said();
                 Self::Said(message, remembered_problem)
@@ -125,12 +125,12 @@ impl Unlock {
                 .ok_or_else(|| UnlockFailure::Said("The attempt was given up on.".to_owned(), None))
         };
         let refused = |error: UnlockError| {
-            UnlockFailure::of(older_database(&error), || {
+            UnlockFailure::of(made_before_4_0_0(&error), || {
                 (unlock_failure(path, &error), None)
             })
         };
         let failed = |error: DataDirError| {
-            UnlockFailure::of(older_database(&error), || {
+            UnlockFailure::of(made_before_4_0_0(&error), || {
                 (fatal_failure(path, &error), None)
             })
         };
@@ -140,7 +140,7 @@ impl Unlock {
                 let unlocked = passkey_sources::unlock_automatically(path, &sources, hold)
                     .map_err(|failure| {
                         let last = failure.errors().last();
-                        UnlockFailure::of(last.and_then(|error| older_database(error)), || {
+                        UnlockFailure::of(last.and_then(|error| made_before_4_0_0(error)), || {
                             let problem = remembered_device_problem(failure.errors());
                             (failure.to_string(), problem)
                         })

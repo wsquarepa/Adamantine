@@ -1409,7 +1409,7 @@ fn restore(data_dir: &Path, arguments: &[&str]) -> Output {
 }
 
 #[test]
-fn a_backup_made_before_4_0_0_is_refused_and_replaces_nothing() {
+fn a_backup_made_before_4_0_0_is_refused_and_leaves_the_directory_as_it_was() {
     let dir = common::temp_dir();
     let data_dir = dir.path();
     let db_path = data_dir.join("data.db");
@@ -1418,10 +1418,9 @@ fn a_backup_made_before_4_0_0_is_refused_and_replaces_nothing() {
     create_snapshot(data_dir, None, &BackupConfig::default()).unwrap();
     std::fs::remove_file(&db_path).unwrap();
     drop(Database::open(&db_path, None).unwrap());
-    let live = std::fs::read(&db_path).unwrap();
     let index = load_index(&data_dir.join("backups/index.json")).unwrap();
-
     let id = index.entries[0].id.as_str();
+    let before = common::files_below(data_dir);
 
     for arguments in [
         [id, "--yes"].as_slice(),
@@ -1435,8 +1434,8 @@ fn a_backup_made_before_4_0_0_is_refused_and_replaces_nothing() {
             "{arguments:?}"
         );
         assert_eq!(output.status.code(), Some(3), "{arguments:?}");
-        assert!(std::fs::read(&db_path).unwrap() == live, "{arguments:?}");
-        assert!(!data_dir.join("pre_restore").exists(), "{arguments:?}");
+        let after = common::files_below(data_dir);
+        assert!(after == before, "{arguments:?}: {:?}", after.keys());
     }
 }
 

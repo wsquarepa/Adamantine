@@ -4,7 +4,9 @@
     reason = "test helpers: a failed setup step should panic at its call site"
 )]
 
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::fs::Permissions;
+use std::path::{Path, PathBuf};
 
 use adamantine_core::character::{CharacterCard, CharacterId};
 use adamantine_core::crypto::DerivedKey;
@@ -19,6 +21,25 @@ use adamantine_core::worldinfo::{Entry, WorldBook};
 /// All test I/O should target paths under this directory.
 pub fn temp_dir() -> tempfile::TempDir {
     tempfile::tempdir().expect("failed to create temp dir")
+}
+
+/// Every file below `dir`, by path, with its permissions and bytes.
+pub fn files_below(dir: &Path) -> BTreeMap<PathBuf, (Permissions, Vec<u8>)> {
+    let mut files = BTreeMap::new();
+    let mut folders = vec![dir.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            let metadata = path.metadata().unwrap();
+            if metadata.is_dir() {
+                folders.push(path);
+            } else {
+                let bytes = std::fs::read(&path).unwrap();
+                files.insert(path, (metadata.permissions(), bytes));
+            }
+        }
+    }
+    files
 }
 
 /// Derive an encryption key from a fixed test passkey and a fresh salt.

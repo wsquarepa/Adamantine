@@ -1,8 +1,5 @@
 use crate::common;
 
-use std::collections::BTreeMap;
-use std::ffi::OsString;
-use std::fs::Permissions;
 use std::io::Write as _;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
@@ -161,23 +158,6 @@ fn every_command_refuses_a_newer_schema_and_writes_nothing() {
     assert!(!dir.path().join("backups").exists());
 }
 
-/// Every file of `dir` with its permissions and bytes.
-#[expect(
-    clippy::unwrap_used,
-    reason = "a test helper fails the test when the directory cannot be read"
-)]
-fn files(dir: &Path) -> BTreeMap<OsString, (Permissions, Vec<u8>)> {
-    std::fs::read_dir(dir)
-        .unwrap()
-        .map(|entry| {
-            let entry = entry.unwrap();
-            let permissions = entry.metadata().unwrap().permissions();
-            let bytes = std::fs::read(entry.path()).unwrap();
-            (entry.file_name(), (permissions, bytes))
-        })
-        .collect()
-}
-
 fn made_before_4_0_0(database: &Path) -> String {
     format!(
         "the database {} was made by a version before 4.0.0 and cannot be opened\n",
@@ -202,13 +182,16 @@ fn every_command_refuses_an_older_database_and_leaves_the_directory_as_it_was() 
         }
         stamp_older_schema(&connection).unwrap();
         drop(connection);
-        let before = files(dir.path());
+        let before = common::files_below(dir.path());
 
         run_every_command(dir.path(), flags, |command, output| {
             let stderr = String::from_utf8_lossy(&output.stderr);
             assert_eq!(stderr, made_before_4_0_0(&db_path), "{command:?}");
             assert_eq!(output.status.code(), Some(3), "{command:?}");
-            assert!(files(dir.path()) == before, "{command:?} changed a file");
+            assert!(
+                common::files_below(dir.path()) == before,
+                "{command:?} changed a file"
+            );
         });
     }
 }
@@ -221,7 +204,10 @@ fn import_refuses_an_older_copy_as_an_older_database() {
     let copy = older.path().join("data.db");
     drop(Database::open(&copy, None).unwrap());
     stamp_older_schema(&rusqlite::Connection::open(&copy).unwrap()).unwrap();
-    let before = (files(dir.path()), files(older.path()));
+    let before = (
+        common::files_below(dir.path()),
+        common::files_below(older.path()),
+    );
 
     let output = Command::new(client_bin())
         .args(["-d", dir.path().to_str().unwrap(), "--no-encrypt"])
@@ -232,7 +218,12 @@ fn import_refuses_an_older_copy_as_an_older_database() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(stderr, made_before_4_0_0(&copy));
     assert_eq!(output.status.code(), Some(3));
-    assert!((files(dir.path()), files(older.path())) == before);
+    assert!(
+        (
+            common::files_below(dir.path()),
+            common::files_below(older.path())
+        ) == before
+    );
 }
 
 #[test]

@@ -1,5 +1,4 @@
-use adamantine_app::backup_restore::RestoreError;
-use adamantine_app::data_dir::older_database;
+use adamantine_app::data_dir::made_before_4_0_0;
 use adamantine_app::writer_lock::WriterLockError;
 use adamantine_cli::exit;
 use adamantine_storage::DbError;
@@ -8,12 +7,8 @@ use adamantine_storage::DbError;
 async fn main() -> anyhow::Result<()> {
     let result = adamantine_cli::app::run().await;
     if let Err(error) = &result {
-        if let Some(older) = older_database(error.as_ref()) {
-            eprintln!("{older}");
-            std::process::exit(exit::SCHEMA_MISMATCH);
-        }
-        if let Some(backup @ RestoreError::OlderBackup) = error.downcast_ref() {
-            eprintln!("{backup}");
+        if let Some(refusal) = made_before_4_0_0(error.as_ref()) {
+            eprintln!("{refusal}");
             std::process::exit(exit::SCHEMA_MISMATCH);
         }
         let code = if matches!(

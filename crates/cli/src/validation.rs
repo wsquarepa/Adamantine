@@ -6,7 +6,7 @@ use std::path::Path;
 
 use adamantine_app::askpass::{self, ARCHIVED_PASSKEY_PROMPT, PASSKEY_PROMPT};
 use adamantine_app::data_dir::{
-    DataDirState, UnlockError, classify, data_flag, older_database, read_salt,
+    DataDirState, UnlockError, classify, data_flag, made_before_4_0_0, read_salt,
 };
 use adamantine_app::data_dir_validation::require_salt;
 use adamantine_app::os_reauth::OsAuthenticator;
@@ -254,7 +254,7 @@ fn consult_remembered(
                 }))
             }
             Err(RememberedDeviceError::Unlock(error))
-                if is_newer_schema(&error) || older_database(&error).is_some() =>
+                if is_newer_schema(&error) || made_before_4_0_0(&error).is_some() =>
             {
                 Err(error.into())
             }

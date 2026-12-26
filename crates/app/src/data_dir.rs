@@ -40,6 +40,7 @@ use thiserror::Error;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+use crate::backup_restore::RestoreError;
 use crate::data_dir_validation::has_legacy_data;
 use crate::database_replace::DatabaseReplaceError;
 use crate::macro_migration::{self, MacroMigrationReport};
@@ -364,24 +365,24 @@ fn error_causes<'a>(
     std::iter::successors(Some(error), |error| error.source())
 }
 
-/// The database that `error` or one of its causes refuses because a version before 4.0.0 made it.
-/// Both front ends say nothing but this error then: no key opens that database, and what the open
-/// was for does not matter.
-pub fn older_database<'a>(
+/// The refusal, in `error` or its causes, of a database, a copy or a backup that a version before
+/// 4.0.0 made. Both front ends say nothing but this refusal then: no key opens what is refused, and
+/// what the open was for does not matter.
+pub fn made_before_4_0_0<'a>(
     error: &'a (dyn std::error::Error + 'static),
-) -> Option<&'a OlderDatabase> {
-    error_causes(error).find_map(|cause| {
-        if let Some(DbError::OlderDatabase(older)) = cause.downcast_ref() {
-            return Some(older);
-        }
-        if let Some(DatabaseReplaceError::OlderCopy(older)) = cause.downcast_ref() {
-            return Some(older);
-        }
-        match (cause.downcast_ref(), cause.downcast_ref()) {
-            (Some(DataDirError::OlderDatabase(older)), _)
-            | (_, Some(UnlockError::Directory(DataDirError::OlderDatabase(older)))) => Some(older),
-            _ => None,
-        }
+) -> Option<&'a (dyn std::error::Error + 'static)> {
+    error_causes(error).find(|cause| {
+        matches!(cause.downcast_ref(), Some(DbError::OlderDatabase(_)))
+            || matches!(
+                cause.downcast_ref(),
+                Some(DatabaseReplaceError::OlderCopy(_))
+            )
+            || matches!(cause.downcast_ref(), Some(RestoreError::OlderBackup))
+            || matches!(cause.downcast_ref(), Some(DataDirError::OlderDatabase(_)))
+            || matches!(
+                cause.downcast_ref(),
+                Some(UnlockError::Directory(DataDirError::OlderDatabase(_)))
+            )
     })
 }
 

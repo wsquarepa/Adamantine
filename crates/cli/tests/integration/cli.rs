@@ -1940,26 +1940,6 @@ async fn a_reply_that_breaks_off_fails_the_command_without_saving_what_arrived()
     check_unsaved_reply(PARTIAL, b"partial", "was lost before the reply ended").await
 }
 
-/// What `data` holds: every file below it, by path, with its bytes.
-#[cfg(target_os = "linux")]
-fn files_below(
-    data: &std::path::Path,
-) -> std::io::Result<std::collections::BTreeMap<String, Vec<u8>>> {
-    let mut files = std::collections::BTreeMap::new();
-    let mut folders = vec![data.to_path_buf()];
-    while let Some(folder) = folders.pop() {
-        for entry in std::fs::read_dir(folder)? {
-            let path = entry?.path();
-            if path.is_dir() {
-                folders.push(path);
-            } else {
-                files.insert(path.display().to_string(), std::fs::read(&path)?);
-            }
-        }
-    }
-    Ok(files)
-}
-
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn a_run_without_a_database_writes_no_file_and_leaves_out_what_only_a_database_holds()
@@ -1973,7 +1953,7 @@ async fn a_run_without_a_database_writes_no_file_and_leaves_out_what_only_a_data
         data.join("config.toml"),
         format!("worldbooks = [\"{not_readable}\"]\ndefault_persona = \"{not_readable}\"\n"),
     )?;
-    let before = files_below(home.path())?;
+    let before = common::files_below(home.path());
     let mut command = default_directory_run(home.path());
     command
         .env("HOME", home.path())
@@ -1985,7 +1965,7 @@ async fn a_run_without_a_database_writes_no_file_and_leaves_out_what_only_a_data
     assert!(!stderr.contains("Session:"), "{stderr}");
     let prompt = body["prompt"].as_str().unwrap_or_default();
     assert!(prompt.contains("hello"), "{prompt}");
-    let after = files_below(home.path())?;
+    let after = common::files_below(home.path());
     assert!(after == before, "{:?}", after.keys());
     Ok(())
 }

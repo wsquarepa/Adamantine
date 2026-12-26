@@ -13,7 +13,7 @@ use thiserror::Error;
 use zeroize::Zeroizing;
 
 use crate::askpass::{self, AskpassError};
-use crate::data_dir::{self, MainDatabase, UnlockError, older_database};
+use crate::data_dir::{self, MainDatabase, UnlockError, made_before_4_0_0};
 use crate::os_reauth::OsAuthenticator;
 use crate::remembered_device::{self, CredentialStore, RememberedDeviceError};
 use adamantine_core::crypto::KeySet;
@@ -189,7 +189,7 @@ pub fn unlock_automatically<G>(
             }
             Err(error) => {
                 // No other source would open it either.
-                let is_older = older_database(&error).is_some();
+                let is_older = made_before_4_0_0(&error).is_some();
                 failures.push(error);
                 if is_older {
                     break;
