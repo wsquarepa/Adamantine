@@ -28,6 +28,7 @@ use gpui::{
 use tokio::runtime::Runtime;
 
 use crate::fake_servers::*;
+use crate::reply_failures::refuse_replies;
 use crate::support::*;
 
 #[gpui::test]
@@ -172,7 +173,7 @@ async fn forking_waits_for_the_database_off_the_ui_thread_and_adds_one_fork_at_a
     let _data_dir = isolated_data_dir();
     let (view, mut visual, id) = open_chat(cx, "http://127.0.0.1:9/v1", &FOUR_MESSAGES);
     focus_message(&mut visual, 1);
-    let (release, holder) = hold_write_lock();
+    let held = hold_write_lock();
 
     press_unsettled(&mut visual, "f f");
     assert_eq!(
@@ -180,8 +181,7 @@ async fn forking_waits_for_the_database_off_the_ui_thread_and_adds_one_fork_at_a
         Some(id.clone()),
         "the view answers while the fork waits for the write lock"
     );
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
+    store_what_waits(held, &mut visual);
     let fork = wait_for_fork(&view, &mut visual, &id);
 
     assert_eq!(stored_sessions().len(), 2);
@@ -236,12 +236,7 @@ async fn a_reply_that_cannot_be_stored_stays_on_screen_marked_unsaved_until_a_re
 ) {
     let (_runtime, server, _data_dir) = replies_fixture(&["Words already read", "A stored answer"]);
     let (view, mut visual, id) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
-    let db = stored_database();
-    db.execute_batch(
-        "CREATE TRIGGER refuse_replies BEFORE INSERT ON messages WHEN NEW.role = 'assistant'
-         BEGIN SELECT RAISE(ABORT, 'injected reply failure'); END;",
-    )
-    .expect("the trigger is created");
+    refuse_replies();
 
     send_message(&view, &mut visual, "Hello");
 
@@ -252,7 +247,8 @@ async fn a_reply_that_cannot_be_stored_stays_on_screen_marked_unsaved_until_a_re
     assert!(rendered(&mut visual, UNSAVED_DRAFT_SELECTOR).is_some());
     assert_eq!(stored_messages(&id), [(Role::User, "Hello".to_owned())]);
 
-    db.execute_batch("DROP TRIGGER refuse_replies;")
+    stored_database()
+        .execute_batch("DROP TRIGGER refuse_replies;")
         .expect("the trigger is dropped");
     submit(&mut visual, "/retry");
     wait_for_idle_chat(&view, &mut visual);
@@ -272,12 +268,7 @@ async fn a_reply_that_cannot_be_stored_stays_on_screen_marked_unsaved_until_a_re
 async fn a_reply_that_cannot_be_stored_is_saved_as_it_was_read_with_save(cx: &mut TestAppContext) {
     let (runtime, server, _data_dir) = replies_fixture(&["Words already read"]);
     let (view, mut visual, id) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
-    let db = stored_database();
-    db.execute_batch(
-        "CREATE TRIGGER refuse_replies BEFORE INSERT ON messages WHEN NEW.role = 'assistant'
-         BEGIN SELECT RAISE(ABORT, 'injected reply failure'); END;",
-    )
-    .expect("the trigger is created");
+    refuse_replies();
     send_message(&view, &mut visual, "Hello");
     assert!(chat_value(&view, &visual, |chat, _| chat.is_draft_unsaved()));
 
@@ -292,7 +283,8 @@ async fn a_reply_that_cannot_be_stored_is_saved_as_it_was_read_with_save(cx: &mu
     assert_eq!(draft(&view, &visual).as_deref(), Some("Words already read"));
     assert!(rendered(&mut visual, SAVE_UNSAVED_SELECTOR).is_some());
 
-    db.execute_batch("DROP TRIGGER refuse_replies;")
+    stored_database()
+        .execute_batch("DROP TRIGGER refuse_replies;")
         .expect("the trigger is dropped");
     click(&mut visual, SAVE_UNSAVED_SELECTOR);
     wait_until(&mut visual, |visual| draft(&view, visual).is_none());
@@ -355,7 +347,11 @@ async fn retry_is_not_a_key_of_a_user_message(cx: &mut TestAppContext) {
     assert_eq!(clipboard_text(&mut visual).as_deref(), Some("Question"));
 }
 
-fn header_of(view: &Entity<AppView>, visual: &VisualTestContext, index: usize) -> MessageHeader {
+pub(crate) fn header_of(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+    index: usize,
+) -> MessageHeader {
     chat_value(view, visual, |chat, cx| chat.message_header(index, cx))
         .unwrap_or_else(|| panic!("row {index} has a header"))
 }
@@ -710,11 +706,9 @@ async fn a_pictured_portrait_opens_the_whole_picture_and_a_monogram_opens_nothin
         Some("Charles"),
         &[(Role::Assistant, None), (Role::User, None)],
     );
-    let db = stored_database();
-    let picture = include_bytes!("../../../cli/tests/fixtures/ada-card.png");
-    db.set_character_picture(&character_id("Ada Lovelace"), picture)
+    stored_database()
+        .set_character_picture(&character_id("Ada Lovelace"), ADA_PICTURE)
         .expect("the character picture is stored");
-    drop(db);
     let (view, mut visual) = open_visual_app_with(cx, startup);
 
     click(&mut visual, leak(header_portrait_selector(1)));
@@ -747,10 +741,9 @@ async fn a_pictured_portrait_opens_the_whole_picture_and_a_monogram_opens_nothin
 async fn a_picture_is_decoded_whole_only_while_its_viewer_is_open(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, _) = store_cast_session(&["Ada Lovelace"], None, &[(Role::Assistant, None)]);
-    let db = stored_database();
-    db.set_character_picture(&character_id("Ada Lovelace"), ADA_PICTURE)
+    stored_database()
+        .set_character_picture(&character_id("Ada Lovelace"), ADA_PICTURE)
         .expect("the character picture is stored");
-    drop(db);
     let (_view, mut visual) = open_visual_app_with(cx, startup);
     // gpui knows a decoded picture by its bytes.
     let picture = Arc::new(Image::from_bytes(ImageFormat::Png, ADA_PICTURE.to_vec()));
@@ -772,15 +765,14 @@ async fn a_portrait_with_damaged_pixels_opens_at_its_shape_and_the_reason_is_sho
 ) {
     let _data_dir = isolated_data_dir();
     let (startup, _) = store_cast_session(&["Ada Lovelace"], None, &[(Role::Assistant, None)]);
-    let db = stored_database();
     // Cut off where its pixels start, the picture never decodes, so its tile never loads.
     let pixels = ADA_PICTURE
         .windows(4)
         .position(|tag| tag == b"IDAT")
         .expect("the picture has pixels");
-    db.set_character_picture(&character_id("Ada Lovelace"), &ADA_PICTURE[..pixels + 4])
+    stored_database()
+        .set_character_picture(&character_id("Ada Lovelace"), &ADA_PICTURE[..pixels + 4])
         .expect("the character picture is stored");
-    drop(db);
     let (logged, _guard) = capture_log_messages();
     let (_view, mut visual) = open_visual_app_with(cx, startup);
 
@@ -1013,10 +1005,7 @@ async fn shift_f10_and_the_menu_key_open_the_focused_messages_menu_and_closing_i
 
     press(&mut visual, "shift-f10");
     choose_from_menu(&mut visual, 5);
-    assert_eq!(
-        chat_value(&view, &visual, |chat, cx| chat.raw_text(1, cx)).as_deref(),
-        Some("Answer")
-    );
+    assert_eq!(raw_text(&view, &visual, 1).as_deref(), Some("Answer"));
 
     press(&mut visual, "shift-f10");
     choose_from_menu(&mut visual, 3);
@@ -1350,12 +1339,11 @@ async fn a_fork_that_opens_under_a_message_menu_closes_it_and_the_message_list_h
     let _data_dir = isolated_data_dir();
     let (view, mut visual, id) = open_chat(cx, "http://127.0.0.1:9/v1", &FOUR_MESSAGES);
     focus_message(&mut visual, 1);
-    let (release, holder) = hold_write_lock();
+    let held = hold_write_lock();
     press_unsettled(&mut visual, "f shift-f10");
     assert!(menu_is_open(&mut visual));
 
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
+    store_what_waits(held, &mut visual);
     wait_for_fork(&view, &mut visual, &id);
 
     assert!(!menu_is_open(&mut visual));

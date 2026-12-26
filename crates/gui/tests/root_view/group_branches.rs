@@ -10,6 +10,7 @@ use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext};
 use wiremock::MockServer;
 
 use crate::fake_servers::*;
+use crate::messages::header_of;
 use crate::support::*;
 
 /// The app opened on `server` and a stored group of Ada Lovelace then Bob Builder in Action value
@@ -25,15 +26,6 @@ fn open_group(
         GroupSetup::default(),
         messages,
     )
-}
-
-/// The name in the header of row `index`.
-fn author(view: &Entity<AppView>, visual: &VisualTestContext, index: usize) -> String {
-    chat_value(view, visual, |chat, cx| {
-        chat.message_header(index, cx)
-            .unwrap_or_else(|| panic!("row {index} has a header"))
-            .name
-    })
 }
 
 #[gpui::test]
@@ -56,7 +48,7 @@ async fn retrying_a_group_reply_asks_its_speaker_again_and_restores_the_action_v
         shown_texts(&view, &visual),
         ["Hello both", "Ada here", "Bob again"]
     );
-    assert_eq!(author(&view, &visual, 2), BOB);
+    assert_eq!(header_of(&view, &visual, 2).name, BOB);
     assert_eq!(
         branch_labels(&view, &visual),
         [None, None, Some("2/2".to_owned())]
@@ -75,7 +67,7 @@ async fn retrying_a_group_reply_asks_its_speaker_again_and_restores_the_action_v
         shown_texts(&view, &visual),
         ["Hello both", "Ada here", "Bob here"]
     );
-    assert_eq!(author(&view, &visual, 2), BOB);
+    assert_eq!(header_of(&view, &visual, 2).name, BOB);
 }
 
 #[gpui::test]
@@ -99,7 +91,7 @@ async fn slash_continue_extends_a_group_reply_as_its_speaker_in_a_new_branch(
         shown_texts(&view, &visual),
         ["Hello both", "Half and whole."]
     );
-    assert_eq!(author(&view, &visual, 1), BOB);
+    assert_eq!(header_of(&view, &visual, 1).name, BOB);
     assert_eq!(
         branch_labels(&view, &visual),
         [None, Some("2/2".to_owned())]
@@ -176,7 +168,7 @@ async fn a_group_retry_heads_its_reply_row_with_the_speaker_as_soon_as_it_starts
         Some(String::new()),
         "row 2 is the reply being asked for"
     );
-    assert_eq!(author(&view, &visual, 2), BOB);
+    assert_eq!(header_of(&view, &visual, 2).name, BOB);
 
     release.send(()).expect("the lock holder is waiting");
     holder.join().expect("the lock holder ends");
@@ -184,7 +176,7 @@ async fn a_group_retry_heads_its_reply_row_with_the_speaker_as_soon_as_it_starts
         replies.release();
         !is_generating(&view, visual)
     });
-    assert_eq!(author(&view, &visual, 2), BOB);
+    assert_eq!(header_of(&view, &visual, 2).name, BOB);
 }
 
 #[gpui::test]
@@ -205,7 +197,7 @@ async fn retrying_a_group_reply_with_no_recorded_speaker_names_the_writer_as_its
     let retry = rendered(&mut visual, leak(retry_row_selector(1))).expect("Retry is rendered");
     visual.simulate_click(retry.center(), Modifiers::none());
 
-    assert_eq!(author(&view, &visual, 1), ADA);
+    assert_eq!(header_of(&view, &visual, 1).name, ADA);
     assert_eq!(
         chat_value(&view, &visual, |chat, cx| chat.writing_status(cx)),
         Some(format!("{ADA} is writing\u{2026} 0s"))

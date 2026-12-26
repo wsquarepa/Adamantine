@@ -127,14 +127,12 @@ async fn a_retry_that_waits_for_the_reply_it_stopped_does_not_take_the_place_of_
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &FOUR_MESSAGES);
     visual.simulate_resize(size(px(1200.), px(1200.)));
     send_until(&view, &mut visual, "Go on", "Half a");
-    let (release, holder) = hold_write_lock();
+    let held = hold_write_lock();
 
     click_unsettled(&mut visual, leak(retry_row_selector(1)));
     edit_row(&mut visual, 1, ", edited");
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
+    store_what_waits(held, &mut visual);
     wait_for_idle_chat(&view, &mut visual);
-    settle_stored_work(&mut visual);
 
     assert_eq!(editor(&view, &visual).as_deref(), Some("Answer, edited"));
     assert_eq!(chat_note(&view, &visual).as_deref(), Some(EDIT_IS_OPEN));
@@ -145,7 +143,7 @@ async fn edit_is_not_offered_while_the_branch_moves(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _) = open_two_chats(cx, "http://127.0.0.1:9/v1");
     visual.simulate_resize(size(px(1200.), px(1200.)));
-    let (release, holder) = hold_write_lock();
+    let held = hold_write_lock();
 
     click_unsettled(&mut visual, leak(previous_selector(1)));
     for row in [0, 3] {
@@ -154,9 +152,7 @@ async fn edit_is_not_offered_while_the_branch_moves(cx: &mut TestAppContext) {
         assert_eq!(Place::Composer.text(&view, &visual), None);
     }
 
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
-    settle_stored_work(&mut visual);
+    store_what_waits(held, &mut visual);
     assert_eq!(shown_texts(&view, &visual), ["Question", "Another answer"]);
 }
 
@@ -170,7 +166,7 @@ async fn an_edit_that_is_being_stored_or_fails_keeps_its_editor_and_nothing_move
         visual.simulate_resize(window);
         edit_row(&mut visual, 1, ", edited");
         let place = bounds_of(&mut visual, EDITOR_SELECTOR);
-        let (release, holder) = hold_write_lock_then(refusing_message("Answer, edited"));
+        let held = hold_write_lock_then(refusing_message("Answer, edited"));
 
         press_enter(&mut visual);
 
@@ -180,8 +176,7 @@ async fn an_edit_that_is_being_stored_or_fails_keeps_its_editor_and_nothing_move
             "the editor stays open while its text is stored"
         );
         assert_eq!(bounds_of(&mut visual, EDITOR_SELECTOR), place);
-        release.send(()).expect("the lock holder is waiting");
-        holder.join().expect("the lock holder ends");
+        store_what_waits(held, &mut visual);
         wait_until(&mut visual, |visual| chat_error(&view, visual).is_some());
         settle_stored_work(&mut visual);
 
@@ -488,14 +483,13 @@ async fn a_message_edit_that_is_refused_comes_back_where_it_was(cx: &mut TestApp
         ];
         draw_again(&mut visual);
         let place = parts.map(|part| bounds_of(&mut visual, part));
-        let (release, holder) = hold_write_lock_then(refusing_message(text));
+        let held = hold_write_lock_then(refusing_message(text));
 
         press_enter(&mut visual);
         draw_again(&mut visual);
         assert!(rendered(&mut visual, COMPOSER_EDIT_SELECTOR).is_none());
         assert_eq!(bounds_of(&mut visual, COMPOSER_CARD_SELECTOR), place[2]);
-        release.send(()).expect("the lock holder is waiting");
-        holder.join().expect("the lock holder ends");
+        store_what_waits(held, &mut visual);
         wait_until(&mut visual, |visual| chat_error(&view, visual).is_some());
         settle_stored_work(&mut visual);
         draw_again(&mut visual);

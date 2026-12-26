@@ -18,10 +18,7 @@ use adamantine_gui::confirm::{CONFIRM_ACCEPT_SELECTOR, CONFIRM_CANCEL_SELECTOR};
 use adamantine_gui::library::system_prompt_editor::SystemPromptEditorStart;
 use adamantine_gui::sidebar::{NEW_CHAT_SELECTOR, SidebarEvent, row_selector};
 use adamantine_gui::startup::answer_quit_signal;
-use gpui::{
-    Entity, Keystroke, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, PlatformInput, Point,
-    TestAppContext, VisualTestContext,
-};
+use gpui::{Entity, Keystroke, TestAppContext, VisualTestContext};
 use tokio::runtime::Runtime;
 
 use crate::fake_servers::*;
@@ -105,11 +102,8 @@ async fn closing_the_window_over_an_unsent_message_asks_until_the_user_discards_
                 !visual.simulate_close(),
                 "asking again asks the same question"
             );
-            wait_until(&mut visual, |visual| {
-                rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
-            });
             assert_eq!(
-                last_question(&feedback),
+                wait_for_the_question(&mut visual, &feedback),
                 "The message in \"Renamed\" is not sent. Closing discards it."
             );
             click(&mut visual, CONFIRM_CANCEL_SELECTOR);
@@ -193,7 +187,7 @@ async fn a_message_typed_while_the_window_closes_is_asked_about_too(cx: &mut Tes
         let (view, mut visual, ids) = open_two_chats(cx, "http://127.0.0.1:9/v1");
         click_row(&mut visual, &ids[0]);
         feedback.borrow_mut().clear();
-        let (release, holder) = close_behind_a_held_rename(&view, &mut visual, &ids[0]);
+        let held = close_behind_a_held_rename(&view, &mut visual, &ids[0]);
         click_unsettled(&mut visual, COMPOSER_SELECTOR);
         type_text(&mut visual, "Not sent");
         assert_eq!(last_question(&feedback), "");
@@ -202,9 +196,7 @@ async fn a_message_typed_while_the_window_closes_is_asked_about_too(cx: &mut Tes
             assert!(!visual.simulate_close(), "the window would lose a message");
             assert!(!last_question(&feedback).is_empty());
         }
-        release.send(()).expect("the lock holder is waiting");
-        holder.join().expect("the lock holder ends");
-        settle_stored_work(&mut visual);
+        store_what_waits(held, &mut visual);
 
         wait_until(&mut visual, |_| !last_question(&feedback).is_empty());
         assert_eq!(cx.update(|cx| cx.windows().len()), 1, "{asks_again}");
@@ -221,13 +213,10 @@ fn type_more_after_discarding(
     feedback: &RefCell<Vec<FeedbackText>>,
 ) {
     assert!(!visual.simulate_close());
-    wait_until(visual, |visual| {
-        rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
-    });
+    wait_for_the_question(visual, feedback);
     feedback.borrow_mut().clear();
-    // Not a helper's click, which would let the closing backup end before more is typed.
-    let discard = bounds_of(visual, CONFIRM_ACCEPT_SELECTOR).center();
-    dispatch_click(visual, discard);
+    // Not `click`, which would let the closing backup end before more is typed.
+    click_without_running_tasks(visual, CONFIRM_ACCEPT_SELECTOR);
     wait_for_the_closing_backup_to_begin(view, visual);
     let composer = chat_value(view, visual, |chat, cx| chat.composer_focus(cx));
     visual.update(|window, cx| {
@@ -382,27 +371,6 @@ async fn a_closing_question_that_gave_way_to_an_editor_is_asked_again(cx: &mut T
     assert!(last_question(&feedback).starts_with("The message"));
 }
 
-/// Clicks at `position` without letting any other work run.
-fn dispatch_click(visual: &mut VisualTestContext, position: Point<Pixels>) {
-    visual.update(|window, cx| {
-        let button = MouseButton::Left;
-        let down = MouseDownEvent {
-            button,
-            position,
-            click_count: 1,
-            ..Default::default()
-        };
-        window.dispatch_event(PlatformInput::MouseDown(down), cx);
-        let up = MouseUpEvent {
-            button,
-            position,
-            click_count: 1,
-            ..Default::default()
-        };
-        window.dispatch_event(PlatformInput::MouseUp(up), cx);
-    });
-}
-
 #[gpui::test]
 async fn the_unsent_message_of_a_deleted_session_goes_with_it(cx: &mut TestAppContext) {
     for elsewhere in [false, true] {
@@ -522,14 +490,13 @@ async fn a_first_send_is_sent_once_when_another_session_is_opened_before_it_is_s
         let (view, mut visual, ids) = open_two_chats(cx, &mock_backend_url(&server));
         press_new_chat_button(&mut visual);
         type_message(&mut visual, "Hello");
-        let (release, holder) = hold_write_lock();
+        let held = hold_write_lock();
         press_enter(&mut visual);
 
         turn.take(&view, &mut visual, &ids[0]);
         visual.run_until_parked();
         assert_eq!(open_id(&view, &visual), None, "{turn:?}");
-        release.send(()).expect("the lock holder is waiting");
-        holder.join().expect("the lock holder ends");
+        store_what_waits(held, &mut visual);
 
         assert_sent_once(&view, &mut visual, &ids, &format!("{turn:?}"));
     }
@@ -698,8 +665,7 @@ async fn a_first_send_that_fails_behind_a_chat_from_the_wizard_says_why(cx: &mut
          WHEN NEW.system_prompt_id = '{ASSISTANT_SYSTEM_PROMPT_ID}'
          BEGIN SELECT RAISE(ABORT, 'cannot create session'); END;"
     ));
-    let choose = bounds_of(&mut visual, START_CHARACTER_SELECTOR).center();
-    dispatch_click(&mut visual, choose);
+    click_without_running_tasks(&mut visual, START_CHARACTER_SELECTOR);
     press_without_running_tasks(&mut visual, "enter");
     wait_until(&mut visual, |visual| wizard_is_open(&view, visual));
     click_unsettled(&mut visual, leak(new_chat_card("Ada Lovelace")));

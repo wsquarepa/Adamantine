@@ -155,14 +155,13 @@ async fn a_value_typed_in_settings_while_the_window_closes_is_saved_too(cx: &mut
         let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
         open_settings_at(&mut visual, Section::Connection);
         type_without_leaving(&mut visual, Field::ApiUrl.selector(), "");
-        let (release, holder) = hold_write_lock();
+        let held = hold_write_lock();
         ask_for_a_session(&view, &mut visual);
         assert!(!visual.simulate_close());
         visual.run_until_parked();
 
         type_text(&mut visual, typed);
-        release.send(()).expect("the lock holder is waiting");
-        holder.join().expect("the lock holder ends");
+        store_what_waits(held, &mut visual);
 
         if saved.is_none() {
             wait_until(&mut visual, |visual| {
