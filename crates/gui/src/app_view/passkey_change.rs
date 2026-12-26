@@ -248,7 +248,7 @@ impl AppView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // The chains of the old passkey are archived now.
+        // The chains open with the new passkey now, so their status is read again.
         self.load_backup_points(cx);
         self.close_passkey_dialog(window, cx);
         let lost = changed.backup.base_unreadable;
