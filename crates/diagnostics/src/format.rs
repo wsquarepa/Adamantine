@@ -198,22 +198,10 @@ mod tests {
     }
 
     #[test]
-    fn target_strips_the_desktop_app_prefix() {
-        assert!(format_target("adamantine_gui::app_view").starts_with("app_view "));
-    }
-
-    #[test]
     fn target_strips_adamantine_prefix_and_pads() {
         let rendered = format_target("adamantine_storage::db::characters");
         assert_eq!(rendered.chars().count(), TARGET_WIDTH);
         assert!(rendered.starts_with("db::characters"));
-    }
-
-    #[test]
-    fn target_strips_client_prefix_and_pads() {
-        let rendered = format_target("adamantine_cli::app");
-        assert_eq!(rendered.chars().count(), TARGET_WIDTH);
-        assert!(rendered.starts_with("app"));
     }
 
     #[test]

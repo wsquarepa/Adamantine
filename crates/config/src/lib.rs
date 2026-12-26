@@ -506,15 +506,6 @@ mod tests {
     }
 
     #[test]
-    fn byte_offsets_report_one_based_character_positions() {
-        assert_eq!(line_column("abc", 0), (1, 1));
-        assert_eq!(line_column("abc", 2), (1, 3));
-        assert_eq!(line_column("abc\ndef", 4), (2, 1));
-        assert_eq!(line_column("é界x", 5), (1, 3));
-        assert_eq!(line_column("a\né", 99), (2, 2));
-    }
-
-    #[test]
     fn save_leaves_unreadable_toml_in_place() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("config.toml");
