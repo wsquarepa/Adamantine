@@ -57,11 +57,11 @@ cd adamantine-<version>-<target>
 
 **AppImage** (`Adamantine_Chat-<version>-<arch>.AppImage`): `chmod +x` it and run it. It needs FUSE 2 (`libfuse2`); without it, run `./Adamantine_Chat-<version>-<arch>.AppImage --appimage-extract-and-run`. It contains the desktop app with its desktop entry and icons and the licence of the bundled Noto Sans font, not `admc`, and uses the system libraries listed above; none are bundled.
 
-**Arch Linux** (AUR `adamantine-chat`): builds both binaries from the release source and installs them with the desktop entry and icons.
+**Arch Linux**: the `PKGBUILD` in this repository builds both binaries from the release source and installs them with the desktop entry and icons. The package is not in the AUR.
 
 ```sh
-git clone https://aur.archlinux.org/adamantine-chat.git
-cd adamantine-chat
+git clone https://github.com/wsquarepa/Adamantine.git
+cd Adamantine/packaging/aur
 makepkg -si
 ```
 

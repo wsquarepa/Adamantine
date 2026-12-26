@@ -7,7 +7,7 @@ Releases are built by `.github/workflows/release.yml`. A push to `master` publis
 1. Run `cargo xtask release X.Y.Z` to bump the workspace version in `Cargo.toml` and `Cargo.lock`, commit both, and merge the bump into `master` (`chore(release): bump workspace version to X.Y.Z`). The nextgen prerelease has a tag of the same name. With only `nextgen`, `git merge` takes the tag and `git push` refuses the name as ambiguous, so write `refs/heads/nextgen` in both.
 2. If the upgrade needs explaining, commit `docs/release-notes/X.Y.Z.md`. The workflow puts it above the generated list of commits and turns its `../` links to the guides into links to the guides at the tag.
 3. Push a matching tag from a commit on `master`: `git tag vX.Y.Z && git push origin vX.Y.Z`. The workflow refuses a tag that does not match the workspace version or is not on `master`.
-4. When the workflow finishes, update the AUR package (below) and walk through the smoke checklist.
+4. When the workflow finishes, walk through the smoke checklist.
 
 A tag older than the highest existing one, as for a backport, does not become the latest release.
 
@@ -33,6 +33,8 @@ The icon sources are in `packaging/icons/`. The 256 and 512 pixel PNGs are commi
 `packaging/linux/test-install.sh` builds the tarball from stub binaries and exercises the installer, the `XDG_DATA_HOME` handling and `--uninstall` in a throwaway `HOME`. Run it after changing anything under `packaging/linux/`. It is not part of `cargo xtask ci`; `.github/workflows/suite.yml` runs it next to the suite. The repository-root `install.sh` and the shell steps of the workflows that publish and remove releases are tested with stub programs in `xtask/src/shell_scripts.rs`, which `cargo xtask ci` runs.
 
 ## AUR package
+
+The package is not published in the AUR, and a release does not include these steps. They are how to publish it once that is decided.
 
 `packaging/aur/PKGBUILD` builds `adamantine-chat` from the GitHub source tarball of tag `v$pkgver`. After the tag's release is published:
 
@@ -113,7 +115,7 @@ Per backend:
 
 ### OS sign-in (Linux, a desktop session with a polkit agent)
 
-Use an unsigned release build with the polkit action installed (the AUR package, or the `sudo install` command in [Configuration](configuration.md#linux-polkit)) and a remembered scratch directory.
+Use an unsigned release build with the polkit action installed (the Arch Linux package, or the `sudo install` command in [Configuration](configuration.md#linux-polkit)) and a remembered scratch directory.
 
 - [ ] Settings › Data & security shows "Require OS sign-in to unlock" below the Remembered device row. Turning it on shows the desktop's polkit prompt with "Authentication is required to unlock Adamantine Chat"; cancelling it leaves the switch off with the reason beside it, and authenticating turns it on.
 - [ ] Relaunch: the app prompts through polkit before opening. Authenticating opens the layout; cancelling, or failing it, shows the passkey field with the inline "Remembered device not used: ..." line and no toast, and the passkey still unlocks.
