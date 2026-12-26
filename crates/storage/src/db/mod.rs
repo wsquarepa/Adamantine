@@ -458,7 +458,6 @@ impl Database {
         }
     }
 
-    #[cfg(test)]
     pub(crate) fn conn(&self) -> &Connection {
         &self.conn
     }
@@ -645,15 +644,6 @@ impl Database {
             rows,
             affected,
         })
-    }
-
-    /// Expose the raw connection for crate-internal modules that build
-    /// dynamic SQL outside the typed Database methods (e.g., the search executor).
-    pub(crate) fn with_connection<F, R>(&self, f: F) -> R
-    where
-        F: FnOnce(&Connection) -> R,
-    {
-        f(&self.conn)
     }
 
     /// Run one or more SQL statements, discarding any returned rows.

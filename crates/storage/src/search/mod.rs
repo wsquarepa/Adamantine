@@ -105,7 +105,7 @@ pub fn search(
         tracing::Level::DEBUG,
         "search.execute",
         terms = query.match_expr.as_str() ;
-        { db.with_connection(|conn| run(conn, query, limit)) }
+        { run(db.conn(), query, limit) }
     );
     if let Ok(hits) = &result {
         tracing::debug!(hits = hits.len(), "search.hits");
