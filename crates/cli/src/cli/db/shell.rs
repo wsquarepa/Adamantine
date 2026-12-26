@@ -74,6 +74,10 @@ pub fn run(ctx: &mut DbContext, write: bool, private: bool) -> Result<()> {
         };
         match editor.readline(prompt) {
             Ok(line) => {
+                let line = match line.strip_prefix('\u{feff}') {
+                    Some(unmarked) if buffer.is_empty() => unmarked,
+                    _ => &line,
+                };
                 if buffer.is_empty() {
                     let trimmed = line.trim_start();
                     if trimmed.starts_with('.') {
@@ -88,7 +92,7 @@ pub fn run(ctx: &mut DbContext, write: bool, private: bool) -> Result<()> {
                 if !buffer.is_empty() {
                     buffer.push('\n');
                 }
-                buffer.push_str(&line);
+                buffer.push_str(line);
                 if is_finished(&buffer) {
                     submit(&state, &mut editor, &std::mem::take(&mut buffer));
                 }

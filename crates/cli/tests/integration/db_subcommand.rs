@@ -1139,6 +1139,25 @@ fn the_shell_runs_every_statement_of_a_line() {
 }
 
 #[test]
+fn a_byte_order_mark_hides_no_dot_command() {
+    let dir = common::temp_dir();
+    common::seed_persona_db(&dir.path().join("data.db"));
+
+    let output = run_shell(
+        dir.path(),
+        None,
+        &["--private"],
+        "\u{feff}.mode csv\nSELECT 1 AS one;\n",
+    );
+
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "one\n1\n",
+        "{output:?}"
+    );
+}
+
+#[test]
 fn the_last_statement_of_a_script_runs_without_its_semicolon() {
     let dir = common::temp_dir();
     let database = dir.path().join("data.db");
