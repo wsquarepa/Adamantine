@@ -386,22 +386,13 @@ async fn new_preset_in_the_wizard_opens_the_library_at_its_editor_without_showin
     click(&mut visual, WIZARD_NEXT_SELECTOR);
     click(&mut visual, WIZARD_PRESET_SELECTOR);
 
-    let states = watch_library(&view, &mut visual, |library| {
-        library.editor::<SamplingEditor>().is_some()
-    });
-    click(&mut visual, WIZARD_NEW_PRESET_SELECTOR);
-    wait_until(&mut visual, |visual| {
-        !view.read_with(visual, |view, _| view.work_busy())
-    });
-    let frames = states.borrow();
+    let states =
+        click_watching_library(&view, &mut visual, WIZARD_NEW_PRESET_SELECTOR, |library| {
+            library.editor::<SamplingEditor>().is_some()
+        });
 
     assert!(view.read_with(&visual, |view, _| view.library().is_some()));
-    assert!(
-        frames
-            .iter()
-            .all(|frame| *frame == (Kind::SamplingPreset, true)),
-        "{frames:?}"
-    );
+    assert_eq!(states, [(Kind::SamplingPreset, true)]);
 }
 
 #[gpui::test]

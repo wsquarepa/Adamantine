@@ -95,11 +95,11 @@ use adamantine_gui::startup::{
 };
 use adamantine_storage::db::Database;
 use gpui::{
-    App, AppContext as _, Background, Bounds, ClipboardItem, Context, Entity, ExternalPaths,
-    FileDropEvent, Focusable as _, Global, InputEvent as _, InteractiveElement as _, KeyDownEvent,
-    KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent,
-    ParentElement as _, Pixels, Point, ScaledPixels, ScrollDelta, ScrollEvent, TestAppContext,
-    VisualTestContext, WindowHandle, div, point, px, size,
+    App, AppContext as _, Background, Bounds, ClipboardItem, Entity, ExternalPaths, FileDropEvent,
+    Focusable as _, Global, InputEvent as _, InteractiveElement as _, KeyDownEvent, KeyUpEvent,
+    Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, ParentElement as _, Pixels,
+    Point, ScaledPixels, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, WindowHandle,
+    div, point, px, size,
 };
 use gpui_component::{Root, Theme, WindowExt as _};
 use serde_json::{Value, json};
@@ -3033,34 +3033,30 @@ pub(crate) fn editor_error(view: &Entity<AppView>, visual: &VisualTestContext) -
     of_draft(view, visual, |head, _| head.error().map(str::to_owned))
 }
 
-/// Records every change of every Library opened from now on, while it has its dialog, as its
-/// section and whether `editor_open` held. The test executor draws between its own steps at times
-/// of its choosing, so the states are watched where they change instead of where they are
-/// painted. The Library is not drawn in between, so each is a state a frame could have painted.
-pub(crate) fn watch_library(
+/// Clicks `selector` and runs one task at a time until the work it starts is over. Returns what
+/// the Library held after each task from the one that opened it, which is what a frame drawn then
+/// shows: its section and whether `editor_open` held. Equal neighbours are returned once.
+///
+/// The state is read between tasks and not when the Library says it changed: what is observed from
+/// the Library's creation hears nothing of the update that opens it, and so misses its first frame.
+#[track_caller]
+pub(crate) fn click_watching_library(
     view: &Entity<AppView>,
     visual: &mut VisualTestContext,
+    selector: &'static str,
     editor_open: fn(&Library) -> bool,
-) -> Rc<RefCell<Vec<(Kind, bool)>>> {
-    let states = Rc::new(RefCell::new(Vec::new()));
-    let (view, recorded) = (view.downgrade(), states.clone());
-    visual.update(|_, cx| {
-        cx.observe_new(move |_: &mut Library, _, cx: &mut Context<Library>| {
-            let (view, recorded) = (view.clone(), recorded.clone());
-            cx.observe(&cx.entity(), move |library, _, cx| {
-                if view
-                    .read_with(&*cx, |view, _| view.library().is_some())
-                    .is_ok_and(|shown| shown)
-                {
-                    recorded
-                        .borrow_mut()
-                        .push((library.kind(), editor_open(library)));
-                }
-            })
-            .detach();
-        })
-        .detach();
+) -> Vec<(Kind, bool)> {
+    click_without_running_tasks(visual, selector);
+    let mut states = Vec::new();
+    wait_until_ticking(visual, |visual, ran| {
+        if let Some(library) = view.read_with(visual, |view, _| view.library().cloned()) {
+            states.push(
+                library.read_with(visual, |library, _| (library.kind(), editor_open(library))),
+            );
+        }
+        !ran && !view.read_with(visual, |view, _| view.work_busy())
     });
+    states.dedup();
     states
 }
 

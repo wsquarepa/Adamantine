@@ -2131,22 +2131,15 @@ async fn edit_beside_the_default_persona_opens_the_library_at_its_editor_without
         default_persona_option_selector(Some(&dana)),
     );
 
-    let states = watch_library(&view, &mut visual, |library| {
-        library.editor::<PersonaEditor>().is_some()
-    });
-    click(&mut visual, DEFAULT_PERSONA_EDIT_SELECTOR);
-    wait_until(&mut visual, |visual| {
-        !view.read_with(visual, |view, _| view.work_busy())
-    });
-    let frames = states.borrow();
+    let states = click_watching_library(
+        &view,
+        &mut visual,
+        DEFAULT_PERSONA_EDIT_SELECTOR,
+        |library| library.editor::<PersonaEditor>().is_some(),
+    );
 
     assert!(view.read_with(&visual, |view, _| view.library().is_some()));
-    assert!(
-        frames
-            .iter()
-            .all(|frame| *frame == (adamantine_gui::library::Kind::Persona, true)),
-        "{frames:?}"
-    );
+    assert_eq!(states, [(adamantine_gui::library::Kind::Persona, true)]);
 }
 
 #[gpui::test]

@@ -1242,22 +1242,15 @@ async fn edit_in_the_sampling_menu_opens_the_library_at_the_stored_editor_withou
     let (view, mut visual) = open_visual_app_with(cx, startup);
     click(&mut visual, SAMPLING_CHIP_SELECTOR);
 
-    let states = watch_library(&view, &mut visual, |library| {
-        library.editor::<SamplingEditor>().is_some()
-    });
-    click(&mut visual, leak(sampling_edit_selector(creative)));
-    wait_until(&mut visual, |visual| {
-        !view.read_with(visual, |view, _| view.work_busy())
-    });
-    let frames = states.borrow();
+    let states = click_watching_library(
+        &view,
+        &mut visual,
+        leak(sampling_edit_selector(creative)),
+        |library| library.editor::<SamplingEditor>().is_some(),
+    );
 
     assert!(view.read_with(&visual, |view, _| view.library().is_some()));
-    assert!(
-        frames
-            .iter()
-            .all(|frame| *frame == (Kind::SamplingPreset, true)),
-        "{frames:?}"
-    );
+    assert_eq!(states, [(Kind::SamplingPreset, true)]);
     assert_eq!(
         editor_breadcrumb(&view, &visual).as_deref(),
         Some("Library / Sampling presets / Creative")
