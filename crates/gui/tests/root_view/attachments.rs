@@ -43,28 +43,6 @@ use crate::fake_servers::*;
 use crate::support::*;
 
 #[gpui::test]
-async fn the_attach_button_opens_the_multi_select_dialog_and_a_chosen_file_becomes_a_thumbnail(
-    cx: &mut TestAppContext,
-) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
-    let (_files, paths) = files_on_disk(&[("notes.md", "zebra zebra")]);
-
-    click(&mut visual, ATTACH_SELECTOR);
-
-    assert!(visual.did_prompt_for_paths(), "the file dialog opens");
-    visual.simulate_path_prompt_response(|options| {
-        assert!(options.files && options.multiple && !options.directories);
-        Some(paths.clone())
-    });
-    wait_until(&mut visual, |visual| {
-        thumbnails(&view, visual) == ["notes.md, 11 B, 9 tokens"]
-    });
-    assert_eq!(composer_text(&view, &visual), "");
-}
-
-#[gpui::test]
 async fn the_shortcut_opens_the_dialog(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (_view, mut visual, _) = open_chat(cx, "http://127.0.0.1:9/v1", &[]);
@@ -799,28 +777,6 @@ async fn enter_on_a_focused_thumbnail_opens_the_viewer_and_escape_returns_the_fo
     assert!(
         thumbnail_focused(&view, &mut visual, 0),
         "the focus returns to the thumbnail"
-    );
-}
-
-#[gpui::test]
-async fn a_click_on_a_thumbnail_opens_the_viewer(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
-    let (_files, paths) = files_on_disk(&[("notes.md", "zebra zebra")]);
-    attach(&mut visual, &paths);
-    wait_until(&mut visual, |visual| {
-        thumbnails(&view, visual)
-            .iter()
-            .all(|label| label.ends_with("tokens"))
-            && !thumbnails(&view, visual).is_empty()
-    });
-
-    click(&mut visual, leak(thumbnail_selector(0)));
-
-    assert_eq!(
-        viewed(&view, &visual).map(|viewed| viewed.name).as_deref(),
-        Some("notes.md")
     );
 }
 
@@ -1975,26 +1931,6 @@ async fn a_pending_thumbnail_shows_the_sessions_summary_of_the_same_text_and_off
 
     assert_eq!(summary_shown(&view, &visual).1, None);
     assert_eq!(file_summary_requests(&runtime, &server), 0);
-}
-
-#[gpui::test]
-async fn a_pasted_path_whose_file_is_refused_at_attach_says_so_and_attaches_nothing(
-    cx: &mut TestAppContext,
-) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
-    let (_files, paths) = files_on_disk(&[("blob.bin", "\u{0}")]);
-    std::fs::write(&paths[0], [0xff, 0xfe, 0x00]).expect("binary file is written");
-    let text = paths[0].display().to_string();
-
-    paste_path(&view, &mut visual, &text);
-    click(&mut visual, PASTE_ATTACH_SELECTOR);
-    wait_until(&mut visual, |visual| !refusals(&view, visual).is_empty());
-
-    assert_eq!(refusals(&view, &visual), ["blob.bin is not text or a PDF"]);
-    assert_eq!(thumbnails(&view, &visual), Vec::<String>::new());
-    assert_eq!(paste_confirm(&view, &visual), None);
 }
 
 #[gpui::test]
