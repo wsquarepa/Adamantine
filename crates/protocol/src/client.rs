@@ -1083,38 +1083,6 @@ mod tests {
         assert_eq!(requests[0].headers["authorization"], "Bearer");
     }
 
-    /// Closed port + Auth::Query must never leak the secret via error Display or Debug.
-    #[tokio::test]
-    async fn query_auth_secret_absent_from_connection_errors() {
-        const SECRET: &str = "ADAMANTINE_SECRET_TOKEN_123";
-        let auth = Auth::Query {
-            name: "api_key".into(),
-            value: SECRET.into(),
-        };
-        // Port 9 is conventionally closed / discard; connection fails quickly.
-        let client = ApiClient::new("http://127.0.0.1:9/v1", false, auth);
-        let sampling = SamplingParams::default();
-        let shown = |error: &ApiError| format!("{}\n{error:?}", error_chain(error));
-
-        let fetch_err = shown(&client.fetch_model_name().await.unwrap_err());
-        assert!(
-            !fetch_err.contains(SECRET),
-            "fetch_model_name leaked secret: {fetch_err}"
-        );
-
-        let complete_err = shown(&client.complete("hi", &[], &sampling).await.unwrap_err());
-        assert!(
-            !complete_err.contains(SECRET),
-            "complete leaked secret: {complete_err}"
-        );
-
-        let stream_err = shown(&streamed(&client, "hi").await.unwrap_err());
-        assert!(
-            !stream_err.contains(SECRET),
-            "stream_completion_tokens leaked secret: {stream_err}"
-        );
-    }
-
     #[tokio::test]
     async fn a_url_no_request_can_be_made_to_is_left_out_of_the_error() {
         for url in [
@@ -1145,17 +1113,32 @@ mod tests {
             },
         );
 
-        let error = client
-            .complete("hi", &[], &SamplingParams::default())
-            .await
-            .unwrap_err();
+        let errors = [
+            (
+                "fetch_model_name",
+                client.fetch_model_name().await.unwrap_err(),
+            ),
+            (
+                "complete",
+                client
+                    .complete("hi", &[], &SamplingParams::default())
+                    .await
+                    .unwrap_err(),
+            ),
+            (
+                "stream_completion_tokens",
+                streamed(&client, "hi").await.unwrap_err(),
+            ),
+        ];
 
-        let chain = error_chain(&error);
-        assert_eq!(error.to_string(), "HTTP request failed");
-        assert!(chain.to_lowercase().contains("refused"), "{chain}");
-        for secret in ["pass)word", "pass%29word", "query)secret", "query%29secret"] {
-            assert!(!chain.contains(secret), "{chain}");
-            assert!(!format!("{error:?}").contains(secret), "{error:?}");
+        for (call, error) in errors {
+            let chain = error_chain(&error);
+            assert_eq!(error.to_string(), "HTTP request failed", "{call}");
+            assert!(chain.to_lowercase().contains("refused"), "{call}: {chain}");
+            for secret in ["pass)word", "pass%29word", "query)secret", "query%29secret"] {
+                assert!(!chain.contains(secret), "{call}: {chain}");
+                assert!(!format!("{error:?}").contains(secret), "{call}: {error:?}");
+            }
         }
     }
 }
