@@ -2,7 +2,10 @@
 //! by rendering both sides over a fixed canonical conversation, normalizing the result,
 //! and scoring with normalized Levenshtein distance.
 
+use std::fmt::Write as _;
+
 use crate::text::error_chain;
+use chrono::{DateTime, Utc};
 use minijinja::{Environment, ErrorKind, State, UndefinedBehavior, Value, context};
 use minijinja_contrib::pycompat::unknown_method_callback;
 use unicode_normalization::UnicodeNormalization;
@@ -97,7 +100,8 @@ const MAX_TEMPLATE_SOURCE_BYTES: usize = 256 * 1024;
 /// Render a server-supplied Jinja `chat_template` string over the canonical conversation.
 /// Uses `UndefinedBehavior::Lenient` so missing variables (`tools`, `documents`, etc.)
 /// render as empty rather than raising. The Python methods in [`call_python_method`] can be called
-/// on values.
+/// on values, and [`raise_exception`] and [`strftime_now`] are there, as servers give both to
+/// templates.
 ///
 /// A template whose work and data need more than `RENDER_FUEL` is refused.
 /// Source size is rejected before parse when it exceeds `MAX_TEMPLATE_SOURCE_BYTES`.
@@ -112,6 +116,8 @@ fn render_jinja(template: &str) -> Result<String, RenderTemplateError> {
     env.set_undefined_behavior(UndefinedBehavior::Lenient);
     env.set_fuel(Some(RENDER_FUEL));
     env.set_unknown_method_callback(call_python_method);
+    env.add_function("raise_exception", raise_exception);
+    env.add_function("strftime_now", strftime_now);
     let tmpl = env
         .template_from_str(template)
         .map_err(RenderTemplateError::Parse)?;
@@ -139,6 +145,27 @@ fn call_python_method(
         return Err(ErrorKind::UnknownMethod.into());
     }
     unknown_method_callback(state, value, method, args)
+}
+
+/// Fails with `message`: how a template refuses a conversation.
+fn raise_exception(message: &str) -> Result<Value, minijinja::Error> {
+    Err(minijinja::Error::new(
+        ErrorKind::InvalidOperation,
+        message.to_owned(),
+    ))
+}
+
+/// A date in `format`, a `strftime` format. It is always the same date, so that a template scores
+/// the same on every day. Fails on a format that `chrono` does not know.
+fn strftime_now(format: &str) -> Result<String, minijinja::Error> {
+    let mut date = String::new();
+    write!(date, "{}", DateTime::<Utc>::UNIX_EPOCH.format(format)).map_err(|_| {
+        minijinja::Error::new(
+            ErrorKind::InvalidOperation,
+            format!("strftime_now cannot format a date as {format:?}"),
+        )
+    })?;
+    Ok(date)
 }
 
 /// Render a preset over the scoring conversation (single user turn, no system).
@@ -370,7 +397,7 @@ mod tests {
     }
 
     #[test]
-    fn a_template_with_string_methods_or_a_macro_is_matched() {
+    fn a_template_that_uses_what_servers_offer_to_templates_is_matched() {
         let presets = builtin_instruct_presets();
         let chatml = MatchOutcome::Confident {
             preset: id_of("ChatML"),
@@ -382,6 +409,11 @@ mod tests {
              <|im_start|>assistant\n",
             "{% macro turn(m) %}<|im_start|>{{ m.role }}\n{{ m.content }}<|im_end|>\n{% endmacro %}\
              {% for m in messages %}{{ turn(m) }}{% endfor %}<|im_start|>assistant\n",
+            "{% set year = strftime_now('%Y') | int %}\
+             {% for m in messages %}{% if m.role == 'tool' %}{% continue %}{% endif %}\
+             {% if m.role == 'system' %}{{ raise_exception('No system role') }}{% endif %}\
+             <|im_start|>{{ m.role }}\n{{ m.content }}<|im_end|>\n\
+             {% if loop.last %}{% break %}{% endif %}{% endfor %}<|im_start|>assistant\n",
         ] {
             assert_eq!(
                 pick_best_match(template, &presets, Uuid::nil()),
@@ -491,6 +523,17 @@ mod tests {
                 "{template}: {:?}",
                 refused.map(|rendered| rendered.len())
             );
+        }
+    }
+
+    #[test]
+    fn a_template_that_refuses_the_conversation_or_a_date_format_says_why() {
+        for (template, reason) in [
+            ("{{ raise_exception('No user role') }}", "No user role"),
+            ("{{ strftime_now('%Q') }}", "%Q"),
+        ] {
+            let refused = render_jinja(template).unwrap_err().to_string();
+            assert!(refused.contains(reason), "{template}: {refused}");
         }
     }
 

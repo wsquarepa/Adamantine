@@ -60,7 +60,7 @@ interprocess = "2"
 lru = "0.18"
 markdown = "1"
 markup5ever_rcdom = "0.3"
-minijinja = { version = "3.1", default-features = false, features = ["builtins", "fuel", "macros"] }
+minijinja = { version = "3.1", default-features = false, features = ["builtins", "fuel", "loop_controls", "macros"] }
 minijinja-contrib = { version = "3.1", default-features = false, features = ["pycompat"] }
 notify = "8.2"
 objc2 = "0.6"
