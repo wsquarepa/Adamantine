@@ -1,7 +1,7 @@
 //! External editor integration for character cards and worldbooks.
 
 use std::io::{self, Write as _};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::pin::pin;
 
 use adamantine_core::character::CharacterCard;
@@ -93,7 +93,8 @@ async fn edit_worldbook(name: &str, db: &Database) -> Result<()> {
 /// Text the user typed that cannot be read back or that `save` refuses stays there, and the error
 /// names the file. In every other case the directory is removed, with whatever the editor wrote
 /// beside the file, before this returns. An editor still open when `admc` is told to stop is left
-/// running, so one that recreates missing directories can write the text out again.
+/// running, so one that recreates missing directories can write the text out again. A copy that an
+/// earlier edit left is named on stderr and stays.
 ///
 /// Errors when the file cannot be written or read, when the editor fails to run or exits
 /// unsuccessfully, when `save` fails, and when `admc` is told to stop while the editor is open.
@@ -104,6 +105,14 @@ pub(crate) async fn edit_in_editor(
 ) -> Result<()> {
     // Listening starts before the copy exists, so no signal can end the process and leave it.
     let mut stopped = pin!(stop_signal()?);
+    for left in earlier_copies()? {
+        tracing::warn!(path = %left.display(), "edit.earlier_copy");
+        eprintln!(
+            "Warning: an earlier edit left a decrypted copy in {}; delete it once you have what you \
+             need from it",
+            left.display()
+        );
+    }
     let copy = private_dir()?;
     let file_name = format!("{stem}.json");
     let path = copy.path().join(&file_name);
@@ -139,11 +148,29 @@ pub(crate) async fn edit_in_editor(
     }
 }
 
+const COPY_PREFIX: &str = ".edit-";
+
+/// The directories that edits before this one left in the data directory: one whose text could not
+/// be saved, or one that was killed, whose editor may still be open.
+fn earlier_copies() -> io::Result<Vec<PathBuf>> {
+    let mut copies = Vec::new();
+    for entry in std::fs::read_dir(adamantine_config::data_dir())? {
+        let entry = entry?;
+        if entry.file_name().to_string_lossy().starts_with(COPY_PREFIX)
+            && entry.file_type()?.is_dir()
+        {
+            copies.push(entry.path());
+        }
+    }
+    copies.sort();
+    Ok(copies)
+}
+
 /// A new directory in the data directory that only its owner can enter. Its name is never one an
 /// earlier run used.
 fn private_dir() -> io::Result<TempDir> {
     let mut builder = tempfile::Builder::new();
-    builder.prefix(".edit-");
+    builder.prefix(COPY_PREFIX);
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;

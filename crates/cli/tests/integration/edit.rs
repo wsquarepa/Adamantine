@@ -257,7 +257,7 @@ fn an_unchanged_edit_that_is_refused_leaves_no_copy() {
 }
 
 #[test]
-fn a_copy_left_by_a_killed_run_is_never_reused() {
+fn a_copy_left_by_a_killed_run_is_named_and_neither_reused_nor_deleted() {
     let (_dir, data) = data_dir();
     let admc = start(
         &data,
@@ -276,6 +276,13 @@ fn a_copy_left_by_a_killed_run_is_never_reused() {
     assert_success(&output);
     let path = std::fs::read_to_string(data.with_file_name("path")).unwrap();
     assert!(!Path::new(&path).starts_with(&left[0]), "{path}");
+    let stderr = stderr(&output);
+    let named = format!(
+        "Warning: an earlier edit left a decrypted copy in {};",
+        left[0].display()
+    );
+    assert_eq!(stderr.matches(&named).count(), 1, "{stderr}");
+    assert_eq!(copies(&data), left);
 }
 
 #[test]
