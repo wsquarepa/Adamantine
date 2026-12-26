@@ -202,11 +202,7 @@ impl InstructPreset {
                 .is_some_and(|msg| msg.role != Role::Assistant),
         };
         if opens_a_reply {
-            prompt.push_preset(if self.last_output_sequence.is_empty() {
-                self.select_output_sequence(is_first_assistant, false)
-            } else {
-                &self.last_output_sequence
-            });
+            prompt.push_preset(self.select_output_sequence(is_first_assistant, true));
         }
 
         prompt
@@ -250,10 +246,10 @@ impl InstructPreset {
     }
 
     fn select_output_sequence(&self, is_first: bool, is_last: bool) -> &str {
-        if is_first && !self.first_output_sequence.is_empty() {
-            &self.first_output_sequence
-        } else if is_last && !self.last_output_sequence.is_empty() {
+        if is_last && !self.last_output_sequence.is_empty() {
             &self.last_output_sequence
+        } else if is_first && !self.first_output_sequence.is_empty() {
+            &self.first_output_sequence
         } else {
             &self.output_sequence
         }
@@ -515,6 +511,10 @@ mod tests {
         assert_eq!(
             preset.render(&[&ask, &reply, &reply], None),
             "U:ask F:reply A:reply L:"
+        );
+        assert_eq!(
+            preset.render_continuation(&[&ask, &reply], None),
+            "U:ask L:reply "
         );
         assert_eq!(
             preset.render_continuation(&[&ask, &reply, &reply], None),
