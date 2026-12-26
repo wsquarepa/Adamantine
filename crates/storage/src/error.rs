@@ -161,7 +161,6 @@ pub enum DbError {
     #[error("the built-in system prompt {id} cannot be deleted")]
     DeleteBuiltinSystemPrompt { id: Uuid },
 
-    /// A serde_json serialization or deserialization error.
     #[error("{context}")]
     Json {
         context: String,
@@ -169,11 +168,9 @@ pub enum DbError {
         source: adamantine_core::redact::JsonError,
     },
 
-    /// System time is before the Unix epoch (should never happen on any reasonable system).
     #[error("system time before Unix epoch")]
     SystemTimeBeforeEpoch,
 
-    /// The requested database file does not exist.
     #[error("no database yet at {}; run a writing command first", path.display())]
     Missing { path: PathBuf },
 
