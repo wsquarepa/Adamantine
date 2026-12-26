@@ -2255,30 +2255,6 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn a_stream_drops_only_one_line_break_after_an_echoed_reasoning_prefix() {
-        let store = store();
-        let server = replying(&["<thi", "nk>\r", "\n\n  plan", "</think>", "Answer"]).await;
-        let mut ctx = context(&store, &api_url(&server));
-        ctx.reasoning_preset = Some(deepseek());
-
-        let events = finished_turn(&ctx, &store.session_id, say("Why?")).await;
-
-        assert!(
-            matches!(
-                events.as_slice(),
-                [
-                    TurnEvent::ReasoningToken(plan),
-                    TurnEvent::ReasoningFinished { .. },
-                    TurnEvent::Token(answer),
-                    TurnEvent::ReplyStored { .. },
-                    TurnEvent::Ended(TurnEnd::HandedBack),
-                ] if plan == "\n  plan" && answer == "Answer"
-            ),
-            "{events:?}"
-        );
-    }
-
-    #[tokio::test]
     async fn blank_messages_and_unknown_sessions_are_refused_before_any_request() {
         let store = store();
         let server = replying(&["x"]).await;
@@ -2453,5 +2429,24 @@ pub(crate) mod tests {
 
         assert_shown(&events, &[TurnEvent::ReasoningToken("idea".to_owned())]);
         assert_eq!(stream.stored_content(), "<think>\nidea");
+    }
+
+    #[test]
+    fn a_stream_drops_only_one_line_break_after_an_echoed_reasoning_prefix() {
+        let mut stream = ReplyStream::new(Some(deepseek()));
+
+        let events = push_all(
+            &mut stream,
+            &["<thi", "nk>\r", "\n\n  plan", "</think>", "Answer"],
+        );
+
+        assert_shown(
+            &events,
+            &[
+                TurnEvent::ReasoningToken("\n  plan".to_owned()),
+                TurnEvent::ReasoningFinished { seconds: None },
+                TurnEvent::Token("Answer".to_owned()),
+            ],
+        );
     }
 }
