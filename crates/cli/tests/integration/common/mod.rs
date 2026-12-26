@@ -368,6 +368,7 @@ pub fn persona_named(db: &adamantine_storage::db::Database, name: &str) -> Perso
 ///
 /// Creates a temporary JSON file named `{stem}.json` whose card is named `name`, spawns the
 /// `import` subcommand, and asserts that it succeeds.
+#[track_caller]
 pub fn import_card(data_dir: &std::path::Path, stem: &str, name: &str) {
     let tmp = temp_dir();
     let card_path = tmp.path().join(format!("{stem}.json"));
@@ -383,6 +384,7 @@ pub fn import_card(data_dir: &std::path::Path, stem: &str, name: &str) {
 /// Creates a temporary `.txt` file named `{name}.txt`, spawns `import --type persona`, and
 /// asserts success, which stores a persona named `name`. The persona text is minimal; only the
 /// name matters for CLI validation tests.
+#[track_caller]
 pub fn import_persona(data_dir: &std::path::Path, name: &str) {
     let tmp = temp_dir();
     let persona_path = tmp.path().join(format!("{name}.txt"));

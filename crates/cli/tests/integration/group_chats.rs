@@ -40,6 +40,7 @@ async fn start_group(
 }
 
 /// The id of the session a successful run started, from its `Session:` line.
+#[track_caller]
 fn started_session(output: &Output) -> String {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "stderr: {stderr}");

@@ -60,6 +60,7 @@ fn stderr(output: &Output) -> String {
 }
 
 /// The JSON the editor is handed for `item`, which an edit that changes nothing saves back.
+#[track_caller]
 fn stored(data: &Path, item: &[&str]) -> String {
     let output = edit(data, item, r#"cp "$1" "$OUT/seen""#).output().unwrap();
     assert_success(&output);
