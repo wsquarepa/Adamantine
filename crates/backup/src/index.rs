@@ -805,29 +805,20 @@ mod fingerprint_field_tests {
     use super::FingerprintField;
 
     #[test]
-    fn serializes_known_as_prefixed_string() {
-        let f = FingerprintField::Known("abc12345".into());
-        let json = serde_json::to_string(&f).unwrap();
-        assert_eq!(json, "\"known:abc12345\"");
-    }
-
-    #[test]
-    fn serializes_unknown_as_literal() {
-        let f = FingerprintField::Unknown;
-        let json = serde_json::to_string(&f).unwrap();
-        assert_eq!(json, "\"unknown\"");
-    }
-
-    #[test]
-    fn deserializes_known() {
-        let f: FingerprintField = serde_json::from_str("\"known:deadbeef\"").unwrap();
-        assert!(matches!(f, FingerprintField::Known(ref h) if h == "deadbeef"));
-    }
-
-    #[test]
-    fn deserializes_unknown() {
-        let f: FingerprintField = serde_json::from_str("\"unknown\"").unwrap();
-        assert!(matches!(f, FingerprintField::Unknown));
+    fn each_field_is_stored_as_its_string_and_read_back() {
+        for (field, stored) in [
+            (
+                FingerprintField::Known("abc12345".into()),
+                "\"known:abc12345\"",
+            ),
+            (FingerprintField::Unknown, "\"unknown\""),
+        ] {
+            assert_eq!(serde_json::to_string(&field).unwrap(), stored);
+            assert_eq!(
+                serde_json::from_str::<FingerprintField>(stored).unwrap(),
+                field
+            );
+        }
     }
 
     #[test]
