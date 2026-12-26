@@ -208,7 +208,7 @@ pub fn replay_point(
     archived_keys: Option<&KeySet>,
 ) -> Result<ReplayedPoint> {
     let backups_dir = data_dir.join("backups");
-    let index = open_index(&backups_dir.join("index.json"), keys)?;
+    let index = open_index(data_dir, keys)?;
     let point = index.point(target_id)?;
     let key = chain_key(point.base, keys, archived_keys)
         .map_err(|made_with| archived_chain_error(target_id, made_with))?;

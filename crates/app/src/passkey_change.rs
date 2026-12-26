@@ -753,7 +753,7 @@ mod tests {
         // What a rebuild under another passkey makes of the index.
         let another = super::derive_for_directory(dir.path(), passkey("another")).unwrap();
         std::fs::remove_file(backups.join("index.json")).unwrap();
-        let (index, _) = rebuild_index(&backups, Some(&another)).unwrap();
+        let (index, _) = rebuild_index(dir.path(), Some(&another)).unwrap();
         save_index(&backups.join("index.json"), &index).unwrap();
         let before = files(&backups);
 

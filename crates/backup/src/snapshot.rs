@@ -107,13 +107,13 @@ fn snapshot(
 
     let index_path = backups_dir.join("index.json");
     let backup_key = keys.map(KeySet::backup_key);
-    let mut index = open_index(&index_path, keys)?;
+    let mut index = open_index(data_dir, keys)?;
     remove_unfinished_writes(&backups_dir);
     let db_key = keys.map(KeySet::db_key);
     // Before a rebuild, because only this proves the keys.
     let plaintext = crate::export::export_plaintext_db(&database, db_key)?;
     if index.lost_its_entries(&backups_dir)? {
-        index = whole_rebuilt_index(&backups_dir, keys)?;
+        index = whole_rebuilt_index(data_dir, keys)?;
         save_index(&index_path, &index)?;
         crate::kill_point::reached("lost index rebuilt");
     }
@@ -232,15 +232,15 @@ fn remove_unfinished_writes(backups_dir: &Path) {
     }
 }
 
-/// The index of every backup file in `backups_dir`. Errors with [`BackupError::UnlistedBackups`] when
+/// The index of every backup file of `data_dir`. Errors with [`BackupError::UnlistedBackups`] when
 /// a file cannot be used, which is for the user to see in Rebuild index.
-fn whole_rebuilt_index(backups_dir: &Path, keys: Option<&KeySet>) -> Result<BackupIndex> {
-    let ControlFlow::Continue(rebuilt) = rebuild_index_stepwise(backups_dir, keys, |_, _| {
+fn whole_rebuilt_index(data_dir: &Path, keys: Option<&KeySet>) -> Result<BackupIndex> {
+    let ControlFlow::Continue(rebuilt) = rebuild_index_stepwise(data_dir, keys, |_, _| {
         ControlFlow::<std::convert::Infallible>::Continue(())
     })?;
     if !rebuilt.warnings.is_empty() {
         return Err(BackupError::UnlistedBackups {
-            backups: backups_dir.to_owned(),
+            backups: data_dir.join("backups"),
         });
     }
     tracing::warn!(
@@ -338,22 +338,19 @@ fn checked_diff_payload(
     }
 }
 
-/// Reconstructs `backups/index.json` from the on-disk backup files, as
+/// Reconstructs `backups/index.json` of `data_dir` from the on-disk backup files, as
 /// [`rebuild_index_stepwise`] does, in one go. Test support only: both front ends rebuild through
 /// `adamantine_app::backup_rebuild`.
 #[cfg(any(test, feature = "test-support"))]
-pub fn rebuild_index(
-    backups_dir: &Path,
-    keys: Option<&KeySet>,
-) -> Result<(BackupIndex, Vec<String>)> {
-    let ControlFlow::Continue(rebuilt) = rebuild_index_stepwise(backups_dir, keys, |_, _| {
+pub fn rebuild_index(data_dir: &Path, keys: Option<&KeySet>) -> Result<(BackupIndex, Vec<String>)> {
+    let ControlFlow::Continue(rebuilt) = rebuild_index_stepwise(data_dir, keys, |_, _| {
         ControlFlow::<std::convert::Infallible>::Continue(())
     })?;
     let warnings = rebuilt.warnings.iter().map(ToString::to_string).collect();
     Ok((rebuilt.index, warnings))
 }
 
-/// Reconstructs `backups/index.json` from the on-disk backup files, without saving it.
+/// Reconstructs `backups/index.json` of `data_dir` from the on-disk backup files, without saving it.
 ///
 /// Files are taken chain by chain, oldest first by the time their backup id records (see
 /// [`backup_id_time`]), which is also each point's `created_at`. A diff joins the base its file name
@@ -385,13 +382,11 @@ pub fn rebuild_index(
 /// stop the rebuild, except those of reading the index, which is about to be replaced. An index of
 /// another version stops it too, because the version that wrote it still reads it.
 pub fn rebuild_index_stepwise<B>(
-    backups_dir: &Path,
+    data_dir: &Path,
     keys: Option<&KeySet>,
     mut step: impl FnMut(usize, usize) -> ControlFlow<B>,
 ) -> Result<ControlFlow<B, RebuiltFiles>> {
-    let data_dir = backups_dir.parent().ok_or_else(|| BackupError::NoParent {
-        path: backups_dir.to_owned(),
-    })?;
+    let backups_dir = &data_dir.join("backups");
 
     // While a passkey change is pending, the index may hold the only copy of a chain key that the
     // current passkey opens, so the change is settled before that index is replaced. An index
@@ -1303,7 +1298,7 @@ mod tests {
         let damage = errors();
         assert_eq!(damage.len(), 1, "{damage:?}");
 
-        let (rebuilt, _) = rebuild_index(&backups_dir, None).unwrap();
+        let (rebuilt, _) = rebuild_index(dir.path(), None).unwrap();
         index::save_index(&backups_dir.join("index.json"), &rebuilt).unwrap();
 
         assert_eq!(errors(), damage);
@@ -1332,8 +1327,7 @@ mod tests {
         let expected_hash = diff_original.plaintext_hash.clone();
         let expected_size = diff_original.plaintext_size;
 
-        let backups_dir = dir.path().join("backups");
-        let (rebuilt, _warnings) = rebuild_index(&backups_dir, None).unwrap();
+        let (rebuilt, _warnings) = rebuild_index(dir.path(), None).unwrap();
 
         let diff_rebuilt = rebuilt
             .entries
@@ -1379,7 +1373,7 @@ mod tests {
                 .unwrap();
         }
 
-        let (rebuilt, _warnings) = rebuild_index(&backups_dir, None).unwrap();
+        let (rebuilt, _warnings) = rebuild_index(dir.path(), None).unwrap();
 
         assert_eq!(rebuilt.entries.len(), idx.entries.len());
         for (entry, original) in rebuilt.entries.iter().zip(&idx.entries) {
@@ -1417,7 +1411,7 @@ mod tests {
         )
         .unwrap();
 
-        let (rebuilt, warnings) = rebuild_index(&backups_dir, None).unwrap();
+        let (rebuilt, warnings) = rebuild_index(dir.path(), None).unwrap();
 
         assert_eq!(warnings, Vec::<String>::new());
         let ids: Vec<&String> = rebuilt.entries.iter().map(|entry| &entry.id).collect();
@@ -1473,7 +1467,7 @@ mod tests {
         std::fs::remove_file(backups_dir.join("index.json")).unwrap();
         let after = key_set(data_dir, "after");
 
-        let (rebuilt, warnings) = rebuild_index(&backups_dir, Some(&after)).unwrap();
+        let (rebuilt, warnings) = rebuild_index(dir.path(), Some(&after)).unwrap();
 
         assert!(warnings.is_empty(), "{warnings:?}");
         let [base, diff] = rebuilt.entries.as_slice() else {
@@ -1554,7 +1548,7 @@ mod tests {
         std::fs::remove_file(backups_dir.join("index.json")).unwrap();
         let three = key_set(data_dir, "three");
 
-        let (rebuilt, warnings) = rebuild_index(&backups_dir, Some(&three)).unwrap();
+        let (rebuilt, warnings) = rebuild_index(dir.path(), Some(&three)).unwrap();
 
         assert!(warnings.is_empty(), "{warnings:?}");
         let ids: Vec<&str> = rebuilt.entries.iter().map(|e| e.id.as_str()).collect();
@@ -1626,7 +1620,7 @@ mod tests {
         );
         std::fs::remove_file(backups_dir.join(&deleted_base.filename)).unwrap();
 
-        let (rebuilt, warnings) = rebuild_index(&backups_dir, None).unwrap();
+        let (rebuilt, warnings) = rebuild_index(dir.path(), None).unwrap();
 
         let ids: Vec<&str> = rebuilt.entries.iter().map(|e| e.id.as_str()).collect();
         assert_eq!(
@@ -1822,7 +1816,7 @@ mod tests {
         let unreadable = std::fs::read(backups_dir.join(folder)).unwrap_err();
         std::fs::write(backups_dir.join("not a backup.txt"), b"").unwrap();
 
-        let (index, warnings) = rebuild_index(&backups_dir, Some(&current)).unwrap();
+        let (index, warnings) = rebuild_index(dir.path(), Some(&current)).unwrap();
 
         let mut skipped =
             vec!["skipping stray-base.bak: its name does not say when it was taken".to_owned()];
@@ -1868,7 +1862,7 @@ mod tests {
                 .unwrap_or_else(|error| panic!("{}: {error:?}", entry.filename));
         }
 
-        let (index, warnings) = rebuild_index(&backups_dir, None).unwrap();
+        let (index, warnings) = rebuild_index(dir.path(), None).unwrap();
         assert!(index.entries.is_empty());
         assert_eq!(
             warnings[1],
@@ -1880,6 +1874,8 @@ mod tests {
     #[test]
     fn a_rebuild_names_every_file_dated_as_a_backup_whose_name_it_does_not_know() {
         let dir = tempfile::TempDir::new().unwrap();
+        let backups_dir = dir.path().join("backups");
+        std::fs::create_dir(&backups_dir).unwrap();
         let unknown = [
             // What a version before 4.0.0 called a diff, and what a file manager calls a copy.
             "20260102T000000.000Z-diff.bak",
@@ -1887,7 +1883,7 @@ mod tests {
         ];
         let not_backups = ["index.json.20260102T000000.000Z.bak", "holiday.bak"];
         for name in unknown.iter().chain(&not_backups) {
-            std::fs::write(dir.path().join(name), b"").unwrap();
+            std::fs::write(backups_dir.join(name), b"").unwrap();
         }
 
         let (_, mut warnings) = rebuild_index(dir.path(), None).unwrap();
@@ -1909,7 +1905,7 @@ mod tests {
         let backups_dir = dir.path().join("backups");
         std::fs::write(backups_dir.join("19700101T000000.001Z-base.bak"), b"short").unwrap();
 
-        let (index, warnings) = rebuild_index(&backups_dir, None).unwrap();
+        let (index, warnings) = rebuild_index(dir.path(), None).unwrap();
 
         assert_eq!(index.entries.len(), 1);
         let [warning] = warnings.as_slice() else {
@@ -1931,7 +1927,7 @@ mod tests {
         let backups_dir = dir.path().join("backups");
         let base = backups_dir.join(&load_test_index(dir.path()).entries[0].filename);
 
-        let finished = rebuild_index_stepwise(&backups_dir, None, |done, _| {
+        let finished = rebuild_index_stepwise(dir.path(), None, |done, _| {
             if done == 2 {
                 std::fs::remove_file(&base).unwrap();
             }
@@ -1954,10 +1950,9 @@ mod tests {
         create_snapshot(dir.path(), None, &config).unwrap();
         modify_test_db(&db_path);
         create_snapshot(dir.path(), None, &config).unwrap();
-        let backups_dir = dir.path().join("backups");
 
         let mut steps = Vec::new();
-        let finished = rebuild_index_stepwise(&backups_dir, None, |done, total| {
+        let finished = rebuild_index_stepwise(dir.path(), None, |done, total| {
             steps.push((done, total));
             std::ops::ControlFlow::<()>::Continue(())
         })
@@ -1968,7 +1963,7 @@ mod tests {
         assert_eq!(steps, [(0, 2), (1, 2), (2, 2)]);
 
         let mut steps = Vec::new();
-        let stopped = rebuild_index_stepwise(&backups_dir, None, |done, total| {
+        let stopped = rebuild_index_stepwise(dir.path(), None, |done, total| {
             steps.push((done, total));
             if done == 1 {
                 std::ops::ControlFlow::Break("stopped")

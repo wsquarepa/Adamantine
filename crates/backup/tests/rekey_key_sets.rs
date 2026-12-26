@@ -10,7 +10,7 @@ use std::path::Path;
 use adamantine_backup::crypto::wrap_dek;
 use adamantine_backup::error::BackupError;
 use adamantine_backup::format::decode_base_blob;
-use adamantine_backup::index::{BackupIndex, BackupType, load_index, open_index, save_index};
+use adamantine_backup::index::{BackupType, load_index, open_index, save_index};
 use adamantine_backup::kill_point::recording::states_during;
 use adamantine_backup::rekey::{journal_path, prepare_rekey, settle_rekey};
 use adamantine_backup::restore::restore_to_point;
@@ -151,10 +151,6 @@ fn note_count(dir: &Path, keys: &KeySet) -> rusqlite::Result<i64> {
     conn.query_row("SELECT count(*) FROM notes", [], |row| row.get(0))
 }
 
-fn open_index_as(dir: &Path, keys: &KeySet) -> Result<BackupIndex, BackupError> {
-    open_index(&dir.join("backups/index.json"), Some(keys))
-}
-
 /// Re-keys the database of `dir` the way the app does, after `prepare_rekey`.
 fn rekey_database(dir: &Path, old: &KeySet, new: &KeySet) {
     let conn = rusqlite::Connection::open(dir.join("data.db")).unwrap();
@@ -186,10 +182,9 @@ fn assert_not_locked_out(dir: &Path, opening: &KeySet, state: &str) {
 }
 
 fn rebuild_and_save(dir: &Path, keys: &KeySet) -> Result<(), BackupError> {
-    let backups = dir.join("backups");
-    let (index, warnings) = rebuild_index(&backups, Some(keys))?;
+    let (index, warnings) = rebuild_index(dir, Some(keys))?;
     assert_eq!(warnings, Vec::<String>::new());
-    save_index(&backups.join("index.json"), &index)
+    save_index(&dir.join("backups/index.json"), &index)
 }
 
 /// Restores the three points of [`directory_with_three_points`] in turn, with `archived` for a chain
@@ -258,13 +253,13 @@ fn a_pending_change_is_settled_only_with_the_passkey_that_opens_the_database() {
         let (opening, other) = if rekeyed { (&new, &old) } else { (&old, &new) };
         let before = backup_files(dir.path());
 
-        let opened = open_index_as(dir.path(), other).map(drop);
+        let opened = open_index(dir.path(), Some(other)).map(drop);
         let rebuilt = rebuild_and_save(dir.path(), other);
 
         assert!(opened.is_err(), "{state}");
         assert!(rebuilt.is_err(), "{state}");
         assert_eq!(backup_files(dir.path()), before, "{state}");
-        open_index_as(dir.path(), opening).unwrap();
+        open_index(dir.path(), Some(opening)).unwrap();
         assert_points_restore(dir.path(), opening, None, &state);
         assert_not_locked_out(dir.path(), opening, &state);
     }
@@ -284,7 +279,7 @@ fn a_damaged_database_settles_a_pending_change_only_while_it_shows_its_passkey()
     let mut bytes = std::fs::read(&database).unwrap();
     bytes[PAGE..].fill(0);
     std::fs::write(&database, bytes).unwrap();
-    assert!(open_index_as(dir.path(), &new).is_err());
+    assert!(open_index(dir.path(), Some(&new)).is_err());
     assert_points_restore(dir.path(), &old, None, "second page damaged");
     assert_not_locked_out(dir.path(), &old, "second page damaged");
 
@@ -294,7 +289,7 @@ fn a_damaged_database_settles_a_pending_change_only_while_it_shows_its_passkey()
         .open(dir.path().join("data.db"))
         .unwrap();
     database.set_len(PAGE as u64).unwrap();
-    let refusal = open_index_as(dir.path(), &new).unwrap_err();
+    let refusal = open_index(dir.path(), Some(&new)).unwrap_err();
     assert!(
         matches!(refusal, BackupError::RekeyWrongPasskey { .. }),
         "{refusal:?}"
@@ -318,7 +313,7 @@ fn a_damaged_database_settles_a_pending_change_only_while_it_shows_its_passkey()
         std::fs::write(&database, [1; 2 * PAGE]).unwrap();
         let before = backup_files(dir.path());
         for keys in [&old, &new] {
-            let refusal = open_index_as(dir.path(), keys).unwrap_err();
+            let refusal = open_index(dir.path(), Some(keys)).unwrap_err();
             assert!(
                 matches!(refusal, BackupError::RekeyWrongPasskey { .. }),
                 "{refusal:?}"
@@ -337,7 +332,7 @@ fn a_damaged_database_settles_a_pending_change_only_while_it_shows_its_passkey()
 /// of its base has, and the passkey's keys.
 fn directory_with_a_wrong_key_in_the_index() -> (tempfile::TempDir, KeySet) {
     let (dir, old, _) = directory_with_three_points();
-    let mut index = open_index_as(dir.path(), &old).unwrap();
+    let mut index = open_index(dir.path(), Some(&old)).unwrap();
     let newest = index.entries.last_mut().unwrap();
     newest.wrapped_dek = Some(wrap_dek(&[1; 32], old.backup_key()).unwrap());
     save_index(&dir.path().join("backups/index.json"), &index).unwrap();

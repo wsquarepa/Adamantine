@@ -260,7 +260,7 @@ pub fn rebuild_backup_index(
 ) -> Result<Rebuild, RebuildError> {
     let backups_dir = data_dir.join("backups");
     let index_path = backups_dir.join("index.json");
-    let rebuilt = rebuild_index_stepwise(&backups_dir, keys, |done, total| {
+    let rebuilt = rebuild_index_stepwise(data_dir, keys, |done, total| {
         progress.report(done, total);
         if progress.is_cancelled() {
             ControlFlow::Break(())

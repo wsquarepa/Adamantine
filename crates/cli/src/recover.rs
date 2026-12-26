@@ -400,7 +400,7 @@ impl Recovery<'_> {
     }
 
     fn open_for_writing(&self) -> Result<BackupIndex> {
-        let opened = open_index(&self.data_dir.join("backups/index.json"), self.keys);
+        let opened = open_index(self.data_dir, self.keys);
         require_listed_backups(self.data_dir, opened)
     }
 

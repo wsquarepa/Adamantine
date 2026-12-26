@@ -93,10 +93,6 @@ pub enum BackupError {
     #[error("backup index contains unsafe filename: {filename}")]
     UnsafeFilename { filename: String },
 
-    /// A path that must be in a data directory has no parent.
-    #[error("{path} has no parent")]
-    NoParent { path: PathBuf },
-
     #[error("unknown backup id: {id}")]
     UnknownPoint { id: String },
 

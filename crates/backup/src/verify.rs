@@ -178,9 +178,8 @@ pub fn verify_chain(
     archived_keys: Option<&KeySet>,
     full_replay: bool,
 ) -> Result<VerifyResult> {
+    let index = crate::index::open_index(data_dir, keys)?;
     let backups_dir = data_dir.join("backups");
-    let index_path = backups_dir.join("index.json");
-    let index = crate::index::open_index(&index_path, keys)?;
     verify_chain_with_index(&backups_dir, &index, keys, archived_keys, full_replay)
 }
 

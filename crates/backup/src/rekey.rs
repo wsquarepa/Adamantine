@@ -146,14 +146,13 @@ fn require_bases_under(backups_dir: &Path, index: &BackupIndex, kek: &[u8; 32]) 
 /// is written has changed nothing.
 pub fn prepare_rekey(data_dir: &Path, old_keys: &KeySet, new_keys: &KeySet) -> Result<()> {
     let backups_dir = data_dir.join("backups");
-    let index_path = backups_dir.join("index.json");
-    if !index_path.exists() {
+    if !backups_dir.join("index.json").exists() {
         return Ok(());
     }
 
     let old_kek = old_keys.backup_key();
     let new_kek = new_keys.backup_key();
-    let index = open_index(&index_path, Some(old_keys))?;
+    let index = open_index(data_dir, Some(old_keys))?;
     let old_fp = compute_kek_fingerprint(old_kek);
     require_bases_under(&backups_dir, &index, old_kek)?;
     let rewraps = index
@@ -721,7 +720,7 @@ mod tests {
         let backups_dir = tmp.path().join("backups");
 
         let (index, warnings) =
-            crate::snapshot::rebuild_index(&backups_dir, Some(&old_keys)).unwrap();
+            crate::snapshot::rebuild_index(tmp.path(), Some(&old_keys)).unwrap();
 
         assert_eq!(warnings, Vec::<String>::new());
         assert_eq!(
@@ -735,7 +734,7 @@ mod tests {
         // An index that cannot be read has no wraps to put back, and a rebuild replaces it.
         prepare_rekey(tmp.path(), &old_keys, &key_set(tmp.path(), "new-pw")).unwrap();
         std::fs::write(backups_dir.join("index.json"), "not an index").unwrap();
-        let (index, _) = crate::snapshot::rebuild_index(&backups_dir, Some(&old_keys)).unwrap();
+        let (index, _) = crate::snapshot::rebuild_index(tmp.path(), Some(&old_keys)).unwrap();
         assert_eq!(index.entries.len(), 2);
         assert_eq!(
             index.entries[0].kek_fingerprint,

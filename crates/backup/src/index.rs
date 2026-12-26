@@ -617,18 +617,12 @@ pub fn save_index(path: &Path, index: &BackupIndex) -> Result<()> {
     ))
 }
 
-/// Loads the index at `path` under the caller's writer lock, once a pending passkey change is settled
-/// with `keys`, `None` for an unencrypted data directory (see [`crate::rekey::settle_rekey`] for what
-/// it refuses). Errors otherwise as [`load_index`] does.
-pub fn open_index(path: &Path, keys: Option<&KeySet>) -> Result<BackupIndex> {
-    let backups_dir = path.parent().ok_or_else(|| BackupError::NoParent {
-        path: path.to_owned(),
-    })?;
-    let data_dir = backups_dir.parent().ok_or_else(|| BackupError::NoParent {
-        path: backups_dir.to_owned(),
-    })?;
+/// Loads the index of `data_dir` under the caller's writer lock, once a pending passkey change is
+/// settled with `keys`, `None` for an unencrypted data directory (see [`crate::rekey::settle_rekey`]
+/// for what it refuses). Errors otherwise as [`load_index`] does.
+pub fn open_index(data_dir: &Path, keys: Option<&KeySet>) -> Result<BackupIndex> {
     crate::rekey::settle_rekey(data_dir, keys)?;
-    load_index(path)
+    load_index(&data_dir.join("backups").join("index.json"))
 }
 
 #[cfg(test)]
@@ -737,8 +731,8 @@ mod tests {
 
             for refused in [
                 load_index(&path).map(drop),
-                open_index(&path, None).map(drop),
-                crate::snapshot::rebuild_index(&backups_dir, None).map(drop),
+                open_index(dir.path(), None).map(drop),
+                crate::snapshot::rebuild_index(dir.path(), None).map(drop),
             ] {
                 match refused {
                     Err(BackupError::OlderIndex { .. }) if version < SCHEMA_VERSION => {}

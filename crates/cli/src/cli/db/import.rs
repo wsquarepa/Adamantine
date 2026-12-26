@@ -3,7 +3,7 @@
 //! user's `[backup]` settings; aborts on schema-version mismatch.
 
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use adamantine_app::data_dir::{DatabaseLost, SaltLost};
 use adamantine_app::data_dir_validation::require_salt;
@@ -45,7 +45,7 @@ pub(crate) fn run(
     }
     require_salt(data_dir)?;
     // They may be encrypted (see [`SaltLost::find`]).
-    require_listed_backups(data_dir, load_index(&index_path(data_dir)))?;
+    require_listed_backups(data_dir, load_index(&data_dir.join("backups/index.json")))?;
     confirm()?;
     let imported = resolve_keys().and_then(|keys| replace(data_dir, Some(&keys), || Ok(()), path));
     if imported.is_err() {
@@ -167,10 +167,6 @@ fn discard_new_salt(data_dir: &Path) {
     }
 }
 
-fn index_path(data_dir: &Path) -> PathBuf {
-    data_dir.join("backups/index.json")
-}
-
 /// Refuses `keys` when the database of `data_dir` is lost and they open none of its encrypted backups
 /// (see [`require_right_passkey`]). No database is there to refuse a mistyped passkey, and one stored
 /// under it could not be opened with the right one.
@@ -181,7 +177,7 @@ fn require_passkey_of_a_lost_database(data_dir: &Path, keys: &KeySet) -> Result<
     if DatabaseLost::find(data_dir)?.is_none() {
         return Ok(());
     }
-    let opened = open_index(&index_path(data_dir), Some(keys));
+    let opened = open_index(data_dir, Some(keys));
     let index = require_listed_backups(data_dir, opened)?;
     require_right_passkey(data_dir, keys, &index).map_err(|error| match error {
         PasskeyCheckError::OpensNoBackup => anyhow::anyhow!(

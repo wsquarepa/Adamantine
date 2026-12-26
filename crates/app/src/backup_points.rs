@@ -232,8 +232,8 @@ pub(crate) fn open_listed_index(
     data_dir: &Path,
     keys: Option<&KeySet>,
 ) -> Result<BackupIndex, BackupError> {
+    let index = open_index(data_dir, keys)?;
     let backups_dir = data_dir.join("backups");
-    let index = open_index(&backups_dir.join("index.json"), keys)?;
     if index.lost_its_entries(&backups_dir)? {
         return Err(BackupError::UnlistedBackups {
             backups: backups_dir,
