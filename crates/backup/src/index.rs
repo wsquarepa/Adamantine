@@ -2,7 +2,6 @@
 
 use std::cmp::Ordering;
 use std::collections::HashSet;
-use std::fmt;
 use std::fs::Metadata;
 use std::path::{Path, PathBuf};
 
@@ -33,15 +32,6 @@ mod base64_bytes {
 pub enum BackupType {
     Base,
     Diff,
-}
-
-impl fmt::Display for BackupType {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            BackupType::Base => f.write_str("base"),
-            BackupType::Diff => f.write_str("diff"),
-        }
-    }
 }
 
 /// Identifies which key-encryption key wrapped the data-encryption key for a backup chain.
@@ -549,7 +539,6 @@ pub fn is_safe_backup_filename(name: &str) -> bool {
         && !name.contains(['/', '\\', ':'])
         && name != "."
         && name != ".."
-        && !std::path::Path::new(name).is_absolute()
         && !name.chars().any(|c| c.is_ascii_control())
 }
 

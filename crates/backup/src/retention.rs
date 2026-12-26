@@ -47,9 +47,9 @@ fn compute_prunable_entries(
 
     #[derive(PartialEq, Eq, Hash)]
     enum PeriodKey {
-        Daily(i32, u32),      // (year, ordinal day)
-        Weekly(i32, IsoWeek), // (iso_year, iso_week)
-        Monthly(i32, u32),    // (year, month)
+        Daily(i32, u32), // (year, ordinal day)
+        Weekly(IsoWeek),
+        Monthly(i32, u32), // (year, month)
     }
     let thinned_period = |created_at: DateTime<Utc>| {
         if created_at >= keep_all_cutoff {
@@ -57,8 +57,7 @@ fn compute_prunable_entries(
         } else if created_at >= keep_daily_cutoff {
             Some(PeriodKey::Daily(created_at.year(), created_at.ordinal()))
         } else if created_at >= keep_weekly_cutoff {
-            let iso = created_at.iso_week();
-            Some(PeriodKey::Weekly(iso.year(), iso))
+            Some(PeriodKey::Weekly(created_at.iso_week()))
         } else {
             Some(PeriodKey::Monthly(created_at.year(), created_at.month()))
         }

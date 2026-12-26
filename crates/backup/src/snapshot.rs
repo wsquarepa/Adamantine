@@ -539,16 +539,14 @@ impl BackupFile {
 /// The backup files in `backups_dir`, in the order of [`BackupFile::chain_position`]. One whose name
 /// does not say when it was taken, or says only that, is left out and added to `warnings`.
 fn backup_files(backups_dir: &Path, warnings: &mut Vec<SkippedFile>) -> Result<Vec<BackupFile>> {
+    let unreadable = BackupError::io("the backups folder could not be read", backups_dir);
     let mut files = Vec::new();
-    for dir_entry in std::fs::read_dir(backups_dir).map_err(BackupError::io(
-        "the backups folder could not be read",
-        backups_dir,
-    ))? {
-        let dir_entry = dir_entry.map_err(BackupError::io(
-            "the backups folder could not be read",
-            backups_dir,
-        ))?;
-        let name = dir_entry.file_name().to_string_lossy().into_owned();
+    for dir_entry in std::fs::read_dir(backups_dir).map_err(&unreadable)? {
+        let name = dir_entry
+            .map_err(&unreadable)?
+            .file_name()
+            .to_string_lossy()
+            .into_owned();
         if !is_safe_backup_filename(&name) {
             continue;
         }
