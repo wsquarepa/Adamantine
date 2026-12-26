@@ -692,7 +692,7 @@ fn rename_suffixes_a_name_taken_by_a_stored_item_until_it_is_free() {
         let card = format!(r#"{{"name": "{name}", "description": "d"}}"#);
         store(&db, &only_item(&write(&dir, file, card.as_bytes()), None));
     }
-    let names = StoredNames::read(&db, &ThemeStore::new(dir.path(), &[])).unwrap();
+    let names = StoredNames::read(&db, &ThemeStore::new(dir.path())).unwrap();
 
     let resolutions = resolve(
         &[
@@ -712,7 +712,7 @@ fn rename_suffixes_a_name_taken_by_a_stored_item_until_it_is_free() {
 #[test]
 fn an_earlier_row_of_the_batch_takes_its_name_from_the_rows_after_it() {
     let (dir, db) = database();
-    let names = StoredNames::read(&db, &ThemeStore::new(dir.path(), &[])).unwrap();
+    let names = StoredNames::read(&db, &ThemeStore::new(dir.path())).unwrap();
 
     let resolutions = resolve(
         &[
@@ -742,7 +742,7 @@ fn a_skipped_collision_is_left_out_and_frees_nothing_for_the_rows_after_it() {
         &db,
         &only_item(&write(&dir, "Dana.txt", b"stored"), Some(PERSONA)),
     );
-    let names = StoredNames::read(&db, &ThemeStore::new(dir.path(), &[])).unwrap();
+    let names = StoredNames::read(&db, &ThemeStore::new(dir.path())).unwrap();
 
     let resolutions = resolve(
         &[
@@ -791,7 +791,7 @@ fn persona_of(id: &StoredId) -> PersonaId {
 fn replace_takes_a_stored_items_name_and_is_offered_only_against_a_stored_item() {
     let (dir, db) = database();
     store_card(&dir, &db, "ada.json", "Ada");
-    let names = StoredNames::read(&db, &ThemeStore::new(dir.path(), &[])).unwrap();
+    let names = StoredNames::read(&db, &ThemeStore::new(dir.path())).unwrap();
 
     let resolutions = resolve(
         &[
@@ -1023,7 +1023,7 @@ fn commit_rows(
         None,
         &BackupConfig::default(),
         db,
-        &ThemeStore::new(dir.path(), &[]),
+        &ThemeStore::new(dir.path()),
         rows,
         |row, outcome| {
             assert_eq!(row, outcomes.len(), "rows are reported in order");
@@ -1565,7 +1565,7 @@ fn macro_names_collide_ignoring_case_and_rename_with_a_hyphen_number() {
     let (dir, db) = database();
     store(&db, &macro_item(&dir, "Greet", "Hi"));
     store(&db, &macro_item(&dir, "greet-2", "Hi"));
-    let names = StoredNames::read(&db, &ThemeStore::new(dir.path(), &[])).unwrap();
+    let names = StoredNames::read(&db, &ThemeStore::new(dir.path())).unwrap();
 
     let resolutions = resolve(
         &[

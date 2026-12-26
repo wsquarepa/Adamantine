@@ -1,11 +1,9 @@
 //! The Theme adapter: a toolkit theme set, one item per theme in its `themes` array (ADR-0025).
 
-use std::collections::HashSet;
-
 use serde_json::{Map, Value};
 
 use super::{FileContent, ImportError, ImportItem};
-use crate::theme_store::{ThemeStore, ThemeStoreError, ThemeWriteError, theme_name_key};
+use crate::theme_store::{ThemeStore, ThemeWriteError};
 
 pub(super) const EXTENSIONS: &[&str] = &["json"];
 
@@ -73,25 +71,6 @@ pub(super) fn preview(theme: &Value) -> String {
         Some("dark") => "Dark".to_owned(),
         _ => String::new(),
     }
-}
-
-/// The comparison keys of the names the themes folder takes. Errors when the folder exists and
-/// cannot be listed.
-pub(super) fn stored_keys(store: &ThemeStore) -> Result<HashSet<String>, ThemeStoreError> {
-    Ok(store
-        .names()?
-        .iter()
-        .map(|name| theme_name_key(name))
-        .collect())
-}
-
-/// The comparison keys of the built-in themes' names, which an import never replaces.
-pub(super) fn built_in_keys(store: &ThemeStore) -> HashSet<String> {
-    store
-        .built_in_names()
-        .iter()
-        .map(|name| theme_name_key(name))
-        .collect()
 }
 
 /// Writes the theme as a new file of the themes folder. Errors with

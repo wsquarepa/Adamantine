@@ -63,7 +63,7 @@ use adamantine_app::file_summarizer::SummariesInFlight;
 use adamantine_app::settings::Connection;
 use adamantine_app::theme_store::ThemeStore;
 use adamantine_app::update_check::{NewerRelease, UpdateCheck};
-use adamantine_core::config::{Config, RESERVED_THEME_NAMES};
+use adamantine_core::config::Config;
 use adamantine_core::crypto::KeySet;
 use adamantine_protocol::tokenizer::TokenCounter;
 use adamantine_storage::db::Database;
@@ -322,7 +322,7 @@ impl AppView {
         ];
         // Reading the theme files inline keeps the first frame from showing a built-in first;
         // they are few and small.
-        let theme_store = ThemeStore::new(&adamantine_config::data_dir(), &RESERVED_THEME_NAMES);
+        let theme_store = ThemeStore::new(&adamantine_config::data_dir());
         // Watching before the first read leaves no moment in which a change goes unseen.
         let theme_changes = theme_store.watch();
         let themes = theme::load_custom(theme_store.list(), cx);

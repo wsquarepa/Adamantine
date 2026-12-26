@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::thread;
 use std::time::Duration;
 
+use adamantine_core::config::RESERVED_THEME_NAMES;
 use adamantine_core::crypto::sync_dir;
 use adamantine_core::text::error_chain;
 use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
@@ -276,18 +277,14 @@ pub struct ThemeListing {
 #[derive(Clone, Debug)]
 pub struct ThemeStore {
     dir: PathBuf,
-    /// The names reserved for the built-in themes and the Default setting, which no custom theme
-    /// may take.
-    built_ins: Vec<String>,
 }
 
 impl ThemeStore {
-    /// The store of the data directory at `data_dir`, whose themes may not take the reserved
-    /// names `built_ins`.
-    pub fn new(data_dir: &Path, built_ins: &[&str]) -> Self {
+    /// The store of the data directory at `data_dir`, whose themes may not take the
+    /// [`RESERVED_THEME_NAMES`].
+    pub fn new(data_dir: &Path) -> Self {
         Self {
             dir: data_dir.join(THEMES_DIR),
-            built_ins: built_ins.iter().map(|&name| name.to_owned()).collect(),
         }
     }
 
@@ -299,11 +296,7 @@ impl ThemeStore {
     /// with another such file is invalid by that clash. Each invalid file has one reason, its own
     /// fault before the clash.
     pub fn list(&self) -> Result<ThemeListing, ThemeStoreError> {
-        let checked: Vec<CheckedFile> = self
-            .theme_paths()?
-            .into_iter()
-            .map(|path| check_file(path, &self.built_ins))
-            .collect();
+        let checked: Vec<CheckedFile> = self.theme_paths()?.into_iter().map(check_file).collect();
         let names: Vec<(String, PathBuf)> = checked
             .iter()
             .filter_map(|file| Some((file.name.clone()?, file.path().to_owned())))
@@ -373,12 +366,6 @@ impl ThemeStore {
         }
     }
 
-    /// The names reserved for the built-in themes and the Default setting, which no custom theme
-    /// may take.
-    pub fn built_in_names(&self) -> &[String] {
-        &self.built_ins
-    }
-
     /// The name of every theme file whose name can be read, whatever other fault it has, each
     /// with its file, ordered by path. Errors as [`Self::list`] does.
     fn named_files(&self) -> Result<Vec<(String, PathBuf)>, ThemeStoreError> {
@@ -386,7 +373,7 @@ impl ThemeStore {
             .theme_paths()?
             .into_iter()
             .filter_map(|path| {
-                let file = check_file(path, &self.built_ins);
+                let file = check_file(path);
                 Some((file.name.clone()?, file.path().to_owned()))
             })
             .collect())
@@ -417,9 +404,10 @@ impl ThemeStore {
     ) -> Result<PathBuf, ThemeWriteError> {
         let taken = self
             .names()?
-            .into_iter()
-            .chain(self.built_ins.iter().cloned())
-            .any(|taken| same_theme_name(&taken, name));
+            .iter()
+            .map(String::as_str)
+            .chain(RESERVED_THEME_NAMES)
+            .any(|taken| same_theme_name(taken, name));
         if taken {
             return Err(ThemeWriteError::NameTaken {
                 name: name.to_owned(),
@@ -427,7 +415,7 @@ impl ThemeStore {
         }
         let slug = theme_file_slug(name);
         let first_path = self.dir.join(theme_file_name(&slug, 1));
-        let contents = theme_set_json(named_theme(first_path, name, theme, &self.built_ins)?);
+        let contents = theme_set_json(named_theme(first_path, name, theme)?);
         fs::create_dir_all(&self.dir).map_err(|source| self.write_error(&self.dir, source))?;
         self.persist_new(&slug, &contents, None)
     }
@@ -513,8 +501,8 @@ impl ThemeStore {
                 .named_files()?
                 .iter()
                 .filter(|(_, other)| other != path)
-                .map(|(name, _)| name)
-                .chain(&self.built_ins)
+                .map(|(name, _)| name.as_str())
+                .chain(RESERVED_THEME_NAMES)
                 .any(|taken| same_theme_name(taken, &edit.name));
             if taken {
                 return Err(ThemeWriteError::NameTaken {
@@ -522,7 +510,7 @@ impl ThemeStore {
                 });
             }
         }
-        let checked = named_theme(path.to_owned(), &edit.name, theme, &self.built_ins)?;
+        let checked = named_theme(path.to_owned(), &edit.name, theme)?;
         set.insert(
             THEMES_KEY.to_owned(),
             Value::Array(vec![Value::Object(checked.theme)]),
@@ -608,12 +596,7 @@ impl ThemeStore {
                 });
             }
         };
-        let contents = theme_set_json(named_theme(
-            path.clone(),
-            &stored_name,
-            theme,
-            &self.built_ins,
-        )?);
+        let contents = theme_set_json(named_theme(path.clone(), &stored_name, theme)?);
         self.persist_over(&path, &contents)?;
         Ok(path)
     }
@@ -679,9 +662,8 @@ impl CheckedFile {
     }
 }
 
-/// The theme in the file at `path`, checked on its own: beside nothing but the built-in themes
-/// named `built_ins`.
-fn check_file(path: PathBuf, built_ins: &[String]) -> CheckedFile {
+/// The theme in the file at `path`, checked on its own: beside no other file of the folder.
+fn check_file(path: PathBuf) -> CheckedFile {
     let contents: Arc<[u8]> = match fs::read(&path) {
         Ok(bytes) => bytes.into(),
         Err(source) => {
@@ -710,7 +692,7 @@ fn check_file(path: PathBuf, built_ins: &[String]) -> CheckedFile {
     };
     CheckedFile {
         name: Some(name.clone()),
-        theme: check_theme(path, name, theme, built_ins),
+        theme: check_theme(path, name, theme).and_then(refuse_reserved_name),
         contents: Some(contents),
     }
 }
@@ -771,13 +753,12 @@ fn parse_theme_set(path: PathBuf, bytes: &[u8]) -> Result<ThemeSetFile, ThemeFil
     }
 }
 
-/// The theme object `theme` called `name`, from the file at `path`, once its name is no built-in's,
-/// its mode is light or dark and its app colours are known.
+/// The theme object `theme` called `name`, from the file at `path`, once its mode is light or dark
+/// and its app colours are known.
 fn check_theme(
     path: PathBuf,
     name: String,
     theme: Map<String, Value>,
-    built_ins: &[String],
 ) -> Result<StoredTheme, ThemeFileError> {
     let mode = match theme.get(MODE_KEY) {
         Some(Value::String(mode)) if mode == "light" => Mode::Light,
@@ -796,15 +777,19 @@ fn check_theme(
             value: Box::new(value),
         });
     }
-    let theme = StoredTheme {
+    Ok(StoredTheme {
         name,
         mode,
         path,
         theme,
-    };
-    if built_ins
+    })
+}
+
+/// `theme`, once its name is none of the [`RESERVED_THEME_NAMES`].
+fn refuse_reserved_name(theme: StoredTheme) -> Result<StoredTheme, ThemeFileError> {
+    if RESERVED_THEME_NAMES
         .iter()
-        .any(|built_in| same_theme_name(&theme.name, built_in))
+        .any(|reserved| same_theme_name(&theme.name, reserved))
     {
         return Err(ThemeFileError::BuiltInName {
             theme: Box::new(theme),
@@ -937,7 +922,7 @@ pub fn check_import(
     };
     match theme.get(NAME_KEY) {
         Some(Value::String(name)) if !name.trim().is_empty() => {
-            check_theme(path.to_owned(), name.clone(), theme.clone(), &[])
+            check_theme(path.to_owned(), name.clone(), theme.clone())
         }
         value => Err(ThemeFileError::Name {
             path: path.to_owned(),
@@ -947,12 +932,11 @@ pub fn check_import(
 }
 
 /// The theme object `theme` called `name`, to be written to `path`, once it passes the checks a
-/// file of the folder passes on its own beside the built-in themes named `built_ins`.
+/// file of the folder passes on its own.
 fn named_theme(
     path: PathBuf,
     name: &str,
     mut theme: Map<String, Value>,
-    built_ins: &[String],
 ) -> Result<StoredTheme, ThemeFileError> {
     let value = Value::String(name.to_owned());
     if name.trim().is_empty() {
@@ -962,7 +946,7 @@ fn named_theme(
         });
     }
     theme.insert(NAME_KEY.to_owned(), value);
-    check_theme(path, name.to_owned(), theme, built_ins)
+    check_theme(path, name.to_owned(), theme).and_then(refuse_reserved_name)
 }
 
 /// The theme set file that holds `theme` alone, named after it, pretty-printed for hand editing.
@@ -1282,7 +1266,7 @@ mod tests {
     #[test]
     fn saving_over_a_broken_file_refuses_the_name_of_another_theme() {
         let dir = tempfile::tempdir().expect("a temporary folder");
-        let store = ThemeStore::new(dir.path(), &[]);
+        let store = ThemeStore::new(dir.path());
         let edit = ThemeEdit {
             name: "Ink".to_owned(),
             mode: Mode::Light,
@@ -1310,13 +1294,7 @@ mod tests {
     #[test]
     fn syncing_the_folder_fails_only_where_folders_are_synced_and_it_cannot_be_opened() {
         let dir = tempfile::tempdir().expect("a temporary folder");
-        let sync = |path: PathBuf| {
-            ThemeStore {
-                dir: path,
-                built_ins: Vec::new(),
-            }
-            .sync()
-        };
+        let sync = |path: PathBuf| ThemeStore { dir: path }.sync();
         sync(dir.path().to_owned()).expect("an existing folder syncs");
         let missing = sync(dir.path().join("missing"));
         assert_eq!(missing.is_err(), cfg!(unix), "{missing:?}");

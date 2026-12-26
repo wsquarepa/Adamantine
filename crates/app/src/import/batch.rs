@@ -7,10 +7,11 @@
 
 use std::collections::{HashMap, HashSet};
 
+use adamantine_core::config::RESERVED_THEME_NAMES;
 use adamantine_core::text::first_free_name;
 use adamantine_storage::db::Database;
 
-use super::{ALL_KINDS, ImportError, ImportKind, lookup_error, theme};
+use super::{ALL_KINDS, ImportError, ImportKind, lookup_error};
 use crate::stored;
 use crate::theme_store::ThemeStore;
 
@@ -102,8 +103,12 @@ impl StoredNames {
     ///
     /// Errors when a database kind's stored objects cannot be listed.
     pub fn read(db: &Database, themes: &ThemeStore) -> Result<Self, ImportError> {
+        let theme_key = |name: &str| ImportKind::Theme.name_key(name);
         let mut names = Self {
-            built_in: HashMap::from([(ImportKind::Theme, theme::built_in_keys(themes))]),
+            built_in: HashMap::from([(
+                ImportKind::Theme,
+                RESERVED_THEME_NAMES.map(theme_key).into(),
+            )]),
             ..Self::default()
         };
         for kind in ALL_KINDS {
@@ -113,9 +118,10 @@ impl StoredNames {
                 names.stored.insert(kind, keys.collect());
             }
         }
-        match theme::stored_keys(themes) {
-            Ok(keys) => {
-                names.stored.insert(ImportKind::Theme, keys);
+        match themes.names() {
+            Ok(stored) => {
+                let keys = stored.iter().map(|name| theme_key(name));
+                names.stored.insert(ImportKind::Theme, keys.collect());
             }
             Err(error) => {
                 let error = ImportError::ThemeNames(error);
