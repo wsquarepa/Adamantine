@@ -256,7 +256,7 @@ mod tests {
             None,
             &WorldBook {
                 name: "A/B".to_owned(),
-                entries: vec![adamantine_core::worldinfo::Entry::blank()],
+                entries: Vec::new(),
             },
         )
         .expect("the book is stored");

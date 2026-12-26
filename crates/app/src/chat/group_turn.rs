@@ -217,14 +217,12 @@ mod tests {
         }
     }
 
-    /// Sends `text` in the stored session `continued` as `speaker`, to `server`, with `config`'s
+    /// Sends a message in the stored group for Alice to answer, to `server`, with `config`'s
     /// group settings, and returns what was written to stdout.
     async fn force(
         db: &mut Database,
         server: &MockServer,
         group_chat: GroupChatConfig,
-        continued: &str,
-        speaker: &str,
     ) -> Result<String, OneShotError> {
         let working_dir = tempfile::tempdir().unwrap();
         let config = Config {
@@ -244,22 +242,16 @@ mod tests {
             ),
             overrides: CliOverrides::default(),
             presets: &PresetLibrary::builtin(),
-            continue_session: Some(continued),
-            speaker: Some(speaker),
+            continue_session: Some(SESSION),
+            speaker: Some("alice"),
             save_mode: SaveMode::Database {
-                id: continued.to_owned(),
+                id: SESSION.to_owned(),
             },
             database_key: None,
         };
         let mut stdout = Vec::new();
         send_one_shot(request, db, &mut stdout, &mut Vec::new()).await?;
         Ok(String::from_utf8(stdout).unwrap())
-    }
-
-    fn position(prompt: &str, needle: &str) -> usize {
-        prompt
-            .find(needle)
-            .unwrap_or_else(|| panic!("{needle:?} is sent:\n{prompt}"))
     }
 
     #[tokio::test]
@@ -279,18 +271,12 @@ mod tests {
         db.set_session_worldbook(SESSION, book, true).unwrap();
         let server = replying(&["Hi."]).await;
 
-        force(
-            &mut db,
-            &server,
-            GroupChatConfig::default(),
-            SESSION,
-            "alice",
-        )
-        .await
-        .unwrap();
+        force(&mut db, &server, GroupChatConfig::default())
+            .await
+            .unwrap();
 
         let prompt = request_sent(&server).await;
-        position(&prompt, "Alice-LORE");
+        assert!(prompt.contains("Alice-LORE"), "{prompt}");
         assert!(!prompt.contains("Bob-LORE"), "{prompt}");
     }
 
@@ -304,9 +290,7 @@ mod tests {
                 ..GroupChatConfig::default()
             };
 
-            force(&mut db, &server, silent, SESSION, "alice")
-                .await
-                .unwrap();
+            force(&mut db, &server, silent).await.unwrap();
 
             let prompt = request_sent(&server).await;
             assert!(
@@ -327,15 +311,9 @@ mod tests {
         } = group();
         let server = replying(&["Hi ", "there."]).await;
 
-        let printed = force(
-            &mut db,
-            &server,
-            GroupChatConfig::default(),
-            SESSION,
-            "alice",
-        )
-        .await
-        .unwrap();
+        let printed = force(&mut db, &server, GroupChatConfig::default())
+            .await
+            .unwrap();
 
         assert_eq!(printed, "Alice: Hi there.\n");
         let session = db.load_session(SESSION).unwrap();
