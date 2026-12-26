@@ -117,11 +117,14 @@ const UNSAFE_ALLOWED_DIR: &str = "crates/app/src/os_reauth/";
 /// Grab-bag module names that say nothing about what they own.
 const VAGUE_MODULE_NAMES: &[&str] = &["util", "utils", "common", "helper", "helpers", "misc"];
 
-/// Top-level `tests/*.rs` files allowed per crate, for crates whose integration tests share one
-/// binary because each GPUI or CLI test binary is expensive to link. A new test goes in a module
-/// of `tests/integration/` (CLI) or `tests/root_view/` (GUI) instead.
-const ALLOWED_TOP_LEVEL_TESTS: &[(&str, &[&str])] =
-    &[("crates/cli", &[]), ("crates/gui", &["signal_quit.rs"])];
+/// The test binaries allowed per crate, each a file in `tests/` or a folder there with a
+/// `main.rs`, for crates whose integration tests share one binary because each GPUI or CLI test
+/// binary is expensive to link. A new test goes in a module of `tests/integration/` (CLI) or
+/// `tests/root_view/` (GUI) instead.
+const ALLOWED_TEST_BINARIES: &[(&str, &[&str])] = &[
+    ("crates/cli", &["integration"]),
+    ("crates/gui", &["root_view", "signal_quit.rs"]),
+];
 
 /// Runs every check against the workspace at `root` and fails with one line per finding.
 pub(crate) fn lint(root: &Path) -> Result<(), String> {
@@ -151,8 +154,8 @@ pub(crate) fn lint(root: &Path) -> Result<(), String> {
             );
         }
         let crate_rel = relative(root, &crate_dir);
-        let top_level_tests = top_level_test_files(&crate_dir.join("tests"))?;
-        findings.extend(test_layout_findings(&crate_rel, &top_level_tests));
+        let test_binaries = test_binaries(&crate_dir.join("tests"))?;
+        findings.extend(test_layout_findings(&crate_rel, &test_binaries));
     }
     if findings.is_empty() {
         Ok(())
@@ -326,20 +329,20 @@ fn source_findings(rel_path: &str, text: &str) -> Vec<String> {
     findings
 }
 
-fn test_layout_findings(crate_rel: &str, top_level_tests: &[String]) -> Vec<String> {
-    let Some(allowed) = ALLOWED_TOP_LEVEL_TESTS
+fn test_layout_findings(crate_rel: &str, test_binaries: &[String]) -> Vec<String> {
+    let Some(allowed) = ALLOWED_TEST_BINARIES
         .iter()
         .find(|(dir, _)| *dir == crate_rel)
         .map(|(_, allowed)| *allowed)
     else {
         return Vec::new();
     };
-    top_level_tests
+    test_binaries
         .iter()
-        .filter(|file| !allowed.contains(&file.as_str()))
-        .map(|file| {
+        .filter(|binary| !allowed.contains(&binary.as_str()))
+        .map(|binary| {
             format!(
-                "{crate_rel}/tests/{file}: a new test binary here is expensive to link; add the \
+                "{crate_rel}/tests/{binary}: a new test binary here is expensive to link; add the \
                  tests as a module of the crate's existing integration binary"
             )
         })
@@ -391,22 +394,25 @@ fn rust_files(dir: &Path) -> Result<Vec<PathBuf>, String> {
     Ok(files)
 }
 
-fn top_level_test_files(tests_dir: &Path) -> Result<Vec<String>, String> {
+/// The entries of `tests_dir` that Cargo builds as a test binary each: a `.rs` file, or a folder
+/// that holds a `main.rs`.
+fn test_binaries(tests_dir: &Path) -> Result<Vec<String>, String> {
     if !tests_dir.is_dir() {
         return Ok(Vec::new());
     }
     let entries = fs::read_dir(tests_dir)
         .map_err(|err| format!("failed to list {}: {err}", tests_dir.display()))?;
-    let mut files = Vec::new();
+    let mut binaries = Vec::new();
     for entry in entries {
         let path = entry
             .map_err(|err| format!("failed to list {}: {err}", tests_dir.display()))?
             .path();
-        if path.is_file() && path.extension().is_some_and(|ext| ext == "rs") {
-            files.extend(path.file_name().and_then(|n| n.to_str()).map(str::to_owned));
+        let is_source_file = path.is_file() && path.extension().is_some_and(|ext| ext == "rs");
+        if is_source_file || path.join("main.rs").is_file() {
+            binaries.extend(path.file_name().and_then(|n| n.to_str()).map(str::to_owned));
         }
     }
-    Ok(files)
+    Ok(binaries)
 }
 
 fn relative(root: &Path, path: &Path) -> String {
@@ -418,7 +424,9 @@ fn relative(root: &Path, path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{manifest_findings, source_findings, test_layout_findings};
+    use std::fs;
+
+    use super::{manifest_findings, source_findings, test_binaries, test_layout_findings};
 
     fn manifest(text: &str) -> toml::Table {
         text.parse().unwrap()
@@ -540,11 +548,27 @@ mod tests {
     }
 
     #[test]
-    fn a_new_top_level_test_binary_is_refused_where_tests_share_one() {
-        let files = ["signal_quit.rs".to_owned(), "new_area.rs".to_owned()];
-        let findings = test_layout_findings("crates/gui", &files);
-        assert_eq!(findings.len(), 1, "{findings:?}");
-        assert!(findings[0].contains("new_area.rs"));
-        assert!(test_layout_findings("crates/app", &files).is_empty());
+    fn a_new_test_binary_is_refused_where_tests_share_one() {
+        let dir = tempfile::tempdir().unwrap();
+        for file in [
+            "signal_quit.rs",
+            "new_area.rs",
+            "root_view/main.rs",
+            "other/main.rs",
+            "fixtures/card.rs",
+        ] {
+            let path = dir.path().join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "").unwrap();
+        }
+        let binaries = test_binaries(dir.path()).unwrap();
+
+        let mut findings = test_layout_findings("crates/gui", &binaries);
+        findings.sort();
+
+        assert_eq!(findings.len(), 2, "{findings:?}");
+        assert!(findings[0].starts_with("crates/gui/tests/new_area.rs: "));
+        assert!(findings[1].starts_with("crates/gui/tests/other: "));
+        assert!(test_layout_findings("crates/app", &binaries).is_empty());
     }
 }
