@@ -9,8 +9,8 @@ use adamantine_app::backup_points::list_backup_points;
 use adamantine_app::characters::import_character;
 use adamantine_app::import::{
     Batch, BatchEntry, CollisionChoice, CommitError, CommitRow, ImportError, ImportItem,
-    ImportKind, ImportObject, ImportSurface, ReadAs, Resolution, StoredNames, Taken, commit,
-    import_without_overwrite, insert, read_file, replace,
+    ImportKind, ImportObject, ImportSurface, ParsedFile, ReadAs, Resolution, StoredNames, Taken,
+    commit, import_without_overwrite, insert, read_file, replace,
 };
 use adamantine_app::preset_store;
 use adamantine_app::sampling_presets;
@@ -47,9 +47,13 @@ fn write(dir: &TempDir, file_name: &str, contents: &[u8]) -> PathBuf {
     path
 }
 
+/// Reads a file as the desktop app does.
+fn read(path: &Path, read_as: ReadAs) -> Result<ParsedFile, ImportError> {
+    read_file(path, read_as, ImportSurface::DesktopApp)
+}
+
 fn detected_kind(path: &Path) -> Result<ImportKind, ImportError> {
-    read_file(path, ReadAs::Detected, ImportSurface::DesktopApp)
-        .map(|parsed| parsed.kind().unwrap())
+    read(path, ReadAs::Detected).map(|parsed| parsed.kind().unwrap())
 }
 
 #[test]
@@ -98,7 +102,7 @@ fn a_png_is_a_character_card_by_extension_and_keeps_its_bytes_as_the_picture() {
     let original = include_bytes!("../../../cli/tests/fixtures/ada-card.png");
     let path = write(&dir, "ada.png", original);
 
-    let parsed = read_file(&path, ReadAs::Detected, ImportSurface::DesktopApp).unwrap();
+    let parsed = read(&path, ReadAs::Detected).unwrap();
 
     assert_eq!(parsed.kind(), Some(CHARACTER_CARD));
     let [ImportItem::Object(ImportObject::CharacterCard { card, picture, .. })] = parsed.items()
@@ -118,7 +122,7 @@ fn a_png_with_both_chunks_is_read_from_ccv3_and_reports_what_it_drops() {
         include_bytes!("../../../cli/tests/fixtures/ada-card-v3.png"),
     );
 
-    let parsed = read_file(&path, ReadAs::Detected, ImportSurface::DesktopApp).unwrap();
+    let parsed = read(&path, ReadAs::Detected).unwrap();
 
     let [item] = parsed.items() else {
         panic!("expected one card, got {:?}", parsed.items());
@@ -148,12 +152,7 @@ fn a_missing_file_says_it_is_missing_whatever_its_extension() {
     let dir = tempfile::tempdir().unwrap();
 
     for name in ["gone.txt", "gone.json", "gone"] {
-        let error = read_file(
-            &dir.path().join(name),
-            ReadAs::Detected,
-            ImportSurface::DesktopApp,
-        )
-        .unwrap_err();
+        let error = read(&dir.path().join(name), ReadAs::Detected).unwrap_err();
 
         assert!(
             matches!(error, ImportError::NotFound { .. }),
@@ -169,7 +168,7 @@ fn a_folder_says_it_is_not_a_file_whatever_its_name() {
         let folder = dir.path().join(name);
         std::fs::create_dir(&folder).unwrap();
 
-        let error = read_file(&folder, ReadAs::Detected, ImportSurface::DesktopApp).unwrap_err();
+        let error = read(&folder, ReadAs::Detected).unwrap_err();
 
         assert!(
             matches!(error, ImportError::NotRegularFile { .. }),
@@ -221,8 +220,8 @@ fn the_list_a_file_comes_from_decides_only_where_its_content_does_not() {
 
     for (file_name, contents, list, kind) in cases {
         let path = write(&dir, file_name, contents);
-        let read = read_file(&path, ReadAs::DetectedOr(list), ImportSurface::DesktopApp);
-        match (read, kind) {
+        let outcome = read(&path, ReadAs::DetectedOr(list));
+        match (outcome, kind) {
             (Ok(parsed), Some(kind)) => {
                 assert_eq!(parsed.items()[0].kind(), kind, "{file_name} from {list}");
             }
@@ -267,8 +266,7 @@ fn a_forced_kind_reports_the_parsers_reason_when_the_file_does_not_parse() {
     let dir = tempfile::tempdir().unwrap();
     let card = write(&dir, "ada.json", br#"{"name": "Ada", "description": "d"}"#);
 
-    let error =
-        read_file(&card, ReadAs::Chosen(WORLD_BOOK), ImportSurface::DesktopApp).unwrap_err();
+    let error = read(&card, ReadAs::Chosen(WORLD_BOOK)).unwrap_err();
 
     assert!(matches!(error, ImportError::WorldBook { .. }), "{error:?}");
     assert!(error_chain(&error).contains("entries"), "{error:?}");
@@ -279,19 +277,9 @@ fn a_forced_kind_reports_malformed_json_as_its_parsers_error() {
     let dir = tempfile::tempdir().unwrap();
     let broken = write(&dir, "broken.json", b"{not json");
 
-    let book = read_file(
-        &broken,
-        ReadAs::Chosen(WORLD_BOOK),
-        ImportSurface::DesktopApp,
-    )
-    .unwrap_err();
-    let card = read_file(
-        &broken,
-        ReadAs::Chosen(CHARACTER_CARD),
-        ImportSurface::DesktopApp,
-    )
-    .unwrap_err();
-    let detected = read_file(&broken, ReadAs::Detected, ImportSurface::DesktopApp).unwrap_err();
+    let book = read(&broken, ReadAs::Chosen(WORLD_BOOK)).unwrap_err();
+    let card = read(&broken, ReadAs::Chosen(CHARACTER_CARD)).unwrap_err();
+    let detected = read(&broken, ReadAs::Detected).unwrap_err();
 
     assert!(matches!(book, ImportError::WorldBook { .. }), "{book:?}");
     assert!(matches!(card, ImportError::Card { .. }), "{card:?}");
@@ -337,10 +325,9 @@ fn a_cards_preview_counts_its_greetings_and_names_what_it_drops_and_a_world_book
     ];
 
     for (file_name, contents, preview) in previews {
-        let parsed = read_file(
+        let parsed = read(
             &write(&dir, file_name, contents.as_bytes()),
             ReadAs::Detected,
-            ImportSurface::DesktopApp,
         )
         .unwrap();
 
@@ -354,7 +341,7 @@ fn a_persona_and_a_system_prompt_take_the_trimmed_stem_verbatim() {
     let path = write(&dir, "  Dr. Who? (v2)  .txt", b"Line one\nLine two");
 
     for kind in [PERSONA, SYSTEM_PROMPT] {
-        let parsed = read_file(&path, ReadAs::Chosen(kind), ImportSurface::DesktopApp).unwrap();
+        let parsed = read(&path, ReadAs::Chosen(kind)).unwrap();
         let [item] = parsed.items() else {
             panic!("expected one item, got {:?}", parsed.items());
         };
@@ -378,7 +365,7 @@ fn a_world_book_whose_file_name_is_not_utf8_is_rejected_like_the_other_kinds() {
     )
     .unwrap();
 
-    let error = read_file(&book, ReadAs::Detected, ImportSurface::DesktopApp).unwrap_err();
+    let error = read(&book, ReadAs::Detected).unwrap_err();
 
     assert!(
         matches!(error, ImportError::FileNameNotUtf8 { .. }),
@@ -392,7 +379,7 @@ fn an_empty_trimmed_stem_is_rejected() {
     let path = write(&dir, "   .txt", b"text");
 
     for kind in [PERSONA, SYSTEM_PROMPT] {
-        let error = read_file(&path, ReadAs::Chosen(kind), ImportSurface::DesktopApp).unwrap_err();
+        let error = read(&path, ReadAs::Chosen(kind)).unwrap_err();
 
         assert!(matches!(error, ImportError::EmptyName { .. }), "{error:?}");
     }
@@ -438,33 +425,24 @@ fn each_kind_checks_its_size_cap() {
     let txt = sized(&dir, "big.txt", 10 * MIB + 1);
 
     assert_eq!(
-        limit_of(read_file(&json, ReadAs::Detected, ImportSurface::DesktopApp).unwrap_err()),
+        limit_of(read(&json, ReadAs::Detected).unwrap_err()),
         10 * MIB
     );
     assert_eq!(
-        limit_of(
-            read_file(
-                &json,
-                ReadAs::Chosen(CHARACTER_CARD),
-                ImportSurface::DesktopApp
-            )
-            .unwrap_err()
-        ),
+        limit_of(read(&json, ReadAs::Chosen(CHARACTER_CARD)).unwrap_err()),
         10 * MIB
     );
     assert_eq!(
-        limit_of(
-            read_file(&json, ReadAs::Chosen(WORLD_BOOK), ImportSurface::DesktopApp).unwrap_err()
-        ),
+        limit_of(read(&json, ReadAs::Chosen(WORLD_BOOK)).unwrap_err()),
         10 * MIB
     );
     assert_eq!(
-        limit_of(read_file(&png, ReadAs::Detected, ImportSurface::DesktopApp).unwrap_err()),
+        limit_of(read(&png, ReadAs::Detected).unwrap_err()),
         50 * MIB
     );
     for kind in [PERSONA, SYSTEM_PROMPT] {
         assert_eq!(
-            limit_of(read_file(&txt, ReadAs::Chosen(kind), ImportSurface::DesktopApp).unwrap_err()),
+            limit_of(read(&txt, ReadAs::Chosen(kind)).unwrap_err()),
             10 * MIB
         );
     }
@@ -475,7 +453,7 @@ fn a_png_card_over_the_json_cap_is_within_its_own_cap() {
     let dir = tempfile::tempdir().unwrap();
     let png = sized(&dir, "large.png", 10 * MIB + 1);
 
-    let error = read_file(&png, ReadAs::Detected, ImportSurface::DesktopApp).unwrap_err();
+    let error = read(&png, ReadAs::Detected).unwrap_err();
 
     assert!(matches!(error, ImportError::Card { .. }), "{error:?}");
 }
@@ -488,9 +466,7 @@ fn database() -> (TempDir, Database) {
 
 fn only_item(path: &Path, forced: Option<ImportKind>) -> ImportItem {
     let read_as = forced.map_or(ReadAs::Detected, ReadAs::Chosen);
-    let mut items = read_file(path, read_as, ImportSurface::DesktopApp)
-        .unwrap()
-        .into_items();
+    let mut items = read(path, read_as).unwrap().into_items();
     assert_eq!(items.len(), 1, "{items:?}");
     items.remove(0)
 }
@@ -615,10 +591,7 @@ fn an_item_of_every_kind_is_found_and_listed_by_name_and_replaced_under_its_id()
         &dir,
         &mut db,
         STORED_KINDS
-            .map(|file| CommitRow {
-                item: item(file, "ADA", "1.5"),
-                replaces: true,
-            })
+            .map(|file| replacing(item(file, "ADA", "1.5")))
             .into(),
     );
 
@@ -1044,6 +1017,22 @@ fn the_sessions_that_use_a_stored_item_are_counted_per_kind() {
     assert_eq!(count(ObjectKind::SystemPrompt, "roleplay"), 4);
 }
 
+/// A commit row that stores `item` as new.
+fn adding(item: ImportItem) -> CommitRow {
+    CommitRow {
+        item,
+        replaces: false,
+    }
+}
+
+/// A commit row that puts `item` in place of the stored item its name finds.
+fn replacing(item: ImportItem) -> CommitRow {
+    CommitRow {
+        item,
+        replaces: true,
+    }
+}
+
 fn card_item(dir: &TempDir, file: &str, name: &str, description: &str) -> ImportItem {
     let card = format!(r#"{{"name": "{name}", "description": "{description}"}}"#);
     only_item(&write(dir, file, card.as_bytes()), None)
@@ -1081,14 +1070,8 @@ fn a_commit_with_a_replace_row_takes_a_backup_first_then_stores_each_row() {
         &dir,
         &mut db,
         vec![
-            CommitRow {
-                item: card_item(&dir, "new-ada.json", "ADA", "Replaced"),
-                replaces: true,
-            },
-            CommitRow {
-                item: card_item(&dir, "bob.json", "Bob", "New"),
-                replaces: false,
-            },
+            replacing(card_item(&dir, "new-ada.json", "ADA", "Replaced")),
+            adding(card_item(&dir, "bob.json", "Bob", "New")),
         ],
     );
 
@@ -1112,10 +1095,7 @@ fn a_commit_without_a_replace_row_takes_no_backup() {
     let (committed, outcomes) = commit_rows(
         &dir,
         &mut db,
-        vec![CommitRow {
-            item: card_item(&dir, "bob.json", "Bob", "New"),
-            replaces: false,
-        }],
+        vec![adding(card_item(&dir, "bob.json", "Bob", "New"))],
     );
 
     committed.unwrap();
@@ -1134,14 +1114,8 @@ fn a_failed_backup_aborts_the_commit_before_any_row_is_stored() {
         &dir,
         &mut db,
         vec![
-            CommitRow {
-                item: card_item(&dir, "bob.json", "Bob", "New"),
-                replaces: false,
-            },
-            CommitRow {
-                item: card_item(&dir, "new-ada.json", "Ada", "Replaced"),
-                replaces: true,
-            },
+            adding(card_item(&dir, "bob.json", "Bob", "New")),
+            replacing(card_item(&dir, "new-ada.json", "Ada", "Replaced")),
         ],
     );
 
@@ -1171,14 +1145,8 @@ fn a_replace_row_whose_stored_item_is_gone_fails_alone() {
         &dir,
         &mut db,
         vec![
-            CommitRow {
-                item: card_item(&dir, "ada.json", "Ada", "Replaced"),
-                replaces: true,
-            },
-            CommitRow {
-                item: card_item(&dir, "bob.json", "Bob", "New"),
-                replaces: false,
-            },
+            replacing(card_item(&dir, "ada.json", "Ada", "Replaced")),
+            adding(card_item(&dir, "bob.json", "Bob", "New")),
         ],
     );
 
@@ -1284,7 +1252,7 @@ fn a_master_export_yields_one_item_per_contained_object_with_its_own_preview() {
     let dir = tempfile::tempdir().unwrap();
     let path = write(&dir, "master.json", MASTER_EXPORT_FIXTURE.as_bytes());
 
-    let parsed = read_file(&path, ReadAs::Detected, ImportSurface::DesktopApp).unwrap();
+    let parsed = read(&path, ReadAs::Detected).unwrap();
 
     assert_eq!(parsed.kind(), None);
     let items: Vec<(ImportKind, &str, String)> = parsed
@@ -1674,7 +1642,7 @@ fn a_preset_name_is_trimmed_and_a_null_one_falls_back_to_the_file_stem() {
     ] {
         let path = write(&dir, file, body);
 
-        let parsed = read_file(&path, ReadAs::Detected, ImportSurface::DesktopApp).unwrap();
+        let parsed = read(&path, ReadAs::Detected).unwrap();
 
         assert_eq!(parsed.kind(), Some(kind), "{file}");
         let expected = match file {
