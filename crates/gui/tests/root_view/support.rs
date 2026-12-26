@@ -670,8 +670,9 @@ pub(crate) fn leak(text: String) -> &'static str {
     Box::leak(text.into_boxed_str())
 }
 
+#[track_caller]
 pub(crate) fn click(visual: &mut VisualTestContext, selector: &'static str) {
-    let bounds = rendered(visual, selector).unwrap_or_else(|| panic!("{selector} is not rendered"));
+    let bounds = bounds_of(visual, selector);
     visual.simulate_click(bounds.center(), Modifiers::none());
     settle_stored_work(visual);
 }
@@ -739,10 +740,9 @@ pub(crate) fn click_row(visual: &mut VisualTestContext, id: &str) {
     click(visual, leak(row_selector(id)));
 }
 
+#[track_caller]
 pub(crate) fn double_click(visual: &mut VisualTestContext, selector: &'static str) {
-    let position = rendered(visual, selector)
-        .unwrap_or_else(|| panic!("{selector} is not rendered"))
-        .center();
+    let position = bounds_of(visual, selector).center();
     for click_count in [1, 2] {
         click_at(visual, position, click_count);
     }
@@ -869,8 +869,12 @@ pub(crate) fn ask_to_delete(view: &Entity<AppView>, visual: &mut VisualTestConte
     visual.run_until_parked();
 }
 
+#[track_caller]
 pub(crate) fn bounds_of(visual: &mut VisualTestContext, selector: &'static str) -> Bounds<Pixels> {
-    rendered(visual, selector).unwrap_or_else(|| panic!("{selector} is not rendered"))
+    let Some(bounds) = rendered(visual, selector) else {
+        panic!("{selector} is not rendered");
+    };
+    bounds
 }
 
 /// Closes the window and drops the view, which releases the data directory's writer lock.
@@ -2641,10 +2645,7 @@ pub(crate) fn header_bounds(visual: &mut VisualTestContext, index: usize) -> [Bo
         author_selector(index),
         timestamp_selector(index),
     ]
-    .map(|selector| {
-        rendered(visual, leak(selector.clone()))
-            .unwrap_or_else(|| panic!("{selector} is not rendered"))
-    })
+    .map(|selector| bounds_of(visual, leak(selector)))
 }
 
 /// Layout lands on device pixels, so a length the frame gives is met to within one.
@@ -2680,8 +2681,9 @@ pub(crate) fn wheel(visual: &mut VisualTestContext, delta_y: f32) {
     draw_again(visual);
 }
 
+#[track_caller]
 pub(crate) fn hover(visual: &mut VisualTestContext, selector: &'static str) {
-    let bounds = rendered(visual, selector).unwrap_or_else(|| panic!("{selector} is not rendered"));
+    let bounds = bounds_of(visual, selector);
     visual.simulate_mouse_move(bounds.center(), None, Modifiers::none());
     visual.run_until_parked();
 }
@@ -3004,25 +3006,15 @@ pub(crate) fn editor_error(view: &Entity<AppView>, visual: &VisualTestContext) -
     of_draft(view, visual, |head, _| head.error().map(str::to_owned))
 }
 
-/// What a Library that had its dialog showed each time it changed since [`watch_library`]: its
-/// section and whether `editor_open` held. The Library is not drawn in between, so each of these
-/// is a state a frame could have painted.
-pub(crate) struct LibraryStates(Rc<RefCell<Vec<(Kind, bool)>>>);
-
-impl LibraryStates {
-    pub(crate) fn seen(&self) -> Vec<(Kind, bool)> {
-        self.0.borrow().clone()
-    }
-}
-
-/// Records every change of every Library opened from now on, while it has its dialog. The test
-/// executor draws between its own steps at times of its choosing, so the states are watched
-/// where they change instead of where they are painted.
+/// Records every change of every Library opened from now on, while it has its dialog, as its
+/// section and whether `editor_open` held. The test executor draws between its own steps at times
+/// of its choosing, so the states are watched where they change instead of where they are
+/// painted. The Library is not drawn in between, so each is a state a frame could have painted.
 pub(crate) fn watch_library(
     view: &Entity<AppView>,
     visual: &mut VisualTestContext,
     editor_open: fn(&Library) -> bool,
-) -> LibraryStates {
+) -> Rc<RefCell<Vec<(Kind, bool)>>> {
     let states = Rc::new(RefCell::new(Vec::new()));
     let (view, recorded) = (view.downgrade(), states.clone());
     visual.update(|_, cx| {
@@ -3042,7 +3034,7 @@ pub(crate) fn watch_library(
         })
         .detach();
     });
-    LibraryStates(states)
+    states
 }
 
 pub(crate) fn library_closed(view: &Entity<AppView>, visual: &VisualTestContext) -> bool {
@@ -3074,13 +3066,10 @@ pub(crate) fn edit_from_list(visual: &mut VisualTestContext, id: Uuid) {
     press(visual, "enter");
 }
 
+#[track_caller]
 pub(crate) fn right_click(visual: &mut VisualTestContext, selector: &'static str) {
-    let position = rendered(visual, selector)
-        .unwrap_or_else(|| panic!("{selector} is not rendered"))
-        .center();
-    visual.simulate_mouse_down(position, MouseButton::Right, Modifiers::none());
-    visual.simulate_mouse_up(position, MouseButton::Right, Modifiers::none());
-    visual.run_until_parked();
+    let position = bounds_of(visual, selector).center();
+    right_click_at(visual, position);
 }
 
 pub(crate) fn wizard(view: &Entity<AppView>, visual: &VisualTestContext) -> Entity<NewChatWizard> {

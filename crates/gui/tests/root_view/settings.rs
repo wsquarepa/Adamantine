@@ -2159,7 +2159,7 @@ async fn edit_beside_the_default_persona_opens_the_library_at_its_editor_without
     wait_until(&mut visual, |visual| {
         !view.read_with(visual, |view, _| view.work_busy())
     });
-    let frames = states.seen();
+    let frames = states.borrow();
 
     assert!(view.read_with(&visual, |view, _| view.library().is_some()));
     assert!(

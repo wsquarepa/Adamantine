@@ -394,7 +394,7 @@ async fn new_preset_in_the_wizard_opens_the_library_at_its_editor_without_showin
     wait_until(&mut visual, |visual| {
         !view.read_with(visual, |view, _| view.work_busy())
     });
-    let frames = states.seen();
+    let frames = states.borrow();
 
     assert!(view.read_with(&visual, |view, _| view.library().is_some()));
     assert!(

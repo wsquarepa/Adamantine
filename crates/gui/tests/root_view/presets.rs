@@ -1252,7 +1252,7 @@ async fn edit_in_the_sampling_menu_opens_the_library_at_the_stored_editor_withou
     wait_until(&mut visual, |visual| {
         !view.read_with(visual, |view, _| view.work_busy())
     });
-    let frames = states.seen();
+    let frames = states.borrow();
 
     assert!(view.read_with(&visual, |view, _| view.library().is_some()));
     assert!(
