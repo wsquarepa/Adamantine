@@ -52,7 +52,7 @@ ADAMANTINE_AUTH_HEADER_VALUE=secret admc --auth-type header --auth-header-name X
 | `2` | The request is not valid, such as a value that cannot be read or an unknown name or ID of stored data, or you answered no to a question. An empty answer and the end of the input give the default, which is no for these questions |
 | `3` | The database, the backup index, the file given to `db import` or the backup given to `recover restore` was made by a version before 4.0.0, or the schema of the file given to `db import` does not match |
 | `4` | [Another process is writing](#writer-lock) to the data directory |
-| `5` | A read-only command found a database that is empty or that needs an upgrade; run a writing command or open the desktop app once |
+| `5` | A read-only command found a database that needs an upgrade, or an empty one in a directory with neither a `.salt` nor backups; run a writing command or open the desktop app once |
 
 ## Passkey Sources
 
@@ -84,7 +84,7 @@ where `adamantine-pass` is a one-line script such as `#!/bin/sh` followed by `op
 - The passkey is stdout minus one trailing newline (and the carriage return before it); spaces and everything else are kept. The output must be UTF-8.
 - A program that cannot be started, a non-zero exit, empty output or output that is not UTF-8 is an error. It names the program and gives the operating system's reason, or the exit status and the program's stderr.
 
-The desktop app reads the same variable and runs the program before it shows the unlock screen. If the program fails or prints a wrong passkey, the unlock screen appears with the reason.
+The desktop app reads the same variable and runs the program when it opens an encrypted directory that a remembered device did not unlock. The unlock screen waits meanwhile, and **Type passkey instead** lets you type the passkey without waiting. If the program fails or prints a wrong passkey, the unlock screen says why.
 
 ### Remembered Device
 
