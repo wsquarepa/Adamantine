@@ -162,7 +162,11 @@ fn compile_match_expr(input: &str) -> Result<String, QueryError> {
     let mut parts: Vec<String> = Vec::new();
     for token in tokens {
         match token {
-            Token::Phrase(phrase) => parts.push(format!("\"{}\"", phrase)),
+            Token::Phrase(phrase) => {
+                if phrase.chars().any(starts_a_token) {
+                    parts.push(format!("\"{phrase}\""));
+                }
+            }
             Token::Term(term) => {
                 if term.chars().any(starts_a_token) {
                     let escaped = term.replace('"', "\"\"");
@@ -178,11 +182,11 @@ fn compile_match_expr(input: &str) -> Result<String, QueryError> {
 }
 
 /// Whether the index's tokenizer, `unicode61` with its default categories `L* N* Co`, can start a
-/// token at `c`. A term with no such character yields no token, and FTS5 then matches nothing for
-/// the whole query. A combining mark alone (U+0345) is no token character even though Rust counts
-/// it alphabetic. Ceiling: the categories come from this crate's Unicode tables, which are newer
-/// than SQLite's, so a letter assigned after SQLite's tables still keeps a term that matches
-/// nothing; upgrade path: ask the index's tokenizer itself.
+/// token at `c`. A term or phrase with no such character yields no token, and FTS5 then matches
+/// nothing for the whole query. A combining mark alone (U+0345) is no token character even though
+/// Rust counts it alphabetic. Ceiling: the categories come from this crate's Unicode tables, which
+/// are newer than SQLite's, so a letter assigned after SQLite's tables still keeps a term that
+/// matches nothing; upgrade path: ask the index's tokenizer itself.
 fn starts_a_token(c: char) -> bool {
     matches!(
         c.general_category_group(),
@@ -370,6 +374,12 @@ mod tests {
     fn query_without_searchable_terms_is_empty_error() {
         assert_eq!(match_expr_only("***"), Err(QueryError::Empty));
         assert_eq!(match_expr_only("   "), Err(QueryError::Empty));
+    }
+
+    #[test]
+    fn a_phrase_without_a_letter_or_digit_is_ignored_as_such_a_term_is() {
+        assert_eq!(match_expr_only("\"--\" cat").unwrap(), "\"cat\"*");
+        assert_eq!(match_expr_only("\"--\""), Err(QueryError::Empty));
     }
 
     #[test]
