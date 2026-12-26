@@ -80,6 +80,12 @@ pub enum RenderTemplateError {
 
     #[error("server chat_template source exceeds {max_bytes} bytes (got {got})")]
     SourceTooLarge { max_bytes: usize, got: usize },
+
+    #[error("server chat_template has more than {max} operators (got {got})")]
+    TooManyOperators { max: usize, got: usize },
+
+    #[error("failed to start the thread that renders the server chat_template")]
+    Thread(#[source] std::io::Error),
 }
 
 // minijinja takes one fuel for an instruction and one for about 64 bytes of data, and refuses a
@@ -89,14 +95,24 @@ pub enum RenderTemplateError {
 // Two things are not paid for ahead of time. Python's `str.format` never checks the fuel, however
 // wide the field it is asked for, so `call_python_method` leaves it out. The text of a list is
 // charged for only once it is built, so a small template that nests lists or fills one with a long
-// string can still use up the memory. Fuel bounds no nesting depth either: thousands of chained
-// operators overflow the stack. minijinja 3.1 offers no bound for either; closing them needs one, or
-// rendering in a process that can be stopped.
+// string can still use up the memory. minijinja 3.1 offers no bound for that; closing it needs one,
+// or rendering in a process that can be stopped.
 const RENDER_FUEL: u64 = 1024 * 1024 / 64;
 
 // Reject oversized untrusted template source before parse/render. Real chat templates
 // are a few KB; 256 KiB leaves headroom for verbose multi-modal templates.
 const MAX_TEMPLATE_SOURCE_BYTES: usize = 256 * 1024;
+
+// Fuel is spent only on rendering. Before that, minijinja parses and compiles a chain of operators
+// with a level of recursion for each, in a time that grows with the square of their number: up to
+// two seconds at this limit, many minutes for a source full of them. The largest chat template in
+// llama.cpp's collection has about 7,000 as `count_operators` counts.
+const MAX_TEMPLATE_OPERATORS: usize = 16 * 1024;
+
+// Measured without optimization, a link of a chain takes up to 1.8 KiB of stack, 28 MiB for the
+// longest chain, and a level of nested lists 1.1 KiB, 18 MiB for as many as the fuel pays for. The
+// system only reserves the stack, on Windows too, and gives it memory where it is used.
+const RENDER_STACK_BYTES: usize = 64 * 1024 * 1024;
 
 /// Render a server-supplied Jinja `chat_template` string over the canonical conversation.
 /// Uses `UndefinedBehavior::Lenient` so missing variables (`tools`, `documents`, etc.)
@@ -106,7 +122,9 @@ const MAX_TEMPLATE_SOURCE_BYTES: usize = 256 * 1024;
 /// drop them.
 ///
 /// A template whose work and data need more than `RENDER_FUEL` is refused.
-/// Source size is rejected before parse when it exceeds `MAX_TEMPLATE_SOURCE_BYTES`.
+/// Source is rejected before parse when its size exceeds `MAX_TEMPLATE_SOURCE_BYTES` or its
+/// operators exceed `MAX_TEMPLATE_OPERATORS`. The rest runs on a thread of its own, whose stack is
+/// large enough for every template that is let through.
 fn render_jinja(template: &str) -> Result<String, RenderTemplateError> {
     if template.len() > MAX_TEMPLATE_SOURCE_BYTES {
         return Err(RenderTemplateError::SourceTooLarge {
@@ -114,6 +132,39 @@ fn render_jinja(template: &str) -> Result<String, RenderTemplateError> {
             got: template.len(),
         });
     }
+    let operators = count_operators(template);
+    if operators > MAX_TEMPLATE_OPERATORS {
+        return Err(RenderTemplateError::TooManyOperators {
+            max: MAX_TEMPLATE_OPERATORS,
+            got: operators,
+        });
+    }
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(RENDER_STACK_BYTES)
+            .spawn_scoped(scope, || render_on_this_stack(template))
+            .map_err(RenderTemplateError::Thread)?
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
+}
+
+/// At least as many as the levels of recursion that expressions and `elif` branches of `template`
+/// can take: every one needs one of these characters or words. Those in plain text count too, as
+/// only minijinja's own lexer could tell them apart.
+fn count_operators(template: &str) -> usize {
+    const WORDS: [&str; 5] = ["and", "if", "is", "not", "or"];
+    let words: usize = WORDS
+        .iter()
+        .map(|word| template.matches(word).count())
+        .sum();
+    words
+        + template
+            .matches(['+', '-', '*', '/', '%', '~', '|', '.', '[', '('])
+            .count()
+}
+
+fn render_on_this_stack(template: &str) -> Result<String, RenderTemplateError> {
     let mut env = Environment::new();
     env.set_undefined_behavior(UndefinedBehavior::Lenient);
     env.set_fuel(Some(RENDER_FUEL));
@@ -564,6 +615,45 @@ mod tests {
         ] {
             let refused = render_jinja(template).unwrap_err().to_string();
             assert!(refused.contains(reason), "{template}: {refused}");
+        }
+    }
+
+    #[test]
+    fn neither_a_chain_of_operators_nor_nested_lists_overflow_the_stack() {
+        let chain = |first: &str, link: &str, last: &str, links: usize| {
+            format!("{first}{}{last}", link.repeat(links))
+        };
+        let longest_sum = chain("{{ 1", "+1", " }}", MAX_TEMPLATE_OPERATORS);
+        assert_eq!(
+            render_jinja(&longest_sum).unwrap(),
+            (MAX_TEMPLATE_OPERATORS + 1).to_string()
+        );
+
+        // A call takes the most stack of all links.
+        let longest_calls = chain("{{ a", "()", " }}", MAX_TEMPLATE_OPERATORS);
+        assert!(matches!(
+            render_jinja(&longest_calls),
+            Err(RenderTemplateError::Render(_))
+        ));
+
+        let nest = format!("{{% set x = {}x{} %}}", "[".repeat(70), "]".repeat(70));
+        let nested_lists = chain("{% set x = 1 %}", &nest, "{{ x }}", 100);
+        assert_eq!(render_jinja(&nested_lists).unwrap().len(), 2 * 7000 + 1);
+
+        for too_long in [
+            chain("{{ ", "-", "1 }}", MAX_TEMPLATE_SOURCE_BYTES - 7),
+            chain("{{ 0", "or 0", " }}", MAX_TEMPLATE_OPERATORS + 1),
+            chain(
+                "{%if 0%}",
+                "{%elif 0%}",
+                "{%endif%}",
+                MAX_TEMPLATE_OPERATORS,
+            ),
+        ] {
+            assert!(matches!(
+                render_jinja(&too_long),
+                Err(RenderTemplateError::TooManyOperators { .. })
+            ));
         }
     }
 
