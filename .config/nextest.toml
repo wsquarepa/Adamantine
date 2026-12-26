@@ -12,5 +12,4 @@ command = "sh .config/nextest/use-test-root.sh"
 # Only the Linux TLS verifier reads the certificates from a file named by the environment.
 [[profile.default.scripts]]
 platform = 'cfg(target_os = "linux")'
-filter = "all()"
 setup = "test-root"

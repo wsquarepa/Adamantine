@@ -9,7 +9,6 @@ on:
 env:
   CARGO_TERM_COLOR: always
   CARGO_PROFILE_DEV_DEBUG: "0"
-  CARGO_PROFILE_TEST_DEBUG: "0"
   # One set of caches takes about 7 of the 10 GB a repository gets, so other branches only read them.
   SAVE_CACHE: ${{ github.ref == 'refs/heads/nextgen' || github.ref == 'refs/heads/master' }}
 
