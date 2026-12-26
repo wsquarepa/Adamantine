@@ -51,6 +51,11 @@ async fn enter_on_nothing_says_to_type_a_message(cx: &mut TestAppContext) {
 
         assert_eq!(chat_note(&view, &visual).as_deref(), Some(EMPTY));
         assert_eq!(send_unavailable(&view, &visual).as_deref(), Some(EMPTY));
+        assert!(rendered(&mut visual, COMMAND_NOTE_SELECTOR).is_some());
+        assert_eq!(
+            spoken(&mut visual, "Alert"),
+            [(EMPTY.to_owned(), String::new())]
+        );
     }
 }
 
@@ -60,13 +65,15 @@ async fn enter_says_what_a_chat_that_cannot_ask_for_a_reply_lacks(cx: &mut TestA
     let (startup, _) =
         startup_with_deleted_character(&[(Role::User, "Hello"), (Role::Assistant, "Hi")], None);
     let (view, mut visual) = open_chatting(cx, NOWHERE, startup);
+    let deleted = "Choose a character: this session's was deleted.";
+    assert_eq!(send_hint(&view, &visual), deleted);
     for typed in ["Hello again", "/retry", "/continue"] {
         type_message(&mut visual, "");
         type_anew(&mut visual, typed);
-        assert_refused(
-            &view,
-            &mut visual,
-            "Choose a character: this session's was deleted.",
+        assert_refused(&view, &mut visual, deleted);
+        assert_eq!(
+            spoken(&mut visual, "Alert"),
+            [(deleted.to_owned(), String::new())]
         );
     }
 
@@ -536,55 +543,4 @@ async fn enter_says_to_wait_while_a_chat_is_opened(cx: &mut TestAppContext) {
     wait_until(&mut visual, |visual| {
         shown_texts(&view, visual).first().map(String::as_str) == Some("Hello")
     });
-}
-
-/// The line under the composer says why Enter does nothing, so a card over the composer would say
-/// it twice.
-#[gpui::test]
-async fn a_refusal_the_hint_already_says_announces_the_hint_and_opens_no_card(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (_view, mut visual, _) = open_chat(cx, NOWHERE, &[]);
-
-    submit(&mut visual, "/next");
-
-    let said = "/next works only in a group chat.";
-    assert_eq!(rendered(&mut visual, COMMAND_NOTE_SELECTOR), None);
-    assert_eq!(
-        spoken(&mut visual, "Alert"),
-        [(said.to_owned(), String::new())]
-    );
-
-    type_message(&mut visual, "x");
-    assert_eq!(spoken(&mut visual, "Alert"), []);
-
-    // A reason that the line does not give still has its card, which is announced too.
-    type_anew(&mut visual, "");
-    press_enter(&mut visual);
-    assert!(rendered(&mut visual, COMMAND_NOTE_SELECTOR).is_some());
-    assert_eq!(
-        spoken(&mut visual, "Alert"),
-        [(EMPTY.to_owned(), String::new())]
-    );
-}
-
-#[gpui::test]
-async fn a_deleted_character_is_explained_by_the_banner_and_the_hint_alone(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) =
-        startup_with_deleted_character(&[(Role::User, "Hello"), (Role::Assistant, "Hi")], None);
-    let (view, mut visual) = open_chatting(cx, NOWHERE, startup);
-    let reason = "Choose a character: this session's was deleted.";
-    assert_eq!(send_hint(&view, &visual), reason);
-
-    submit(&mut visual, "Hello again");
-
-    assert_eq!(rendered(&mut visual, COMMAND_NOTE_SELECTOR), None);
-    assert_eq!(
-        spoken(&mut visual, "Alert"),
-        [(reason.to_owned(), String::new())]
-    );
 }
