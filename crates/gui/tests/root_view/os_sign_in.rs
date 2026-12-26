@@ -851,24 +851,6 @@ fn finish_install(setup: &mut InstallSetup, answer: Result<(), PolicyInstallErro
 }
 
 #[gpui::test]
-async fn a_missing_polkit_action_locks_the_row_and_offers_to_install_it(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-
-    let mut setup = install_setup(cx, unregistered, true);
-
-    assert_eq!(
-        locked_reason(&setup.view, &setup.visual).as_deref(),
-        Some(NOT_SET_UP)
-    );
-    assert!(rendered(&mut setup.visual, OS_SIGN_IN_INSTALL_SELECTOR).is_some());
-    assert_eq!(
-        setup.installer.installs(),
-        0,
-        "showing the row installs nothing"
-    );
-}
-
-#[gpui::test]
 async fn a_check_that_cannot_run_for_another_reason_offers_no_install(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
 

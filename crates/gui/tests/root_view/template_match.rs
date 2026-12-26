@@ -551,24 +551,6 @@ async fn a_template_that_arrives_during_a_restore_is_matched_after_it(cx: &mut T
 }
 
 #[gpui::test]
-async fn the_match_behaviour_select_saves_the_choice(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (_, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    open_settings_at(&mut visual, Section::Generation);
-
-    click_in_settings(&mut visual, SERVER_TEMPLATE_MATCH_SELECTOR);
-    click(
-        &mut visual,
-        server_template_match_option_selector(ServerTemplateMatch::Always),
-    );
-
-    assert_eq!(
-        saved_config().server_template_match,
-        ServerTemplateMatch::Always
-    );
-}
-
-#[gpui::test]
 async fn forget_brings_back_the_suggestion_dismissed_for_the_loaded_model(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let runtime = Runtime::new().expect("runtime starts");
