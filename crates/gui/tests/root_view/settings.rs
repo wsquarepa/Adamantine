@@ -1840,7 +1840,12 @@ async fn the_session_prompt_is_saved_reset_and_refused_when_blank(cx: &mut TestA
 }
 
 /// Sets the limit in the open Settings, which is closed afterwards as a user leaves it.
-fn set_limit(visual: &mut VisualTestContext, query: &str, number: NumberSetting, text: &str) {
+pub(crate) fn set_limit(
+    visual: &mut VisualTestContext,
+    query: &str,
+    number: NumberSetting,
+    text: &str,
+) {
     open_settings(visual);
     find_setting(visual, query);
     type_into(visual, number_selector(number), text);

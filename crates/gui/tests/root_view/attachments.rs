@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use adamantine_app::settings::{NumberSetting, PromptKind};
 use adamantine_core::config::{Config, SummarizationConfig};
 use adamantine_core::files::build_snapshot_body;
-use adamantine_core::session::{Role, Session, generate_session_id};
+use adamantine_core::session::Role;
 use adamantine_gui::app_view::{ATTACH_FILES_KEYS, AppView};
 use adamantine_gui::chat_view::{
     ATTACH_REFUSAL_SELECTOR, ATTACH_SELECTOR, ATTACHMENT_VIEWER_COPY_SELECTOR,
@@ -24,19 +24,18 @@ use adamantine_gui::import_view::{
 };
 use adamantine_gui::keyboard::PANE_FOCUS_KEYS;
 use adamantine_gui::settings_modal::{
-    SHOW_THINKING_SELECTOR, Section, number_selector, prompt_selector, restore_selector,
+    SHOW_THINKING_SELECTOR, Section, prompt_selector, restore_selector,
 };
-use adamantine_gui::sidebar::row_selector;
 use gpui::{
     ClipboardEntry, ClipboardItem, Entity, ExternalPaths, Keystroke, Modifiers, Point,
     TestAppContext, VisualTestContext, point, px,
 };
-use serde_json::json;
 use tokio::runtime::Runtime;
 use wiremock::matchers::{body_string_contains, method, path};
-use wiremock::{Mock, MockServer, Request, Respond, ResponseTemplate};
+use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use crate::fake_servers::*;
+use crate::settings::set_limit;
 use crate::support::*;
 
 #[gpui::test]
@@ -75,54 +74,23 @@ fn hold_slow_counts(runtime: &Runtime, server: &MockServer) -> HeldReplies {
     })
 }
 
-/// A tokenizer's answer that waits until the sender is dropped.
-struct HeldAnswer {
-    answer: ResponseTemplate,
-    released: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
-}
-
-impl Respond for HeldAnswer {
-    fn respond(&self, _: &Request) -> ResponseTemplate {
-        // Nothing is ever sent: the wait ends once the sender is gone, so a failing test does not
-        // leave the server's thread waiting.
-        let _dropped = self
-            .released
-            .lock()
-            .expect("the release channel is not poisoned")
-            .recv();
-        self.answer.clone()
-    }
-}
-
-/// Makes the server tokenizer answer any text holding `marker` with `answer` once the returned
-/// sender is dropped. Until then the server answers no other request either.
-fn hold_tokenizer(
+/// [`open_counting_chat`] without messages, behind [`hold_slow_counts`].
+#[track_caller]
+fn open_chat_holding_slow_counts(
+    cx: &mut TestAppContext,
     runtime: &Runtime,
     server: &MockServer,
-    marker: &str,
-    answer: ResponseTemplate,
-) -> std::sync::mpsc::Sender<()> {
-    let (release, released) = std::sync::mpsc::channel();
-    runtime.block_on(
-        Mock::given(method("POST"))
-            .and(path("/tokenize"))
-            .and(body_string_contains(marker))
-            .respond_with(HeldAnswer {
-                answer,
-                released: std::sync::Mutex::new(released),
-            })
-            .with_priority(1)
-            .mount(server),
-    );
-    release
+) -> (Entity<AppView>, VisualTestContext, HeldReplies) {
+    let held = hold_slow_counts(runtime, server);
+    let (view, mut visual, _) = open_chat(cx, &held.api_url, &[]);
+    wait_for_strip_reading(&view, &mut visual, "7 / 8,192 tokens");
+    (view, visual, held)
 }
 
 #[gpui::test]
 async fn a_file_read_after_attachments_are_turned_off_is_refused(cx: &mut TestAppContext) {
     let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
-    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
-    let counted = ResponseTemplate::new(200).set_body_json(json!({ "tokens": vec![0; 9] }));
-    let held_count = hold_tokenizer(&runtime, &server, "slow", counted);
+    let (view, mut visual, held) = open_chat_holding_slow_counts(cx, &runtime, &server);
     let (_files, paths) = files_on_disk(&[("slow.md", "slow words")]);
     let mut config = saved_config();
     config.files.enabled = false;
@@ -138,7 +106,7 @@ async fn a_file_read_after_attachments_are_turned_off_is_refused(cx: &mut TestAp
     click(&mut visual, SHOW_THINKING_SELECTOR);
     press(&mut visual, "escape");
     assert_eq!(rendered(&mut visual, ATTACH_SELECTOR), None);
-    drop(held_count);
+    held.release();
     wait_until(&mut visual, |visual| !refusals(&view, visual).is_empty());
 
     assert_eq!(thumbnails(&view, &visual), Vec::<String>::new());
@@ -234,12 +202,10 @@ async fn the_cap_keeps_the_files_attached_first_whichever_is_read_first(cx: &mut
 #[gpui::test]
 async fn send_waits_for_a_file_being_read_which_the_count_then_holds(cx: &mut TestAppContext) {
     let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
-    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
-    let counted = ResponseTemplate::new(200).set_body_json(json!({ "tokens": vec![0; 40] }));
+    let (view, mut visual, held) = open_chat_holding_slow_counts(cx, &runtime, &server);
     let (_files, paths) = files_on_disk(&[("slow.md", "slow zebra")]);
     type_message(&mut visual, "Have a look");
     wait_for_strip_reading(&view, &mut visual, "7 / 8,192 tokens");
-    let held_count = hold_tokenizer(&runtime, &server, "slow", counted);
 
     attach(&mut visual, &paths);
     visual.run_until_parked();
@@ -250,13 +216,12 @@ async fn send_waits_for_a_file_being_read_which_the_count_then_holds(cx: &mut Te
         &mut visual,
         "Wait for the attached files to be read.",
     );
-    drop(held_count);
+    held.release();
     wait_until(&mut visual, |visual| {
-        thumbnails(&view, visual) == ["slow.md, 10 B, 40 tokens"]
+        thumbnails(&view, visual) == ["slow.md, 10 B, 8 tokens"]
     });
     assert_eq!(send_unavailable(&view, &visual), None);
-    // The server counts 40 tokens in whatever holds the file's text, the whole prompt here.
-    wait_for_strip_reading(&view, &mut visual, "40 / 8,192 tokens");
+    wait_for_strip_reading(&view, &mut visual, "8 / 8,192 tokens");
 }
 
 #[gpui::test]
@@ -606,9 +571,7 @@ async fn a_send_refused_while_its_prompt_is_built_stores_nothing(cx: &mut TestAp
 #[gpui::test]
 async fn removing_a_file_being_read_decides_the_file_read_after_it(cx: &mut TestAppContext) {
     let (runtime, server, _data_dir) = counting_fixture(&[]);
-    let held = hold_slow_counts(&runtime, &server);
-    let (view, mut visual, _) = open_chat(cx, &held.api_url, &[]);
-    wait_for_strip_reading(&view, &mut visual, "7 / 8,192 tokens");
+    let (view, mut visual, _held) = open_chat_holding_slow_counts(cx, &runtime, &server);
     let (_files, paths) = files_on_disk(&[("slow.md", "slow words"), ("fast.md", "fast")]);
     type_message(&mut visual, "Have a look");
     attach(&mut visual, &paths);
@@ -814,9 +777,21 @@ async fn a_stored_chip_reads_counting_tokens_until_the_count_fails_and_then_why(
     cx: &mut TestAppContext,
 ) {
     let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
-    let (view, mut visual) = open_chat_with_stored_file(cx, &server, STORED_TEXT);
-    let failed = ResponseTemplate::new(500).set_body_string("tokenizer down");
-    let held_failure = hold_tokenizer(&runtime, &server, STORED_TEXT, failed);
+    runtime.block_on(
+        Mock::given(method("POST"))
+            .and(path("/tokenize"))
+            .and(body_string_contains(STORED_TEXT))
+            .respond_with(ResponseTemplate::new(500).set_body_string("tokenizer down"))
+            .with_priority(1)
+            .mount(&server),
+    );
+    let held = HeldReplies::start(&runtime, &server, |request| {
+        request.starts_with("POST /tokenize ") && request.contains(STORED_TEXT)
+    });
+    let snapshot = build_snapshot_body("notes.md", STORED_TEXT);
+    let messages = [(Role::System, &*snapshot), (Role::User, "About notes")];
+    let (view, mut visual, _) = open_chat(cx, &held.api_url, &messages);
+    wait_for_backend_probe(&view, &mut visual);
 
     open_stored_viewer(&view, &mut visual);
 
@@ -826,7 +801,7 @@ async fn a_stored_chip_reads_counting_tokens_until_the_count_fails_and_then_why(
             .as_deref(),
         Some("11 B, Counting tokens\u{2026}")
     );
-    drop(held_failure);
+    held.release();
     wait_until(&mut visual, |visual| {
         viewed(&view, visual).is_some_and(|viewed| viewed.details.contains("Tokens not counted"))
     });
@@ -1201,20 +1176,13 @@ async fn the_viewer_keeps_no_summary_room_for_a_draft_with_no_session(cx: &mut T
 #[gpui::test]
 async fn the_viewer_keeps_no_summary_room_without_a_connection(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let mut db = plaintext_database();
-    let mut session = Session::default();
     let snapshot = build_snapshot_body("notes.md", STORED_TEXT);
     let messages = [(Role::System, &*snapshot), (Role::User, "About notes")];
-    push_branch(&mut session.tree, &messages);
-    let id = generate_session_id();
-    db.insert_session(&id, &session, None)
-        .expect("session is stored");
-    drop(db);
-    let startup = acquire_startup();
+    let (startup, id) = startup_with_roles(&messages);
     std::fs::write(adamantine_config::config_path(), "tls_skip_verify = nope\n")
         .expect("config.toml is writable");
     let (view, mut visual) = open_visual_app_with(cx, startup);
-    click(&mut visual, leak(row_selector(&id)));
+    click_row(&mut visual, &id);
     wait_until(&mut visual, |visual| {
         chat_value(&view, visual, |chat, _| !chat.messages().is_empty())
     });
@@ -1747,15 +1715,6 @@ async fn a_file_dialog_that_fails_says_so_in_the_attachment_area(cx: &mut TestAp
     assert_eq!(composer_text(&view, &visual), "Draft");
 }
 
-/// Sets the limit `number`, found in Settings by `query`, to `value`, and closes Settings.
-fn set_limit(visual: &mut VisualTestContext, query: &str, number: NumberSetting, value: &str) {
-    open_settings(visual);
-    find_setting(visual, query);
-    type_into(visual, number_selector(number), value);
-    press(visual, "escape");
-    assert!(!dialog_open(visual), "Settings closes");
-}
-
 #[gpui::test]
 async fn a_per_file_limit_changed_in_settings_holds_the_next_file_attached(
     cx: &mut TestAppContext,
@@ -1765,6 +1724,7 @@ async fn a_per_file_limit_changed_in_settings_holds_the_next_file_attached(
     let (_files, paths) = files_on_disk(&[("notes.md", &"zebra ".repeat(200))]);
 
     set_limit(&mut visual, "per-file", NumberSetting::PerFileBytes, "1");
+    assert!(!dialog_open(&mut visual), "Settings closes");
     attach(&mut visual, &paths);
     wait_until(&mut visual, |visual| !refusals(&view, visual).is_empty());
 
@@ -1788,6 +1748,7 @@ async fn a_per_message_limit_changed_in_settings_holds_the_next_files_attached(
         NumberSetting::PerMessageBytes,
         "1",
     );
+    assert!(!dialog_open(&mut visual), "Settings closes");
     attach(&mut visual, &paths);
     wait_until(&mut visual, |visual| !refusals(&view, visual).is_empty());
 
@@ -1805,6 +1766,7 @@ async fn a_context_size_changed_in_settings_holds_the_next_file_attached(cx: &mu
     let (_files, paths) = files_on_disk(&[("notes.md", "zebra zebra")]);
 
     set_limit(&mut visual, "context size", NumberSetting::ContextSize, "8");
+    assert!(!dialog_open(&mut visual), "Settings closes");
     attach(&mut visual, &paths);
     wait_until(&mut visual, |visual| !refusals(&view, visual).is_empty());
 
@@ -1922,7 +1884,7 @@ async fn a_long_name_is_cut_and_the_token_count_beside_it_never_is(cx: &mut Test
 async fn a_refused_files_line_goes_when_its_dismiss_button_is_pressed(cx: &mut TestAppContext) {
     let (_runtime, server, _data_dir) = counting_fixture(&["Read it."]);
     let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
-    let (dir, paths) = files_on_disk(&[("one.bin", ""), ("two.bin", "")]);
+    let (_files, paths) = files_on_disk(&[("one.bin", ""), ("two.bin", "")]);
     for path in &paths {
         std::fs::write(path, [0xff, 0xfe, 0x00]).expect("binary file is written");
     }
@@ -1947,7 +1909,6 @@ async fn a_refused_files_line_goes_when_its_dismiss_button_is_pressed(cx: &mut T
         "{shorter:?} {card:?}"
     );
     assert_eq!(composer_text(&view, &visual), "Keep me");
-    drop(dir);
 }
 
 #[gpui::test]
@@ -1998,10 +1959,8 @@ async fn the_files_room_shows_a_refusal_once_as_it_comes_and_once_as_reading_end
     cx: &mut TestAppContext,
 ) {
     let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
-    let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
+    let (view, mut visual, held) = open_chat_holding_slow_counts(cx, &runtime, &server);
     resize(&mut visual, NARROWEST);
-    let counted = ResponseTemplate::new(200).set_body_json(json!({ "tokens": vec![0; 9] }));
-    let held_count = hold_tokenizer(&runtime, &server, "slow", counted);
     let (files, mut paths) = files_on_disk(&[("slow.md", "slow words")]);
     paths.extend((0..12).map(|number| files.path().join(format!("gone-{number}.md"))));
     attach(&mut visual, &paths);
@@ -2023,7 +1982,7 @@ async fn the_files_room_shows_a_refusal_once_as_it_comes_and_once_as_reading_end
     assert_eq!(thumbnails(&view, &visual), ["slow.md, Reading\u{2026}"]);
     let first = bounds_of(&mut visual, leak(thumbnail_selector(0)));
     assert!(first.top() >= room.top(), "the user scrolled up: {first:?}");
-    drop(held_count);
+    held.release();
     wait_until(&mut visual, |visual| {
         !thumbnails(&view, visual)[0].contains("Reading")
     });
