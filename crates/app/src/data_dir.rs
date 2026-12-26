@@ -1146,7 +1146,6 @@ mod tests {
         assert!(matches!(error, DataDirError::PlaintextUnreadable { .. }));
     }
 
-    /// The bytes of `config.toml` and the database in `dir`.
     #[test]
     fn a_directory_a_newer_build_wrote_is_refused_and_left_as_it_was() {
         for passkey_text in [None, Some(PASSKEY)] {

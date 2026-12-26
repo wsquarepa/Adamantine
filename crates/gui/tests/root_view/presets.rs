@@ -2615,7 +2615,7 @@ async fn an_editors_current_chat_preview_follows_the_composer(cx: &mut TestAppCo
 }
 
 #[gpui::test]
-async fn names_in_the_config_give_the_defaults_with_one_warning_and_stay_in_the_file(
+async fn names_in_the_config_give_the_defaults_with_a_warning_and_stay_in_the_file(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
@@ -2632,13 +2632,12 @@ async fn names_in_the_config_give_the_defaults_with_one_warning_and_stay_in_the_
 
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
 
-    let warnings = logged
-        .lock()
-        .expect("the log is not poisoned")
-        .iter()
-        .filter(|message| *message == "app_view.preset_choice_unresolved")
-        .count();
-    assert_eq!(warnings, 1);
+    let warnings = |of: &str| {
+        let logged = logged.lock().expect("the log is not poisoned");
+        logged.iter().filter(|message| *message == of).count()
+    };
+    assert_eq!(warnings("app_view.preset_choice_unresolved"), 1);
+    assert!(warnings("config.unresolved_default_persona") > 0);
     open_settings_at(&mut visual, Section::Generation);
     let in_use = settings_modal(&view, &visual).read_with(&visual, |settings, cx| {
         (

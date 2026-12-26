@@ -116,7 +116,7 @@ impl PresetKind {
         }
     }
 
-    /// What `config` holds for the kind: a preset's UUID once the config has been upgraded.
+    /// What `config` holds for the kind: the UUID of a preset, or whatever else the user wrote there.
     pub fn choice(self, config: &Config) -> Option<&str> {
         match self {
             Self::Instruct => config.instruct_preset.as_deref(),
