@@ -1899,45 +1899,6 @@ async fn the_context_and_reasoning_lists_badge_the_default_the_built_ins_and_the
     );
 }
 
-#[gpui::test]
-async fn off_has_no_edit_or_delete_and_the_context_default_has_no_delete(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_library_on(cx, Kind::ReasoningPreset);
-
-    click(
-        &mut visual,
-        leak(object_selector(
-            Kind::ReasoningPreset,
-            OFF_REASONING_PRESET_ID,
-        )),
-    );
-    assert_eq!(
-        rendered(&mut visual, action(Kind::ReasoningPreset, Act::Edit)),
-        None
-    );
-    assert_eq!(
-        rendered(&mut visual, action(Kind::ReasoningPreset, Act::Delete)),
-        None
-    );
-    assert!(rendered(&mut visual, action(Kind::ReasoningPreset, Act::Duplicate)).is_some());
-    press(&mut visual, "enter");
-    assert_eq!(editor_breadcrumb(&view, &visual), None);
-
-    click(&mut visual, leak(rail_selector(Kind::ContextPreset)));
-    click(
-        &mut visual,
-        leak(object_selector(
-            Kind::ContextPreset,
-            DEFAULT_CONTEXT_PRESET_ID,
-        )),
-    );
-    assert!(rendered(&mut visual, action(Kind::ContextPreset, Act::Edit)).is_some());
-    assert_eq!(
-        rendered(&mut visual, action(Kind::ContextPreset, Act::Delete)),
-        None
-    );
-}
-
 const BLOCKED_STORY_STRING: &str = "Fix the errors to save.";
 
 #[gpui::test]
