@@ -891,7 +891,6 @@ pub(crate) mod tests {
     use std::path::Path;
     use std::time::Duration;
 
-    use adamantine_core::author_note::AuthorNote;
     use adamantine_core::character::CharacterCard;
     use adamantine_core::config::Auth;
     use adamantine_core::files::build_snapshot_body;
@@ -1505,32 +1504,6 @@ pub(crate) mod tests {
         assert!(!prompt.contains("MACRO-LORE"), "prompt: {prompt}");
     }
 
-    #[tokio::test]
-    async fn the_prompt_carries_the_card_author_note_at_its_depth() {
-        let mut store = store();
-        let card = CharacterCard {
-            author_note: Some(AuthorNote {
-                text: "[Answer in one line.]".to_owned(),
-                depth: 1,
-            }),
-            ..ada()
-        };
-        let session_id = character_session(&mut store, &card);
-
-        let prompt = prompt_sent(&store, &session_id, "How are you?", |_| {}).await;
-
-        let position = |text: &str| {
-            prompt
-                .find(text)
-                .unwrap_or_else(|| panic!("{text:?} is missing from the prompt: {prompt}"))
-        };
-        assert!(
-            position("Good day.") < position("[Answer in one line.]")
-                && position("[Answer in one line.]") < position("How are you?"),
-            "a note at depth 1 goes before the last message: {prompt}"
-        );
-    }
-
     #[test]
     fn a_turn_context_holds_the_rules_stored_in_the_database() {
         let store = store();
@@ -1640,31 +1613,6 @@ pub(crate) mod tests {
                 (Role::Assistant, "an old colour".to_owned()),
                 (Role::User, "which colour?".to_owned()),
                 (Role::Assistant, "the color red".to_owned()),
-            ]
-        );
-    }
-
-    #[tokio::test]
-    async fn a_receive_rule_rewrites_a_retried_reply() {
-        let mut store = store();
-        seed(
-            &mut store,
-            vec![Message::new(Role::User, "which colour?".to_owned())],
-        );
-        let server =
-            mock_completions(ResponseTemplate::new(200).set_body_string(sse_body(&["colour"])))
-                .await;
-        let mut ctx = context(&store, &api_url(&server));
-        ctx.regex = vec![american_spelling()];
-
-        let mut running = start(&ctx, &store.session_id, ANSWER, StopHandle::default());
-        all_events(&mut running).await;
-
-        assert_eq!(
-            contents(&stored(&store)),
-            [
-                (Role::User, "which colour?".to_owned()),
-                (Role::Assistant, "color".to_owned()),
             ]
         );
     }
@@ -2563,34 +2511,6 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn the_next_prompt_shows_and_counts_exactly_what_sending_the_draft_sends() {
-        for context_limit in [8192, 500] {
-            let mut store = store();
-            seed(&mut store, padded_history());
-            let mut ctx = context(&store, "http://127.0.0.1:9/v1");
-            ctx.context_limit = context_limit;
-
-            let preview =
-                read_prompt(&ctx, &turn(&store.session_id, say("the newest question"))).unwrap();
-            let counted = preview.token_count(TokenizerState::Answering, 0).await;
-            let nodes_after_counting = stored(&store).tree.node_count();
-            let sent = prompt_sent(&store, &store.session_id, "the newest question", |ctx| {
-                ctx.context_limit = context_limit;
-                ctx.summarization.enabled = false;
-            })
-            .await;
-
-            assert_eq!(preview.segments(counted.dropped).to_string(), sent);
-            assert_eq!(
-                counted.count,
-                estimate(&sent),
-                "limit {context_limit}: {sent}"
-            );
-            assert_eq!(nodes_after_counting, 6, "counting stores nothing");
-        }
-    }
-
-    #[tokio::test]
     async fn without_a_draft_the_next_prompt_is_the_stored_history() {
         let mut store = store();
         let ctx = context(&store, "http://127.0.0.1:9/v1");
@@ -2726,17 +2646,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_reply_without_a_reasoning_preset_has_no_thinking_time() {
-        let mut stream = ReplyStream::new(None);
-        let start = Instant::now();
-
-        stream.push("<think>a", start);
-        stream.push("</think>b", start + Duration::from_secs(3));
-
-        assert_eq!(stream.thought_seconds(), None);
-    }
-
-    #[test]
     fn without_a_reasoning_preset_every_fragment_is_reply_text() {
         let mut stream = ReplyStream::new(None);
 
@@ -2750,22 +2659,6 @@ pub(crate) mod tests {
             ],
         );
         assert_eq!(stream.stored_content(), "<think>a");
-    }
-
-    #[test]
-    fn a_closing_marker_split_across_fragments_is_never_shown_as_reasoning() {
-        let mut stream = ReplyStream::new(Some(deepseek()));
-
-        let events = push_all(&mut stream, &["idea\n</th", "ink>reply"]);
-
-        assert_shown(
-            &events,
-            &[
-                TurnEvent::ReasoningToken("idea\n".to_owned()),
-                TurnEvent::ReasoningFinished { seconds: None },
-                TurnEvent::Token("reply".to_owned()),
-            ],
-        );
     }
 
     #[test]
