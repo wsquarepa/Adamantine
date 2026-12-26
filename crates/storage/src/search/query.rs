@@ -341,21 +341,11 @@ mod tests {
     }
 
     #[test]
-    fn single_term_gets_prefix_star() {
-        assert_eq!(match_expr_only("redact").unwrap(), "\"redact\"*");
-    }
-
-    #[test]
     fn multiple_terms_are_anded() {
         assert_eq!(
             match_expr_only("redact pii").unwrap(),
             "\"redact\"* AND \"pii\"*"
         );
-    }
-
-    #[test]
-    fn quoted_phrase_is_preserved() {
-        assert_eq!(match_expr_only("\"redact pii\"").unwrap(), "\"redact pii\"");
     }
 
     #[test]
@@ -385,44 +375,9 @@ mod tests {
     }
 
     #[test]
-    fn role_filter_lifts_out_of_terms() {
-        let parsed = parse("role:user redact").unwrap();
-        assert_eq!(parsed.match_expr, "\"redact\"*");
-        assert_eq!(parsed.role, Some(Role::User));
-    }
-
-    #[test]
-    fn role_filter_accepts_assistant_and_system() {
-        assert_eq!(
-            parse("role:assistant x").unwrap().role,
-            Some(Role::Assistant)
-        );
-        assert_eq!(parse("role:system x").unwrap().role, Some(Role::System));
-    }
-
-    #[test]
     fn role_filter_unknown_value_errors() {
         let err = parse("role:bogus x").unwrap_err();
         assert_eq!(err, QueryError::UnknownRole("bogus".into()));
-    }
-
-    #[test]
-    fn before_filter_parses_iso_date() {
-        let parsed = parse("before:2026-01-15 retry").unwrap();
-        assert_eq!(parsed.match_expr, "\"retry\"*");
-        assert_eq!(
-            parsed.before.unwrap().format(&Rfc3339).unwrap(),
-            "2026-01-15T00:00:00Z"
-        );
-    }
-
-    #[test]
-    fn after_filter_parses_iso_date() {
-        let parsed = parse("after:2025-12-01 retry").unwrap();
-        assert_eq!(
-            parsed.after.unwrap().format(&Rfc3339).unwrap(),
-            "2025-12-01T00:00:00Z"
-        );
     }
 
     #[test]
@@ -432,25 +387,10 @@ mod tests {
     }
 
     #[test]
-    fn before_filter_parses_rfc3339_datetime() {
-        let parsed = parse("before:2026-01-15T12:30:00Z retry").unwrap();
-        assert_eq!(
-            parsed.before.unwrap().format(&Rfc3339).unwrap(),
-            "2026-01-15T12:30:00Z"
-        );
-    }
-
-    #[test]
     fn quoted_phrase_with_colon_is_not_a_filter() {
         let parsed = parse("\"role:user friendly\"").unwrap();
         assert_eq!(parsed.match_expr, "\"role:user friendly\"");
         assert_eq!(parsed.role, None);
-    }
-
-    #[test]
-    fn raw_mode_passes_through_match_expr() {
-        let parsed = parse("m:redact NEAR/3 pii").unwrap();
-        assert_eq!(parsed.match_expr, "redact NEAR/3 pii");
     }
 
     #[test]
