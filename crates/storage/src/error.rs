@@ -168,9 +168,6 @@ pub enum DbError {
         source: adamantine_core::redact::JsonError,
     },
 
-    #[error("system time before Unix epoch")]
-    SystemTimeBeforeEpoch,
-
     #[error("no database yet at {}; run a writing command first", path.display())]
     Missing { path: PathBuf },
 

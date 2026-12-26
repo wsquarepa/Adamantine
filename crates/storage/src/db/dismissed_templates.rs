@@ -4,7 +4,7 @@
 use rusqlite::params;
 
 use super::Database;
-use crate::error::{DbError, Result, query_error};
+use crate::error::{Result, query_error};
 use adamantine_core::timed_result;
 
 impl Database {
@@ -24,16 +24,12 @@ impl Database {
 
     pub fn record_template_dismissal(&self, template_hash: &str) -> Result<()> {
         timed_result!(tracing::Level::INFO, "db.dismissed_template.record", hash = template_hash ; {
-            let now = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_err(|_| DbError::SystemTimeBeforeEpoch)?
-                .as_secs() as i64;
             self.conn
                 .execute(
                     "INSERT INTO dismissed_template_prompts (template_hash, dismissed_at) \
-                     VALUES (?1, ?2) \
+                     VALUES (?1, unixepoch()) \
                      ON CONFLICT(template_hash) DO UPDATE SET dismissed_at = excluded.dismissed_at",
-                    params![template_hash, now],
+                    params![template_hash],
                 )
                 .map_err(query_error("failed to record template dismissal"))?;
             Ok(())
