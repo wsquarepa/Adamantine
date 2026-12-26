@@ -228,7 +228,7 @@ admc db dump backup.db
 admc db import edited.db
 ```
 
-`sql` runs one statement, with or without its final `;`. `--format` prints its rows as `table` (the default), `pipe`, `csv` or `json`. Without `--write`, `sql` and `shell` are read-only. With it, `shell` still starts read-only until you type `.write on`. Both always refuse the pragmas that change the encryption key or a cipher setting or write a file of their own, such as `PRAGMA rekey`; change the passkey in the desktop app, in Settings › Data & security.
+`sql` runs one statement, with or without its final `;`, and refuses one with a quote or comment that is never closed. `--format` prints its rows as `table` (the default), `pipe`, `csv` or `json`. Without `--write`, `sql` and `shell` are read-only. With it, `shell` still starts read-only until you type `.write on`. Both always refuse the pragmas that change the encryption key or a cipher setting or write a file of their own, such as `PRAGMA rekey`; change the passkey in the desktop app, in Settings › Data & security.
 
 `shell` runs what you type once its last statement has its `;`, and a trigger once its body is closed with `END;`. At the end of piped input or of a `.read` file the last statement may go without. A quote or comment that is never closed there leaves out its statement and all that follows, and `shell` says so. A statement that fails stops the rest of the same line or file.
 

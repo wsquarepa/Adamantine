@@ -15,7 +15,7 @@ use std::io::{self, IsTerminal as _, Write};
 
 use adamantine_core::text::error_chain;
 use adamantine_storage::db::{Database, QueryRows};
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use rustyline::DefaultEditor;
 use rustyline::error::ReadlineError;
 
@@ -244,7 +244,7 @@ fn print_help() {
 /// Runs the statements of `sql`, printing what each gave, up to the first that fails. One with a
 /// quote or comment that has no end fails without running.
 fn run_statements(state: &ShellState, sql: &str) -> Result<()> {
-    let (sql, open) = split_open_statement(sql);
+    let (sql, closed) = split_open_statement(sql);
     let mut started = std::time::Instant::now();
     let print = |rows: QueryRows| {
         if rows.headers.is_empty() {
@@ -260,12 +260,7 @@ fn run_statements(state: &ShellState, sql: &str) -> Result<()> {
         Ok(())
     };
     state.db.execute_script(sql, print).map_err(advise)?;
-    match open.and_then(|open| open.lines().next()) {
-        Some(line) => anyhow::bail!(
-            "not run from here on, because a quote or comment is never closed: {line}"
-        ),
-        None => Ok(()),
-    }
+    closed.map_err(|reason| anyhow!("not run from here on, because {reason}"))
 }
 
 fn print_rows(state: &ShellState, rows: &QueryRows) -> Result<()> {

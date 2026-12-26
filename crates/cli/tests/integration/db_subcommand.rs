@@ -743,7 +743,6 @@ fn sql_runs_one_statement_with_or_without_its_semicolon_and_names_what_else_it_g
     for (query, expected) in [
         ("SELECT 1 AS one", Ok("one\n1\n")),
         ("SELECT 1 AS one; -- bye;", Ok("one\n1\n")),
-        ("SELECT 1 AS one; /* bye", Ok("one\n1\n")),
         ("SELECT 1 AS `a;b`", Ok("a;b\n1\n")),
         ("SELECT 1 AS [a;b]", Ok("a;b\n1\n")),
         ("SELECT 1; SELECT 2;", Err("single statement; use db shell")),
@@ -753,6 +752,14 @@ fn sql_runs_one_statement_with_or_without_its_semicolon_and_names_what_else_it_g
         ),
         (" ", Err("blank; db sql needs a statement")),
         (" ; -- nothing", Err("blank; db sql needs a statement")),
+        (
+            "SELECT 1; /* open; SELECT 2",
+            Err("a quote or comment is never closed: /* open; SELECT 2"),
+        ),
+        (
+            "SELECT 1 /* WHERE 0",
+            Err("a quote or comment is never closed: SELECT 1 /* WHERE 0"),
+        ),
     ] {
         let output = Command::new(client_bin())
             .arg("-d")
@@ -829,7 +836,7 @@ fn no_spelling_of_a_pragma_changes_the_key_or_writes_a_file() {
     let several = [
         "SELECT 1; PRAGMA rekey = 'other'",
         "PRAGMA rekey = 'other'; SELECT 1;",
-        "SELECT $a('); PRAGMA rekey = 'other'",
+        "SELECT $a('); PRAGMA rekey = 'other' --'",
     ]
     .map(|query| (query, "single statement"));
     for (query, reason) in refused.chain(several) {

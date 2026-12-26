@@ -11,6 +11,16 @@
 //! when it prepares the SQL and `sqlite3_complete` takes for part of the statement.
 
 use adamantine_storage::DbError;
+use thiserror::Error;
+
+/// SQL has a quote or comment without its end. It takes in all that follows, so where its statement
+/// was meant to end is not known.
+#[derive(Debug, Error)]
+#[error("a quote or comment is never closed: {first_line}")]
+pub struct NeverClosed {
+    /// The first line of the statement that holds it.
+    first_line: String,
+}
 
 /// Where in the statements read so far the next token comes.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -121,23 +131,26 @@ pub fn is_finished(sql: &str) -> bool {
     walk(sql).place == Place::BetweenStatements
 }
 
-/// Cuts from `sql` a last statement with a quote or comment that has no end. It takes in all that
-/// follows, so where it was meant to end is not known.
-pub fn split_open_statement(sql: &str) -> (&str, Option<&str>) {
-    match walk(sql).open_from {
-        Some(start) => (&sql[..start], Some(&sql[start..])),
-        None => (sql, None),
-    }
+/// The statements of `sql` that can run, and the error for a last one that cannot, because it has a
+/// quote or comment without its end.
+pub fn split_open_statement(sql: &str) -> (&str, Result<(), NeverClosed>) {
+    let Some(start) = walk(sql).open_from else {
+        return (sql, Ok(()));
+    };
+    let (closed, open) = sql.split_at(start);
+    let first_line = open.lines().next().unwrap_or_default().to_owned();
+    (closed, Err(NeverClosed { first_line }))
 }
 
-/// Accepts `sql` when it holds one statement, with or without its end. Errors with
-/// [`DbError::BlankSql`] when it holds none, and with [`DbError::SeveralStatements`] when it holds
-/// more.
-pub fn single_statement(sql: &str) -> Result<(), DbError> {
+/// Accepts `sql` when it holds one statement, with or without its final `;`. Errors with
+/// [`NeverClosed`] when it has a quote or comment without its end, with [`DbError::BlankSql`] when
+/// it holds no statement, and with [`DbError::SeveralStatements`] when it holds more than one.
+pub fn single_statement(sql: &str) -> anyhow::Result<()> {
+    split_open_statement(sql).1?;
     match walk(sql).statements {
-        0 => Err(DbError::BlankSql),
+        0 => Err(DbError::BlankSql.into()),
         1 => Ok(()),
-        _ => Err(DbError::SeveralStatements),
+        _ => Err(DbError::SeveralStatements.into()),
     }
 }
 
