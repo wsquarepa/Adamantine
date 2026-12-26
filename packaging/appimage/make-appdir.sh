@@ -32,4 +32,3 @@ install -m 644 "$REPO/packaging/icons/$APP_ID.svg" "$ICONS/scalable/apps/$APP_ID
 install -m 644 "$REPO/packaging/icons/$APP_ID-256.png" "$ICONS/256x256/apps/$APP_ID.png"
 install -m 644 "$REPO/packaging/icons/$APP_ID-512.png" "$ICONS/512x512/apps/$APP_ID.png"
 install -m 644 "$REPO/packaging/icons/$APP_ID-512.png" "$APPDIR/$APP_ID.png"
-install -m 644 "$REPO/packaging/icons/$APP_ID-512.png" "$APPDIR/.DirIcon"
