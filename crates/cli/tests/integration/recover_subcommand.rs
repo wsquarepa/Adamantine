@@ -1470,8 +1470,22 @@ fn recover_at_terminal(
     arguments: &[&str],
     answers: &[(&str, &str)],
 ) -> (Option<i32>, String) {
-    let mut command = Command::new(client_bin());
+    recover_at_terminal_set_to("sane", data_dir, arguments, answers)
+}
+
+/// [`recover_at_terminal`] at a terminal that `stty` gave `settings`.
+#[cfg(target_os = "linux")]
+fn recover_at_terminal_set_to(
+    settings: &str,
+    data_dir: &Path,
+    arguments: &[&str],
+    answers: &[(&str, &str)],
+) -> (Option<i32>, String) {
+    let mut command = Command::new("/bin/sh");
     command
+        .arg("-c")
+        .arg(format!("stty {settings} && exec \"$0\" \"$@\""))
+        .arg(client_bin())
         .arg("-d")
         .arg(data_dir)
         .args(["--no-encrypt", "recover"])
@@ -1555,6 +1569,35 @@ fn leaving_the_pickers_of_the_recover_menu_exits_with_0() {
     );
 
     assert_eq!(code, Some(0), "{screen}");
+}
+
+/// The terminal sends no signal, so that a key pressed before `admc` reads one is not lost.
+#[cfg(target_os = "linux")]
+#[test]
+fn ctrl_c_leaves_a_picker_or_a_question_as_esc_does_and_shows_the_cursor_again() {
+    let (dir, _) = directory_changed_since_its_backup();
+    let before = data_files(dir.path());
+    const MENU: &str = "What would you like to do?";
+    const BACKUPS: &str = "Select a backup to restore";
+    const RESTORE: &str = "This overwrites the live database.";
+
+    for key in ["\x1b", "\x03"] {
+        for (answers, exit_code) in [
+            (&[(MENU, key)][..], 0),
+            (&[(MENU, "\r"), (BACKUPS, key), (MENU, key)], 0),
+            (&[(MENU, "\r"), (BACKUPS, "\r"), (RESTORE, key)], 2),
+        ] {
+            let (code, screen) = recover_at_terminal_set_to("-isig", dir.path(), &[], answers);
+
+            assert_eq!(code, Some(exit_code), "{answers:?}: {screen}");
+            assert!(
+                screen.rfind("\x1b[?25h") > screen.rfind("\x1b[?25l"),
+                "the cursor stays hidden after {answers:?}: {screen:?}"
+            );
+            assert_eq!(screen.contains("Cancelled."), exit_code == 2, "{screen}");
+        }
+    }
+    assert!(data_files(dir.path()) == before);
 }
 
 #[test]

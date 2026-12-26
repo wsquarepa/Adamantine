@@ -1,49 +1,151 @@
-//! Interactive TTY helpers over `dialoguer`.
+//! Pickers and questions at a terminal, in the look of `dialoguer`.
 //!
-//! Wraps `Select` and `Confirm` with a consistent cancellation model
-//! (Esc / Ctrl+C return `Ok(None)`) and centralizes TTY detection so
-//! each subcommand does not re-implement it.
+//! Esc and Ctrl+C both leave one without an answer, as `Ok(None)`. The prompts of `dialoguer` itself
+//! cannot do so: a Ctrl+C there ends the process with the cursor hidden.
 
 use std::fmt::Write as _;
 use std::io::{self, IsTerminal, Write};
 
 use anyhow::{Context, Result};
 use dialoguer::console::{Key, Style, Term, style};
-use dialoguer::{Confirm, Select, theme::ColorfulTheme};
+use dialoguer::theme::{ColorfulTheme, Theme as _};
 
 const ARROW_VISIBLE: usize = 9;
 const ARROW_ABOVE: usize = 4;
 
 /// Returns true when both stdin and stderr are TTYs.
 ///
-/// Dialoguer writes prompts to stderr and reads from stdin; both must
-/// be terminals for arrow-key selection to function.
+/// Prompts are written to stderr and read keys from stdin; both must be terminals for arrow-key
+/// selection to function.
 pub fn is_interactive() -> bool {
     io::stdin().is_terminal() && io::stderr().is_terminal()
 }
 
-/// Show an arrow-key selector and return the chosen index.
+/// Runs `prompt` at the terminal with its cursor hidden, and shows the cursor again also when that
+/// fails. Errors when stderr is no terminal.
+fn with_hidden_cursor<T>(prompt: impl FnOnce(&Term) -> Result<T>) -> Result<T> {
+    let term = Term::stderr();
+    if !term.is_term() {
+        anyhow::bail!("a prompt needs a terminal");
+    }
+    term.hide_cursor().context("failed to hide cursor")?;
+    let outcome = prompt(&term);
+    let shown = term.show_cursor().context("failed to restore cursor");
+    let answer = outcome?;
+    shown?;
+    Ok(answer)
+}
+
+/// The next key, with Ctrl+C as a key like any other.
+fn read_key(term: &Term) -> Result<Key> {
+    term.read_key_raw().context("failed to read key")
+}
+
+/// What moving on from the first or the last row of a picker does.
+#[derive(Clone, Copy)]
+enum Ends {
+    Stop,
+    Wrap,
+}
+
+impl Ends {
+    fn next(self, selected: usize, count: usize) -> usize {
+        match self {
+            Self::Stop => (selected + 1).min(count - 1),
+            Self::Wrap => (selected + 1) % count,
+        }
+    }
+
+    fn previous(self, selected: usize, count: usize) -> usize {
+        match self {
+            Self::Stop => selected.saturating_sub(1),
+            Self::Wrap => (selected + count - 1) % count,
+        }
+    }
+}
+
+/// Lets the user move from row `start` through `count` rows. `frame` gives the lines to show for the
+/// selected row, each with its line break, which are cleared in the end. Returns the chosen row, or
+/// `None` on Esc / Ctrl+C / `q`, and when there are no rows.
+fn pick(
+    count: usize,
+    start: usize,
+    ends: Ends,
+    frame: impl Fn(usize) -> String,
+) -> Result<Option<usize>> {
+    if count == 0 {
+        return Ok(None);
+    }
+    with_hidden_cursor(|term| {
+        let mut selected = start;
+        loop {
+            let shown = frame(selected);
+            term.write_str(&shown)
+                .context("failed to render selector")?;
+            let key = read_key(term)?;
+            term.clear_last_lines(shown.lines().count())
+                .context("failed to clear selector frame")?;
+            match key {
+                Key::ArrowDown | Key::Tab | Key::Char('j') => {
+                    selected = ends.next(selected, count);
+                }
+                Key::ArrowUp | Key::BackTab | Key::Char('k') => {
+                    selected = ends.previous(selected, count);
+                }
+                Key::Enter | Key::Char(' ') => return Ok(Some(selected)),
+                Key::Escape | Key::CtrlC | Key::Char('q') => return Ok(None),
+                _ => {}
+            }
+        }
+    })
+}
+
+/// Show an arrow-key selector of a few `items`, all visible, and return the chosen index.
+/// Up/Down wrap around at the ends.
 ///
-/// Returns `Ok(None)` when the user cancels with Esc or Ctrl+C.
-/// Returns `Err` only on I/O failures writing to the terminal.
+/// Returns `Ok(None)` when the user cancels with Esc, Ctrl+C or `q`.
+/// Returns `Err` only on I/O failures at the terminal.
 pub fn select<T: std::fmt::Display>(prompt: &str, items: &[T]) -> Result<Option<usize>> {
-    Select::with_theme(&ColorfulTheme::default())
-        .with_prompt(prompt)
-        .items(items)
-        .default(0)
-        .interact_opt()
-        .context("failed to show selection prompt")
+    let theme = ColorfulTheme::default();
+    pick(items.len(), 0, Ends::Wrap, |selected| {
+        let mut frame = String::new();
+        let _ = theme.format_select_prompt(&mut frame, prompt);
+        frame.push('\n');
+        for (index, item) in items.iter().enumerate() {
+            let active = index == selected;
+            let _ = theme.format_select_prompt_item(&mut frame, &item.to_string(), active);
+            frame.push('\n');
+        }
+        frame
+    })
 }
 
 /// Show a yes/no confirm prompt.
 ///
-/// Returns `Ok(None)` when the user cancels with Esc or Ctrl+C.
+/// Returns `Ok(None)` when the user cancels with Esc, Ctrl+C or `q`.
 pub fn confirm(prompt: &str, default: bool) -> Result<Option<bool>> {
-    Confirm::with_theme(&ColorfulTheme::default())
-        .with_prompt(prompt)
-        .default(default)
-        .interact_opt()
-        .context("failed to show confirm prompt")
+    let theme = ColorfulTheme::default();
+    let mut question = String::new();
+    let _ = theme.format_confirm_prompt(&mut question, prompt, Some(default));
+    with_hidden_cursor(|term| {
+        term.write_str(&question)
+            .context("failed to show confirm prompt")?;
+        let answer = loop {
+            match read_key(term)? {
+                Key::Char('y' | 'Y') => break Some(true),
+                Key::Char('n' | 'N') => break Some(false),
+                Key::Enter => break Some(default),
+                Key::Escape | Key::CtrlC | Key::Char('q') => break None,
+                _ => {}
+            }
+        };
+        let mut answered = String::new();
+        let _ = theme.format_confirm_prompt_selection(&mut answered, prompt, answer);
+        term.clear_line()
+            .and_then(|()| term.write_line(&answered))
+            .context("failed to show the answer")?;
+        Ok(answer)
+    })
 }
 
 /// The answer a question takes for an empty line or the end of input.
@@ -101,23 +203,13 @@ fn arrow_window_start(sel: usize, n: usize) -> usize {
 ///
 /// Returns `Ok(None)` on Esc / Ctrl+C / `q`. `default` is clamped into range.
 pub fn arrow_select(prompt: &str, items: &[String], default: usize) -> Result<Option<usize>> {
-    if items.is_empty() {
-        return Ok(None);
-    }
-
-    let term = Term::stderr();
-    if !term.is_term() {
-        anyhow::bail!("arrow_select requires a TTY");
-    }
-
     let n = items.len();
-    let mut sel = default.min(n - 1);
     let prompt_q = style("?".to_string()).for_stderr().yellow();
     let prompt_text = Style::new().for_stderr().bold();
     let cursor = style(">".to_string()).for_stderr().cyan().bold();
     let active_item = Style::new().for_stderr().cyan();
 
-    let render = |sel_idx: usize| -> io::Result<()> {
+    let outcome = pick(n, default.min(n.saturating_sub(1)), Ends::Stop, |sel_idx| {
         let window_start = arrow_window_start(sel_idx, n);
         let visible = ARROW_VISIBLE.min(n);
         let cursor_slot = sel_idx - window_start;
@@ -135,39 +227,13 @@ pub fn arrow_select(prompt: &str, items: &[String], default: usize) -> Result<Op
                 buf.push('\n');
             }
         }
-        term.write_str(&buf)
-    };
-
-    term.hide_cursor().context("failed to hide cursor")?;
-    render(sel).context("failed to render selector")?;
-
-    let outcome = loop {
-        match term.read_key().context("failed to read key")? {
-            Key::ArrowDown | Key::Tab | Key::Char('j') => sel = (sel + 1).min(n - 1),
-            Key::ArrowUp | Key::BackTab | Key::Char('k') => sel = sel.saturating_sub(1),
-            Key::Enter => break Some(sel),
-            Key::Escape | Key::CtrlC | Key::Char('q') => break None,
-            _ => continue,
-        }
-        term.clear_last_lines(ARROW_VISIBLE + 1)
-            .context("failed to clear selector frame")?;
-        render(sel).context("failed to render selector")?;
-    };
-
-    term.clear_last_lines(ARROW_VISIBLE + 1)
-        .context("failed to clear selector frame")?;
-    term.show_cursor().context("failed to restore cursor")?;
+        buf
+    })?;
 
     if let Some(idx) = outcome {
         let summary_q = style("?".to_string()).for_stderr().green();
         let value = Style::new().for_stderr().green().apply_to(&items[idx]);
-        term.write_str(&format!(
-            "{} {} {}\n",
-            summary_q,
-            prompt_text.apply_to(prompt),
-            value
-        ))
-        .context("failed to write selection summary")?;
+        eprintln!("{} {} {}", summary_q, prompt_text.apply_to(prompt), value);
     }
     Ok(outcome)
 }
