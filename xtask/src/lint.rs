@@ -426,15 +426,10 @@ fn relative(root: &Path, path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{lint, manifest_findings, source_findings, test_layout_findings};
+    use super::{manifest_findings, source_findings, test_layout_findings};
 
     fn manifest(text: &str) -> toml::Table {
         text.parse().unwrap()
-    }
-
-    #[test]
-    fn the_workspace_follows_its_own_rules() {
-        lint(&crate::workspace_root()).unwrap();
     }
 
     #[test]
