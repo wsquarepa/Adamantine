@@ -71,7 +71,6 @@ async fn the_chat_connects_after_a_remembered_device_unlocks_like_after_a_typed_
     .expect("config is saved");
     let store = in_memory_store();
     let (_window, view, mut visual) = open_with_store(cx, encrypted_dir_startup(), &store, None);
-    wait_until(&mut visual, |visual| is_idle(&view, visual));
     unlock_remembering(&view, &mut visual);
     close_app(view, visual, cx);
 
@@ -317,7 +316,6 @@ async fn forgetting_this_device_deletes_the_entry_and_the_next_launch_asks_for_t
     let _data_dir = isolated_data_dir();
     let store = in_memory_store();
     let (_window, view, mut visual) = open_with_store(cx, encrypted_dir_startup(), &store, None);
-    wait_until(&mut visual, |visual| is_idle(&view, visual));
     unlock_remembering(&view, &mut visual);
     assert!(remembered_entry_exists(&store));
 
@@ -403,7 +401,6 @@ async fn a_remembered_device_that_cannot_be_saved_says_so_after_unlocking(cx: &m
     let store: Arc<InMemoryCredentialStore> =
         Arc::new(InMemoryCredentialStore::unavailable("keychain locked"));
     let (_window, view, mut visual) = open_with_store(cx, encrypted_dir_startup(), &store, None);
-    wait_until(&mut visual, |visual| is_idle(&view, visual));
 
     unlock_remembering(&view, &mut visual);
 
@@ -567,7 +564,6 @@ async fn forgetting_when_the_setting_cannot_be_updated_says_the_entry_is_gone_bu
     let _data_dir = isolated_data_dir();
     let store = in_memory_store();
     let (_window, view, mut visual) = open_with_store(cx, encrypted_dir_startup(), &store, None);
-    wait_until(&mut visual, |visual| is_idle(&view, visual));
     unlock_remembering(&view, &mut visual);
     corrupt_config();
 
@@ -652,7 +648,6 @@ async fn forget_this_device_keeps_a_retention_number_still_being_typed(cx: &mut 
     let _data_dir = isolated_data_dir();
     let store = in_memory_store();
     let (_window, view, mut visual) = open_with_store(cx, encrypted_dir_startup(), &store, None);
-    wait_until(&mut visual, |visual| is_idle(&view, visual));
     unlock_remembering(&view, &mut visual);
     open_settings_at(&mut visual, Section::DataSecurity);
     type_without_leaving(

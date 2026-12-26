@@ -47,7 +47,6 @@ fn shared(authenticator: &Arc<ScriptedAuthenticator>) -> Arc<dyn OsAuthenticator
 /// next launch starts from a remembered device.
 fn remembered_with_gate(cx: &mut TestAppContext, store: &Arc<InMemoryCredentialStore>, gate: Gate) {
     let (_window, view, mut visual) = open_with_store(cx, encrypted_dir_startup(), store, None);
-    wait_until(&mut visual, |visual| is_idle(&view, visual));
     unlock_remembering(&view, &mut visual);
     let keys = view
         .read_with(&visual, |view, _| view.keys().cloned())
@@ -345,7 +344,6 @@ async fn a_store_that_refuses_turning_it_off_shows_why_inline_and_keeps_it_requi
     };
     let (_window, view, mut visual) =
         open_visual_authenticating(cx, Default::default(), encrypted_dir_startup(), inputs);
-    wait_until(&mut visual, |visual| is_idle(&view, visual));
     unlock_remembering(&view, &mut visual);
     open_data_and_security(&view, &mut visual);
     toggle(&view, &mut visual);
@@ -537,7 +535,6 @@ async fn an_unavailable_os_sign_in_still_shows_its_toast_after_remembering_again
     let unavailable = unavailable();
     let (_window, view, mut visual) =
         relaunch_authenticating(cx, &store, shared(&unavailable), None);
-    wait_until(&mut visual, |visual| is_idle(&view, visual));
 
     unlock_remembering(&view, &mut visual);
     wait_until(&mut visual, |visual| toast_count(visual) == 1);
@@ -566,7 +563,6 @@ async fn an_unavailable_os_sign_in_still_shows_its_toast_when_remembering_again_
             ..TestInputs::default()
         },
     );
-    wait_until(&mut visual, |visual| is_idle(&view, visual));
     unlock_remembering(&view, &mut visual);
     let keys = view
         .read_with(&visual, |view, _| view.keys().cloned())
@@ -591,7 +587,6 @@ async fn an_unavailable_os_sign_in_still_shows_its_toast_when_remembering_again_
             ..TestInputs::default()
         },
     );
-    wait_until(&mut visual, |visual| is_idle(&view, visual));
 
     unlock_remembering(&view, &mut visual);
     wait_until(&mut visual, |visual| toast_count(visual) == 2);

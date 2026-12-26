@@ -1271,9 +1271,11 @@ pub(crate) fn remembered_entry_exists(store: &InMemoryCredentialStore) -> bool {
         .is_some()
 }
 
-/// Unlocks with the typed passkey while "Remember on this device" is checked, and waits until the
-/// device is remembered or the app says why not.
+/// Waits until the app is idle, unlocks with the typed passkey while "Remember on this device" is
+/// checked, and waits until the device is remembered or the app says why not.
+#[track_caller]
 pub(crate) fn unlock_remembering(view: &Entity<AppView>, visual: &mut VisualTestContext) {
+    wait_until(visual, |visual| is_idle(view, visual));
     click(visual, REMEMBER_SELECTOR);
     assert!(unlock_screen(view, visual).read_with(visual, |screen, _| screen.remember()));
     visual.simulate_input(PASSKEY);

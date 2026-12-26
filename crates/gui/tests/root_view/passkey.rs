@@ -727,7 +727,6 @@ async fn changing_the_passkey_forgets_the_remembered_device(cx: &mut TestAppCont
     let _data_dir = isolated_data_dir();
     let store = in_memory_store();
     let (_window, view, mut visual) = open_with_store(cx, encrypted_dir_startup(), &store, None);
-    wait_until(&mut visual, |visual| is_idle(&view, visual));
     unlock_remembering(&view, &mut visual);
     assert!(remembered_entry_exists(&store));
     assert!(saved_config().unlock.remember_device);
