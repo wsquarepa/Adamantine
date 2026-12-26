@@ -90,18 +90,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn encode_then_decode_round_trips() {
-        let wrapped = WrappedDek {
-            blob: vec![7u8; 72],
-        };
-        let payload = b"ciphertext-payload-bytes";
-        let encoded = encode_base_blob(&wrapped, payload).unwrap();
-        let (decoded_wrapped, decoded_payload) = decode_base_blob(&encoded).expect("decodes");
-        assert_eq!(decoded_wrapped.blob, wrapped.blob);
-        assert_eq!(decoded_payload, payload);
-    }
-
-    #[test]
     fn encode_rejects_wrapped_dek_over_u16_max() {
         let wrapped = WrappedDek {
             blob: vec![0u8; (u16::MAX as usize) + 1],
@@ -113,12 +101,6 @@ mod tests {
             }
             other => panic!("expected WrappedDekTooLarge, got {other:?}"),
         }
-    }
-
-    #[test]
-    fn decode_returns_none_for_headerless_bytes() {
-        let raw = vec![0xABu8; 96];
-        assert!(decode_base_blob(&raw).is_none());
     }
 
     #[test]

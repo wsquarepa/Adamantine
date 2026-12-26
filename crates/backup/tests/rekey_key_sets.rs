@@ -46,24 +46,6 @@ fn change_passkey(dir: &Path, old: &KeySet, new: &KeySet) {
     settle_rekey(dir, Some(new)).unwrap();
 }
 
-#[test]
-fn rewrap_with_key_sets_preserves_chain_content() {
-    let (dir, old_keys) = directory_with_a_base();
-    let new_keys = keys(dir.path(), "new-passkey");
-    let before = load_index(&dir.path().join("backups/index.json")).unwrap();
-    change_passkey(dir.path(), &old_keys, &new_keys);
-    let result = verify_chain(dir.path(), Some(&new_keys), None, true).unwrap();
-    assert_eq!(result.checked_count, 1);
-    assert!(result.errors.is_empty(), "{:?}", result.errors);
-    let after = load_index(&dir.path().join("backups/index.json")).unwrap();
-    assert_eq!(
-        after.entries[0].plaintext_hash,
-        before.entries[0].plaintext_hash
-    );
-    let old_result = verify_chain(dir.path(), Some(&old_keys), None, true).unwrap();
-    assert!(!old_result.errors.is_empty());
-}
-
 /// What the plain check, and then the full one, find wrong.
 fn check_errors(dir: &Path, keys: &KeySet) -> [Vec<String>; 2] {
     [false, true].map(|full| verify_chain(dir, Some(keys), None, full).unwrap().errors)

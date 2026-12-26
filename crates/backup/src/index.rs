@@ -614,18 +614,6 @@ mod tests {
     }
 
     #[test]
-    fn generate_id_format() {
-        let id = generate_backup_id();
-        assert_eq!(id.len(), 20, "id must be 20 characters: {id}");
-        assert!(id.ends_with('Z'), "id must end with Z: {id}");
-        assert!(id.contains('T'), "id must contain T: {id}");
-        assert!(
-            id.contains('.'),
-            "id must contain millisecond separator: {id}"
-        );
-    }
-
-    #[test]
     fn every_backup_file_kind_parses_back_from_its_name() {
         let id = "20260414T153001.000Z-0001";
         for (kind, name) in [

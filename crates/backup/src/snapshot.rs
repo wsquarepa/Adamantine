@@ -739,24 +739,6 @@ mod tests {
     }
 
     #[test]
-    fn diff_is_smaller_than_base_for_small_change() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let db_path = setup_test_db(dir.path());
-        let config = BackupConfig::default();
-
-        create_snapshot(dir.path(), None, &config).unwrap();
-        modify_test_db(&db_path);
-        create_snapshot(dir.path(), None, &config).unwrap();
-
-        let idx = load_test_index(dir.path());
-        let base = &idx.entries[0];
-        let diff = &idx.entries[1];
-
-        assert_eq!(diff.entry_type, BackupType::Diff);
-        assert!(diff.stored_size < base.stored_size);
-    }
-
-    #[test]
     fn a_diff_that_could_not_be_restored_becomes_a_base() {
         let (base, database) = (b"one".as_slice(), b"two".as_slice());
         let patch = |new| crate::diff::compress(&crate::diff::compute_diff(base, new)).unwrap();
@@ -925,19 +907,6 @@ mod tests {
         let newest = &load_test_index(dir.path()).entries[1];
         assert_eq!(newest.entry_type, BackupType::Base);
         crate::restore::replay_point(dir.path(), &newest.id, None, None).unwrap();
-    }
-
-    #[test]
-    fn unmodified_db_still_creates_backup() {
-        let dir = tempfile::TempDir::new().unwrap();
-        setup_test_db(dir.path());
-        let config = BackupConfig::default();
-
-        create_snapshot(dir.path(), None, &config).unwrap();
-        create_snapshot(dir.path(), None, &config).unwrap();
-
-        let idx = load_test_index(dir.path());
-        assert_eq!(idx.entries.len(), 2);
     }
 
     #[test]

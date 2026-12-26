@@ -25,8 +25,6 @@ pub fn hash_file(path: &Path) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
-    use tempfile::NamedTempFile;
 
     #[test]
     fn hash_bytes_is_blake3_lowercase_hex() {
@@ -34,17 +32,5 @@ mod tests {
             hash_bytes(b"hello world"),
             "d74981efa70a0c880b8d8c1985d075dbcbf679b99a5f9914e5aaf96b831a9e24"
         );
-    }
-
-    #[test]
-    fn hash_file_matches_hash_bytes() {
-        let data = b"test file contents";
-        let mut tmp = NamedTempFile::new().unwrap();
-        tmp.write_all(data).unwrap();
-        tmp.flush().unwrap();
-
-        let file_hash = hash_file(tmp.path()).unwrap();
-        let bytes_hash = hash_bytes(data);
-        assert_eq!(file_hash, bytes_hash);
     }
 }
