@@ -73,16 +73,20 @@ require_source_files() {
     }
 }
 
-# The launcher resolves a bare Exec name through its own PATH, which often lacks ~/.local/bin, so the
-# installed entry points at the absolute path. Exec values are quoted, so those characters need escaping
-# that this installer does not attempt.
-write_desktop_entry() {
+# Exec values are quoted, so these characters need escaping that this installer does not attempt. A
+# percent sign cannot be used at all: gio does not load an entry whose path holds a doubled one.
+require_launchable_bin_dir() {
     case "$BIN_DIR" in
-        *[\"\\\$\`]*)
+        *[\"\\\$\`%]*)
             echo "error: HOME contains a character that cannot be used in a desktop entry Exec line: $BIN_DIR" >&2
             exit 1
             ;;
     esac
+}
+
+# The launcher resolves a bare Exec name through its own PATH, which often lacks ~/.local/bin, so the
+# installed entry points at the absolute path.
+write_desktop_entry() {
     mkdir -p "$(dirname "$DESKTOP_FILE")"
     while IFS= read -r line; do
         case "$line" in
@@ -111,6 +115,7 @@ refresh_caches() {
 
 install_all() {
     require_source_files
+    require_launchable_bin_dir
     mkdir -p "$BIN_DIR" "$(dirname "$MANIFEST")"
     # Entries from an earlier install are kept, so files a newer package no longer ships stay removable.
     touch "$MANIFEST"

@@ -156,6 +156,17 @@ check_missing_home_is_an_error() {
     fi
 }
 
+# gio starts no entry whose Exec path holds a percent sign, not even a doubled one.
+check_home_with_a_percent_sign_is_refused_untouched() {
+    home="$WORK/home-a%b"
+    mkdir -p "$home"
+    if env -i HOME="$home" PATH="/usr/bin:/bin" "$PKG/install.sh" >"$WORK/install.log" 2>&1; then
+        fail "install into a HOME with a percent sign must fail"
+    fi
+    grep -q "cannot be used in a desktop entry" "$WORK/install.log" || fail "the refusal gave no reason"
+    [ -z "$(ls -A "$home")" ] || fail "a refused install left files in HOME"
+}
+
 stage_tarball
 check_tarball_contents
 check_readme_links
@@ -166,4 +177,5 @@ check_uninstall_removes_only_manifest_entries
 check_xdg_data_home
 check_cache_tools_run_when_present
 check_missing_home_is_an_error
+check_home_with_a_percent_sign_is_refused_untouched
 echo "packaging install checks passed"
