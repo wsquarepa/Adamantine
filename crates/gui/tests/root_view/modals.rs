@@ -146,22 +146,6 @@ async fn a_preset_is_chosen_in_the_wizard_only_when_the_editor_it_opened_saved_i
     );
 }
 
-#[gpui::test]
-async fn a_value_typed_in_settings_is_saved_when_the_window_closes(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (_view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    open_settings_at(&mut visual, Section::Connection);
-    type_without_leaving(&mut visual, Field::ApiUrl.selector(), "http://left.test/v1");
-
-    assert!(!visual.simulate_close());
-    wait_until(&mut visual, |_| cx.update(|cx| cx.windows().is_empty()));
-
-    assert_eq!(
-        saved_config().api_url.as_deref(),
-        Some("http://left.test/v1")
-    );
-}
-
 /// The closing backup has saved what was typed in Settings and waits for a write as more is typed.
 /// A refused value is asked about once.
 #[gpui::test]

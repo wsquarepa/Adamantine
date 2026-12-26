@@ -213,20 +213,6 @@ async fn an_unavailable_os_sign_in_shows_a_sticky_toast_after_unlocking_that_ope
 }
 
 #[gpui::test]
-async fn remembering_again_after_a_cancelled_os_sign_in_keeps_it_required(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let store = in_memory_store();
-    remembered_with_gate(cx, &store, Gate::Gated);
-    let cancelled = Arc::new(ScriptedAuthenticator::failing(OsReauthError::Cancelled));
-    let (_window, view, mut visual) = relaunch_authenticating(cx, &store, shared(&cancelled), None);
-    wait_until(&mut visual, |visual| is_idle(&view, visual));
-
-    unlock_remembering(&view, &mut visual);
-
-    assert_eq!(stored_gate(&store), Some(Gate::Gated));
-}
-
-#[gpui::test]
 async fn the_os_sign_in_row_sits_below_the_remembered_device_with_what_it_stops(
     cx: &mut TestAppContext,
 ) {

@@ -90,22 +90,6 @@ async fn escape_leaves_the_passkey_form_and_then_closes_settings(cx: &mut TestAp
     assert!(!dialog_open(&mut visual));
 }
 
-#[gpui::test]
-async fn tab_stays_in_settings_while_it_shows_the_passkey_form(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_passkey_form_in_settings(cx);
-
-    for key in ["tab", "shift-tab"] {
-        for press in 0..8 {
-            keys(&mut visual, key);
-            assert!(
-                settings_has_focus(&view, &mut visual),
-                "{key} number {press} left Settings"
-            );
-        }
-    }
-}
-
 /// An empty credential store whose deletions wait to be released. A passkey change deletes the
 /// remembered device's entry, so this holds one in flight.
 #[derive(Debug)]

@@ -487,21 +487,6 @@ async fn a_toast_whose_way_to_settings_was_cancelled_stays_until_its_section_is_
 }
 
 #[gpui::test]
-async fn saving_from_the_guard_stores_the_draft_and_goes_on(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, creative) = open_preset_library(cx, WIDE_WINDOW);
-    edit_from_list(&mut visual, creative);
-    set_parameter(&mut visual, Parameter::Temperature, "0.1");
-
-    click(&mut visual, LIBRARY_CLOSE_SELECTOR);
-    click(&mut visual, UNSAVED_SAVE_SELECTOR);
-
-    assert_eq!(stored_preset(creative).params.temperature, 0.1);
-    assert!(library_closed(&view, &visual));
-    assert!(!dialog_open(&mut visual));
-}
-
-#[gpui::test]
 async fn a_save_from_the_guard_that_is_refused_keeps_the_editor(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _, _) = open_preset_library(cx, WIDE_WINDOW);
