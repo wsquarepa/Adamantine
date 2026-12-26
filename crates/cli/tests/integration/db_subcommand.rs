@@ -767,19 +767,69 @@ fn sql_runs_one_statement_with_or_without_its_semicolon_and_names_what_else_it_g
     }
 }
 
-/// SQLite carries out a `PRAGMA rekey` while it prepares it, before anything runs.
+/// SQLite carries out these pragmas while it prepares them, also in SQL that `db sql` refuses.
 #[test]
-fn a_refused_pragma_changes_no_key() {
+fn no_spelling_of_a_pragma_changes_the_key_or_writes_a_file() {
     let dir = common::temp_dir();
     let key = common::test_key(dir.path());
     let database = dir.path().join("data.db");
     drop(Database::open(&database, Some(&key)).expect("create the database"));
+    let log = dir.path().join("sqlcipher.log");
+    let pragmas = [
+        "PRAGMA rekey = 'other';".to_owned(),
+        "PRAGMA main.\"REKEY\"('other');".to_owned(),
+        "EXPLAIN PRAGMA [rekey] = 'other';".to_owned(),
+        "PRAGMA textrekey = 'other';".to_owned(),
+        "PRAGMA hexrekey = '00';".to_owned(),
+        "PRAGMA key = 'other';".to_owned(),
+        "PRAGMA textkey = 'other';".to_owned(),
+        "PRAGMA hexkey = '00';".to_owned(),
+        "PRAGMA cipher_migrate;".to_owned(),
+        "PRAGMA cipher_page_size = 1024;".to_owned(),
+        format!("PRAGMA cipher_log = '{}';", log.display()),
+        format!("PRAGMA cipher_profile = '{}';", log.display()),
+    ];
+    let assert_unchanged = |ran: &str| {
+        Database::open(&database, Some(&key)).expect(ran);
+        assert!(!log.exists(), "{ran}");
+    };
 
-    for query in [
+    for (flags, first) in [
+        (&["--private"][..], ""),
+        (&["--private", "--write"], ""),
+        (&["--private", "--write"], ".write on\n"),
+    ] {
+        let input = format!(".mode csv\n{first}{}", pragmas.join("\n"));
+        let output = run_shell(
+            dir.path(),
+            Some("test-passkey"),
+            flags,
+            &format!("{input}\nPRAGMA cipher_page_size;\n"),
+        );
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(stderr.lines().count(), pragmas.len(), "{stderr}");
+        assert!(
+            stderr
+                .lines()
+                .all(|line| line.contains("is refused") && line.contains("Data & security")),
+            "{stderr}"
+        );
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "cipher_page_size\n4096\n"
+        );
+        assert_unchanged(&input);
+    }
+
+    let refused = pragmas.iter().map(|pragma| (pragma.as_str(), "is refused"));
+    let several = [
         "SELECT 1; PRAGMA rekey = 'other'",
         "PRAGMA rekey = 'other'; SELECT 1;",
-        "SELECT 1; EXPLAIN PRAGMA rekey = 'other'",
-    ] {
+        "SELECT $a('); PRAGMA rekey = 'other'",
+    ]
+    .map(|query| (query, "single statement"));
+    for (query, reason) in refused.chain(several) {
         let output = Command::new(client_bin())
             .env("ADAMANTINE_PASSKEY", "test-passkey")
             .arg("-d")
@@ -789,8 +839,9 @@ fn a_refused_pragma_changes_no_key() {
             .expect("spawn client");
 
         let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(stderr.contains("single statement"), "{query}: {stderr}");
-        Database::open(&database, Some(&key)).expect(query);
+        assert_eq!(output.status.code(), Some(1), "{query}: {stderr}");
+        assert!(stderr.contains(reason), "{query}: {stderr}");
+        assert_unchanged(query);
     }
 }
 

@@ -2,7 +2,7 @@
 
 use std::ffi::CString;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use rusqlite::fallible_iterator::FallibleIterator as _;
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
@@ -207,19 +207,26 @@ fn enable_foreign_keys(conn: &Connection) -> Result<()> {
         .map_err(query_error("failed to enable foreign keys"))
 }
 
-/// Lets SQL do everything but switch off `PRAGMA query_only`. SQLite asks with the name it
-/// understood, however the statement spells it.
-fn keep_query_only(context: AuthContext<'_>) -> Authorization {
-    match context.action {
-        AuthAction::Pragma {
-            pragma_name,
-            pragma_value: Some(value),
-        } if pragma_name.eq_ignore_ascii_case("query_only")
-            && !value.eq_ignore_ascii_case("on") =>
-        {
-            Authorization::Deny
+/// Why [`Database::lock_key`] refuses `PRAGMA name = value`, if it does.
+fn key_refusal(name: &str, value: Option<&str>) -> Option<DbError> {
+    let pragma = name.to_ascii_lowercase();
+    let refused = match pragma.as_str() {
+        "key" | "rekey" | "hexkey" | "hexrekey" | "textkey" | "textrekey" | "cipher_migrate" => {
+            true
         }
-        _ => Authorization::Allow,
+        _ => pragma.starts_with("cipher_") && value.is_some(),
+    };
+    refused.then_some(DbError::KeyLocked { pragma })
+}
+
+/// Why [`Database::lock_query_only`] refuses `PRAGMA name = value`, if it does.
+fn query_only_refusal(name: &str, value: Option<&str>) -> Option<DbError> {
+    let lifts = name.eq_ignore_ascii_case("query_only")
+        && value.is_some_and(|value| !value.eq_ignore_ascii_case("on"));
+    if lifts {
+        Some(DbError::QueryOnlyLocked)
+    } else {
+        key_refusal(name, value)
     }
 }
 
@@ -248,15 +255,6 @@ fn quoting_one_line(source: rusqlite::Error) -> rusqlite::Error {
     }
 }
 
-/// Maps the failure to prepare a statement the user wrote.
-fn prepare_error(source: rusqlite::Error) -> DbError {
-    if source.sqlite_error_code() == Some(ErrorCode::AuthorizationForStatementDenied) {
-        DbError::QueryOnlyLocked
-    } else {
-        query_error("failed to prepare query")(source)
-    }
-}
-
 /// What a statement run by `Database::execute_query` gave. Without result columns, as for a plain
 /// `INSERT` or `PRAGMA name = value`, `headers` is empty.
 pub struct QueryRows {
@@ -271,9 +269,19 @@ pub struct QueryRows {
 pub struct Database {
     conn: Connection,
     path: PathBuf,
+    /// Why a pragma was refused last. SQLite reports only that something was.
+    refusal: Arc<Mutex<Option<DbError>>>,
 }
 
 impl Database {
+    fn new(conn: Connection, path: &Path) -> Self {
+        Self {
+            conn,
+            path: path.to_path_buf(),
+            refusal: Arc::default(),
+        }
+    }
+
     /// Opens the database at `path`, creating it when missing, and migrates its schema to
     /// [`CURRENT_VERSION`]. Errors, as every way of opening a database does, with
     /// [`DbError::OlderDatabase`] when a version before 4.0.0 made it, also when it has tables and no
@@ -291,7 +299,7 @@ impl Database {
             ; {
                 let (conn, _) = connect(path, key)?;
                 migrations::run_migrations(&conn)?;
-                Ok(Self { conn, path: path.to_path_buf() })
+                Ok(Self::new(conn, path))
             }
         )
     }
@@ -331,7 +339,7 @@ impl Database {
             ; {
                 let (conn, version) = connect(path, key)?;
                 require_current_schema(version, path)?;
-                Ok(Self { conn, path: path.to_path_buf() })
+                Ok(Self::new(conn, path))
             }
         )
     }
@@ -378,7 +386,7 @@ impl Database {
                 enable_foreign_keys(&conn)?;
                 let version = migrations::schema_version(&conn)?;
                 refuse_unsupported(version, path)?;
-                Ok((Self { conn, path: path.to_path_buf() }, version))
+                Ok((Self::new(conn, path), version))
             }
         )
     }
@@ -411,10 +419,7 @@ impl Database {
     /// Wraps `conn` as it is, for tests that built the schema themselves.
     #[cfg(test)]
     pub(crate) fn from_connection(conn: Connection) -> Self {
-        Self {
-            conn,
-            path: PathBuf::new(),
-        }
+        Self::new(conn, Path::new(""))
     }
 
     /// What this database was opened from: its file, or the URI of one in memory.
@@ -452,23 +457,66 @@ impl Database {
         })
     }
 
-    /// Makes every later statement on this connection fail that would write to a database, this one
-    /// or one it attaches, and refuses with [`DbError::QueryOnlyLocked`] the SQL that would lift
-    /// that. Errors when the mode cannot be set.
+    /// Refuses with [`DbError::KeyLocked`], in all later SQL on this connection, the pragmas that
+    /// change the key or the encryption of a database or write a file of their own, before they
+    /// take effect. The app opens only a database whose key comes from the passkey and the salt, so
+    /// SQL from a user must not run without this. Reading an encryption setting stays allowed.
+    /// Errors when the connection does not take the lock.
+    pub fn lock_key(&self) -> Result<()> {
+        self.refuse_pragmas(key_refusal)
+    }
+
+    /// [`Self::lock_key`] that also makes every later statement on this connection fail that would
+    /// write to a database, this one or one it attaches, and refuses with
+    /// [`DbError::QueryOnlyLocked`] the SQL that would lift that.
     pub fn lock_query_only(&self) -> Result<()> {
         self.execute_batch("PRAGMA query_only = ON;")?;
+        self.refuse_pragmas(query_only_refusal)
+    }
+
+    /// Denies each pragma for which `refusal` gives a reason. SQLite asks before it carries one
+    /// out, with the name it understood, however the statement spells it.
+    fn refuse_pragmas(&self, refusal: fn(&str, Option<&str>) -> Option<DbError>) -> Result<()> {
+        let last_refusal = Arc::clone(&self.refusal);
+        let authorizer = move |context: AuthContext<'_>| {
+            let AuthAction::Pragma {
+                pragma_name,
+                pragma_value,
+            } = context.action
+            else {
+                return Authorization::Allow;
+            };
+            let Some(refused) = refusal(pragma_name, pragma_value) else {
+                return Authorization::Allow;
+            };
+            *last_refusal.lock().unwrap_or_else(PoisonError::into_inner) = Some(refused);
+            Authorization::Deny
+        };
         self.conn
-            .authorizer(Some(keep_query_only))
-            .map_err(query_error("failed to lock the read-only mode"))
+            .authorizer(Some(authorizer))
+            .map_err(query_error("failed to restrict the pragmas"))
+    }
+
+    /// Maps the failure to prepare a statement the user wrote.
+    fn prepare_error(&self, source: rusqlite::Error) -> DbError {
+        if source.sqlite_error_code() == Some(ErrorCode::AuthorizationForStatementDenied)
+            && let Some(refused) = self
+                .refusal
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take()
+        {
+            return refused;
+        }
+        query_error("failed to prepare query")(source)
     }
 
     /// Execute a single SQL statement, with or without its `;`.
     /// Errors with [`DbError::BlankSql`] or [`DbError::SeveralStatements`] when `sql` does not hold
-    /// exactly one. Finding a second one means preparing it, and SQLite carries out some pragmas,
-    /// `rekey` among them, while it prepares them. A caller therefore refuses several statements
-    /// from a user before it calls this. Other errors propagate the underlying rusqlite error
-    /// verbatim, including `attempt to write a readonly database` when called on a connection opened
-    /// with `PRAGMA query_only = ON`.
+    /// exactly one. Finding a second one means preparing it, and SQLite carries out some pragmas
+    /// while it prepares them. Other errors propagate the underlying rusqlite error verbatim,
+    /// including `attempt to write a readonly database` when called on a connection opened with
+    /// `PRAGMA query_only = ON`.
     ///
     /// Routing every statement through here handles `INSERT ... RETURNING`, bare `VALUES`, and
     /// comment-leading SQL uniformly, so callers must not reintroduce a leading-keyword heuristic.
@@ -476,7 +524,7 @@ impl Database {
         let mut statements = Batch::new(&self.conn, sql);
         let mut statement = statements
             .next()
-            .map_err(prepare_error)?
+            .map_err(|source| self.prepare_error(source))?
             .ok_or(DbError::BlankSql)?;
         // A second one may not even prepare, for example because it needs what the first creates.
         if !matches!(statements.next(), Ok(None)) {
@@ -497,11 +545,11 @@ impl Database {
         sql: &str,
         mut each: impl FnMut(QueryRows) -> std::result::Result<(), E>,
     ) -> std::result::Result<(), E> {
-        CString::new(sql).map_err(|nul| prepare_error(nul.into()))?;
+        CString::new(sql).map_err(|nul| self.prepare_error(nul.into()))?;
         let mut statements = Batch::new(&self.conn, sql);
         while let Some(mut statement) = statements
             .next()
-            .map_err(|source| prepare_error(quoting_one_line(source)))?
+            .map_err(|source| self.prepare_error(quoting_one_line(source)))?
         {
             each(self.run(&mut statement)?)?;
         }

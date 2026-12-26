@@ -78,6 +78,13 @@ pub enum DbError {
     )]
     QueryOnlyLocked,
 
+    /// SQL used a pragma that [`Database::lock_key`](crate::db::Database::lock_key) refuses.
+    /// `pragma` is its name in lower case.
+    #[error(
+        "PRAGMA {pragma} is refused, because it can change the encryption of a database or write to a file"
+    )]
+    KeyLocked { pragma: String },
+
     /// The SQL to run holds nothing but whitespace, comments and semicolons.
     #[error("db sql needs a SQL statement; the one given is blank")]
     BlankSql,

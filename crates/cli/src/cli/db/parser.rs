@@ -2,9 +2,8 @@
 //!
 //! Where a statement ends is for SQLite to say, when it prepares the SQL to run it. Two questions
 //! come before that. Preparing SQL cannot tell whether the user has finished typing it, because a
-//! table that does not exist is reported before an end that is missing. Nor may SQL that is to be
-//! refused be prepared, because SQLite carries out some pragmas, `rekey` among them, while it
-//! prepares them.
+//! table that does not exist is reported before an end that is missing. And `db sql` refuses what is
+//! not one statement before it opens the database, which can create it.
 //!
 //! `rusqlite` offers no safe call of `sqlite3_complete`, so this module follows its rules: a
 //! statement ends with its `;`, and a trigger with the `;` after the `END` that closes its body. It

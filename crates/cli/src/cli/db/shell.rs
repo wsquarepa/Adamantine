@@ -19,9 +19,9 @@ use anyhow::{Context, Result};
 use rustyline::DefaultEditor;
 use rustyline::error::ReadlineError;
 
-use super::DbContext;
 use super::format::Format;
 use super::parser::is_finished;
+use super::{DbContext, advise};
 
 const HISTORY_FILE: &str = ".db_shell_history";
 const PROMPT_PRIMARY: &str = "admc> ";
@@ -42,12 +42,8 @@ enum DotCommandOutcome {
 
 pub fn run(ctx: &mut DbContext, write: bool, private: bool) -> Result<()> {
     let db = ctx.open_database(write)?;
-    if write {
-        db.execute_batch("PRAGMA query_only = ON;")
-    } else {
-        db.lock_query_only()
-    }
-    .context("failed to engage query_only mode")?;
+    db.execute_batch("PRAGMA query_only = ON;")
+        .context("failed to engage query_only mode")?;
 
     let mut state = ShellState {
         db,
@@ -244,7 +240,7 @@ fn print_help() {
 /// Runs the statements of `sql`, printing what each gave, up to the first that fails.
 fn run_statements(state: &ShellState, sql: &str) -> Result<()> {
     let mut started = std::time::Instant::now();
-    state.db.execute_script(sql, |rows| {
+    let print = |rows: QueryRows| {
         if rows.headers.is_empty() {
             eprintln!("{} row(s) affected", rows.affected);
         } else {
@@ -256,7 +252,8 @@ fn run_statements(state: &ShellState, sql: &str) -> Result<()> {
         }
         started = std::time::Instant::now();
         Ok(())
-    })
+    };
+    state.db.execute_script(sql, print).map_err(advise)
 }
 
 fn print_rows(state: &ShellState, rows: &QueryRows) -> Result<()> {

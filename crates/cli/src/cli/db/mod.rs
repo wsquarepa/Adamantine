@@ -11,8 +11,9 @@ pub mod sql;
 use std::path::{Path, PathBuf};
 
 use adamantine_core::crypto::DerivedKey;
+use adamantine_storage::DbError;
 use adamantine_storage::db::Database;
-use anyhow::Result;
+use anyhow::{Context as _, Result, anyhow};
 use zeroize::Zeroizing;
 
 use crate::cli::{Args, DbSubcommand};
@@ -45,7 +46,7 @@ pub(crate) fn dispatch(
             query,
         } => {
             let mut ctx = context(passkey, opening_use(*write))?;
-            sql::run(&mut ctx, *write, format, query)
+            sql::run(&mut ctx, *write, format, query).map_err(advise)
         }
         DbSubcommand::Shell { write, private } => {
             let mut ctx = context(passkey, opening_use(*write))?;
@@ -65,6 +66,17 @@ pub(crate) fn dispatch(
             import::run(&data_dir, keys.as_ref(), *yes, path)
         }
     }
+}
+
+/// Adds to the refusal of SQL the user wrote what to do instead. Any other error stays as it is.
+fn advise(error: anyhow::Error) -> anyhow::Error {
+    let advice = match error.downcast_ref() {
+        Some(DbError::KeyLocked { .. }) => {
+            "change the passkey in the desktop app, in Settings › Data & security"
+        }
+        _ => return error,
+    };
+    anyhow!("{error}; {advice}")
 }
 
 fn opening_use(write: bool) -> KeyUse {
@@ -110,16 +122,22 @@ fn resolve_context(
 }
 
 impl DbContext {
+    /// Opens the database for SQL the user writes, which cannot change its key, nor anything else
+    /// without `write`. Returns the errors of opening it.
     fn open_database(&mut self, write: bool) -> Result<Database> {
-        if let Some(database) = self.database.take() {
-            return Ok(database);
-        }
         let key = self.key.as_ref();
-        // Only --write holds the writer lock, which migrating the schema needs.
+        let database = match self.database.take() {
+            Some(database) => database,
+            // Only --write holds the writer lock, which migrating the schema needs.
+            None if write => crate::data_dir::open_database(&self.data_dir, key)?,
+            None => crate::data_dir::open_for_reading(&self.data_dir, key)?,
+        };
         if write {
-            crate::data_dir::open_database(&self.data_dir, key)
+            database.lock_key()
         } else {
-            crate::data_dir::open_for_reading(&self.data_dir, key)
+            database.lock_query_only()
         }
+        .context("failed to restrict what SQL may do")?;
+        Ok(database)
     }
 }

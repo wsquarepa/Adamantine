@@ -14,13 +14,7 @@ pub fn run(ctx: &mut DbContext, write: bool, format: &str, query: &str) -> Resul
     let format = Format::parse(format)
         .with_context(|| format!("unknown format: {format} (expected: table, pipe, csv, json)"))?;
 
-    let db = ctx.open_database(write)?;
-    if !write {
-        db.lock_query_only()
-            .context("failed to engage query_only mode")?;
-    }
-
-    let rows = db.execute_query(query)?;
+    let rows = ctx.open_database(write)?.execute_query(query)?;
     if rows.headers.is_empty() {
         eprintln!("{} row(s) affected", rows.affected);
     } else {
