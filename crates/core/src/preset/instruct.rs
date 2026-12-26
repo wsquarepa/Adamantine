@@ -71,6 +71,8 @@ pub struct InstructPreset {
     pub last_input_sequence: String,
     #[serde(default)]
     pub first_output_sequence: String,
+    /// Opens the reply that is asked for, also when it is the first of the chat, so it may hold
+    /// instructions for that reply alone.
     #[serde(default)]
     pub last_output_sequence: String,
     #[serde(default)]
@@ -174,10 +176,11 @@ impl InstructPreset {
                     is_first_user = false;
                 }
                 Role::Assistant => {
-                    let seq = self.select_output_sequence(is_first_assistant, is_last);
+                    let is_continued = is_last && mode == RenderMode::Continuation;
+                    let seq = self.select_output_sequence(is_first_assistant, is_continued);
                     prompt.push_preset(seq);
                     prompt.push_content(&msg.content);
-                    if mode == RenderMode::Complete || !is_last {
+                    if !is_continued {
                         prompt.push_preset(&self.output_suffix);
                     }
                     is_first_assistant = false;
@@ -199,8 +202,11 @@ impl InstructPreset {
                 .is_some_and(|msg| msg.role != Role::Assistant),
         };
         if opens_a_reply {
-            let seq = self.select_output_sequence(is_first_assistant, false);
-            prompt.push_preset(seq);
+            prompt.push_preset(if self.last_output_sequence.is_empty() {
+                self.select_output_sequence(is_first_assistant, false)
+            } else {
+                &self.last_output_sequence
+            });
         }
 
         prompt
@@ -489,6 +495,28 @@ mod tests {
         assert!(
             output.contains("<tag>content</tag> | pipe | test"),
             "angle brackets and pipes should be preserved"
+        );
+    }
+
+    #[test]
+    fn the_last_output_sequence_opens_only_the_reply_asked_for() {
+        let preset = InstructPreset {
+            input_sequence: "U:".to_owned(),
+            output_sequence: "A:".to_owned(),
+            first_output_sequence: "F:".to_owned(),
+            last_output_sequence: "L:".to_owned(),
+            ..Default::default()
+        };
+        let (ask, reply) = (user_msg("ask "), assistant_msg("reply "));
+
+        assert_eq!(preset.render(&[&ask], None), "U:ask L:");
+        assert_eq!(
+            preset.render(&[&ask, &reply, &reply], None),
+            "U:ask F:reply A:reply L:"
+        );
+        assert_eq!(
+            preset.render_continuation(&[&ask, &reply, &reply], None),
+            "U:ask F:reply L:reply "
         );
     }
 

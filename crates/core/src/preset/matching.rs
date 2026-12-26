@@ -162,7 +162,14 @@ fn render_jinja(template: &str, ctx: &CanonicalContext) -> Result<String, Render
 ///
 /// Because the last message is a user turn, `render_continuation` appends the output
 /// sequence, mirroring what the Jinja side produces via `add_generation_prompt: true`.
+///
+/// The last output sequence is left out: a preset may hold reply instructions there, which no
+/// server template has.
 pub(crate) fn render_preset(preset: &InstructPreset) -> String {
+    let preset = InstructPreset {
+        last_output_sequence: String::new(),
+        ..preset.clone()
+    };
     let messages = [Message::new(Role::User, CANONICAL_USER.to_owned())];
     let refs: Vec<&Message> = messages.iter().collect();
     preset.render_continuation(&refs, None)
@@ -502,6 +509,25 @@ mod tests {
             }
             other => panic!("expected match, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn reply_instructions_in_the_last_output_sequence_do_not_cost_a_preset_its_match() {
+        let mut instructed = Stored {
+            id: Uuid::new_v4(),
+            ..find_by_name(&builtin_instruct_presets(), "ChatML")
+                .unwrap()
+                .clone()
+        };
+        instructed.preset.last_output_sequence =
+            "<|im_start|>assistant\n[Two short paragraphs.]\n".to_owned();
+        assert_eq!(
+            pick_best_match(CHATML_JINJA, &[instructed.clone()], instructed.id),
+            MatchOutcome::Confident {
+                preset: instructed.id,
+                score: 1.0
+            }
+        );
     }
 
     #[test]
