@@ -4,7 +4,7 @@ Releases are built by `.github/workflows/release.yml`. A push to `master` publis
 
 ## Cutting a stable release
 
-1. Run `cargo xtask release X.Y.Z` to bump the workspace version in `Cargo.toml` and `Cargo.lock`, commit both, and merge the bump into `master` (`chore(release): bump workspace version to X.Y.Z`).
+1. Run `cargo xtask release X.Y.Z` to bump the workspace version in `Cargo.toml` and `Cargo.lock`, commit both, and merge the bump into `master` (`chore(release): bump workspace version to X.Y.Z`). The nextgen prerelease has a tag of the same name, and git prefers the tag when a command says only `nextgen`, so write `refs/heads/nextgen` in merge and push commands.
 2. If the upgrade needs explaining, commit `docs/release-notes/X.Y.Z.md`. The workflow puts it above the generated list of commits and turns its `../` links to the guides into links to the guides at the tag.
 3. Push a matching tag from a commit on `master`: `git tag vX.Y.Z && git push origin vX.Y.Z`. The workflow refuses a tag that does not match the workspace version or is not on `master`.
 4. When the workflow finishes, update the AUR package (below) and walk through the smoke checklist.
@@ -79,6 +79,11 @@ Of everything the workflow produces, CI starts only the macOS `admc`, to print i
 - [ ] Fonts: Medium and SemiBold differ visibly. In Settings, a row's title is Medium and the heading above its group is SemiBold.
 - [ ] Both the x86_64 and the aarch64 zip start on matching hardware.
 - [ ] With the app open, launching again against the same data directory focuses the existing window. Check that the named pipe grants access only to its owner and that binding its name a second time with the first-instance flag fails. During a closing backup, a second launch shows the held-lock screen with Retry.
+- [ ] In a scratch directory with a passkey: send a message, press Back up now, send another, then restore the first point. The chat shows only the first message, `pre_restore` holds one copy, and Check backups finds nothing damaged.
+- [ ] Export the database, replace the database with that file, then change the passkey. After each of the last two, close and reopen the app: the chat is there, and after the change only the new passkey opens it.
+- [ ] With the app closed, `admc -d <dir> recover restore <id>` and `admc -d <dir> db import <copy>` work from a terminal.
+- [ ] Press Ctrl+C at `Passkey: ` after typing a few characters: `admc` ends, and text typed afterwards shows again.
+- [ ] `admc update` from an older build of the same channel, with an `admc.exe.old` beside it, replaces `admc.exe`, and the new one starts.
 
 ### Copy (each platform)
 
