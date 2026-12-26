@@ -1,10 +1,11 @@
 //! What the World book editor edits, and what it says about an entry: the draft a save stores,
 //! an entry's row label, the filter's match and the name a new book starts with.
 
-use crate::text_filter::matches_query;
 use adamantine_core::text::{first_free_name, folded_name};
 use adamantine_core::worldinfo::{Entry, WorldBook};
 use uuid::Uuid;
+
+use crate::text_filter::matches_query;
 
 pub(crate) const NEW_BOOK_NAME: &str = "New World book";
 const NO_KEYS: &str = "No keys";
