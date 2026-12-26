@@ -7,7 +7,7 @@
 use adamantine_core::preset::{NamedPreset, Stored};
 use adamantine_core::text::folded_name;
 use rusqlite::types::Value;
-use rusqlite::{OptionalExtension, Row, TransactionBehavior, params_from_iter};
+use rusqlite::{OptionalExtension, Row, Transaction, TransactionBehavior, params_from_iter};
 use uuid::Uuid;
 
 use super::named_rows::{named_write_error, require_row, stored_name};
@@ -52,14 +52,16 @@ fn read_stored<T: PresetRow>(row: &Row<'_>) -> rusqlite::Result<Stored<T>> {
 impl Database {
     /// Runs `write` against this database in one transaction, kept only when `write` succeeds,
     /// so a run of preset writes either all land or none do. A statement `write` turns into an
-    /// outcome instead of an error (a name in use it reports, say) does not undo the others. Errors with
-    /// what `write` returns, or a [`DbError`] when the transaction cannot start or commit,
-    /// which includes starting one inside another.
+    /// outcome instead of an error (a name in use it reports, say) does not undo the others. The
+    /// transaction takes the write lock before `write` runs, so `write` may read first and still
+    /// waits for another writer. Errors with what `write` returns, or a [`DbError`] when the
+    /// transaction cannot start or commit, which includes starting one inside another.
     pub fn in_transaction<R, E: From<DbError>>(
         &self,
         write: impl FnOnce(&Self) -> std::result::Result<R, E>,
     ) -> std::result::Result<R, E> {
-        let transaction = self.conn.unchecked_transaction().map_err(DbError::from)?;
+        let transaction = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)
+            .map_err(DbError::from)?;
         let outcome = write(self)?;
         transaction.commit().map_err(DbError::from)?;
         Ok(outcome)

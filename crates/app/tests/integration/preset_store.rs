@@ -988,3 +988,24 @@ fn restoring_raw_or_off_is_refused_as_nothing_to_restore() {
         "the reasoning preset Off is not an edited built-in, so there is nothing to restore"
     );
 }
+
+#[test]
+fn restoring_deleted_built_ins_waits_for_another_writer() {
+    let mut data = DataDir::new();
+    delete(&mut data, CHATML_ID).unwrap();
+    let path = data.dir.path().join("data.db");
+    let (held_tx, held_rx) = std::sync::mpsc::channel();
+    let holder = std::thread::spawn(move || {
+        let other = Database::open(&path, None).unwrap();
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        held_tx.send(()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        other.execute_batch("COMMIT").unwrap();
+    });
+    held_rx.recv().unwrap();
+
+    let outcome = preset_store::restore_deleted::<InstructPreset>(&data.db).unwrap();
+    holder.join().unwrap();
+
+    assert_eq!(outcome.restored, ["ChatML"]);
+}
