@@ -520,7 +520,7 @@ async fn a_window_opens_at_the_saved_size_without_counting_its_shadow(cx: &mut T
 async fn a_quit_signal_for_a_window_that_is_gone_ends_the_watch(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (window, view, visual) = open_visual_app(cx, Config::default());
-    close_app(window, view, visual, cx);
+    close_app(view, visual, cx);
 
     let answered = cx.update(|cx| answer_quit_signal(window, cx));
 

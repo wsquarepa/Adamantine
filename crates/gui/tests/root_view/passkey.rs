@@ -492,7 +492,7 @@ async fn a_passkey_change_waits_for_a_count_that_is_still_reading_and_the_chat_s
             .map(str::to_owned)),
         None
     );
-    close_app(window, view, visual, cx);
+    close_app(view, visual, cx);
     assert!(adamantine_app::data_dir::unlock(data_dir.path(), passkey(NEW_PASSKEY)).is_ok());
 }
 
@@ -520,7 +520,7 @@ async fn changing_the_passkey_from_the_dialog_is_what_the_next_launch_asks_for(
         1,
         "the Macros are read with the new passkey, and there are none but the offer of one"
     );
-    close_app(window, view, visual, cx);
+    close_app(view, visual, cx);
 
     let (view, mut visual) = relaunch(cx);
     assert!(rendered(&mut visual, UNLOCK_SELECTOR).is_some());
@@ -766,12 +766,12 @@ async fn changing_the_passkey_forgets_the_remembered_device(cx: &mut TestAppCont
     let feedback = capture_feedback(cx);
     let _data_dir = isolated_data_dir();
     let store = in_memory_store();
-    let (window, view, mut visual) = open_with_store(cx, encrypted_dir_startup(), &store, None);
+    let (_window, view, mut visual) = open_with_store(cx, encrypted_dir_startup(), &store, None);
     wait_until(&mut visual, |visual| is_idle(&view, visual));
     unlock_remembering(&view, &mut visual);
     assert!(remembered_entry_exists(&store));
     assert!(saved_config().unlock.remember_device);
-    close_app(window, view, visual, cx);
+    close_app(view, visual, cx);
     let (_window, view, mut visual) = relaunch_with_store(cx, &store);
     wait_for_layout(&view, &mut visual);
 

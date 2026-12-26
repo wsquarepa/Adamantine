@@ -46,7 +46,7 @@ fn shared(authenticator: &Arc<ScriptedAuthenticator>) -> Arc<dyn OsAuthenticator
 /// Remembers this device on unlock, rewrites its entry with `gate` and closes the app, so the
 /// next launch starts from a remembered device.
 fn remembered_with_gate(cx: &mut TestAppContext, store: &Arc<InMemoryCredentialStore>, gate: Gate) {
-    let (window, view, mut visual) = open_with_store(cx, encrypted_dir_startup(), store, None);
+    let (_window, view, mut visual) = open_with_store(cx, encrypted_dir_startup(), store, None);
     wait_until(&mut visual, |visual| is_idle(&view, visual));
     unlock_remembering(&view, &mut visual);
     let keys = view
@@ -59,7 +59,7 @@ fn remembered_with_gate(cx: &mut TestAppContext, store: &Arc<InMemoryCredentialS
         gate,
     )
     .expect("the entry is rewritten");
-    close_app(window, view, visual, cx);
+    close_app(view, visual, cx);
 }
 
 fn stored_gate(store: &InMemoryCredentialStore) -> Option<Gate> {
@@ -286,7 +286,7 @@ async fn turning_os_sign_in_on_checks_once_and_off_rewrites_the_entry_without_a_
     let store = in_memory_store();
     remembered_with_gate(cx, &store, Gate::Ungated);
     let passing = Arc::new(ScriptedAuthenticator::passing());
-    let (window, view, mut visual) = relaunch_authenticating(cx, &store, shared(&passing), None);
+    let (_window, view, mut visual) = relaunch_authenticating(cx, &store, shared(&passing), None);
     wait_for_layout(&view, &mut visual);
     open_data_and_security(&view, &mut visual);
 
@@ -300,7 +300,7 @@ async fn turning_os_sign_in_on_checks_once_and_off_rewrites_the_entry_without_a_
     assert_eq!(passing.checks(), 1, "turning it off asks nothing");
     assert_eq!(row(&view, &visual).gate, Gate::Ungated);
     assert_eq!(stored_gate(&store), Some(Gate::Ungated));
-    close_app(window, view, visual, cx);
+    close_app(view, visual, cx);
 
     let (_window, view, mut visual) = relaunch_authenticating(cx, &store, shared(&passing), None);
     wait_for_layout(&view, &mut visual);
@@ -558,7 +558,7 @@ async fn an_unavailable_os_sign_in_still_shows_its_toast_when_remembering_again_
     let _data_dir = isolated_data_dir();
     let store = Arc::new(RefusingWrites::default());
     let passing = Arc::new(ScriptedAuthenticator::passing());
-    let (window, view, mut visual) = open_visual_authenticating(
+    let (_window, view, mut visual) = open_visual_authenticating(
         cx,
         Default::default(),
         encrypted_dir_startup(),
@@ -580,7 +580,7 @@ async fn an_unavailable_os_sign_in_still_shows_its_toast_when_remembering_again_
         Gate::Gated,
     )
     .expect("the entry is rewritten");
-    close_app(window, view, visual, cx);
+    close_app(view, visual, cx);
     store.refusing.store(true, Ordering::SeqCst);
     let startup = acquire_startup();
     let (_window, view, mut visual) = open_visual_authenticating(

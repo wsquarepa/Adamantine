@@ -126,7 +126,7 @@ async fn the_update_popover_opens_the_release_page_and_dismisses_only_that_relea
 ) {
     let (runtime, server, _data_dir) = releases_fixture(200, json!([stable_release("4.1.0")]));
     drop(plaintext_database());
-    let (window, view, mut visual) = open_checking_view(cx, stable_check(&server, "4.0.0"));
+    let (_window, view, mut visual) = open_checking_view(cx, stable_check(&server, "4.0.0"));
 
     click(&mut visual, UPDATE_BUTTON_SELECTOR);
     let popover = rendered(&mut visual, UPDATE_POPOVER_SELECTOR).unwrap();
@@ -142,11 +142,11 @@ async fn the_update_popover_opens_the_release_page_and_dismisses_only_that_relea
     assert_eq!(rendered(&mut visual, UPDATE_BUTTON_SELECTOR), None);
     assert_eq!(rendered(&mut visual, UPDATE_POPOVER_SELECTOR), None);
     assert!(rendered(&mut visual, CHAT_SELECTOR).is_some());
-    close_app(window, view, visual, cx);
+    close_app(view, visual, cx);
 
-    let (window, view, mut visual) = open_checking_view(cx, stable_check(&server, "4.0.0"));
+    let (_window, view, mut visual) = open_checking_view(cx, stable_check(&server, "4.0.0"));
     assert_eq!(rendered(&mut visual, UPDATE_BUTTON_SELECTOR), None);
-    close_app(window, view, visual, cx);
+    close_app(view, visual, cx);
 
     let next_release = mock_releases(&runtime, 200, json!([stable_release("4.2.0")]));
     let (_, _, mut visual) = open_checking_view(cx, stable_check(&next_release, "4.0.0"));

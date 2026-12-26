@@ -1007,14 +1007,11 @@ pub(crate) fn bounds_of(visual: &mut VisualTestContext, selector: &'static str) 
 
 /// Closes the window and drops the view, which releases the data directory's writer lock.
 pub(crate) fn close_app(
-    window: WindowHandle<Root>,
     view: Entity<AppView>,
     mut visual: VisualTestContext,
     cx: &mut TestAppContext,
 ) {
-    window
-        .update(&mut visual, |_, window, _| window.remove_window())
-        .expect("window is open");
+    visual.update(|window, _| window.remove_window());
     visual.run_until_parked();
     drop(visual);
     drop(view);

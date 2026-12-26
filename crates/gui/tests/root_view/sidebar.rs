@@ -1292,7 +1292,7 @@ async fn the_last_open_session_is_reopened_after_a_restart(cx: &mut TestAppConte
     settle_stored_work(&mut visual);
     click_row(&mut visual, &ids[0]);
     assert_eq!(open_id(&view, &visual), Some(ids[0].clone()));
-    close_app(window, view, visual, cx);
+    close_app(view, visual, cx);
 
     let (view, visual) = relaunch(cx);
 
@@ -1334,7 +1334,7 @@ async fn a_remembered_session_that_is_gone_falls_back_to_the_most_recent(cx: &mu
     let mut visual = VisualTestContext::from_window(window.into(), cx);
     settle_stored_work(&mut visual);
     click_row(&mut visual, &ids[0]);
-    close_app(window, view, visual, cx);
+    close_app(view, visual, cx);
     {
         let db = stored_database();
         db.delete_session(&ids[0]).expect("session is deleted");

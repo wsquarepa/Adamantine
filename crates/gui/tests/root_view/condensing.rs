@@ -1584,15 +1584,6 @@ async fn a_file_too_large_to_summarize_is_failed_without_a_request(cx: &mut Test
     assert!(prompt.contains(&unavailable("bulk.txt")), "{prompt}");
 }
 
-/// Closes the window and drops the view, which releases the data directory's writer lock.
-fn close_window(view: Entity<AppView>, mut visual: VisualTestContext, cx: &mut TestAppContext) {
-    visual.update(|window, _| window.remove_window());
-    visual.run_until_parked();
-    drop(visual);
-    drop(view);
-    cx.update(|_| ());
-}
-
 /// Appends `messages` to the branch of session `id` below its head.
 fn append_stored(id: &str, messages: &[(Role, &str)]) {
     let mut db = stored_database();
@@ -1630,7 +1621,7 @@ async fn identical_file_content_is_summarized_once_per_session_across_a_restart(
     assert_eq!(file_prompts(&runtime, &server).len(), 1);
     let first = &conversation_prompts(&runtime, &server)[0];
     assert_eq!(first.matches(NOTES_SUMMARY).count(), 2, "{first}");
-    close_window(view, visual, cx);
+    close_app(view, visual, cx);
     append_stored(
         &id,
         &[

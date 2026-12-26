@@ -70,10 +70,10 @@ async fn the_chat_connects_after_a_remembered_device_unlocks_like_after_a_typed_
     })
     .expect("config is saved");
     let store = in_memory_store();
-    let (window, view, mut visual) = open_with_store(cx, encrypted_dir_startup(), &store, None);
+    let (_window, view, mut visual) = open_with_store(cx, encrypted_dir_startup(), &store, None);
     wait_until(&mut visual, |visual| is_idle(&view, visual));
     unlock_remembering(&view, &mut visual);
-    close_app(window, view, visual, cx);
+    close_app(view, visual, cx);
 
     let (_window, view, mut visual) = relaunch_with_store(cx, &store);
     wait_for_layout(&view, &mut visual);
@@ -96,7 +96,7 @@ async fn remembering_on_first_run_lets_the_next_launch_open_straight_into_the_la
 ) {
     let _data_dir = isolated_data_dir();
     let store = in_memory_store();
-    let (window, view, mut visual) = open_with_store(cx, acquire_startup(), &store, None);
+    let (_window, view, mut visual) = open_with_store(cx, acquire_startup(), &store, None);
     assert!(rendered(&mut visual, REMEMBER_NOTE_SELECTOR).is_some());
     let screen = first_run_screen(&view, &visual);
     click(&mut visual, REMEMBER_SELECTOR);
@@ -111,7 +111,7 @@ async fn remembering_on_first_run_lets_the_next_launch_open_straight_into_the_la
     wait_for_layout(&view, &mut visual);
     wait_until_remembered(&view, &mut visual);
     assert!(remembered_entry_exists(&store));
-    close_app(window, view, visual, cx);
+    close_app(view, visual, cx);
 
     let (_window, view, mut visual) = relaunch_with_store(cx, &store);
     wait_for_layout(&view, &mut visual);
@@ -322,7 +322,7 @@ async fn forgetting_this_device_deletes_the_entry_and_the_next_launch_asks_for_t
     let feedback = capture_feedback(cx);
     let _data_dir = isolated_data_dir();
     let store = in_memory_store();
-    let (window, view, mut visual) = open_with_store(cx, encrypted_dir_startup(), &store, None);
+    let (_window, view, mut visual) = open_with_store(cx, encrypted_dir_startup(), &store, None);
     wait_until(&mut visual, |visual| is_idle(&view, visual));
     unlock_remembering(&view, &mut visual);
     assert!(remembered_entry_exists(&store));
@@ -342,7 +342,7 @@ async fn forgetting_this_device_deletes_the_entry_and_the_next_launch_asks_for_t
         !saved_config().unlock.remember_device,
         "the opt-in is withdrawn"
     );
-    close_app(window, view, visual, cx);
+    close_app(view, visual, cx);
 
     let (_window, view, mut visual) = relaunch_with_store(cx, &store);
     wait_until(&mut visual, |visual| is_idle(&view, visual));
@@ -481,7 +481,7 @@ async fn forgetting_with_an_unavailable_store_turns_remembering_off_and_says_the
     let store = unavailable_store();
     let startup = encrypted_dir_startup();
     adamantine_config::save(&remembering_config()).expect("config is saved");
-    let (window, view, mut visual) = open_with_config(cx, saved_config(), startup, &store, None);
+    let (_window, view, mut visual) = open_with_config(cx, saved_config(), startup, &store, None);
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     advance_feedback_clock(&visual, Duration::from_secs(1));
     click(&mut visual, REMEMBERED_DEVICE_SETTINGS_SELECTOR);
@@ -508,7 +508,7 @@ async fn forgetting_with_an_unavailable_store_turns_remembering_off_and_says_the
             "no Secret Service",
         ],
     );
-    close_app(window, view, visual, cx);
+    close_app(view, visual, cx);
 
     let (_window, view, mut visual) = relaunch_with_store(cx, &store);
     wait_until(&mut visual, |visual| is_idle(&view, visual));
@@ -642,7 +642,7 @@ async fn forgetting_without_a_credential_store_turns_remembering_off_for_good(
     wait_seconds(&visual, 10);
     assert!(rendered(&mut visual, FEEDBACK_DETAILS_SELECTOR).is_some());
     assert_toast_text(&feedback, "Could not remove the stored key");
-    close_app(window, view, visual, cx);
+    close_app(view, visual, cx);
 
     let startup = acquire_startup();
     let (window, view) = open_app_with(cx, saved_config(), startup);

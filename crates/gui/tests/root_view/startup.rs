@@ -359,7 +359,7 @@ async fn a_first_passkey_pasted_with_its_line_end_is_the_one_typed_later(cx: &mu
     paste_into_focus(&mut visual, &pasted);
     press(&mut visual, "enter");
     wait_for_layout(&view, &mut visual);
-    close_app(window, view, visual, cx);
+    close_app(view, visual, cx);
 
     let (view, mut visual) = relaunch(cx);
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
@@ -798,7 +798,7 @@ async fn an_askpass_that_answers_after_the_user_typed_instead_changes_nothing(
         let startup = encrypted_dir_startup();
         let unopened = database_that_an_open_changes();
         let askpass = HungAskpass::then(late_answer);
-        let (window, view, mut visual) = open_visual_authenticating(
+        let (_window, view, mut visual) = open_visual_authenticating(
             cx,
             Config::default(),
             startup,
@@ -841,7 +841,7 @@ async fn an_askpass_that_answers_after_the_user_typed_instead_changes_nothing(
         visual.simulate_keystrokes("enter");
         wait_for_layout(&view, &mut visual);
         assert!(stored_database() != unopened, "an open changes the file");
-        close_app(window, view, visual, cx);
+        close_app(view, visual, cx);
     }
 }
 
@@ -854,7 +854,7 @@ async fn an_askpass_that_answers_after_the_window_closed_leaves_the_directory_to
     let startup = encrypted_dir_startup();
     let unopened = database_that_an_open_changes();
     let askpass = HungAskpass::then(&format!("echo '{PASSKEY}'"));
-    let (window, view, visual) = open_visual_authenticating(
+    let (_window, view, visual) = open_visual_authenticating(
         cx,
         Config::default(),
         startup,
@@ -864,7 +864,7 @@ async fn an_askpass_that_answers_after_the_window_closed_leaves_the_directory_to
         },
     );
     let turns = view.read_with(&visual, |view, _| view.opening_turns());
-    close_app(window, view, visual, cx);
+    close_app(view, visual, cx);
 
     let _other = WriterLock::acquire(data_dir.path()).expect("the lock is free again");
     askpass.answer();
@@ -890,7 +890,7 @@ async fn an_unlock_given_up_on_as_it_opens_the_database_shows_nothing_and_frees_
         let mut held = hold_the_opening();
         let tools = tempfile::tempdir().expect("askpass dir");
         let program = askpass_script(tools.path(), &format!("echo '{PASSKEY}'"));
-        let (window, view, mut visual) = open_visual_authenticating(
+        let (_window, view, mut visual) = open_visual_authenticating(
             cx,
             Config::default(),
             startup,
@@ -927,7 +927,7 @@ async fn an_unlock_given_up_on_as_it_opens_the_database_shows_nothing_and_frees_
             visual.simulate_keystrokes("enter");
         }
         wait_for_layout(&view, &mut visual);
-        close_app(window, view, visual, cx);
+        close_app(view, visual, cx);
         WriterLock::acquire(data_dir.path()).expect("the lock is free again");
     }
 }
@@ -945,7 +945,7 @@ async fn an_unlock_that_outlives_the_window_keeps_the_lock_until_it_ends(cx: &mu
     visual.simulate_keystrokes("enter");
     wait_until(&mut visual, |_| held.has_reader());
     let_others_read_the_config();
-    close_app(window, view, visual, cx);
+    close_app(view, visual, cx);
 
     let while_opening = WriterLock::acquire(data_dir.path());
     held.release();
@@ -1045,7 +1045,7 @@ async fn a_backup_index_of_another_version_is_named_beside_a_database_that_does_
         let said = unlock_error(&view, &visual).expect("the unlock is refused");
         let unlisted = format!("The backups could not be listed: {refusal}.");
         assert!(said.ends_with(&unlisted), "{said}");
-        close_app(window, view, visual, cx);
+        close_app(view, visual, cx);
 
         std::fs::remove_file(&database).expect("the database is lost");
         let startup = acquire_startup();
