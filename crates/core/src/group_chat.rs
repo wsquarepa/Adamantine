@@ -64,8 +64,7 @@ impl CharacterAttachment {
 ///
 /// It is stored as a JSON object from card UUID to action value. A finite value is a JSON number.
 /// JSON has no number for the values that are not finite, such as a muted member's infinite one,
-/// so those are the strings `"Infinity"`, `"-Infinity"` and `"NaN"`. A snapshot written by 3.x or
-/// 4.0 holds `null` for a muted member instead, which decodes as positive infinity.
+/// so those are the strings `"Infinity"`, `"-Infinity"` and `"NaN"`.
 #[derive(Debug, Clone)]
 pub struct ActionValueSnapshot(BTreeMap<CharacterId, f32>);
 
@@ -75,9 +74,6 @@ pub struct ActionValueSnapshot(BTreeMap<CharacterId, f32>);
 enum StoredActionValue {
     Finite(f32),
     NotFinite(NotFiniteActionValue),
-    /// What 3.x and 4.0 stored for a muted member: serde_json writes every value that is not
-    /// finite as `null`, and positive infinity is the only one their engine produced.
-    LegacyMuted,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -107,7 +103,6 @@ impl StoredActionValue {
             Self::NotFinite(NotFiniteActionValue::Infinity) => f32::INFINITY,
             Self::NotFinite(NotFiniteActionValue::NegativeInfinity) => f32::NEG_INFINITY,
             Self::NotFinite(NotFiniteActionValue::NaN) => f32::NAN,
-            Self::LegacyMuted => f32::INFINITY,
         }
     }
 }
@@ -151,9 +146,9 @@ impl ActionValueSnapshot {
         serde_json::to_string(&stored).expect("the snapshot serializes")
     }
 
-    /// The snapshot `stored` holds, in the form [`Self::encode`] writes or with a legacy `null`
-    /// value. Errors with [`ActionValueSnapshotError`] when it is neither, such as a value that is
-    /// a string other than the three [`Self::encode`] writes.
+    /// The snapshot `stored` holds, in the form [`Self::encode`] writes. Errors with
+    /// [`ActionValueSnapshotError`] when it is not, such as a value that is `null` or a string
+    /// other than the three [`Self::encode`] writes.
     pub fn decode(stored: &str) -> Result<Self, ActionValueSnapshotError> {
         let values: BTreeMap<CharacterId, StoredActionValue> = serde_json::from_str(stored)
             .map_err(|source| ActionValueSnapshotError {
@@ -861,20 +856,15 @@ mod tests {
     }
 
     #[test]
-    fn a_legacy_null_action_value_decodes_as_a_muted_members_infinite_one() {
-        let stored = format!("{{\"{}\": 0.5, \"{}\": null}}", id("a"), id("b"));
-
-        let decoded = ActionValueSnapshot::decode(&stored).unwrap();
-
-        assert_eq!(decoded.get(&id("a")), Some(0.5));
-        assert_eq!(decoded.get(&id("b")), Some(f32::INFINITY));
-    }
-
-    #[test]
     fn a_snapshot_that_is_not_an_object_of_action_values_is_refused() {
-        for stored in ["[1]", "{\"a\": \"soon\"}"] {
-            let error = ActionValueSnapshot::decode(stored).unwrap_err();
-            assert!(error.to_string().contains(stored), "{error}");
+        let member = id("a");
+        for stored in [
+            "[1]".to_owned(),
+            format!("{{\"{member}\": \"soon\"}}"),
+            format!("{{\"{member}\": null}}"),
+        ] {
+            let error = ActionValueSnapshot::decode(&stored).unwrap_err();
+            assert!(error.to_string().contains(&stored), "{error}");
         }
     }
 }

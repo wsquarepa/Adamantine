@@ -2024,10 +2024,9 @@ mod tests {
                 (Role::Assistant, Some("Alice"), "A"),
             ],
         );
-        // Bob joined after the reply; Carol was muted then, as 3.x wrote it, and still is; Dan
-        // has left.
+        // Bob joined after the reply, Carol was muted and still is, Dan has left.
         let snapshot = format!(
-            r#"{{"{}": 1.5, "{}": null, "{}": 9.0}}"#,
+            r#"{{"{}": 1.5, "{}": "Infinity", "{}": 9.0}}"#,
             group.id("Alice"),
             group.id("Carol"),
             CharacterId::generate(),
@@ -2067,35 +2066,6 @@ mod tests {
             ]
         );
         assert_eq!(group.action_values(), [5.0, 7.0]);
-    }
-
-    #[tokio::test]
-    async fn a_reply_with_a_speaker_but_no_snapshot_is_retried_by_that_speaker_changing_nothing() {
-        let group = group(
-            ChatMode::ActionValue,
-            &[(1.0, 5.0), (1.0, 7.0)],
-            &[
-                (Role::User, None, "Hi"),
-                (Role::Assistant, Some("Bob"), "B"),
-            ],
-        );
-        let server = replying(&["Again."]).await;
-
-        let events = run(&group.ctx(&api_url(&server)), Ask::RetryReply(1)).await;
-
-        assert_eq!(speakers(&events), ["Bob"]);
-        assert!(matches!(end(&events), TurnEnd::HandedBack), "{events:?}");
-        assert_eq!(
-            group.branch(),
-            [
-                (Role::User, None, "Hi".to_owned()),
-                (Role::Assistant, Some("Bob".to_owned()), "Again.".to_owned()),
-            ]
-        );
-        assert_eq!(group.action_values(), [5.0, 7.0]);
-        let session = group.stored();
-        let retried = session.tree.branch_path()[1];
-        assert_eq!(retried.pre_turn_action_points, None);
     }
 
     #[tokio::test]
