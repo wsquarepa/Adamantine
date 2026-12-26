@@ -10,7 +10,7 @@ use adamantine_backup::index::refuse_other_version;
 use adamantine_backup::restore::replace_live_database;
 use adamantine_backup::snapshot::{Taken, create_snapshot};
 use adamantine_core::config::BackupConfig;
-use adamantine_core::crypto::{DerivedKey, KeySet, holds_database, sqlite_sidecars};
+use adamantine_core::crypto::{DerivedKey, KeySet, holds_database};
 use adamantine_storage::db::migrations::schema_version;
 use adamantine_storage::db::{
     BASE_VERSION, CURRENT_VERSION, Database, connect_without_a_trace, file_uri,
@@ -271,7 +271,7 @@ pub fn replace_database(
             Err(other) => DatabaseReplaceError::Backup(other),
         })?;
     let replacement = data_dir.join(REPLACEMENT_FILE);
-    database_files(&replacement).try_for_each(|path| remove_if_present(&path))?;
+    remove_if_present(&replacement)?;
     // Private to the owner, and removed again unless it is moved into place.
     let replacement = tempfile::Builder::new()
         .prefix(REPLACEMENT_FILE)
@@ -317,7 +317,7 @@ fn build_replacement(
     // as on a full disk. Without a journal, every page is in the file once the copy succeeds, and a
     // copy that fails is discarded.
     connection
-        .execute_batch("PRAGMA journal_mode = OFF; PRAGMA foreign_keys = ON;")
+        .execute_batch("PRAGMA journal_mode = OFF;")
         .map_err(failed_to("set up the new database"))?;
     let uri = file_uri(copy, "mode=ro").map_err(failed_to("find the copy"))?;
     connection
@@ -351,11 +351,6 @@ fn require_undamaged(connection: &Connection, copy: &Path) -> Result<(), Databas
     })
 }
 
-/// The database at `path`, then the files `SQLite` keeps beside it.
-fn database_files(path: &Path) -> impl Iterator<Item = PathBuf> {
-    std::iter::once(path.to_path_buf()).chain(sqlite_sidecars(path))
-}
-
 fn remove_if_present(path: &Path) -> Result<(), DatabaseReplaceError> {
     match std::fs::remove_file(path) {
         Err(source) if source.kind() != io::ErrorKind::NotFound => {
@@ -372,7 +367,7 @@ fn remove_if_present(path: &Path) -> Result<(), DatabaseReplaceError> {
 mod tests {
     use adamantine_backup::index::load_index;
     use adamantine_backup::kill_point::recording::states_during;
-    use adamantine_core::crypto::with_suffix;
+    use adamantine_core::crypto::{sqlite_sidecars, with_suffix};
     use adamantine_core::persona::PersonaFile;
     use adamantine_core::text::error_chain;
     use adamantine_storage::db::migrations::stamp::{stamp_newer_schema, stamp_older_schema};
@@ -450,26 +445,19 @@ mod tests {
         }
     }
 
-    fn replacement_files(data_dir: &Path) -> Vec<PathBuf> {
-        database_files(&data_dir.join(REPLACEMENT_FILE)).collect()
-    }
-
     #[test]
-    fn files_a_stopped_replace_left_behind_do_not_get_into_the_next_one() {
+    fn a_file_a_stopped_replace_left_behind_does_not_get_into_the_next_one() {
         let dir = tempfile::tempdir().expect("temp dir");
         let source = tempfile::tempdir().expect("temp dir");
         let copy = plaintext_copy(source.path(), "from-the-copy");
         drop(Database::open(&dir.path().join(DATABASE_FILE), None).expect("a live database"));
-        for stale in replacement_files(dir.path()) {
-            std::fs::write(stale, b"left by a replace that stopped").expect("a stale file");
-        }
+        let stale = dir.path().join(REPLACEMENT_FILE);
+        std::fs::write(&stale, b"left by a replace that stopped").expect("a stale file");
 
         replace_database(dir.path(), None, &copy, &BackupConfig::default())
             .expect("the database is replaced");
 
-        for stale in replacement_files(dir.path()) {
-            assert!(!stale.exists(), "{}", stale.display());
-        }
+        assert!(!stale.exists());
         assert_eq!(live_personas(dir.path()), ["from-the-copy"]);
     }
 
@@ -519,9 +507,7 @@ mod tests {
         drop(reader);
         drop(live);
         assert_eq!(live_personas(dir.path()), ["only-in-the-wal"]);
-        for left in replacement_files(dir.path()) {
-            assert!(!left.exists(), "{}", left.display());
-        }
+        assert!(!dir.path().join(REPLACEMENT_FILE).exists());
     }
 
     /// Another program can take the copy away or empty it while the backup is made.
@@ -790,9 +776,7 @@ mod tests {
                 "{error:?}"
             );
             assert!(!live.exists(), "nothing is moved into place");
-            for left in replacement_files(dir.path()) {
-                assert!(!left.exists(), "{}", left.display());
-            }
+            assert!(!dir.path().join(REPLACEMENT_FILE).exists());
         }
     }
 }
