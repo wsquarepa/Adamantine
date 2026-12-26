@@ -897,19 +897,6 @@ async fn after_a_switch_that_could_not_open_the_database_the_chat_applies_the_st
     assert_eq!(shown_texts(&view, &visual), ["Hi", "The color is RED"]);
 }
 
-/// Selects the field's text, which is then replaced by what is typed. Unlike `type_into`, ends
-/// without Enter, which a multi-line field takes as a new line.
-fn type_in_field(visual: &mut VisualTestContext, selector: &'static str, text: &str) {
-    click(visual, selector);
-    visual.simulate_keystrokes("ctrl-a");
-    if text.is_empty() {
-        visual.simulate_keystrokes("backspace");
-    } else {
-        visual.simulate_input(text);
-    }
-    visual.run_until_parked();
-}
-
 fn editor_value<T>(
     view: &Entity<AppView>,
     visual: &VisualTestContext,
@@ -953,9 +940,9 @@ async fn new_opens_an_editor_whose_save_appends_the_rule_and_the_chat_shows_it(
         editor_breadcrumb(&view, &visual).as_deref(),
         Some("Library / Regex rules / New rule")
     );
-    type_in_field(&mut visual, EDITOR_NAME_SELECTOR, "  blue  ");
-    type_in_field(&mut visual, REGEX_EDITOR_PATTERN_SELECTOR, "red");
-    type_in_field(&mut visual, REGEX_EDITOR_REPLACEMENT_SELECTOR, "blue");
+    replace_text(&mut visual, EDITOR_NAME_SELECTOR, "  blue  ");
+    replace_text(&mut visual, REGEX_EDITOR_PATTERN_SELECTOR, "red");
+    replace_text(&mut visual, REGEX_EDITOR_REPLACEMENT_SELECTOR, "blue");
     assert_eq!(stored_names(), ["american-spelling", "broken", "shout"]);
 
     press(&mut visual, SAVE_DRAFT_KEYS);
@@ -1042,7 +1029,7 @@ async fn the_compile_error_shows_while_typing_and_a_save_that_cannot_be_stored_i
         None
     );
 
-    type_in_field(&mut visual, REGEX_EDITOR_PATTERN_SELECTOR, "(unclosed");
+    replace_text(&mut visual, REGEX_EDITOR_PATTERN_SELECTOR, "(unclosed");
     assert!(
         pattern_error(&view, &visual).is_some_and(|error| error.contains("unclosed group")),
         "{:?}",
@@ -1052,14 +1039,14 @@ async fn the_compile_error_shows_while_typing_and_a_save_that_cannot_be_stored_i
 
     press(&mut visual, SAVE_DRAFT_KEYS);
     assert_eq!(name_error(&view, &visual).as_deref(), Some("Name the rule"));
-    type_in_field(&mut visual, EDITOR_NAME_SELECTOR, "fresh");
+    replace_text(&mut visual, EDITOR_NAME_SELECTOR, "fresh");
     press(&mut visual, SAVE_DRAFT_KEYS);
     assert_eq!(
         editor_error(&view, &visual).as_deref(),
         Some("Fix the pattern to save")
     );
 
-    type_in_field(&mut visual, REGEX_EDITOR_PATTERN_SELECTOR, "red");
+    replace_text(&mut visual, REGEX_EDITOR_PATTERN_SELECTOR, "red");
     assert_eq!(pattern_error(&view, &visual), None);
     assert_eq!(
         rendered(&mut visual, REGEX_EDITOR_PATTERN_ERROR_SELECTOR),
@@ -1096,8 +1083,8 @@ async fn a_bad_pattern_and_any_result_leave_the_form_and_the_result_box_where_th
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _) = open_regex_rules(cx, &three_rules());
     click(&mut visual, NEW_SELECTOR);
-    type_in_field(&mut visual, EDITOR_NAME_SELECTOR, "fresh");
-    type_in_field(
+    replace_text(&mut visual, EDITOR_NAME_SELECTOR, "fresh");
+    replace_text(
         &mut visual,
         REGEX_EDITOR_SAMPLE_SELECTOR,
         "o o o o o o o o o o o o",
@@ -1106,8 +1093,8 @@ async fn a_bad_pattern_and_any_result_leave_the_form_and_the_result_box_where_th
 
     for window in [(1200., 720.), (MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)] {
         resize(&mut visual, window);
-        type_in_field(&mut visual, REGEX_EDITOR_PATTERN_SELECTOR, "");
-        type_in_field(&mut visual, REGEX_EDITOR_REPLACEMENT_SELECTOR, "");
+        replace_text(&mut visual, REGEX_EDITOR_PATTERN_SELECTOR, "");
+        replace_text(&mut visual, REGEX_EDITOR_REPLACEMENT_SELECTOR, "");
         let before = places(&mut visual);
         assert_eq!(
             before[0].size,
@@ -1116,7 +1103,7 @@ async fn a_bad_pattern_and_any_result_leave_the_form_and_the_result_box_where_th
         );
         assert!(rendered(&mut visual, "regex-editor-pattern-help").is_some());
 
-        type_in_field(&mut visual, REGEX_EDITOR_PATTERN_SELECTOR, "(unclosed");
+        replace_text(&mut visual, REGEX_EDITOR_PATTERN_SELECTOR, "(unclosed");
         press(&mut visual, SAVE_DRAFT_KEYS);
         assert_eq!(
             editor_error(&view, &visual).as_deref(),
@@ -1125,8 +1112,8 @@ async fn a_bad_pattern_and_any_result_leave_the_form_and_the_result_box_where_th
         assert!(rendered(&mut visual, REGEX_EDITOR_PATTERN_ERROR_SELECTOR).is_some());
         assert_eq!(places(&mut visual), before, "{window:?}: two messages");
 
-        type_in_field(&mut visual, REGEX_EDITOR_PATTERN_SELECTOR, "o");
-        type_in_field(
+        replace_text(&mut visual, REGEX_EDITOR_PATTERN_SELECTOR, "o");
+        replace_text(
             &mut visual,
             REGEX_EDITOR_REPLACEMENT_SELECTOR,
             "replaced by many words ",
@@ -1146,15 +1133,15 @@ async fn the_preview_applies_only_the_draft_even_when_it_is_disabled_and_applies
     click(&mut visual, REGEX_EDITOR_ENABLED_SELECTOR);
     click(&mut visual, regex_scope_selector(Scope::Display));
     click(&mut visual, regex_target_selector(RuleTarget::Assistant));
-    type_in_field(
+    replace_text(
         &mut visual,
         REGEX_EDITOR_PATTERN_SELECTOR,
         r"(?i)(\w+) (\w+)",
     );
-    type_in_field(&mut visual, REGEX_EDITOR_REPLACEMENT_SELECTOR, "$2 $1");
+    replace_text(&mut visual, REGEX_EDITOR_REPLACEMENT_SELECTOR, "$2 $1");
     assert!(!editor_value(&view, &visual, |editor, _| editor.is_enabled()));
 
-    type_in_field(&mut visual, REGEX_EDITOR_SAMPLE_SELECTOR, "Colour red");
+    replace_text(&mut visual, REGEX_EDITOR_SAMPLE_SELECTOR, "Colour red");
 
     assert_eq!(preview(&view, &visual).as_deref(), Some("red Colour"));
     assert!(!outlined(&mut visual, REGEX_EDITOR_PREVIEW_SELECTOR));
@@ -1170,11 +1157,11 @@ async fn the_preview_applies_only_the_draft_even_when_it_is_disabled_and_applies
         "the result is selectable"
     );
 
-    type_in_field(&mut visual, REGEX_EDITOR_PATTERN_SELECTOR, "(unclosed");
+    replace_text(&mut visual, REGEX_EDITOR_PATTERN_SELECTOR, "(unclosed");
     assert_eq!(preview(&view, &visual), None);
     assert!(pattern_error(&view, &visual).is_some());
-    type_in_field(&mut visual, REGEX_EDITOR_PATTERN_SELECTOR, "colour");
-    type_in_field(&mut visual, REGEX_EDITOR_REPLACEMENT_SELECTOR, "hue");
+    replace_text(&mut visual, REGEX_EDITOR_PATTERN_SELECTOR, "colour");
+    replace_text(&mut visual, REGEX_EDITOR_REPLACEMENT_SELECTOR, "hue");
     assert_eq!(
         preview(&view, &visual).as_deref(),
         Some("Colour red"),
@@ -1191,7 +1178,7 @@ async fn the_sample_is_never_saved_and_does_not_make_the_draft_changed(cx: &mut 
     click(&mut visual, rule_row(ids[0]));
     press(&mut visual, "f2");
 
-    type_in_field(&mut visual, REGEX_EDITOR_SAMPLE_SELECTOR, "A colour");
+    replace_text(&mut visual, REGEX_EDITOR_SAMPLE_SELECTOR, "A colour");
     assert_eq!(preview(&view, &visual).as_deref(), Some("A color"));
     click(&mut visual, EDITOR_CANCEL_SELECTOR);
 
@@ -1212,7 +1199,7 @@ async fn saving_an_edit_rebuilds_the_chat_and_a_failed_write_keeps_the_editor_an
     let (view, mut visual, ids) = open_regex_rules(cx, &three_rules());
     click(&mut visual, rule_row(ids[0]));
     press(&mut visual, "f2");
-    type_in_field(&mut visual, REGEX_EDITOR_REPLACEMENT_SELECTOR, "COLOR");
+    replace_text(&mut visual, REGEX_EDITOR_REPLACEMENT_SELECTOR, "COLOR");
 
     press(&mut visual, SAVE_DRAFT_KEYS);
 
@@ -1223,7 +1210,7 @@ async fn saving_an_edit_rebuilds_the_chat_and_a_failed_write_keeps_the_editor_an
     assert_eq!(selected_row(&view, &visual), Some(ids[0]));
 
     press(&mut visual, "f2");
-    type_in_field(&mut visual, REGEX_EDITOR_REPLACEMENT_SELECTOR, "hue");
+    replace_text(&mut visual, REGEX_EDITOR_REPLACEMENT_SELECTOR, "hue");
     stored_database()
         .delete_regex_rule(ids[0])
         .expect("the rule is deleted behind the app");
@@ -1248,10 +1235,10 @@ async fn typing_a_sample_keeps_why_the_save_was_refused(cx: &mut TestAppContext)
     press(&mut visual, SAVE_DRAFT_KEYS);
     assert_eq!(name_error(&view, &visual).as_deref(), Some("Name the rule"));
 
-    type_in_field(&mut visual, REGEX_EDITOR_SAMPLE_SELECTOR, "A colour");
+    replace_text(&mut visual, REGEX_EDITOR_SAMPLE_SELECTOR, "A colour");
     assert_eq!(name_error(&view, &visual).as_deref(), Some("Name the rule"));
 
-    type_in_field(&mut visual, REGEX_EDITOR_PATTERN_SELECTOR, "colour");
+    replace_text(&mut visual, REGEX_EDITOR_PATTERN_SELECTOR, "colour");
     assert_eq!(name_error(&view, &visual), None);
 }
 
@@ -1285,7 +1272,7 @@ async fn a_pattern_of_several_lines_is_kept_until_it_is_edited(cx: &mut TestAppC
         "the caret starts after the pattern"
     );
     press(&mut visual, "backspace");
-    type_in_field(&mut visual, EDITOR_NAME_SELECTOR, "American spelling");
+    replace_text(&mut visual, EDITOR_NAME_SELECTOR, "American spelling");
     press(&mut visual, SAVE_DRAFT_KEYS);
 
     let stored = stored_rule(ids[0]);

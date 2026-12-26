@@ -599,18 +599,6 @@ fn edit_book(visual: &mut VisualTestContext, id: Uuid) {
     click(visual, action(Kind::WorldBook, Act::Edit));
 }
 
-/// Replaces what a field holds without pressing Enter, which a multi-line field takes as a new line.
-fn replace_text(visual: &mut VisualTestContext, selector: &'static str, text: &str) {
-    click(visual, selector);
-    visual.simulate_keystrokes("ctrl-a");
-    if text.is_empty() {
-        visual.simulate_keystrokes("backspace");
-    } else {
-        visual.simulate_input(text);
-    }
-    visual.run_until_parked();
-}
-
 fn select_entry(visual: &mut VisualTestContext, index: usize) {
     click(visual, leak(entry_row_selector(index)));
 }

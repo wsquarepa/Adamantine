@@ -1659,9 +1659,7 @@ async fn system_prompt_drafts_create_validate_and_rename_in_place(cx: &mut TestA
     click(&mut visual, row);
     press(&mut visual, "f2");
     assert!(rendered(&mut visual, SYSTEM_PROMPT_USAGE_SELECTOR).is_some());
-    click(&mut visual, EDITOR_NAME_SELECTOR);
-    press(&mut visual, SELECT_ALL_KEYS);
-    type_text(&mut visual, "Directions revised");
+    replace_text(&mut visual, EDITOR_NAME_SELECTOR, "Directions revised");
     press(&mut visual, SAVE_DRAFT_KEYS);
     wait_until(&mut visual, |visual| {
         !editor_shown(visual, Kind::SystemPrompt)
@@ -2208,9 +2206,7 @@ async fn macro_detail_opens_only_allowed_links_and_the_preview_none(cx: &mut Tes
     );
 
     click(&mut visual, action(Kind::Macro, Act::Edit));
-    click(&mut visual, MACRO_EDITOR_TEMPLATE_SELECTOR);
-    press(&mut visual, SELECT_ALL_KEYS);
-    type_text(&mut visual, "[Open]({{}})");
+    replace_text(&mut visual, MACRO_EDITOR_TEMPLATE_SELECTOR, "[Open]({{}})");
     click(&mut visual, MACRO_EDITOR_ARGUMENTS_SELECTOR);
     type_text(&mut visual, "https://example.com/preview");
     click_link(&mut visual, "macro-editor-preview");
@@ -2303,7 +2299,7 @@ async fn why_a_template_cannot_be_expanded_takes_the_place_of_its_help(cx: &mut 
 
     for window in [(1200., 720.), (MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)] {
         resize(&mut visual, window);
-        replace_template(&mut visual, "Hi.");
+        replace_text(&mut visual, MACRO_EDITOR_TEMPLATE_SELECTOR, "Hi.");
         let places = below.map(|field| bounds_of(&mut visual, field));
         let help = bounds_of(&mut visual, MACRO_EDITOR_TEMPLATE_HELP_SELECTOR);
         // Details appears a frame after the line that was found to be cut.
@@ -2314,7 +2310,7 @@ async fn why_a_template_cannot_be_expanded_takes_the_place_of_its_help(cx: &mut 
             "{window:?}: the help shows whole"
         );
 
-        replace_template(&mut visual, "Hi {{0}}.");
+        replace_text(&mut visual, MACRO_EDITOR_TEMPLATE_SELECTOR, "Hi {{0}}.");
 
         let error = bounds_of(&mut visual, MACRO_EDITOR_TEMPLATE_ERROR_SELECTOR);
         assert_eq!(error.origin, help.origin, "{window:?}");
@@ -2333,10 +2329,4 @@ async fn why_a_template_cannot_be_expanded_takes_the_place_of_its_help(cx: &mut 
             "{window:?}"
         );
     }
-}
-
-fn replace_template(visual: &mut VisualTestContext, text: &str) {
-    click(visual, MACRO_EDITOR_TEMPLATE_SELECTOR);
-    press(visual, SELECT_ALL_KEYS);
-    type_text(visual, text);
 }

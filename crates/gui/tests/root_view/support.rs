@@ -1140,6 +1140,20 @@ pub(crate) fn type_into(visual: &mut VisualTestContext, selector: &'static str, 
     settle_stored_work(visual);
 }
 
+/// Clicks the field at `selector` and replaces what it holds, without pressing Enter, which a
+/// multi-line field takes as a new line.
+#[track_caller]
+pub(crate) fn replace_text(visual: &mut VisualTestContext, selector: &'static str, text: &str) {
+    click(visual, selector);
+    press_unsettled(visual, SELECT_ALL_KEYS);
+    if text.is_empty() {
+        press_unsettled(visual, "backspace");
+    } else {
+        type_text(visual, text);
+    }
+    visual.run_until_parked();
+}
+
 pub(crate) fn in_memory_store() -> Arc<InMemoryCredentialStore> {
     Arc::new(InMemoryCredentialStore::new())
 }
