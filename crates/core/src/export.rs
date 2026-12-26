@@ -128,14 +128,6 @@ impl<'a> ExportMeta<'a> {
         self.persona.unwrap_or("User")
     }
 
-    fn title(&self) -> String {
-        self.title_with(str::to_owned)
-    }
-
-    fn markdown_title(&self) -> String {
-        self.title_with(markdown_escape)
-    }
-
     /// The title, each name in it rendered by `render`.
     fn title_with(&self, render: impl Fn(&str) -> String) -> String {
         if self.persona.is_none() && !self.has_character() {
@@ -164,14 +156,10 @@ fn period_range(messages: &[ExportMessage]) -> Option<(String, String)> {
     Some((first, last))
 }
 
-fn markdown_format_assistant_body(
-    content: &str,
-    msg: &ExportMessage,
-    preset: Option<&ReasoningPreset>,
-) -> String {
-    let split = thought::split_first_think_block(content, preset);
+fn markdown_format_assistant_body(msg: &ExportMessage, preset: Option<&ReasoningPreset>) -> String {
+    let split = thought::split_first_think_block(&msg.content, preset);
     let Some(thought) = split.thought else {
-        return content.to_owned();
+        return msg.content.clone();
     };
     if !split.closed {
         return thought.to_owned();
@@ -236,7 +224,7 @@ pub fn render_markdown(description: &ExportDescription) -> String {
     let _span = tracing::info_span!("export.markdown", row_count = messages.len()).entered();
     let mut out = String::new();
 
-    out.push_str(&format!("# {}\n\n", meta.markdown_title()));
+    out.push_str(&format!("# {}\n\n", meta.title_with(markdown_escape)));
     out.push_str(&markdown_metadata_block(meta, messages));
     out.push_str("\n\n---\n\n");
 
@@ -245,7 +233,7 @@ pub fn render_markdown(description: &ExportDescription) -> String {
     }
     for (idx, msg) in messages.iter().enumerate() {
         let body = if msg.role == Role::Assistant {
-            markdown_format_assistant_body(&msg.content, msg, *reasoning)
+            markdown_format_assistant_body(msg, *reasoning)
         } else {
             msg.content.clone()
         };
@@ -294,7 +282,7 @@ pub fn render_html(description: &ExportDescription) -> String {
     }
     for (idx, msg) in messages.iter().enumerate() {
         let formatted = if msg.role == Role::Assistant {
-            html_format_assistant_body(&msg.content, msg, *reasoning)
+            html_format_assistant_body(msg, *reasoning)
         } else {
             html_format_content(&msg.content)
         };
@@ -333,8 +321,7 @@ pub fn render_html(description: &ExportDescription) -> String {
 
     let dossier = render_dossier(meta, messages);
     let dateline = render_dateline(messages);
-    let title_text = meta.title();
-    let title_escaped = html_escape(&title_text);
+    let title_escaped = html_escape(&meta.title_with(str::to_owned));
     let masthead = render_masthead(meta, &title_escaped);
 
     let out = format!(
@@ -785,14 +772,10 @@ fn collect_speech(text: &str, quotes: &[usize], tags: &mut Vec<TagEdit>) {
     }
 }
 
-fn html_format_assistant_body(
-    content: &str,
-    msg: &ExportMessage,
-    preset: Option<&ReasoningPreset>,
-) -> String {
-    let split = thought::split_first_think_block(content, preset);
+fn html_format_assistant_body(msg: &ExportMessage, preset: Option<&ReasoningPreset>) -> String {
+    let split = thought::split_first_think_block(&msg.content, preset);
     let Some(thought) = split.thought else {
-        return html_format_content(content);
+        return html_format_content(&msg.content);
     };
     if !split.closed {
         return html_format_content(thought);
