@@ -116,9 +116,13 @@ impl DisplaySettings {
     /// rules for replies before saving as storing it will rewrite it, and shown like any stored
     /// message. The thinking is taken as closed at the end of what has arrived, so a rule that
     /// spans the markers already applies while the model is still thinking.
+    ///
+    /// The first `continued` bytes of `reply` are the stored reply it continues, which the rules
+    /// for replies before saving leave as they are. A continued reply streams no `reasoning`.
     pub fn shown_draft(
         &self,
         names: Option<&RoleNames>,
+        continued: usize,
         reasoning: &str,
         reply: &str,
     ) -> ShownMessage {
@@ -133,11 +137,12 @@ impl DisplaySettings {
                     preset.suffix.trim()
                 )
             });
-        let received = regex_rules::apply(
+        let received = regex_rules::apply_past(
             &self.rules,
             Scope::PromptRecv,
             Role::Assistant,
             tagged.as_deref().unwrap_or(reply),
+            continued,
         );
         self.shown(Role::Assistant, &received, names)
     }
@@ -365,7 +370,7 @@ mod tests {
     fn a_streaming_reply_is_shown_as_the_stored_reply_will_be() {
         let display = DisplaySettings::new(&[], Some(deepseek()));
 
-        let streaming = display.shown_draft(None, "\nplan\n", "\n\nDone.");
+        let streaming = display.shown_draft(None, 0, "\nplan\n", "\n\nDone.");
 
         assert_eq!(
             streaming,
@@ -388,7 +393,7 @@ mod tests {
             Some(deepseek()),
         );
 
-        let streaming = display.shown_draft(None, "\nplan\n", "\n\nDone.");
+        let streaming = display.shown_draft(None, 0, "\nplan\n", "\n\nDone.");
 
         let stored = stored_view(&display, "<think>\nplan\n</think>\n\nDone.");
         assert_eq!(streaming, stored);
@@ -401,7 +406,7 @@ mod tests {
     fn a_reply_still_thinking_shows_the_thinking_so_far_and_no_text() {
         let display = DisplaySettings::new(&[], Some(deepseek()));
 
-        let streaming = display.shown_draft(None, "\nplan so far", "");
+        let streaming = display.shown_draft(None, 0, "\nplan so far", "");
 
         assert_eq!(streaming.reasoning.as_deref(), Some("plan so far"));
         assert_eq!(streaming.text, "");
@@ -411,7 +416,7 @@ mod tests {
     fn a_streaming_reply_without_thinking_is_just_the_text() {
         let display = DisplaySettings::new(&[], None);
 
-        let streaming = display.shown_draft(None, "", "hello");
+        let streaming = display.shown_draft(None, 0, "", "hello");
 
         assert_eq!(streaming.reasoning, None);
         assert_eq!(streaming.text, "hello");
@@ -437,7 +442,7 @@ mod tests {
         );
 
         assert_eq!(
-            display.shown_draft(None, "", "the colour").text,
+            display.shown_draft(None, 0, "", "the colour").text,
             "the COLOR"
         );
         assert_eq!(stored_view(&display, "the colour").text, "the colour");
@@ -463,7 +468,7 @@ mod tests {
         let display = DisplaySettings::new(&[display_rule("Hi", "Hello", Target::Assistant)], None);
         let names = RoleNames::new("Ada", "Charles");
 
-        let streaming = display.shown_draft(Some(&names), "", "Hi {{user}}, I am {{char}}");
+        let streaming = display.shown_draft(Some(&names), 0, "", "Hi {{user}}, I am {{char}}");
 
         assert_eq!(streaming.text, "Hello Charles, I am Ada");
     }

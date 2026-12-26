@@ -704,19 +704,22 @@ impl ReplyStorage {
     }
 
     /// The message `reply` is stored as: a new reply, or the continued one with what arrived
-    /// added to it, rewritten as a whole by the rules `prompt` has for replies before saving.
+    /// added to it. The rules `prompt` has for replies before saving rewrite what arrived.
     fn reply_message(&self, reply: &ReplyStream, prompt: &TurnPrompt) -> Message {
         let arrived = reply.stored_content();
         match &self.original {
             Some(original) => Message {
                 content: prompt
-                    .received_reply(&format!("{}{arrived}", original.content))
+                    .received_reply(
+                        &format!("{}{arrived}", original.content),
+                        original.content.len(),
+                    )
                     .into_owned(),
                 timestamp: adamantine_core::session::now_iso8601(),
                 ..original.clone()
             },
             None => {
-                let body = prompt.received_reply(&arrived).into_owned();
+                let body = prompt.received_reply(&arrived, 0).into_owned();
                 let message = match &self.group {
                     Some(group) => group_reply(&group.speaker, group.snapshot.as_ref(), body),
                     None => Message::new(Role::Assistant, body),
@@ -1882,33 +1885,38 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn a_receive_rule_rewrites_a_continued_reply_across_the_old_and_new_text() {
-        let mut store = store();
-        seed(
-            &mut store,
-            vec![Message::new(Role::Assistant, "It is col".to_owned())],
-        );
-        let server =
-            mock_completions(ResponseTemplate::new(200).set_body_string(sse_body(&["our red."])))
-                .await;
-        let mut ctx = context(&store, &api_url(&server));
-        ctx.regex = vec![american_spelling()];
+    async fn a_receive_rule_rewrites_a_continued_reply_only_where_a_match_reaches_the_new_text() {
+        for (original, arrived, continued) in [
+            ("It is col", "our red.", "It is color red."),
+            ("A colour", " colour", "A colour color"),
+        ] {
+            let mut store = store();
+            seed(
+                &mut store,
+                vec![Message::new(Role::Assistant, original.to_owned())],
+            );
+            let server =
+                mock_completions(ResponseTemplate::new(200).set_body_string(sse_body(&[arrived])))
+                    .await;
+            let mut ctx = context(&store, &api_url(&server));
+            ctx.regex = vec![american_spelling()];
 
-        let mut running = start(
-            &ctx,
-            &store.session_id,
-            Ask::Continue,
-            StopHandle::default(),
-        );
-        all_events(&mut running).await;
+            let mut running = start(
+                &ctx,
+                &store.session_id,
+                Ask::Continue,
+                StopHandle::default(),
+            );
+            all_events(&mut running).await;
 
-        assert_eq!(
-            contents(&stored(&store)),
-            [
-                (Role::Assistant, "It is col".to_owned()),
-                (Role::Assistant, "It is color red.".to_owned()),
-            ]
-        );
+            assert_eq!(
+                contents(&stored(&store)),
+                [
+                    (Role::Assistant, original.to_owned()),
+                    (Role::Assistant, continued.to_owned()),
+                ]
+            );
+        }
     }
 
     #[tokio::test]

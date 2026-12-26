@@ -566,6 +566,8 @@ struct Draft {
     /// The member it is by, in a group.
     speaker: Option<CharacterId>,
     text: String,
+    /// How many bytes of the text are the stored reply it continues, none for a new reply.
+    continued: usize,
     /// The model's thinking, ahead of the text.
     reasoning: String,
     thought: Thought,
@@ -583,7 +585,7 @@ impl Draft {
                 .authors
                 .role_names(Role::Assistant, self.speaker.as_ref())
         });
-        display.shown_draft(names.as_ref(), &self.reasoning, &self.text)
+        display.shown_draft(names.as_ref(), self.continued, &self.reasoning, &self.text)
     }
 }
 

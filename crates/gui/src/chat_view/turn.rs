@@ -96,12 +96,15 @@ impl ChatView {
                 return (self.answerer() == Answerer::Solo).then(Draft::default);
             }
         };
-        let continued = rewritten.filter(|_| *ask == Ask::Continue);
+        let text = rewritten
+            .filter(|_| *ask == Ask::Continue)
+            .map_or_else(String::new, |reply| reply.stored_text.clone());
         Some(Draft {
             speaker: rewritten
                 .filter(|_| self.answerer() == Answerer::Cast)
                 .and_then(|reply| reply.speaker.clone()),
-            text: continued.map_or_else(String::new, |reply| reply.stored_text.clone()),
+            continued: text.len(),
+            text,
             ..Draft::default()
         })
     }
@@ -171,12 +174,7 @@ impl ChatView {
         }
         self.restart_speaker_clock(cx);
         if let Some(draft) = self.open.turn.streaming_draft() {
-            // A continued reply streams after its stored text.
-            *draft = Draft {
-                speaker: Some(speaker),
-                text: std::mem::take(&mut draft.text),
-                ..Draft::default()
-            };
+            draft.speaker = Some(speaker);
         }
         cx.notify();
     }

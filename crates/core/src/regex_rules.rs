@@ -5,7 +5,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeSet;
 
-use regex::Regex;
+use regex::{Captures, Regex};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -209,9 +209,32 @@ pub fn applicable_rules<'a>(
 /// Each rule sees the previous rule's output. Returns `Cow::Borrowed` on the
 /// no-rule-fired path so callers pay zero copy cost when no rule matches.
 pub fn apply<'a>(rules: &[CompiledRule], scope: Scope, role: Role, text: &'a str) -> Cow<'a, str> {
+    apply_past(rules, scope, role, text, 0)
+}
+
+/// As [`apply`], for a `text` whose first `kept` bytes are stored already and stay as they are:
+/// only a match that ends after them is replaced. One that starts in them is replaced whole, and
+/// what a rule writes is new text to the rules below it.
+pub fn apply_past<'a>(
+    rules: &[CompiledRule],
+    scope: Scope,
+    role: Role,
+    text: &'a str,
+    mut kept: usize,
+) -> Cow<'a, str> {
     let mut current: Cow<'a, str> = Cow::Borrowed(text);
     for cr in applicable_rules(rules, scope, role, text) {
-        let replaced = cr.re.replace_all(&current, cr.rule.replacement.as_str());
+        let kept_before = kept;
+        let replaced = cr.re.replace_all(&current, |found: &Captures<'_>| {
+            let matched = found.get_match();
+            if kept_before > 0 && matched.end() <= kept_before {
+                return matched.as_str().to_owned();
+            }
+            kept = kept.min(matched.start());
+            let mut replacement = String::new();
+            found.expand(&cr.rule.replacement, &mut replacement);
+            replacement
+        });
         if let Cow::Owned(s) = replaced {
             current = Cow::Owned(s);
         }
@@ -371,6 +394,30 @@ mod tests {
         .compiled;
         let out = apply(&rules, Scope::Display, Role::Assistant, "a");
         assert_eq!(out, "c");
+    }
+
+    #[test]
+    fn past_the_kept_text_each_rule_replaces_what_ends_there_or_a_rule_above_it_wrote() {
+        let scope = Scope::PromptRecv;
+        let rules = compile_rules(&[
+            rule("cat", "black cat", &[scope], &[Target::Assistant]),
+            rule("black", "dark", &[scope], &[Target::Assistant]),
+            rule("^", "> ", &[scope], &[Target::Assistant]),
+        ])
+        .compiled;
+
+        for (kept, added, expected) in [
+            ("", "a cat", "> a dark cat"),
+            ("a black cat", "", "a black cat"),
+            ("a black cat", " and a cat", "a black cat and a dark cat"),
+            ("a black ca", "t", "a black dark cat"),
+        ] {
+            let text = format!("{kept}{added}");
+            assert_eq!(
+                apply_past(&rules, scope, Role::Assistant, &text, kept.len()),
+                expected
+            );
+        }
     }
 
     #[test]

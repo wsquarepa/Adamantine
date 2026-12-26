@@ -167,14 +167,26 @@ async fn continuing_a_reply_streams_its_extension_and_keeps_the_original_branch(
     let runtime = Runtime::new().expect("test runtime starts");
     let stream = ScriptedStream::start(&runtime, vec![phase(&[" a time"])]);
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, id) = open_chat(
+    // It would rewrite the stored text again if it applied to more than what is added.
+    let rule = RegexRule {
+        scopes: BTreeSet::from([Scope::PromptRecv]),
+        ..display_rule("Once", "Once, once", RuleTarget::Assistant)
+    };
+    let (view, mut visual, id) = open_chat_configured_with_rules(
         cx,
+        Config::default(),
         &stream.api_url,
         &[(Role::User, "Tell a story"), (Role::Assistant, "Once upon")],
+        &[rule],
     );
 
     submit(&mut visual, "/continue");
     wait_for_draft(&view, &mut visual, "Once upon a time");
+    let streaming = chat_value(&view, &visual, |chat, cx| chat.rendered_draft_text(cx));
+    assert_eq!(
+        streaming.as_deref().map(str::trim_end),
+        Some("Once upon a time")
+    );
     assert_eq!(stored_messages(&id).len(), 2);
     stream.release();
     wait_for_idle_chat(&view, &mut visual);

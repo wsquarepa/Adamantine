@@ -690,11 +690,17 @@ impl TurnPrompt {
         }
     }
 
-    /// `reply`, the whole text of an assistant reply, as it is stored: rewritten by the rules
-    /// for replies before saving. Every path that stores a reply calls this once, never on a reply already
-    /// stored.
-    pub(crate) fn received_reply<'a>(&self, reply: &'a str) -> std::borrow::Cow<'a, str> {
-        regex_rules::apply(&self.rules, Scope::PromptRecv, Role::Assistant, reply)
+    /// `reply`, the whole text of an assistant reply, as it is stored: rewritten by the rules for
+    /// replies before saving, past the first `continued` bytes, which are those of the stored
+    /// reply it continues (see [`regex_rules::apply_past`]). Every path that stores a reply calls
+    /// this once, so stored text is never rewritten again.
+    pub(crate) fn received_reply<'a>(
+        &self,
+        reply: &'a str,
+        continued: usize,
+    ) -> std::borrow::Cow<'a, str> {
+        let (scope, role) = (Scope::PromptRecv, Role::Assistant);
+        regex_rules::apply_past(&self.rules, scope, role, reply, continued)
     }
 
     /// `message` as it is sent: rewritten by the rules for what is sent and, for a user message whose
