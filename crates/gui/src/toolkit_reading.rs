@@ -2,7 +2,8 @@
 //!
 //! gpui-base 1.1 also reads inline math, which cannot be turned off, and reads a text that grew
 //! from its last block on. Marks can nest in either reading that do not in the tree of the whole
-//! text without that math.
+//! text without that math. A toolkit bump must compare this module and `markdown.rs` with how the
+//! new release reads Markdown, or a hostile text can overflow the stack and end the app.
 
 use std::collections::{BTreeMap, BTreeSet};
 

@@ -562,9 +562,10 @@ mod tests {
         assert_eq!(
             version,
             Some("version = \"1.1.0\""),
-            "gpui-component no longer resolves to the release this module copies: copy the \
-             language lookup and scope mapping from the new source into this module, then update \
-             this version"
+            "gpui-component no longer resolves to the release this crate copies: copy the \
+             language lookup and scope mapping from the new source into this module, compare the \
+             other mirrors of the toolkit with it (markdown.rs, toolkit_reading.rs, \
+             theme/install.rs and library/toolkit_colour.rs), then update this version"
         );
     }
 
