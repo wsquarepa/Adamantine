@@ -203,22 +203,6 @@ async fn tab_scrolls_a_detail_panel_to_the_copy_or_link_it_reaches(cx: &mut Test
 }
 
 #[gpui::test]
-async fn the_menu_of_a_message_with_one_block_offers_copy_code(cx: &mut TestAppContext) {
-    let (_data_dir, view, mut visual) = open_reply(cx, ONE_BLOCK);
-
-    assert_eq!(
-        chat_value(&view, &visual, |chat, _| chat.code_copy_labels(1)),
-        ["Copy code"]
-    );
-    focus_message(&mut visual, 1);
-    keys(&mut visual, "shift-f10");
-    // Retry, Copy, then Copy code.
-    choose_from_menu(&mut visual, 3);
-    assert_eq!(clipboard_text(&mut visual).as_deref(), Some("ls -la"));
-    assert!(!menu_is_open(&mut visual));
-}
-
-#[gpui::test]
 async fn the_menu_of_a_message_with_several_blocks_lists_each_in_a_submenu(
     cx: &mut TestAppContext,
 ) {

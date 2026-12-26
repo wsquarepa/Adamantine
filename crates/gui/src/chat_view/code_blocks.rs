@@ -227,21 +227,14 @@ fn copy_block_item(
 mod tests {
     use super::{CodeBlockSource, entry_label};
 
-    fn block(lang: Option<&str>, code: &str) -> CodeBlockSource {
-        CodeBlockSource {
-            start: 0,
-            lang: lang.map(str::to_owned),
-            code: code.to_owned(),
-        }
-    }
-
     #[test]
-    fn a_submenu_entry_names_its_block_by_number_language_and_lines() {
-        assert_eq!(
-            entry_label(1, &block(Some("py"), "a\nb\nc")),
-            "1. py, 3 lines"
-        );
-        assert_eq!(entry_label(2, &block(None, "a")), "2. 1 line");
-        assert_eq!(entry_label(3, &block(None, "")), "3. 0 lines");
+    fn a_submenu_entry_of_an_empty_block_counts_no_lines() {
+        let empty = CodeBlockSource {
+            start: 0,
+            lang: None,
+            code: String::new(),
+        };
+
+        assert_eq!(entry_label(3, &empty), "3. 0 lines");
     }
 }

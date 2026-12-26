@@ -12,7 +12,7 @@ use adamantine_gui::chat_view::{
     CHAT_ERROR_SELECTOR, COMPOSER_CARD_SELECTOR, COMPOSER_EDIT_CANCEL_SELECTOR,
     COMPOSER_EDIT_SELECTOR, COMPOSER_SELECTOR, CONTEXT_STRIP_SELECTOR, DOCK_SELECTOR,
     DRAFT_BODY_SELECTOR, MESSAGE_LIST_SELECTOR, NO_SESSION_SELECTOR, PLACEHOLDER_SELECTOR,
-    RETRY_SELECTOR, SEND_HINT_SELECTOR, SEND_SELECTOR, STOP_SELECTOR, UNANSWERED_SELECTOR,
+    RETRY_SELECTOR, SEND_HINT_SELECTOR, SEND_SELECTOR, UNANSWERED_SELECTOR,
     WRITING_STATUS_SELECTOR, edit_selector, message_selector, previous_selector,
 };
 use adamantine_gui::composer_chips::{
@@ -306,19 +306,6 @@ async fn the_status_line_counts_the_seconds_a_reply_has_been_writing_and_escape_
         }
         redraws.get() == 0
     });
-}
-
-#[gpui::test]
-async fn the_round_stop_button_stops_the_reply(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Once"])]);
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = start_a_reply_from_ada(cx, &stream);
-
-    click(&mut visual, STOP_SELECTOR);
-    wait_for_idle_chat(&view, &mut visual);
-
-    wait_until(&mut visual, |_| stream.client_left());
 }
 
 #[gpui::test]

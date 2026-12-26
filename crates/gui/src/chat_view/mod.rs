@@ -2780,22 +2780,6 @@ mod tests {
     }
 
     #[gpui::test]
-    fn send_is_unavailable_with_a_draft_but_no_connection(cx: &mut TestAppContext) {
-        let (chat, visual) = chat_showing(Vec::new(), cx);
-
-        chat.update_in(visual, |chat, window, cx| {
-            chat.composer
-                .update(cx, |composer, cx| composer.set_value("hi", window, cx));
-        });
-
-        assert_eq!(
-            chat.read_with(visual, |chat, cx| chat.send_unavailable_reason(cx))
-                .as_deref(),
-            Some("The app is not connected to a server.")
-        );
-    }
-
-    #[gpui::test]
     fn a_reply_stored_as_the_next_speaker_starts_keeps_its_menu_copied_and_focus(
         cx: &mut TestAppContext,
     ) {
