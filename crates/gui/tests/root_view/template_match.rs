@@ -28,6 +28,7 @@ use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 use gpui::{Background, Bounds, Entity, Pixels, TestAppContext, VisualTestContext, px, size};
 use gpui_component::ActiveTheme as _;
 use serde_json::json;
+use tempfile::TempDir;
 use tokio::runtime::Runtime;
 use uuid::Uuid;
 use wiremock::matchers::{method, path};
@@ -58,20 +59,23 @@ fn chatml() -> Uuid {
     builtin_instruct("ChatML")
 }
 
-/// A server whose loaded model has `template` as its chat template.
-fn template_server(runtime: &Runtime, template: &str) -> MockServer {
-    let server = runtime.block_on(MockServer::start());
-    mock_models(runtime, &server, models_response());
-    runtime.block_on(
-        Mock::given(method("GET"))
-            .and(path("/props"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "chat_template": template,
-                "default_generation_settings": { "n_ctx": 4096 },
-            })))
-            .mount(&server),
-    );
-    server
+/// [`server_fixture`] with a server whose loaded model has `template` as its chat template.
+#[track_caller]
+fn template_fixture(template: &str) -> (Runtime, MockServer, TempDir) {
+    server_fixture(|runtime| {
+        let server = bare_server(runtime);
+        mock_models(runtime, &server, models_response());
+        runtime.block_on(
+            Mock::given(method("GET"))
+                .and(path("/props"))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "chat_template": template,
+                    "default_generation_settings": { "n_ctx": 4096 },
+                })))
+                .mount(&server),
+        );
+        server
+    })
 }
 
 fn matching(mode: ServerTemplateMatch) -> Config {
@@ -81,21 +85,19 @@ fn matching(mode: ServerTemplateMatch) -> Config {
     }
 }
 
-/// Opens a stored chat against a server reporting `template`, with `config`.
+/// Opens a stored chat against `server`, with `config`.
 fn open_chat_against(
     cx: &mut TestAppContext,
-    runtime: &Runtime,
-    template: &str,
+    server: &MockServer,
     config: Config,
-) -> (Entity<AppView>, VisualTestContext, MockServer) {
-    let server = template_server(runtime, template);
+) -> (Entity<AppView>, VisualTestContext) {
     let (view, visual, _) = open_chat_configured(
         cx,
         config,
-        &mock_backend_url(&server),
+        &mock_backend_url(server),
         &[(Role::User, "Hello")],
     );
-    (view, visual, server)
+    (view, visual)
 }
 
 fn banner_text(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
@@ -151,14 +153,8 @@ fn props_requests(runtime: &Runtime, server: &MockServer) -> usize {
 async fn a_confident_match_is_offered_and_switch_makes_it_the_instruct_default(
     cx: &mut TestAppContext,
 ) {
-    let _data_dir = isolated_data_dir();
-    let runtime = Runtime::new().expect("runtime starts");
-    let (view, mut visual, _server) = open_chat_against(
-        cx,
-        &runtime,
-        CHATML_TEMPLATE,
-        matching(ServerTemplateMatch::Ask),
-    );
+    let (_runtime, server, _data_dir) = template_fixture(CHATML_TEMPLATE);
+    let (view, mut visual) = open_chat_against(cx, &server, matching(ServerTemplateMatch::Ask));
 
     let text = wait_for_banner(&view, &mut visual);
 
@@ -186,7 +182,7 @@ fn swap_models(
     runtime: &Runtime,
     mount_later_props: impl FnOnce(&MockServer),
 ) -> (Entity<AppView>, VisualTestContext) {
-    let server = runtime.block_on(MockServer::start());
+    let server = bare_server(runtime);
     runtime.block_on(async {
         Mock::given(method("GET"))
             .and(path("/v1/models"))
@@ -300,9 +296,7 @@ async fn a_model_swap_matches_the_new_models_template(cx: &mut TestAppContext) {
 async fn under_always_the_setting_as_saved_when_the_template_arrives_decides(
     cx: &mut TestAppContext,
 ) {
-    let _data_dir = isolated_data_dir();
-    let runtime = Runtime::new().expect("runtime starts");
-    let server = template_server(&runtime, CHATML_TEMPLATE);
+    let (runtime, server, _data_dir) = template_fixture(CHATML_TEMPLATE);
     let held = HeldReplies::start(&runtime, &server, |request| {
         request.starts_with("GET /props ")
     });
@@ -332,14 +326,8 @@ async fn under_always_the_setting_as_saved_when_the_template_arrives_decides(
 async fn a_best_guess_states_its_similarity_and_compare_opens_the_presets_editor(
     cx: &mut TestAppContext,
 ) {
-    let _data_dir = isolated_data_dir();
-    let runtime = Runtime::new().expect("runtime starts");
-    let (view, mut visual, _server) = open_chat_against(
-        cx,
-        &runtime,
-        NEAR_CHATML_TEMPLATE,
-        matching(ServerTemplateMatch::Ask),
-    );
+    let (_runtime, server, _data_dir) = template_fixture(NEAR_CHATML_TEMPLATE);
+    let (view, mut visual) = open_chat_against(cx, &server, matching(ServerTemplateMatch::Ask));
 
     let text = wait_for_banner(&view, &mut visual);
 
@@ -383,14 +371,8 @@ async fn a_best_guess_states_its_similarity_and_compare_opens_the_presets_editor
 
 #[gpui::test]
 async fn a_template_like_no_preset_offers_the_instruct_presets(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let runtime = Runtime::new().expect("runtime starts");
-    let (view, mut visual, _server) = open_chat_against(
-        cx,
-        &runtime,
-        UNLIKE_ANY_TEMPLATE,
-        matching(ServerTemplateMatch::Ask),
-    );
+    let (_runtime, server, _data_dir) = template_fixture(UNLIKE_ANY_TEMPLATE);
+    let (view, mut visual) = open_chat_against(cx, &server, matching(ServerTemplateMatch::Ask));
 
     let text = wait_for_banner(&view, &mut visual);
 
@@ -413,14 +395,8 @@ async fn a_template_like_no_preset_offers_the_instruct_presets(cx: &mut TestAppC
 
 #[gpui::test]
 async fn a_template_that_cannot_be_read_is_not_called_unlike_every_preset(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let runtime = Runtime::new().expect("runtime starts");
-    let (view, mut visual, _server) = open_chat_against(
-        cx,
-        &runtime,
-        "{% for message in messages %}",
-        matching(ServerTemplateMatch::Ask),
-    );
+    let (_runtime, server, _data_dir) = template_fixture("{% for message in messages %}");
+    let (view, mut visual) = open_chat_against(cx, &server, matching(ServerTemplateMatch::Ask));
 
     assert_eq!(
         wait_for_banner(&view, &mut visual),
@@ -431,14 +407,8 @@ async fn a_template_that_cannot_be_read_is_not_called_unlike_every_preset(cx: &m
 
 #[gpui::test]
 async fn dismiss_closes_the_banner_and_the_template_is_not_offered_again(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let runtime = Runtime::new().expect("runtime starts");
-    let (view, mut visual, server) = open_chat_against(
-        cx,
-        &runtime,
-        CHATML_TEMPLATE,
-        matching(ServerTemplateMatch::Ask),
-    );
+    let (runtime, server, _data_dir) = template_fixture(CHATML_TEMPLATE);
+    let (view, mut visual) = open_chat_against(cx, &server, matching(ServerTemplateMatch::Ask));
     wait_for_banner(&view, &mut visual);
 
     click(&mut visual, TEMPLATE_DISMISS_SELECTOR);
@@ -464,15 +434,9 @@ async fn dismiss_closes_the_banner_and_the_template_is_not_offered_again(cx: &mu
 
 #[gpui::test]
 async fn under_always_a_confident_match_is_switched_to_and_announced(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
-    let runtime = Runtime::new().expect("runtime starts");
-    let (view, mut visual, _server) = open_chat_against(
-        cx,
-        &runtime,
-        CHATML_TEMPLATE,
-        matching(ServerTemplateMatch::Always),
-    );
+    let (_runtime, server, _data_dir) = template_fixture(CHATML_TEMPLATE);
+    let (view, mut visual) = open_chat_against(cx, &server, matching(ServerTemplateMatch::Always));
 
     wait_until(&mut visual, |_| !shown.borrow().is_empty());
 
@@ -486,9 +450,7 @@ async fn under_always_a_confident_match_is_switched_to_and_announced(cx: &mut Te
 
 #[gpui::test]
 async fn with_no_session_open_the_banner_waits_for_the_next_one(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let runtime = Runtime::new().expect("runtime starts");
-    let server = template_server(&runtime, CHATML_TEMPLATE);
+    let (runtime, server, _data_dir) = template_fixture(CHATML_TEMPLATE);
     mount_replies(&runtime, &server, &["Hi"]);
     let (view, mut visual) = open_chatting_configured(
         cx,
@@ -513,9 +475,7 @@ async fn a_template_that_arrives_during_a_restore_is_matched_after_it(cx: &mut T
     use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
     use adamantine_gui::settings_modal::restore_selector;
 
-    let _data_dir = isolated_data_dir();
-    let runtime = Runtime::new().expect("runtime starts");
-    let server = template_server(&runtime, CHATML_TEMPLATE);
+    let (runtime, server, _data_dir) = template_fixture(CHATML_TEMPLATE);
     let props = HeldReplies::start(&runtime, &server, |request| {
         request.starts_with("GET /props ")
     });
@@ -552,14 +512,8 @@ async fn a_template_that_arrives_during_a_restore_is_matched_after_it(cx: &mut T
 
 #[gpui::test]
 async fn forget_brings_back_the_suggestion_dismissed_for_the_loaded_model(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let runtime = Runtime::new().expect("runtime starts");
-    let (view, mut visual, _server) = open_chat_against(
-        cx,
-        &runtime,
-        CHATML_TEMPLATE,
-        matching(ServerTemplateMatch::Ask),
-    );
+    let (_runtime, server, _data_dir) = template_fixture(CHATML_TEMPLATE);
+    let (view, mut visual) = open_chat_against(cx, &server, matching(ServerTemplateMatch::Ask));
     let offered = wait_for_banner(&view, &mut visual);
     click(&mut visual, TEMPLATE_DISMISS_SELECTOR);
     wait_until(&mut visual, |visual| banner_text(&view, visual).is_none());
@@ -574,15 +528,9 @@ async fn forget_brings_back_the_suggestion_dismissed_for_the_loaded_model(cx: &m
 async fn under_always_forget_leaves_an_instruct_preset_chosen_after_the_switch(
     cx: &mut TestAppContext,
 ) {
-    let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
-    let runtime = Runtime::new().expect("runtime starts");
-    let (view, mut visual, _server) = open_chat_against(
-        cx,
-        &runtime,
-        CHATML_TEMPLATE,
-        matching(ServerTemplateMatch::Always),
-    );
+    let (_runtime, server, _data_dir) = template_fixture(CHATML_TEMPLATE);
+    let (view, mut visual) = open_chat_against(cx, &server, matching(ServerTemplateMatch::Always));
     wait_until(&mut visual, |_| !shown.borrow().is_empty());
     let llama = builtin_instruct("Llama 3 Instruct");
     stored_database()
@@ -621,13 +569,12 @@ fn choose_match_mode(visual: &mut VisualTestContext, mode: ServerTemplateMatch) 
 
 #[gpui::test]
 async fn moving_off_the_matching_preset_raises_the_banner(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let runtime = Runtime::new().expect("runtime starts");
+    let (runtime, server, _data_dir) = template_fixture(CHATML_TEMPLATE);
     let config = Config {
         instruct_preset: Some(chatml().to_string()),
         ..matching(ServerTemplateMatch::Ask)
     };
-    let (view, mut visual, server) = open_chat_against(cx, &runtime, CHATML_TEMPLATE, config);
+    let (view, mut visual) = open_chat_against(cx, &server, config);
     wait_for_template_match(&view, &mut visual, &runtime, &server, 2);
     assert_eq!(banner_text(&view, &visual), None);
     open_settings_at(&mut visual, Section::Generation);
@@ -662,14 +609,8 @@ async fn moving_off_the_matching_preset_raises_the_banner(cx: &mut TestAppContex
 
 #[gpui::test]
 async fn choosing_never_takes_the_banner_away(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let runtime = Runtime::new().expect("runtime starts");
-    let (view, mut visual, _server) = open_chat_against(
-        cx,
-        &runtime,
-        CHATML_TEMPLATE,
-        matching(ServerTemplateMatch::Ask),
-    );
+    let (_runtime, server, _data_dir) = template_fixture(CHATML_TEMPLATE);
+    let (view, mut visual) = open_chat_against(cx, &server, matching(ServerTemplateMatch::Ask));
     wait_for_banner(&view, &mut visual);
 
     choose_match_mode(&mut visual, ServerTemplateMatch::Never);
@@ -681,14 +622,8 @@ async fn choosing_never_takes_the_banner_away(cx: &mut TestAppContext) {
 
 #[gpui::test]
 async fn leaving_never_asks_the_server_for_its_template(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let runtime = Runtime::new().expect("runtime starts");
-    let (view, mut visual, server) = open_chat_against(
-        cx,
-        &runtime,
-        CHATML_TEMPLATE,
-        matching(ServerTemplateMatch::Never),
-    );
+    let (runtime, server, _data_dir) = template_fixture(CHATML_TEMPLATE);
+    let (view, mut visual) = open_chat_against(cx, &server, matching(ServerTemplateMatch::Never));
     // The model is reported before the context size, so by then any template match has
     // started, and it asks for the props before it ends.
     wait_until(&mut visual, |visual| {
@@ -714,9 +649,7 @@ async fn leaving_never_asks_the_server_for_its_template(cx: &mut TestAppContext)
 async fn leaving_never_while_the_server_is_away_matches_the_model_that_comes_back(
     cx: &mut TestAppContext,
 ) {
-    let _data_dir = isolated_data_dir();
-    let runtime = Runtime::new().expect("runtime starts");
-    let server = template_server(&runtime, CHATML_TEMPLATE);
+    let (runtime, server, _data_dir) = template_fixture(CHATML_TEMPLATE);
     let away = Arc::new(AtomicBool::new(false));
     let is_away = away.clone();
     runtime.block_on(async {
@@ -768,14 +701,8 @@ async fn leaving_never_while_the_server_is_away_matches_the_model_that_comes_bac
 
 #[gpui::test]
 async fn choosing_always_switches_to_the_match_on_screen(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let runtime = Runtime::new().expect("runtime starts");
-    let (view, mut visual, _server) = open_chat_against(
-        cx,
-        &runtime,
-        CHATML_TEMPLATE,
-        matching(ServerTemplateMatch::Ask),
-    );
+    let (_runtime, server, _data_dir) = template_fixture(CHATML_TEMPLATE);
+    let (view, mut visual) = open_chat_against(cx, &server, matching(ServerTemplateMatch::Ask));
     wait_for_banner(&view, &mut visual);
 
     choose_match_mode(&mut visual, ServerTemplateMatch::Always);
@@ -819,9 +746,7 @@ fn question_on_top(visual: &mut VisualTestContext) -> Bounds<Pixels> {
 async fn who_speaks_next_is_never_under_another_card_and_a_note_moves_nothing(
     cx: &mut TestAppContext,
 ) {
-    let _data_dir = isolated_data_dir();
-    let runtime = Runtime::new().expect("runtime starts");
-    let server = template_server(&runtime, CHATML_TEMPLATE);
+    let (runtime, server, _data_dir) = template_fixture(CHATML_TEMPLATE);
     // Files are only attached once their tokens are counted.
     runtime.block_on(
         Mock::given(method("POST"))
@@ -921,14 +846,8 @@ async fn who_speaks_next_is_never_under_another_card_and_a_note_moves_nothing(
 /// for the line itself: room for a note is not its concern, and a note moves it nowhere.
 #[gpui::test]
 async fn a_line_reaches_over_the_banner_no_further_than_it_must(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let runtime = Runtime::new().expect("runtime starts");
-    let (view, mut visual, _server) = open_chat_against(
-        cx,
-        &runtime,
-        CHATML_TEMPLATE,
-        matching(ServerTemplateMatch::Ask),
-    );
+    let (_runtime, server, _data_dir) = template_fixture(CHATML_TEMPLATE);
+    let (view, mut visual) = open_chat_against(cx, &server, matching(ServerTemplateMatch::Ask));
     wait_for_banner(&view, &mut visual);
     type_message(&mut visual, &"line\n".repeat(6));
     for height in [MIN_WINDOW_HEIGHT, MIN_WINDOW_HEIGHT + 40.] {
