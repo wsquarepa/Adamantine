@@ -922,30 +922,6 @@ fn the_shell_keeps_its_history_only_in_a_plaintext_directory_and_not_when_privat
 }
 
 #[test]
-fn the_shell_says_that_an_encrypted_directory_holds_an_unencrypted_history_and_leaves_it() {
-    let dir = common::temp_dir();
-    let key = common::test_key(dir.path());
-    drop(Database::open(&dir.path().join("data.db"), Some(&key)).expect("open enc"));
-    let history = dir.path().join(".db_shell_history");
-    std::fs::write(&history, "#V2\nSELECT 'secret';\n").expect("the old history is written");
-
-    let output = run_shell(dir.path(), Some("test-passkey"), &[]);
-
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.starts_with("Warning:")
-            && stderr.contains(&*history.to_string_lossy())
-            && stderr.contains("not encrypted")
-            && stderr.contains("delete"),
-        "{stderr}"
-    );
-    assert_eq!(
-        std::fs::read_to_string(&history).expect("the file stays"),
-        "#V2\nSELECT 'secret';\n"
-    );
-}
-
-#[test]
 fn shell_rejects_query_only_pragma_in_read_only_mode() {
     let dir = common::temp_dir();
     let data_dir = dir.path();

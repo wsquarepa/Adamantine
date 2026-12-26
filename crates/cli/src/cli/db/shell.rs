@@ -54,15 +54,7 @@ pub fn run(ctx: &mut DbContext, write: bool, private: bool) -> Result<()> {
     };
 
     let history_path = ctx.data_dir.join(HISTORY_FILE);
-    let encrypted = ctx.key.is_some();
-    if encrypted && history_path.exists() {
-        eprintln!(
-            "Warning: {} holds SQL typed here before and is not encrypted. It is no longer used; \
-             you can delete it.",
-            history_path.display()
-        );
-    }
-    let kept_history = (!encrypted && !private).then_some(&history_path);
+    let kept_history = (ctx.key.is_none() && !private).then_some(&history_path);
 
     let mut editor = DefaultEditor::new().context("failed to create line editor")?;
     if let Some(path) = kept_history
