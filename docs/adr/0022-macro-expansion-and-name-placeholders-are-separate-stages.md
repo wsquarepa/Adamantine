@@ -2,7 +2,7 @@
 
 Two kinds of `{{...}}` text exist, and they run at different times.
 
-**Macro expansion** runs once, when the user sends `/macro <name> <args>` from the composer. It fills the positional placeholders (`{{}}`, `{{N}}`, ranges and tails) from the arguments, and its result is stored as an ordinary user message. **Name placeholders**, `{{char}}` and `{{user}}`, are substituted on stored text every time it is displayed, built into a turn prompt or exported, and the substituted text is never stored.
+**Macro expansion** runs once, when the user sends `/macro <name> <args>` from the composer. It fills the positional placeholders (`{{}}`, `{{N}}`, ranges and tails) from the arguments, and its result is stored as an ordinary user message. **Name placeholders**, `{{char}}` and `{{user}}`, are substituted on stored text every time it is displayed, built into a turn prompt or a condensing request, or exported, and the substituted text is never stored.
 
 The two stages meet at one point: macro expansion passes `{{char}}`, `{{user}}`, `{{ char }}` and `{{ user }}` through as literal text, so a template can use them without escaping. Name substitution then fills `{{char}}` and `{{user}}` like typed text, and matches only those unspaced forms, so `{{ char }}` and `{{ user }}` reach the message as written. Any other non-numeric `{{...}}` in a template is an error, which catches typos. `\{{` writes a literal `{{`. One unified engine was rejected because the stages have different lifetimes: one result is stored, the other must follow later renames of the character or persona.
 
