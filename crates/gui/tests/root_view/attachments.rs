@@ -2,13 +2,12 @@
 //! the user message.
 
 use std::path::PathBuf;
-use std::time::Duration;
 
 use adamantine_app::settings::{NumberSetting, PromptKind};
 use adamantine_core::config::{Config, SummarizationConfig};
 use adamantine_core::files::build_snapshot_body;
 use adamantine_core::session::{Role, Session, generate_session_id};
-use adamantine_gui::app_view::{ATTACH_FILES_KEYS, AppView, FEEDBACK_DETAILS_SELECTOR};
+use adamantine_gui::app_view::{ATTACH_FILES_KEYS, AppView};
 use adamantine_gui::chat_view::{
     ATTACH_REFUSAL_SELECTOR, ATTACH_SELECTOR, ATTACHMENT_VIEWER_COPY_SELECTOR,
     ATTACHMENT_VIEWER_NAME_SELECTOR, ATTACHMENT_VIEWER_SELECTOR,
@@ -603,9 +602,7 @@ async fn a_message_refused_after_another_was_begun_is_in_a_report_with_its_files
 
     assert_eq!(composer_text(&view, &visual), "Another thought");
     assert_eq!(thumbnails(&view, &visual).len(), 1);
-    // A toast takes its clicks once it has finished appearing.
-    advance_feedback_clock(&visual, Duration::from_secs(1));
-    click(&mut visual, FEEDBACK_DETAILS_SELECTOR);
+    open_toast_details(&mut visual);
     assert_report_text(
         &feedback,
         "A message was not sent",

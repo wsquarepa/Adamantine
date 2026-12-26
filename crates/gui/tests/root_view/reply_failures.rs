@@ -882,9 +882,7 @@ async fn what_a_turn_left_for_another_session_cannot_store_is_in_a_report(cx: &m
         wait_until(&mut visual, |visual| {
             rendered(visual, FEEDBACK_DETAILS_SELECTOR).is_some()
         });
-        // A toast takes its clicks once it has finished appearing.
-        advance_feedback_clock(&visual, Duration::from_secs(1));
-        click(&mut visual, FEEDBACK_DETAILS_SELECTOR);
+        open_toast_details(&mut visual);
         assert_report_text(&feedback, title, &["injected message failure", text]);
         assert_toast_stays(&mut visual);
         assert_eq!(chat_error(&view, &visual), None);
@@ -918,9 +916,7 @@ async fn an_unsaved_reply_that_something_else_takes_the_place_of_is_in_a_report(
             rendered(visual, FEEDBACK_DETAILS_SELECTOR).is_some()
         });
         assert_eq!(toast_count(&mut visual), 1, "{way}");
-        // A toast takes its clicks once it has finished appearing.
-        advance_feedback_clock(&visual, Duration::from_secs(1));
-        click(&mut visual, FEEDBACK_DETAILS_SELECTOR);
+        open_toast_details(&mut visual);
         assert_report_text(&feedback, "A reply is not saved", &["Half a"]);
         assert_toast_stays(&mut visual);
     }
@@ -944,8 +940,7 @@ async fn a_reply_cut_short_by_the_next_request_that_cannot_be_stored_is_in_a_rep
         rendered(visual, FEEDBACK_DETAILS_SELECTOR).is_some() && is_generating(&view, visual)
     });
     assert_eq!(chat_error(&view, &visual), None);
-    advance_feedback_clock(&visual, Duration::from_secs(1));
-    click(&mut visual, FEEDBACK_DETAILS_SELECTOR);
+    open_toast_details(&mut visual);
     assert_report_text(&feedback, "A reply is not saved", &["Half a"]);
 }
 

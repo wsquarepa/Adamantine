@@ -7,8 +7,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use adamantine_gui::app_view::{
-    FEEDBACK_CLOSE_SELECTOR, FEEDBACK_DETAILS_SELECTOR, FEEDBACK_REVEAL_SELECTOR, FeedbackText,
-    ModelStatus,
+    FEEDBACK_CLOSE_SELECTOR, FEEDBACK_REVEAL_SELECTOR, FeedbackText, ModelStatus,
 };
 use adamantine_gui::keyboard::PANE_FOCUS_KEYS;
 use adamantine_gui::row_menu::ROW_MENU_SELECTOR;
@@ -286,9 +285,7 @@ async fn a_failed_export_is_a_toast_whose_details_name_the_path_and_the_error(
         shown.borrow().last(),
         Some(&FeedbackText::Toast("Could not export the session".into()))
     );
-    // A toast takes its clicks once it has finished appearing.
-    advance_feedback_clock(&visual, Duration::from_secs(1));
-    click(&mut visual, FEEDBACK_DETAILS_SELECTOR);
+    open_toast_details(&mut visual);
     assert_report_text(
         &shown,
         "Could not export the session",

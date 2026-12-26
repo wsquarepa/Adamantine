@@ -15,8 +15,7 @@ use adamantine_core::session::Session;
 use adamantine_core::system_prompt::{ASSISTANT_SYSTEM_PROMPT_ID, ROLEPLAY_SYSTEM_PROMPT_ID};
 use adamantine_core::worldinfo::WorldBook;
 use adamantine_gui::app_view::{
-    AppView, FEEDBACK_DETAILS_SELECTOR, FEEDBACK_REVEAL_SELECTOR, FeedbackText,
-    observe_path_reveals,
+    AppView, FEEDBACK_REVEAL_SELECTOR, FeedbackText, observe_path_reveals,
 };
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 use adamantine_gui::keyboard::{
@@ -1628,8 +1627,7 @@ async fn library_picture_failure_after_closing_is_a_toast_with_details(cx: &mut 
 
     assert_toast_text(&shown, "Could not change the picture");
     assert_eq!(chat_error(&view, &visual), None);
-    advance_feedback_clock(&visual, Duration::from_secs(1));
-    click(&mut visual, FEEDBACK_DETAILS_SELECTOR);
+    open_toast_details(&mut visual);
     assert_report_text(&shown, "Could not change the picture", &["animation.gif"]);
 }
 

@@ -9,7 +9,7 @@ use std::time::Duration;
 use adamantine_core::config::Config;
 use adamantine_core::session::Role;
 use adamantine_core::system_prompt::ASSISTANT_SYSTEM_PROMPT_ID;
-use adamantine_gui::app_view::{AppView, FEEDBACK_DETAILS_SELECTOR, FeedbackText};
+use adamantine_gui::app_view::{AppView, FeedbackText};
 use adamantine_gui::chat_view::{
     ATTACH_SELECTOR, COMPOSER_CARD_SELECTOR, COMPOSER_SELECTOR, CONTEXT_STRIP_SELECTOR,
     START_CHARACTER_SELECTOR, message_selector,
@@ -689,8 +689,7 @@ async fn a_first_send_that_fails_behind_another_session_says_where_the_message_i
         assert_eq!(chat_error(&view, &visual), None, "{turn:?}");
         assert_eq!(places(&mut visual), undisturbed, "{turn:?}");
         assert_toast_text(&feedback, "A message was not sent");
-        advance_feedback_clock(&visual, Duration::from_secs(1));
-        click(&mut visual, FEEDBACK_DETAILS_SELECTOR);
+        open_toast_details(&mut visual);
         assert_report_text(
             &feedback,
             "A message was not sent",
@@ -739,8 +738,7 @@ async fn a_first_send_that_fails_behind_a_chat_from_the_wizard_says_why(cx: &mut
     assert_eq!(composer_text(&view, &visual), "Hello");
     assert_eq!(chat_error(&view, &visual), None);
     assert_toast_text(&feedback, "A message was not sent");
-    advance_feedback_clock(&visual, Duration::from_secs(1));
-    click(&mut visual, FEEDBACK_DETAILS_SELECTOR);
+    open_toast_details(&mut visual);
     assert_report_text(
         &feedback,
         "A message was not sent",

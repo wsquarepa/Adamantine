@@ -46,8 +46,8 @@ use adamantine_core::regex_rules::{RegexRule, Scope, Target as RuleTarget};
 use adamantine_core::sampling::{DEFAULT_SAMPLING_PRESET_ID, SamplingParams};
 use adamantine_core::session::{Message, MessageTree, NodeId, Role, Session, generate_session_id};
 use adamantine_gui::app_view::{
-    AppView, BackendState, FeedbackText, OPEN_COMMAND_DRAWER_KEYS, OPEN_SETTINGS_KEYS, Screen,
-    observe_feedback_text, observe_path_reveals,
+    AppView, BackendState, FEEDBACK_DETAILS_SELECTOR, FeedbackText, OPEN_COMMAND_DRAWER_KEYS,
+    OPEN_SETTINGS_KEYS, Screen, observe_feedback_text, observe_path_reveals,
 };
 use adamantine_gui::chat_view::{
     ATTACH_SELECTOR, COMPOSER_SELECTOR, ChatMessage, ChatView, ChatViewEvent, DRAWER_SELECTOR,
@@ -492,6 +492,14 @@ pub(crate) fn assert_report_text(
 pub(crate) fn advance_feedback_clock(visual: &VisualTestContext, duration: Duration) {
     visual.executor().advance_clock(duration);
     visual.run_until_parked();
+}
+
+/// Opens the report behind the one notification's Details. A toast takes its clicks once it has
+/// finished appearing, so the feedback clock runs on first.
+#[track_caller]
+pub(crate) fn open_toast_details(visual: &mut VisualTestContext) {
+    advance_feedback_clock(visual, Duration::from_secs(1));
+    click(visual, FEEDBACK_DETAILS_SELECTOR);
 }
 
 /// Fails unless the one notification shown is still there after its button was pressed.

@@ -6,7 +6,6 @@ use std::cell::RefCell;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::Duration;
 
 use adamantine_app::backup_points::{back_up_now, listed_when_label};
 use adamantine_app::data_dir::{read_salt, set_up_passkey};
@@ -20,7 +19,7 @@ use adamantine_core::config::BackupConfig;
 #[cfg(unix)]
 use adamantine_core::config::Config;
 use adamantine_core::session::Session;
-use adamantine_gui::app_view::{AppView, FEEDBACK_DETAILS_SELECTOR, FeedbackText};
+use adamantine_gui::app_view::{AppView, FeedbackText};
 #[cfg(unix)]
 use adamantine_gui::app_view::{LOAN_PROGRESS_SELECTOR, TOGGLE_SIDEBAR_KEYS};
 use adamantine_gui::confirm::{
@@ -311,8 +310,7 @@ async fn after_a_restore_that_removes_sessions_none_is_open_and_their_messages_a
     assert_eq!(open_id(&view, &visual), None);
     assert_eq!(composer_text(&view, &visual), "In the open one");
     press(&mut visual, "escape");
-    advance_feedback_clock(&visual, Duration::from_secs(1));
-    click(&mut visual, FEEDBACK_DETAILS_SELECTOR);
+    open_toast_details(&mut visual);
     assert_report_text(
         &feedback,
         "A message was not sent",

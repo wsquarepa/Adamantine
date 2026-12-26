@@ -4,7 +4,7 @@ use std::ops::ControlFlow;
 use std::time::Duration;
 
 use adamantine_core::session::{Message, Role, Session};
-use adamantine_gui::app_view::{AppView, FEEDBACK_DETAILS_SELECTOR};
+use adamantine_gui::app_view::AppView;
 use adamantine_gui::chat_view::{
     COMPOSER_CARD_SELECTOR, COMPOSER_EDIT_SELECTOR, EDIT_IS_OPEN, EDIT_SAVE_WAITS, EDITOR_SELECTOR,
     MESSAGE_LIST_SELECTOR, edit_selector, message_selector, previous_selector, retry_row_selector,
@@ -326,9 +326,7 @@ async fn an_open_session_that_cannot_be_loaded_says_so_and_its_edit_is_in_a_repo
 
         assert!(rendered(&mut visual, CONFIRM_CANCEL_SELECTOR).is_none());
         assert!(sidebar_error(&view, &visual).is_some(), "{place:?}");
-        // A toast takes its clicks once it has finished appearing.
-        advance_feedback_clock(&visual, Duration::from_secs(1));
-        click(&mut visual, FEEDBACK_DETAILS_SELECTOR);
+        open_toast_details(&mut visual);
         assert_report_text(&feedback, "An edit is not saved", &[text]);
         assert_toast_stays(&mut visual);
     }

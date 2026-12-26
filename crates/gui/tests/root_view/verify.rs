@@ -348,8 +348,7 @@ async fn closing_settings_leaves_verify_running_behind_a_gear_spinner_and_ends_i
     held.release();
     wait_until(&mut visual, |_| !shown.borrow().is_empty());
     assert_toast_text(&shown, "The backup check finished");
-    advance_feedback_clock(&visual, Duration::from_secs(1));
-    click(&mut visual, FEEDBACK_DETAILS_SELECTOR);
+    open_toast_details(&mut visual);
     assert_report_text(
         &shown,
         "The backup check finished",
@@ -437,8 +436,7 @@ async fn a_check_that_finds_errors_after_settings_closed_is_a_failure_toast(
 
     wait_until(&mut visual, |_| !shown.borrow().is_empty());
     assert_toast_text(&shown, "The backup check found errors");
-    advance_feedback_clock(&visual, Duration::from_secs(1));
-    click(&mut visual, FEEDBACK_DETAILS_SELECTOR);
+    open_toast_details(&mut visual);
     assert_report_text(&shown, "The backup check found errors", &[&damaged]);
 }
 

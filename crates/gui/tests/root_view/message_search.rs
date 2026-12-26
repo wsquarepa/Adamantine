@@ -7,7 +7,7 @@ use adamantine_core::character::CharacterId;
 use adamantine_core::group_chat::CharacterAttachment;
 use adamantine_core::regex_rules::Target as RuleTarget;
 use adamantine_core::session::{Message, Role, Session, generate_session_id};
-use adamantine_gui::app_view::{AppView, FEEDBACK_DETAILS_SELECTOR, FEEDBACK_REPORT_SELECTOR};
+use adamantine_gui::app_view::{AppView, FEEDBACK_REPORT_SELECTOR};
 use adamantine_gui::chat_view::{
     MESSAGE_LIST_SELECTOR, RETRY_SELECTOR, SEND_SELECTOR, STOP_SELECTOR, message_selector,
     reasoning_toggle_selector, retry_row_selector,
@@ -1471,8 +1471,7 @@ async fn a_search_the_store_cannot_run_is_a_failure_toast_with_details(cx: &mut 
             "{query:?}: a storage failure is not a query error"
         );
         assert_toast_text(&feedback, "Message search failed");
-        advance_feedback_clock(&visual, Duration::from_secs(1));
-        click(&mut visual, FEEDBACK_DETAILS_SELECTOR);
+        open_toast_details(&mut visual);
         assert!(rendered(&mut visual, FEEDBACK_REPORT_SELECTOR).is_some());
         assert_report_text(&feedback, "Message search failed", &["no such table"]);
         press(&mut visual, "escape");

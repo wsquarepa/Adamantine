@@ -12,7 +12,7 @@ use adamantine_backup::index::BackupType;
 use adamantine_core::config::BackupConfig;
 use adamantine_gui::app_view::{
     AppView, BACKUP_INDEX_SETTINGS_SELECTOR, CLOSE_WITHOUT_BACKUP_SELECTOR,
-    FEEDBACK_DETAILS_SELECTOR, FEEDBACK_REPORT_SELECTOR, FeedbackText,
+    FEEDBACK_REPORT_SELECTOR, FeedbackText,
 };
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 use adamantine_gui::import_view::IMPORT_COMMIT_SELECTOR;
@@ -515,9 +515,7 @@ async fn a_failed_hourly_backup_is_a_failure_toast_with_details(cx: &mut TestApp
 
     assert_toast_text(&feedback, "The hourly backup failed");
     assert_eq!(toast_count(&mut visual), 1);
-    // A toast takes its clicks once it has finished appearing.
-    advance_feedback_clock(&visual, Duration::from_secs(1));
-    click(&mut visual, FEEDBACK_DETAILS_SELECTOR);
+    open_toast_details(&mut visual);
     assert!(rendered(&mut visual, FEEDBACK_REPORT_SELECTOR).is_some());
     assert_report_text(&feedback, "The hourly backup failed", &["backups"]);
 }

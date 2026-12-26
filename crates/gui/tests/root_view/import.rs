@@ -399,8 +399,7 @@ async fn a_toasts_details_ask_about_a_changed_draft_before_they_show_the_import(
     press(&mut visual, NEW_ITEM_KEYS);
     type_text(&mut visual, "Terse");
 
-    advance_feedback_clock(&visual, Duration::from_secs(1));
-    click(&mut visual, FEEDBACK_DETAILS_SELECTOR);
+    open_toast_details(&mut visual);
 
     assert!(guard_open(&mut visual));
     assert!(import_view(&view, &visual).is_none());
@@ -1131,8 +1130,7 @@ async fn a_commit_that_ends_after_the_library_closed_is_a_toast_that_reopens_the
         drawer_macros(&view, &visual),
         [("greet".to_owned(), "Hello".to_owned())]
     );
-    advance_feedback_clock(&visual, Duration::from_secs(1));
-    click(&mut visual, FEEDBACK_DETAILS_SELECTOR);
+    open_toast_details(&mut visual);
     let states: Vec<RowState> = import_rows(&view, &mut visual)
         .into_iter()
         .map(|row| row.state)
@@ -1283,8 +1281,7 @@ async fn a_toasts_details_leave_an_import_that_is_still_committing_in_place(
         Some(DataOperation::ImportCommit)
     );
 
-    advance_feedback_clock(&visual, Duration::from_secs(1));
-    click(&mut visual, FEEDBACK_DETAILS_SELECTOR);
+    open_toast_details(&mut visual);
 
     assert_eq!(import_view(&view, &visual), Some(committing.clone()));
     holder

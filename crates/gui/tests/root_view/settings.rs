@@ -18,7 +18,7 @@ use adamantine_core::preset::{
 use adamantine_core::session::Role;
 use adamantine_gui::app_view::{
     ATTACH_FILES_KEYS, AppView, CLOSE_WITHOUT_BACKUP_SELECTOR, FEEDBACK_CLOSE_SELECTOR,
-    FEEDBACK_DETAILS_SELECTOR, FeedbackText, ModelStatus, OPEN_SETTINGS_KEYS,
+    FeedbackText, ModelStatus, OPEN_SETTINGS_KEYS,
 };
 use adamantine_gui::chat_view::{ATTACH_SELECTOR, DOCK_SELECTOR};
 use adamantine_gui::confirm::{CONFIRM_ACCEPT_SELECTOR, CONFIRM_CANCEL_SELECTOR};
@@ -2874,8 +2874,7 @@ fn report_of_the_toast(
 ) -> String {
     assert_eq!(toast_count(visual), 1);
     assert_toast_text(shown, title);
-    advance_feedback_clock(visual, Duration::from_secs(1));
-    click(visual, FEEDBACK_DETAILS_SELECTOR);
+    open_toast_details(visual);
     let Some(FeedbackText::Report {
         title: reported,
         body,
