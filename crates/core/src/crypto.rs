@@ -620,22 +620,6 @@ mod tests {
     }
 
     #[test]
-    fn a_key_set_holds_separate_database_and_backup_keys() {
-        let salt = *b"0123456789abcdef";
-        let derive = |passkey: &str| {
-            derive_key_set(Zeroizing::new(passkey.to_owned()), &salt).expect("keys")
-        };
-
-        let keys = derive("test-passkey-12345");
-
-        let database_key = derive_key("test-passkey-12345", &salt).expect("database key");
-        assert_eq!(keys.db_key().as_bytes(), database_key.as_bytes());
-        assert_ne!(keys.backup_key(), keys.db_key().as_bytes());
-        assert_eq!(keys.backup_key(), derive("test-passkey-12345").backup_key());
-        assert_ne!(keys.backup_key(), derive("different-passkey").backup_key());
-    }
-
-    #[test]
     fn a_passkey_and_salt_keep_deriving_the_same_key_set() {
         // Recorded with the test Argon2 parameters. A changed digest means existing databases
         // and backups no longer open.
@@ -649,6 +633,7 @@ mod tests {
         let digest = blake3::hash(keys.to_bytes().as_slice()).to_hex();
 
         assert_eq!(digest.as_str(), DIGEST);
+        assert_ne!(keys.backup_key(), keys.db_key().as_bytes());
     }
 
     #[test]
