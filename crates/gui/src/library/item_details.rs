@@ -26,10 +26,6 @@ pub const WORLD_BOOK_NOTE_SELECTOR: &str = "library-world-book-note";
 
 const NO_REPLACEMENT: &str = "Nothing: matches are removed";
 
-fn switch_label(book: &WorldBookSummary) -> String {
-    format!("Attach {} to every session", book.name)
-}
-
 /// `labels` one to a line, or a line for none.
 fn lines<'a>(labels: impl Iterator<Item = &'a str>, cx: &App) -> Div {
     let labels: Vec<_> = labels.map(|label| div().child(label.to_owned())).collect();
@@ -195,7 +191,7 @@ impl Library {
         let switch = Switch::new("library-world-book-global-switch")
             .checked(book.global)
             .label("Attach to every session")
-            .accessibility_label(switch_label(book))
+            .accessibility_label(format!("Attach {} to every session", book.name))
             .on_click(cx.listener(move |library, checked: &bool, _, cx| {
                 library.set_world_book_global(id, *checked, cx);
             }));

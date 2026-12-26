@@ -39,7 +39,6 @@ const DEPTH_HINT: &str = "0 = top";
 const DEPTH_LABEL: &str = "Insert at depth";
 const NEW_CHARACTER_TITLE: &str = "New character";
 const GREETING_LABEL: &str = "Alternate greeting";
-const REMOVE_GREETING: &str = "Remove greeting";
 
 /// Names the field of the alternate greeting at `position`, counting from 0, so headless tests
 /// can find it.
@@ -72,16 +71,6 @@ fn greeting_field_label(position: usize) -> String {
     format!("{GREETING_LABEL} {}", position + 1)
 }
 
-/// What a screen reader says for the alternate greeting row at `position` of `total`.
-fn greeting_label(position: usize, total: usize) -> String {
-    format!("{GREETING_LABEL} {} of {total}", position + 1)
-}
-
-/// The name of the Remove of the alternate greeting at `position`, counting from 0.
-fn remove_greeting_label(position: usize) -> String {
-    format!("{REMOVE_GREETING} {}", position + 1)
-}
-
 /// A multiline field of the card, each the shared long-text field.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CharacterField {
@@ -109,10 +98,6 @@ impl CharacterField {
         Self::AuthorsNote,
     ];
 
-    fn index(self) -> usize {
-        self as usize
-    }
-
     fn label(self) -> &'static str {
         match self {
             Self::About => "About",
@@ -129,47 +114,24 @@ impl CharacterField {
 
     /// Names the field's text so headless tests can find it.
     pub fn selector(self) -> &'static str {
-        self.selector_names().0
+        match self {
+            Self::About => "character-editor-about",
+            Self::Description => "character-editor-description",
+            Self::Personality => "character-editor-personality",
+            Self::Scenario => "character-editor-scenario",
+            Self::ExampleMessages => "character-editor-example-messages",
+            Self::FirstMessage => "character-editor-first-message",
+            Self::SystemPrompt => "character-editor-system-prompt",
+            Self::PostHistoryInstructions => "character-editor-post-history",
+            Self::AuthorsNote => "character-editor-note",
+        }
     }
 
     fn selectors(self) -> LongTextSelectors {
-        let (field, expand) = self.selector_names();
-        LongTextSelectors::new(field, expand)
-    }
-
-    /// The names of the field's text and its Expand.
-    fn selector_names(self) -> (&'static str, &'static str) {
-        match self {
-            Self::About => ("character-editor-about", "character-editor-about-expand"),
-            Self::Description => (
-                "character-editor-description",
-                "character-editor-description-expand",
-            ),
-            Self::Personality => (
-                "character-editor-personality",
-                "character-editor-personality-expand",
-            ),
-            Self::Scenario => (
-                "character-editor-scenario",
-                "character-editor-scenario-expand",
-            ),
-            Self::ExampleMessages => (
-                "character-editor-example-messages",
-                "character-editor-example-messages-expand",
-            ),
-            Self::FirstMessage => (
-                "character-editor-first-message",
-                "character-editor-first-message-expand",
-            ),
-            Self::SystemPrompt => (
-                "character-editor-system-prompt",
-                "character-editor-system-prompt-expand",
-            ),
-            Self::PostHistoryInstructions => (
-                "character-editor-post-history",
-                "character-editor-post-history-expand",
-            ),
-            Self::AuthorsNote => ("character-editor-note", "character-editor-note-expand"),
+        let field = self.selector();
+        LongTextSelectors {
+            field: field.into(),
+            expand: format!("{field}-expand").into(),
         }
     }
 
@@ -376,7 +338,7 @@ impl CharacterEditor {
     }
 
     fn field(&self, field: CharacterField) -> &Entity<LongTextField> {
-        &self.fields[field.index()]
+        &self.fields[field as usize]
     }
 
     /// The depth the field holds, or why it holds none.
@@ -491,11 +453,14 @@ impl CharacterEditor {
 
     /// A greeting row's content: its field and its Remove.
     fn greeting_row(&self, index: usize, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let remove = remove_button(("remove-greeting", index), remove_greeting_label(index))
-            .debug_selector(|| remove_greeting_selector(index))
-            .on_click(cx.listener(move |editor, _, window, cx| {
-                editor.remove_greeting(index, window, cx);
-            }));
+        let remove = remove_button(
+            ("remove-greeting", index),
+            format!("Remove greeting {}", index + 1),
+        )
+        .debug_selector(|| remove_greeting_selector(index))
+        .on_click(cx.listener(move |editor, _, window, cx| {
+            editor.remove_greeting(index, window, cx);
+        }));
         h_flex()
             .flex_1()
             .min_w_0()
@@ -519,7 +484,7 @@ impl CharacterEditor {
             .enumerate()
             .map(|(index, row)| OrderedRow {
                 focus: row.focus.clone(),
-                label: greeting_label(index, total).into(),
+                label: format!("{GREETING_LABEL} {} of {total}", index + 1).into(),
                 name: format!("{GREETING_LABEL} {}", index + 1).into(),
                 selected: false,
                 content: self.greeting_row(index, cx),
@@ -585,11 +550,6 @@ impl CharacterEditor {
         self.depth.update(cx, |depth, cx| depth.focus(window, cx));
     }
 
-    /// Why the text of the depth field refuses a save.
-    fn depth_refusal(error: &InvalidNoteDepth) -> Refusal {
-        Refusal::Form(format!("{DEPTH_LABEL}: {error}"))
-    }
-
     /// The identity and the sections under it on one scrolling page.
     fn fields(&self, cx: &Context<Self>) -> Div {
         let field = |field: CharacterField| self.field(field).clone();
@@ -636,7 +596,9 @@ impl LibraryEditor for CharacterEditor {
     }
 
     fn request(&self, editor: EditorId, cx: &App) -> Result<LibraryEvent, Refusal> {
-        let card = self.card(cx).map_err(|error| Self::depth_refusal(&error))?;
+        let card = self
+            .card(cx)
+            .map_err(|error| Refusal::Form(format!("{DEPTH_LABEL}: {error}")))?;
         let save = CharacterSave {
             id: self.id.clone(),
             document: card,
