@@ -71,7 +71,7 @@ A read-only command exits with code `5` when the database is empty or needs an u
 
 ## Database Schema Is Newer Than This Build
 
-The desktop app and `admc` refuse a database that a newer version wrote, with "update the app to open it", and leave it as it was. This happens after going back to an earlier version. Update to at least the version that last opened the database, or restore a backup made before that update with `admc recover restore <id>`.
+The desktop app and `admc` refuse a database that a newer version wrote, with "update the app to open it", and leave it as it was. This happens after going back to an earlier version. Update to at least the version that last opened the database, or restore a backup made before that update with `admc recover restore <id>`. If the newer version changed the backup index too, `recover` refuses that index, and only the update helps.
 
 ## Update Problems
 

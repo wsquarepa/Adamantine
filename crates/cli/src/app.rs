@@ -63,7 +63,8 @@ pub async fn run() -> anyhow::Result<()> {
     result
 }
 
-/// Whether `error` refuses a database, a copy or a backup because of the version that made it.
+/// Whether `error` refuses a database, a copy, a backup or a backup index because of the version that
+/// made it.
 fn is_of_another_version(error: &anyhow::Error) -> bool {
     made_before_4_0_0(error.as_ref()).is_some()
         || made_by_newer_version(error.as_ref())

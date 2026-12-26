@@ -281,8 +281,9 @@ pub enum BackupError {
 
     /// The journal of an interrupted passkey change does not parse, so it does not name the two
     /// passkeys. The chain keys are safe without it: the index has them under the old passkey,
-    /// and the headers have those already moved under the new one. A rebuild takes whichever of the two the passkey opens, but only once the journal is
-    /// gone, because it would settle the change first.
+    /// and the headers have those already moved under the new one. A rebuild takes whichever of the
+    /// two the passkey opens, but only once the journal is gone, because it would settle the change
+    /// first.
     #[error(
         "a passkey change was interrupted, and its journal is damaged, so nothing was changed. \
          The backups still open with the old passkey or the new one: (1) keep a copy of {}, \

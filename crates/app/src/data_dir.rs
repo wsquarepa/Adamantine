@@ -366,8 +366,7 @@ fn error_causes<'a>(
 }
 
 /// The refusal, in `error` or its causes, of a database, a copy, a backup or a backup index that a
-/// version before 4.0.0 made. Both front ends say nothing but this refusal then: no key opens what
-/// is refused, and what the open was for does not matter.
+/// version before 4.0.0 made. No key opens what is refused, so the refusal is all there is to say.
 pub fn made_before_4_0_0<'a>(
     error: &'a (dyn std::error::Error + 'static),
 ) -> Option<&'a (dyn std::error::Error + 'static)> {

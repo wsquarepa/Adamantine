@@ -210,8 +210,8 @@ fn rebuild_and_save(dir: &Path, keys: &KeySet) -> Result<(), BackupError> {
     save_index(&backups.join("index.json"), &index)
 }
 
-/// Restores the three points of [`directory_with_three_points`] in turn, with `archived` for a chain `keys` does not
-/// open.
+/// Restores the three points of [`directory_with_three_points`] in turn, with `archived` for a chain
+/// `keys` does not open.
 fn assert_points_restore(dir: &Path, keys: &KeySet, archived: Option<&KeySet>, state: &str) {
     let index = load_index(&dir.join("backups/index.json")).unwrap();
     assert_eq!(index.entries.len(), 3, "{state}");
@@ -239,6 +239,8 @@ fn new_headers_without_a_journal_lock_nobody_out() {
         let (rebuilt, states) = states_during(dir.path(), || rebuild_and_save(dir.path(), &old));
 
         rebuilt.unwrap();
+        // With the index, the rebuild opens the chains and writes the headers of both back too.
+        assert_eq!(states.is_empty(), lost_index, "{state}");
         let archived = lost_index.then_some(&new);
         for killed in states {
             let state = format!("{state}, killed after {}", killed.change);

@@ -511,7 +511,7 @@ pub fn load_index(path: &Path) -> Result<BackupIndex> {
 }
 
 /// Errors with [`BackupError::OlderIndex`] or [`BackupError::NewerIndex`] when the index at `path` is
-/// of another version. One that is missing or does not say its version passes.
+/// of another version. One that is missing, cannot be read or does not say its version passes.
 pub fn refuse_other_version(path: &Path) -> Result<()> {
     match load_index(path) {
         Err(refusal @ (BackupError::OlderIndex { .. } | BackupError::NewerIndex { .. })) => {

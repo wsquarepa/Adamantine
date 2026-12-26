@@ -275,7 +275,6 @@ pub(crate) fn backup_point(
 
 #[cfg(test)]
 mod tests {
-
     use adamantine_backup::index::{
         BackupEntry, BackupFileKind, BackupIndex, BackupType, FingerprintField, KeyStatus,
         SCHEMA_VERSION, backup_filename,
