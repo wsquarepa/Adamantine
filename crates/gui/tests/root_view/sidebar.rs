@@ -7,7 +7,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use adamantine_app::data_dir::set_up_plaintext;
 use adamantine_app::sessions_store::{self, NewChat, NewGroup};
 use adamantine_core::config::Config;
 use adamantine_core::group_chat::ChatMode;
@@ -21,7 +20,6 @@ use adamantine_gui::chat_view::MESSAGE_LIST_SELECTOR;
 use adamantine_gui::chat_view::NO_SESSION_SELECTOR;
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 use adamantine_gui::keyboard::{NEW_ITEM_KEYS, NextItem, PANE_FOCUS_KEYS};
-use adamantine_gui::launch::{self, Target};
 use adamantine_gui::panes::{CHAT_SELECTOR, SIDEBAR_SELECTOR};
 use adamantine_gui::portrait::Thumbnail;
 use adamantine_gui::row_menu::ROW_MENU_SELECTOR;
@@ -33,7 +31,6 @@ use adamantine_gui::sidebar::{
     Sidebar, age_selector, member_portrait_selector, portrait_selector, preview_selector,
     row_selector, title_selector,
 };
-use adamantine_storage::db::Database;
 use gpui::{
     Background, Entity, Modifiers, ScaledPixels, TestAppContext, VisualTestContext, point, px, size,
 };
@@ -109,7 +106,7 @@ async fn selecting_a_row_opens_that_session_and_remembers_it(cx: &mut TestAppCon
 async fn a_character_session_row_shows_a_two_by_three_portrait(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir).unwrap();
+    let mut db = plaintext_database();
     let png = include_bytes!("../../../cli/tests/fixtures/ada-card.png");
     let path = dir.join("ada.png");
     std::fs::write(&path, png).unwrap();
@@ -124,7 +121,7 @@ async fn a_character_session_row_shows_a_two_by_three_portrait(cx: &mut TestAppC
     )
     .unwrap();
     drop(db);
-    let (view, mut visual) = open_visual_app_with(cx, launch::acquire(&Target::explicit(&dir)));
+    let (view, mut visual) = open_visual_app_with(cx, acquire_startup());
 
     let row = rendered(&mut visual, leak(row_selector(&id))).unwrap();
     let portrait = rendered(&mut visual, leak(portrait_selector(&id)))
@@ -156,7 +153,7 @@ async fn a_character_session_row_shows_a_two_by_three_portrait(cx: &mut TestAppC
 async fn a_group_row_overlaps_two_portraits_in_the_room_of_one(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir).unwrap();
+    let mut db = plaintext_database();
     let png = include_bytes!("../../../cli/tests/fixtures/ada-card.png");
     let path = dir.join("ada.png");
     std::fs::write(&path, png).unwrap();
@@ -188,7 +185,7 @@ async fn a_group_row_overlaps_two_portraits_in_the_room_of_one(cx: &mut TestAppC
     let many = group(&four);
     let solo = sessions_store::create_session(&mut db).unwrap();
     drop(db);
-    let (view, mut visual) = open_visual_app_with(cx, launch::acquire(&Target::explicit(&dir)));
+    let (view, mut visual) = open_visual_app_with(cx, acquire_startup());
 
     let portrait = bounds_of(&mut visual, leak(portrait_selector(&many)));
     let first = bounds_of(&mut visual, leak(member_portrait_selector(&many, 0)));
@@ -1375,8 +1372,7 @@ async fn a_remembered_session_that_is_gone_falls_back_to_the_most_recent(cx: &mu
     click_row(&mut visual, &ids[0]);
     close_app(window, view, visual, cx);
     {
-        let db = Database::open(&adamantine_config::data_dir().join("data.db"), None)
-            .expect("the database opens");
+        let db = stored_database();
         db.delete_session(&ids[0]).expect("session is deleted");
     }
 

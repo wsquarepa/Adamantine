@@ -620,7 +620,7 @@ async fn the_passkey_forms_submit_on_enter_and_refuse_an_empty_field_in_place(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (_view, mut visual) = open_visual_app_with(cx, first_run_startup());
+    let (_view, mut visual) = open_visual_app_with(cx, acquire_startup());
     assert_form_keys(
         &mut visual,
         4,

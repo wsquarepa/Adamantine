@@ -1,6 +1,5 @@
 //! The new chat wizard.
 
-use adamantine_app::data_dir::set_up_plaintext;
 use adamantine_app::data_operation::DataOperation;
 use adamantine_app::import::ImportKind;
 use adamantine_app::sampling_presets;
@@ -18,7 +17,7 @@ use adamantine_gui::import_view::{
     IMPORT_COMMIT_SELECTOR, kind_option_selector, kind_select_selector,
 };
 use adamantine_gui::keyboard::{NEXT_STEP_KEYS, SAVE_DRAFT_KEYS};
-use adamantine_gui::launch::{self, Startup, Target};
+use adamantine_gui::launch::Startup;
 use adamantine_gui::library::editing::EDITOR_BACK_SELECTOR;
 use adamantine_gui::library::sampling_editor::SamplingEditor;
 use adamantine_gui::library::{Kind, NEW_SELECTOR, rail_selector};
@@ -50,8 +49,7 @@ const DANA_NAME: &str = "Dana";
 /// Ada (annotated), Bob, the personas Charles and Dana, the sampling preset "Warm" and one open
 /// session. Returns that session's id and Warm's.
 fn wizard_startup() -> (Startup, String, Uuid) {
-    let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
+    let mut db = plaintext_database();
     import_card(&db, ANNOTATED_ADA_CARD);
     import_card(&db, BOB_CARD);
     import_persona(&db, "Charles", "An inventor of engines.");
@@ -60,7 +58,7 @@ fn wizard_startup() -> (Startup, String, Uuid) {
         .expect("the preset is stored");
     let id = sessions_store::create_session(&mut db).expect("a session is created");
     drop(db);
-    (launch::acquire(&Target::explicit(&dir)), id, warm)
+    (acquire_startup(), id, warm)
 }
 
 /// The wizard fixture opened with the persona named `default_persona` as the saved config's

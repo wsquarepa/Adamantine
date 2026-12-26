@@ -18,7 +18,6 @@ use adamantine_gui::confirm::{CONFIRM_ACCEPT_SELECTOR, CONFIRM_CANCEL_SELECTOR};
 use adamantine_gui::copy_feedback::COPIED_SELECTOR;
 use adamantine_gui::sidebar::row_selector;
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, answer_quit_signal};
-use adamantine_storage::db::Database;
 use gpui::{
     Entity, Pixels, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, point, px, size,
 };
@@ -591,8 +590,7 @@ async fn an_error_raised_while_a_reply_is_written_is_shown_at_once(cx: &mut Test
     let stream = ScriptedStream::start(&runtime, vec![phase(&["Once"])]);
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &FOUR_MESSAGES);
-    Database::open(&adamantine_config::data_dir().join("data.db"), None)
-        .expect("the database opens")
+    stored_database()
         .execute_batch(
             "CREATE TRIGGER refuse_forks BEFORE INSERT ON sessions
              BEGIN SELECT RAISE(ABORT, 'injected fork failure'); END;",

@@ -6,7 +6,6 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
-use adamantine_app::data_dir::set_up_plaintext;
 use adamantine_app::import::{CollisionChoice, ImportKind};
 use adamantine_app::sessions_store;
 use adamantine_core::config::Config;
@@ -25,7 +24,7 @@ use adamantine_gui::confirm::{
 use adamantine_gui::keyboard::{
     DUPLICATE_ITEM_KEYS, EXPAND_FIELD_KEYS, NEW_ITEM_KEYS, SAVE_DRAFT_KEYS,
 };
-use adamantine_gui::launch::{self, Startup, Target};
+use adamantine_gui::launch::Startup;
 use adamantine_gui::library::actions::Act;
 use adamantine_gui::library::editor::{
     EDITOR_CANCEL_SELECTOR, EDITOR_NAME_ERROR_SELECTOR, EDITOR_NAME_SELECTOR, EDITOR_SAVE_SELECTOR,
@@ -114,11 +113,7 @@ fn store_chat(
                 .push(parent, Message::new(*role, (*text).to_owned())),
         );
     }
-    let id = adamantine_core::session::generate_session_id();
-    db.insert_session(&id, &session, None)
-        .expect("session is stored");
-    sessions_store::rename_session(db, &id, name).expect("session is renamed");
-    id
+    store_named_session(db, name, &session)
 }
 
 /// The books the tests share: "Alpha" with three entries, two of them enabled, attached to the
@@ -136,8 +131,7 @@ struct Books {
 const ALPHA_LORE: &str = "ALPHA-ONE";
 
 fn world_books_startup() -> (Startup, Books) {
-    let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
+    let mut db = plaintext_database();
     import_card(&db, ADA_CARD);
     let alpha = store_book(
         &db,
@@ -160,7 +154,7 @@ fn world_books_startup() -> (Startup, Books) {
         with_alpha,
         without,
     };
-    (launch::acquire(&Target::explicit(&dir)), books)
+    (acquire_startup(), books)
 }
 
 fn show_world_books(visual: &mut VisualTestContext) {
@@ -445,12 +439,10 @@ async fn deleting_a_book_asks_with_its_counts_and_removes_it_from_every_chat_and
 #[gpui::test]
 async fn after_deleting_the_last_book_the_keys_still_reach_the_library(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let dir = adamantine_config::data_dir();
-    let db = set_up_plaintext(&dir).expect("plaintext database is created");
+    let db = plaintext_database();
     let only = store_book(&db, "Only", Vec::new());
     drop(db);
-    let startup = launch::acquire(&Target::explicit(&dir));
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (_window, view, mut visual) = open_library(cx, acquire_startup(), WIDE_WINDOW);
     show_world_books(&mut visual);
     click(&mut visual, book_row(only));
     press(&mut visual, "delete");

@@ -1,6 +1,5 @@
 //! Creating a group chat in the new chat wizard.
 
-use adamantine_app::data_dir::set_up_plaintext;
 use adamantine_app::sampling_presets;
 use adamantine_app::sessions_store;
 use adamantine_core::config::Config;
@@ -12,7 +11,6 @@ use adamantine_gui::group_settings::{
     talkativeness_name_selector, talkativeness_slider_selector,
 };
 use adamantine_gui::keyboard::EXPAND_FIELD_KEYS;
-use adamantine_gui::launch::{self, Target};
 use adamantine_gui::new_chat::{
     NewChatWizard, WIZARD_BACK_SELECTOR, WIZARD_DETAIL_SELECTOR, WIZARD_ERROR_SELECTOR,
     WIZARD_FOOTER_SELECTOR, WIZARD_NEXT_SELECTOR, WIZARD_PRESET_SELECTOR, new_chat_card_selector,
@@ -29,15 +27,14 @@ fn open_numbered_cast_app(
     cx: &mut TestAppContext,
     characters: usize,
 ) -> (Entity<AppView>, VisualTestContext) {
-    let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
+    let mut db = plaintext_database();
     for number in 1..=characters {
         import_card(&db, &BOB_CARD.replace(BOB_NAME, &format!("C{number}")));
     }
     import_persona(&db, CHARLES_NAME, "An inventor of engines.");
     sessions_store::create_session(&mut db).expect("a session is created");
     drop(db);
-    open_visual_app_with(cx, launch::acquire(&Target::explicit(&dir)))
+    open_visual_app_with(cx, acquire_startup())
 }
 
 fn chosen_names(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<String> {
@@ -162,8 +159,7 @@ const CAROL_NAME: &str = "Carol Shaw";
 /// Ada (who has a first message), Bob, Carol, the persona Charles, the sampling preset "Warm"
 /// and one open session, with Charles as the default persona. Returns Warm's id.
 fn open_cast_app(cx: &mut TestAppContext) -> (Entity<AppView>, VisualTestContext, Uuid) {
-    let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
+    let mut db = plaintext_database();
     import_card(&db, ANNOTATED_ADA_CARD);
     import_card(&db, BOB_CARD);
     import_card(&db, &BOB_CARD.replace(BOB_NAME, CAROL_NAME));
@@ -177,7 +173,7 @@ fn open_cast_app(cx: &mut TestAppContext) -> (Entity<AppView>, VisualTestContext
         ..Config::default()
     })
     .expect("config is saved");
-    let (view, visual) = open_visual_app_with(cx, launch::acquire(&Target::explicit(&dir)));
+    let (view, visual) = open_visual_app_with(cx, acquire_startup());
     (view, visual, warm)
 }
 

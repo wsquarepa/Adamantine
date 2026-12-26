@@ -14,7 +14,6 @@ use adamantine_gui::chat_view::{
 };
 use adamantine_gui::composer_chips::SAMPLING_CHIP_SELECTOR;
 use adamantine_gui::keyboard::{PANE_FOCUS_KEYS, SAVE_DRAFT_KEYS};
-use adamantine_gui::launch::{self, Target};
 use adamantine_gui::panes::CHAT_SELECTOR;
 use adamantine_gui::sidebar::LIBRARY_BUTTON_SELECTOR;
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
@@ -715,7 +714,7 @@ async fn before_the_macros_are_read_the_drawer_says_so_and_then_lists_them(
     let (opened, _) = set_up_passkey(&dir, passkey("drawer")).expect("the database is created");
     insert_macro(&opened, "greet", "Hello");
     drop(opened);
-    let startup = launch::acquire(&Target::explicit(&dir));
+    let startup = acquire_startup();
     let (view, mut visual) = open_visual_app_with(cx, startup);
     visual.simulate_input("drawer");
     press_before_any_read_answers(&mut visual, "enter");
@@ -742,7 +741,7 @@ async fn before_the_macros_are_read_the_drawer_says_so_and_then_lists_them(
 #[gpui::test]
 async fn a_failed_macro_list_stays_in_the_drawer_while_the_name_is_typed(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let startup = startup_after(|_| ());
+    let startup = plaintext_startup();
     rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
         .expect("the database opens")
         .execute_batch("ALTER TABLE macros RENAME TO macros_gone")

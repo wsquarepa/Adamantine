@@ -646,7 +646,7 @@ async fn the_title_bar_shows_the_wordmark_but_no_sidebar_toggle_on_the_first_run
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_visual_app_with(cx, first_run_startup());
+    let (view, mut visual) = open_visual_app_with(cx, acquire_startup());
     first_run_screen(&view, &visual);
 
     assert!(rendered(&mut visual, WORDMARK_SELECTOR).is_some());

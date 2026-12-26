@@ -12,7 +12,6 @@ use adamantine_gui::app_view::{
     FEEDBACK_DETAILS_SELECTOR, FEEDBACK_REPORT_SELECTOR, ForgetThisDevice,
     REMEMBERED_DEVICE_SETTINGS_SELECTOR,
 };
-use adamantine_gui::launch::{self, Target};
 use adamantine_gui::library::LIBRARY_SELECTOR;
 use adamantine_gui::screens::{
     REMEMBER_NOTE_SELECTOR, REMEMBER_SELECTOR, UNLOCK_ERROR_SELECTOR, UNLOCK_SELECTOR,
@@ -97,7 +96,7 @@ async fn remembering_on_first_run_lets_the_next_launch_open_straight_into_the_la
 ) {
     let _data_dir = isolated_data_dir();
     let store = in_memory_store();
-    let (window, view, mut visual) = open_with_store(cx, first_run_startup(), &store, None);
+    let (window, view, mut visual) = open_with_store(cx, acquire_startup(), &store, None);
     assert!(rendered(&mut visual, REMEMBER_NOTE_SELECTOR).is_some());
     let screen = first_run_screen(&view, &visual);
     click(&mut visual, REMEMBER_SELECTOR);
@@ -128,7 +127,7 @@ async fn a_keyring_that_waits_for_the_user_holds_up_neither_the_chats_nor_the_cl
         let data_dir = isolated_data_dir();
         let (store, unlock_keyring) = LockedStore::new();
         let startup = if first_run {
-            first_run_startup()
+            acquire_startup()
         } else {
             encrypted_dir_startup()
         };
@@ -628,7 +627,7 @@ async fn forgetting_without_a_credential_store_turns_remembering_off_for_good(
     assert_toast_text(&feedback, "Could not remove the stored key");
     close_app(window, view, visual, cx);
 
-    let startup = launch::acquire(&Target::explicit(adamantine_config::data_dir()));
+    let startup = acquire_startup();
     let (window, view) = open_app_with(cx, saved_config(), startup);
     let mut visual = VisualTestContext::from_window(window.into(), cx);
     visual.run_until_parked();

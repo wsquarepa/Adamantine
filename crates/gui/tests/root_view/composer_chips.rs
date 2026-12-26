@@ -5,10 +5,8 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use adamantine_app::data_dir::set_up_plaintext;
 use adamantine_app::data_operation::DataOperation;
 use adamantine_app::sampling_parameters::Parameter;
-use adamantine_app::sessions_store;
 use adamantine_core::config::Config;
 use adamantine_core::sampling::DEFAULT_SAMPLING_PRESET_ID;
 use adamantine_core::session::Role;
@@ -29,7 +27,7 @@ use adamantine_gui::composer_chips::{
 };
 use adamantine_gui::confirm::{CONFIRM_ACCEPT_SELECTOR, CONFIRM_CANCEL_SELECTOR};
 use adamantine_gui::keyboard::{DUPLICATE_ITEM_KEYS, NEW_ITEM_KEYS, SAVE_DRAFT_KEYS};
-use adamantine_gui::launch::{self, Startup, Target};
+use adamantine_gui::launch::Startup;
 use adamantine_gui::library::editor::EDITOR_NAME_SELECTOR;
 use adamantine_gui::library::system_prompt_editor::SYSTEM_PROMPT_EDITOR_SELECTOR;
 use adamantine_gui::panes::CHAT_SELECTOR;
@@ -734,34 +732,23 @@ pub(crate) fn startup_with_prompts() -> (Startup, String, Uuid) {
 
 /// [`startup_with_prompts`] whose session was created with the card named `character`.
 fn startup_with_prompts_for(character: Option<&str>) -> (Startup, String, Uuid) {
-    let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
-    let cards = [ADA_CARD, GRACE_CARD, MARGARET_CARD].map(|card| import_card(&db, card));
+    let mut db = plaintext_database();
+    for card in [ADA_CARD, GRACE_CARD, MARGARET_CARD] {
+        import_card(&db, card);
+    }
     let muse = Uuid::new_v4();
     db.insert_system_prompt(muse, "Muse", MUSE_BODY)
         .expect("the prompt is stored");
-    let id = adamantine_core::session::generate_session_id();
     let session = adamantine_core::session::Session {
         characters: character
-            .map(|name| {
-                let [ada, grace, margaret] = cards;
-                match name {
-                    "Ada Lovelace" => ada,
-                    "Grace Hopper" => grace,
-                    "Margaret Hamilton" => margaret,
-                    other => panic!("no card is named {other:?}"),
-                }
-            })
-            .map(adamantine_core::group_chat::CharacterAttachment::new)
+            .map(|name| adamantine_core::group_chat::CharacterAttachment::new(character_id(name)))
             .into_iter()
             .collect(),
         ..adamantine_core::session::Session::default()
     };
-    db.insert_session(&id, &session, None)
-        .expect("session is stored");
-    sessions_store::rename_session(&db, &id, CHAT_NAME).expect("session is renamed");
+    let id = store_named_session(&mut db, CHAT_NAME, &session);
     drop(db);
-    (launch::acquire(&Target::explicit(&dir)), id, muse)
+    (acquire_startup(), id, muse)
 }
 
 fn linked_prompt(session_id: &str) -> adamantine_core::system_prompt::SystemPrompt {
@@ -1058,8 +1045,7 @@ async fn edit_character_in_the_prompt_menu_says_when_its_card_was_deleted_since(
 #[gpui::test]
 async fn a_group_chat_says_each_speakers_card_may_override_the_prompt(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
+    let mut db = plaintext_database();
     for card in [ADA_CARD, GRACE_CARD] {
         import_card(&db, card);
     }
@@ -1073,7 +1059,7 @@ async fn a_group_chat_says_each_speakers_card_may_override_the_prompt(cx: &mut T
     db.insert_session(&id, &group, None)
         .expect("the group is stored");
     drop(db);
-    let (_view, mut visual) = open_visual_app_with(cx, launch::acquire(&Target::explicit(&dir)));
+    let (_view, mut visual) = open_visual_app_with(cx, acquire_startup());
 
     click(&mut visual, PROMPT_CHIP_SELECTOR);
 
@@ -1318,8 +1304,7 @@ async fn a_depth_outside_0_to_999_shows_an_error_and_is_not_stored(cx: &mut Test
 #[gpui::test]
 async fn a_one_character_session_shows_its_cards_note_read_only(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
+    let mut db = plaintext_database();
     for card in [ADA_CARD, CORA_CARD] {
         import_card(&db, card);
     }
@@ -1327,7 +1312,7 @@ async fn a_one_character_session_shows_its_cards_note_read_only(cx: &mut TestApp
     db.insert_session(&id, &adamantine_core::session::Session::default(), None)
         .expect("session is stored");
     drop(db);
-    let (view, mut visual) = open_visual_app_with(cx, launch::acquire(&Target::explicit(&dir)));
+    let (view, mut visual) = open_visual_app_with(cx, acquire_startup());
 
     click(&mut visual, PROMPT_CHIP_SELECTOR);
     assert!(rendered(&mut visual, PROMPT_CARD_NOTE_SELECTOR).is_none());
@@ -1354,8 +1339,7 @@ async fn a_one_character_session_shows_its_cards_note_read_only(cx: &mut TestApp
 #[gpui::test]
 async fn a_group_chat_says_each_speakers_card_note_is_added_on_their_turn(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
+    let mut db = plaintext_database();
     for card in [ADA_CARD, CORA_CARD] {
         import_card(&db, card);
     }
@@ -1369,7 +1353,7 @@ async fn a_group_chat_says_each_speakers_card_note_is_added_on_their_turn(cx: &m
     db.insert_session(&id, &group, None)
         .expect("the group is stored");
     drop(db);
-    let (_view, mut visual) = open_visual_app_with(cx, launch::acquire(&Target::explicit(&dir)));
+    let (_view, mut visual) = open_visual_app_with(cx, acquire_startup());
 
     click(&mut visual, PROMPT_CHIP_SELECTOR);
 

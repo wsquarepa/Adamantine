@@ -3,8 +3,6 @@
 
 use std::time::Duration;
 
-use adamantine_app::data_dir::set_up_plaintext;
-use adamantine_app::sessions_store;
 use adamantine_core::character::CharacterId;
 use adamantine_core::config::Config;
 use adamantine_core::group_chat::CharacterAttachment;
@@ -16,7 +14,7 @@ use adamantine_gui::chat_view::{
     reasoning_toggle_selector, retry_row_selector,
 };
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
-use adamantine_gui::launch::{self, Startup, Target};
+use adamantine_gui::launch::Startup;
 use adamantine_gui::settings_modal::Section;
 use adamantine_gui::sidebar::message_hits::{
     HitRow, SnippetLine, hit_line_selector, snippet_colours,
@@ -75,21 +73,14 @@ pub(crate) fn seeded_sessions(sessions: Vec<(&str, Session)>) -> (Startup, Vec<S
 fn seeded_with<'a>(
     build: impl FnOnce(&Database) -> Vec<(&'a str, Session)>,
 ) -> (Startup, Vec<String>) {
-    let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
+    let mut db = plaintext_database();
     let sessions = build(&db);
     let ids = sessions
         .into_iter()
-        .map(|(name, session)| {
-            let id = generate_session_id();
-            db.insert_session(&id, &session, None)
-                .expect("session is stored");
-            sessions_store::rename_session(&db, &id, name).expect("session is renamed");
-            id
-        })
+        .map(|(name, session)| store_named_session(&mut db, name, &session))
         .collect();
     drop(db);
-    (launch::acquire(&Target::explicit(&dir)), ids)
+    (acquire_startup(), ids)
 }
 
 /// Types `query` into the emptied search field and lets the message search run.
@@ -1046,9 +1037,7 @@ async fn after_esc_empties_the_query_down_stops_at_the_last_session(cx: &mut Tes
 
 /// The texts of the stored Branch path of session `id`, from its stored head.
 fn stored_branch(id: &str) -> Vec<String> {
-    let db = Database::open(&adamantine_config::data_dir().join("data.db"), None)
-        .expect("the database opens");
-    let session = sessions_store::open_session(&db, id).expect("session opens");
+    let session = stored_session(id);
     session
         .tree
         .current_branch_ids()
@@ -1269,7 +1258,7 @@ async fn a_refresh_of_the_hits_leaves_the_keyboard_on_the_hit_row_it_was_on(
         .iter()
         .position(|name| *name == first)
         .expect("a seeded session");
-    other_connection()
+    stored_database()
         .delete_session(&ids[first])
         .expect("session is deleted");
 
@@ -1323,12 +1312,6 @@ fn hit_of(view: &Entity<AppView>, visual: &VisualTestContext, session: &str) -> 
         .unwrap_or_else(|| panic!("no hit of {session}"))
 }
 
-/// Opens the stored database beside the app, as an `admc` writing at the same time would.
-fn other_connection() -> Database {
-    Database::open(&adamantine_config::data_dir().join("data.db"), None)
-        .expect("the database opens")
-}
-
 #[gpui::test]
 async fn a_hit_whose_session_is_gone_says_so_inline_and_leaves_the_open_session(
     cx: &mut TestAppContext,
@@ -1342,7 +1325,7 @@ async fn a_hit_whose_session_is_gone_says_so_inline_and_leaves_the_open_session(
     let (view, mut visual) = open_visual_app_with(cx, startup);
     assert_eq!(open_id(&view, &visual).as_deref(), Some(ids[2].as_str()));
     search(&mut visual, "lighthouse");
-    other_connection()
+    stored_database()
         .delete_session(&ids[0])
         .expect("session is deleted");
 
@@ -1393,7 +1376,7 @@ async fn a_hit_whose_message_is_gone_says_so_inline_and_leaves_the_open_session(
     let (view, mut visual) = open_visual_app_with(cx, startup);
     assert_eq!(open_id(&view, &visual).as_deref(), Some(ids[1].as_str()));
     search(&mut visual, "lighthouse");
-    other_connection()
+    stored_database()
         .execute_batch("DELETE FROM messages WHERE content LIKE '%lighthouse%'")
         .expect("the reply is deleted");
 
@@ -1456,7 +1439,7 @@ async fn a_stale_hit_in_the_open_session_keeps_its_open_edit(cx: &mut TestAppCon
     keys(&mut visual, "e");
     assert!(chat_value(&view, &visual, |chat, _| chat.is_editing()));
     search(&mut visual, "lighthouse");
-    other_connection()
+    stored_database()
         .execute_batch("DELETE FROM messages WHERE content LIKE '%lighthouse%'")
         .expect("the reply is deleted");
 
@@ -1702,7 +1685,7 @@ async fn a_search_and_the_deletion_of_a_hits_session_show_during_a_round(cx: &mu
         Message::new(Role::User, "A lighthouse on the coast".to_owned()),
     );
     let id = generate_session_id();
-    other_connection()
+    stored_database()
         .insert_session(&id, &other, None)
         .expect("session is stored");
     replies.release();
@@ -1754,12 +1737,7 @@ async fn during_a_round_only_a_change_to_a_session_among_the_hits_searches_again
         let mut session = Session::default();
         let message = Message::new(Role::User, text.to_owned());
         session.tree.push(None, message);
-        let id = generate_session_id();
-        let mut db = other_connection();
-        db.insert_session(&id, &session, None)
-            .expect("session is stored");
-        sessions_store::rename_session(&db, &id, name).expect("session is renamed");
-        id
+        store_named_session(&mut stored_database(), name, &session)
     });
     replies.release();
     wait_for_draft(&view, &mut visual, "B1");
@@ -1924,7 +1902,7 @@ async fn the_hits_left_after_a_gone_one_start_where_the_hits_started(cx: &mut Te
     let (view, mut visual) = open_visual_app_with(cx, startup);
     search(&mut visual, "lighthouse");
     let first_before = bounds_of(&mut visual, leak(hit_row_selector(0)));
-    other_connection()
+    stored_database()
         .delete_session(&ids[0])
         .expect("session is deleted");
 

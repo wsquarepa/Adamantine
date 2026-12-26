@@ -21,7 +21,7 @@ use adamantine_gui::chat_view::{
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 use adamantine_gui::copy_feedback::COPIED_SELECTOR;
 use adamantine_gui::settings_modal::restore_selector;
-use adamantine_storage::db::{Database, SessionChanges, Under};
+use adamantine_storage::db::{SessionChanges, Under};
 use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
 use serde_json::json;
 use tempfile::TempDir;
@@ -1078,8 +1078,7 @@ async fn an_unsaved_reply_waits_for_a_retried_condensing_before_it_is_saved(
             (Role::Assistant, &texts[3]),
         ],
     );
-    let db = Database::open(&adamantine_config::data_dir().join("data.db"), None)
-        .expect("the database opens");
+    let db = stored_database();
     db.execute_batch(
         "CREATE TRIGGER refuse_replies BEFORE INSERT ON messages WHEN NEW.role = 'assistant'
          BEGIN SELECT RAISE(ABORT, 'injected reply failure'); END;",

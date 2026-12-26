@@ -1,9 +1,7 @@
 //! The update check and the offer of a newer release next to Settings.
 
-use adamantine_app::data_dir::set_up_plaintext;
 use adamantine_app::update_check::{NewerRelease, REPO, UpdateCheck};
 use adamantine_gui::app_view::{AppView, ToggleSidebar, UpdateStatus};
-use adamantine_gui::launch::{self, Target};
 use adamantine_gui::panes::{CHAT_SELECTOR, SIDEBAR_SELECTOR};
 use adamantine_gui::sidebar::{
     DISMISS_UPDATE_SELECTOR, OPEN_RELEASE_PAGE_SELECTOR, SETTINGS_BUTTON_SELECTOR,
@@ -59,7 +57,7 @@ fn open_checking_view(
     cx: &mut TestAppContext,
     update_check: UpdateCheck,
 ) -> (WindowHandle<Root>, Entity<AppView>, VisualTestContext) {
-    let startup = launch::acquire(&Target::explicit(adamantine_config::data_dir()));
+    let startup = acquire_startup();
     let (window, view) = open_app_authenticating(
         cx,
         saved_config(),
@@ -97,7 +95,7 @@ async fn a_newer_release_offers_an_update_next_to_settings(cx: &mut TestAppConte
         json!([stable_release("4.0.0"), stable_release("4.1.0")]),
     );
     let _data_dir = isolated_data_dir();
-    set_up_plaintext(adamantine_config::data_dir().as_path()).unwrap();
+    drop(plaintext_database());
 
     let (_, view, mut visual) = open_checking_view(cx, stable_check(&server, "4.0.0"));
 
@@ -125,7 +123,7 @@ async fn the_update_popover_opens_the_release_page_and_dismisses_only_that_relea
     let runtime = Runtime::new().expect("test runtime starts");
     let server = mock_releases(&runtime, 200, json!([stable_release("4.1.0")]));
     let _data_dir = isolated_data_dir();
-    set_up_plaintext(adamantine_config::data_dir().as_path()).unwrap();
+    drop(plaintext_database());
     let (window, view, mut visual) = open_checking_view(cx, stable_check(&server, "4.0.0"));
 
     click(&mut visual, UPDATE_BUTTON_SELECTOR);
@@ -162,7 +160,7 @@ async fn an_equal_or_older_release_shows_nothing(cx: &mut TestAppContext) {
         json!([stable_release("4.0.0"), stable_release("3.9.0")]),
     );
     let _data_dir = isolated_data_dir();
-    set_up_plaintext(adamantine_config::data_dir().as_path()).unwrap();
+    drop(plaintext_database());
 
     let (_, view, mut visual) = open_checking_view(cx, stable_check(&server, "4.0.0"));
 
@@ -179,7 +177,7 @@ async fn a_failed_check_shows_nothing_and_the_app_keeps_working(cx: &mut TestApp
     let runtime = Runtime::new().expect("test runtime starts");
     let server = mock_releases(&runtime, 500, json!({ "message": "boom" }));
     let _data_dir = isolated_data_dir();
-    set_up_plaintext(adamantine_config::data_dir().as_path()).unwrap();
+    drop(plaintext_database());
 
     let (_, view, mut visual) = open_checking_view(cx, stable_check(&server, "4.0.0"));
 

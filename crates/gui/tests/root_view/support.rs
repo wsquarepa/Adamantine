@@ -44,7 +44,7 @@ use adamantine_core::persona::PersonaId;
 use adamantine_core::preset::DEEPSEEK_REASONING_PRESET_ID;
 use adamantine_core::regex_rules::{RegexRule, Scope, Target as RuleTarget};
 use adamantine_core::sampling::{DEFAULT_SAMPLING_PRESET_ID, SamplingParams};
-use adamantine_core::session::{NodeId, Role, Session};
+use adamantine_core::session::{NodeId, Role, Session, generate_session_id};
 use adamantine_gui::app_view::{
     AppView, BackendState, FeedbackText, OPEN_COMMAND_DRAWER_KEYS, OPEN_SETTINGS_KEYS, Screen,
     observe_feedback_text, observe_path_reveals,
@@ -130,9 +130,36 @@ pub(crate) fn resize(visual: &mut VisualTestContext, (width, height): (f32, f32)
 
 /// A start-up whose directory is plaintext, so the view goes straight to the layout.
 pub(crate) fn plaintext_startup() -> Startup {
-    let dir = adamantine_config::data_dir();
-    set_up_plaintext(&dir).expect("plaintext database is created");
-    launch::acquire(&Target::explicit(&dir))
+    startup_after(|_| ())
+}
+
+/// A start-up over a plaintext database that `prepare` has changed first.
+pub(crate) fn startup_after(prepare: impl FnOnce(&mut Database)) -> Startup {
+    let mut db = plaintext_database();
+    prepare(&mut db);
+    drop(db);
+    acquire_startup()
+}
+
+/// Sets up the data directory without a passkey and returns its database.
+#[track_caller]
+pub(crate) fn plaintext_database() -> Database {
+    set_up_plaintext(&adamantine_config::data_dir()).expect("plaintext database is created")
+}
+
+/// Stores `session` under `name` and returns its id.
+#[track_caller]
+pub(crate) fn store_named_session(db: &mut Database, name: &str, session: &Session) -> String {
+    let id = generate_session_id();
+    db.insert_session(&id, session, None)
+        .expect("session is stored");
+    sessions_store::rename_session(db, &id, name).expect("session is renamed");
+    id
+}
+
+/// The start-up the app makes of the data directory as it is now.
+pub(crate) fn acquire_startup() -> Startup {
+    launch::acquire(&Target::explicit(adamantine_config::data_dir()))
 }
 
 pub(crate) fn open_app(
@@ -552,11 +579,7 @@ pub(crate) fn is_idle(view: &Entity<AppView>, visual: &mut VisualTestContext) ->
 pub(crate) fn encrypted_dir_startup() -> Startup {
     let dir = adamantine_config::data_dir();
     set_up_passkey(&dir, passkey(PASSKEY)).expect("encrypted database is created");
-    launch::acquire(&Target::explicit(&dir))
-}
-
-pub(crate) fn first_run_startup() -> Startup {
-    launch::acquire(&Target::explicit(adamantine_config::data_dir()))
+    acquire_startup()
 }
 
 pub(crate) fn unlock_screen(
@@ -594,20 +617,18 @@ pub(crate) fn unlock_error(view: &Entity<AppView>, visual: &VisualTestContext) -
 }
 
 pub(crate) fn stored_sessions() -> Vec<SessionSummary> {
-    let db = Database::open(&adamantine_config::data_dir().join("data.db"), None)
-        .expect("the database opens");
-    sessions_store::list_sessions(&db, &DisplaySettings::new(&[], None)).expect("sessions list")
+    sessions_store::list_sessions(&stored_database(), &DisplaySettings::new(&[], None))
+        .expect("sessions list")
 }
 
 /// A plaintext start-up whose database already holds one session per entry of `seeds`, oldest
 /// first, as `(name, message count)`. Returns the ids in the same order.
 pub(crate) fn seeded_startup(seeds: &[(&str, usize)]) -> (Startup, Vec<String>) {
-    let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
+    let mut db = plaintext_database();
     let ids = seeds
         .iter()
         .map(|(name, messages)| {
-            let mut session = adamantine_core::session::Session::default();
+            let mut session = Session::default();
             let mut parent = None;
             for index in 0..*messages {
                 let message = adamantine_core::session::Message::new(
@@ -616,15 +637,11 @@ pub(crate) fn seeded_startup(seeds: &[(&str, usize)]) -> (Startup, Vec<String>) 
                 );
                 parent = Some(session.tree.push(parent, message));
             }
-            let id = adamantine_core::session::generate_session_id();
-            db.insert_session(&id, &session, None)
-                .expect("session is stored");
-            sessions_store::rename_session(&db, &id, name).expect("session is renamed");
-            id
+            store_named_session(&mut db, name, &session)
         })
         .collect();
     drop(db);
-    (launch::acquire(&Target::explicit(&dir)), ids)
+    (acquire_startup(), ids)
 }
 
 /// Writes an executable askpass script that runs `body` into `dir` and returns its path.
@@ -873,9 +890,7 @@ pub(crate) fn close_app(
 }
 
 pub(crate) fn relaunch(cx: &mut TestAppContext) -> (Entity<AppView>, VisualTestContext) {
-    let dir = adamantine_config::data_dir();
-    let startup = launch::acquire(&Target::explicit(&dir));
-    open_visual_app_with_config(cx, saved_config(), startup)
+    open_visual_app_with_config(cx, saved_config(), acquire_startup())
 }
 
 pub(crate) const BEARER_TOKEN: &str = "s3cret";
@@ -1075,7 +1090,7 @@ pub(crate) fn relaunch_with_inputs(
     askpass: Option<PathBuf>,
     policy_installer: Option<Arc<dyn PolicyInstaller>>,
 ) -> (WindowHandle<Root>, Entity<AppView>, VisualTestContext) {
-    let startup = launch::acquire(&Target::explicit(adamantine_config::data_dir()));
+    let startup = acquire_startup();
     assert!(
         matches!(startup, Startup::Ready(_)),
         "the app closed before still holds the data directory"
@@ -1194,7 +1209,7 @@ pub(crate) fn interrupted_passkey_change_startup() -> Startup {
     back_up_now(&dir, Some(&keys), &BackupConfig::default()).expect("a point is taken");
     let new_keys = derived_keys(NEW_PASSKEY);
     adamantine_backup::rekey::prepare_rekey(&dir, &keys, &new_keys).expect("the change begins");
-    launch::acquire(&Target::explicit(&dir))
+    acquire_startup()
 }
 
 /// The keys `text` derives with the isolated data directory's salt.
@@ -1558,30 +1573,23 @@ fn open_chat_prepared(
     messages: &[(Role, &str)],
     prepare: impl FnOnce(&Database),
 ) -> (Entity<AppView>, VisualTestContext, String) {
-    let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
-    let mut session = adamantine_core::session::Session::default();
+    let mut db = plaintext_database();
+    let mut session = Session::default();
     let mut parent = None;
     for (role, text) in messages {
         let message = adamantine_core::session::Message::new(*role, (*text).to_owned());
         parent = Some(session.tree.push(parent, message));
     }
-    let id = adamantine_core::session::generate_session_id();
-    db.insert_session(&id, &session, None)
-        .expect("session is stored");
-    sessions_store::rename_session(&db, &id, CHAT_NAME).expect("session is renamed");
+    let id = store_named_session(&mut db, CHAT_NAME, &session);
     prepare(&db);
     drop(db);
-    let startup = launch::acquire(&Target::explicit(&dir));
+    let startup = acquire_startup();
     let (view, visual) = open_chatting_configured(cx, config, api_url, startup);
     (view, visual, id)
 }
 
 pub(crate) fn stored_messages(id: &str) -> Vec<(Role, String)> {
-    let db = Database::open(&adamantine_config::data_dir().join("data.db"), None)
-        .expect("the database opens");
-    sessions_store::open_session(&db, id)
-        .expect("session opens")
+    stored_session(id)
         .tree
         .nodes()
         .iter()
@@ -1676,7 +1684,7 @@ pub(crate) fn open_chat_sending_with_shift_enter(
         },
         ..Config::default()
     };
-    open_chat_showing(cx, server, config, &[])
+    open_chat_configured(cx, config, &mock_backend_url(server), &[])
 }
 
 pub(crate) fn type_message(visual: &mut VisualTestContext, text: &str) {
@@ -1956,8 +1964,7 @@ pub(crate) fn store_cast_session(
     messages: &[(Role, Option<&str>)],
 ) -> (Startup, String) {
     let (startup, id) = startup_with_roles(&[]);
-    let mut db = Database::open(&adamantine_config::data_dir().join("data.db"), None)
-        .expect("the database opens");
+    let mut db = stored_database();
     let mut session = Session {
         characters: characters
             .iter()
@@ -1987,38 +1994,26 @@ pub(crate) fn startup_with_chosen_roles(
     character: Option<&str>,
     persona: Option<&str>,
 ) -> (Startup, String) {
-    let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
-    let ada = import_card(&db, ADA_CARD);
-    let bob = import_card(&db, BOB_CARD);
-    let charles = import_persona(&db, "Charles", "An inventor of engines.");
-    let mut session = adamantine_core::session::Session {
+    let mut db = plaintext_database();
+    import_card(&db, ADA_CARD);
+    import_card(&db, BOB_CARD);
+    import_persona(&db, "Charles", "An inventor of engines.");
+    let mut session = Session {
         characters: character
-            .map(|name| match name {
-                "Ada Lovelace" => ada,
-                "Bob Builder" => bob,
-                other => panic!("no card is named {other:?}"),
-            })
-            .map(CharacterAttachment::new)
+            .map(|name| CharacterAttachment::new(character_id(name)))
             .into_iter()
             .collect(),
-        persona: persona.map(|name| match name {
-            "Charles" => charles,
-            other => panic!("no persona is named {other:?}"),
-        }),
-        ..adamantine_core::session::Session::default()
+        persona: persona.map(persona_id),
+        ..Session::default()
     };
     let mut parent = None;
     for (role, text) in messages {
         let message = adamantine_core::session::Message::new(*role, (*text).to_owned());
         parent = Some(session.tree.push(parent, message));
     }
-    let id = adamantine_core::session::generate_session_id();
-    db.insert_session(&id, &session, None)
-        .expect("session is stored");
-    sessions_store::rename_session(&db, &id, CHAT_NAME).expect("session is renamed");
+    let id = store_named_session(&mut db, CHAT_NAME, &session);
     drop(db);
-    (launch::acquire(&Target::explicit(&dir)), id)
+    (acquire_startup(), id)
 }
 
 /// [`startup_with_chosen_roles`] bound to Ada Lovelace, whose card was deleted afterwards, so
@@ -2302,36 +2297,6 @@ pub(crate) fn shown_texts(view: &Entity<AppView>, visual: &VisualTestContext) ->
         .collect()
 }
 
-/// Opens the app on a stored session holding `messages`, with `config` (pointed at `server`) as
-/// both the saved and the launch configuration.
-pub(crate) fn open_chat_showing(
-    cx: &mut TestAppContext,
-    server: &MockServer,
-    config: Config,
-    messages: &[(Role, &str)],
-) -> (Entity<AppView>, VisualTestContext, String) {
-    open_chat_showing_with_rules(cx, server, config, messages, &[])
-}
-
-/// [`open_chat_showing`] with `rules` stored before the app opens.
-pub(crate) fn open_chat_showing_with_rules(
-    cx: &mut TestAppContext,
-    server: &MockServer,
-    config: Config,
-    messages: &[(Role, &str)],
-    rules: &[RegexRule],
-) -> (Entity<AppView>, VisualTestContext, String) {
-    let (startup, id) = startup_with_roles(messages);
-    store_rules(rules);
-    let config = Config {
-        api_url: Some(mock_backend_url(server)),
-        ..config
-    };
-    adamantine_config::save(&config).expect("config is saved");
-    let (view, visual) = open_visual_app_with_config(cx, config, startup);
-    (view, visual, id)
-}
-
 pub(crate) fn display_rule(pattern: &str, replacement: &str, target: RuleTarget) -> RegexRule {
     RegexRule {
         name: "test rule".to_owned(),
@@ -2345,8 +2310,7 @@ pub(crate) fn display_rule(pattern: &str, replacement: &str, target: RuleTarget)
 
 /// Stores `rules`, in order, in the database of the data directory, which must exist.
 pub(crate) fn store_rules(rules: &[RegexRule]) {
-    let db = Database::open(&adamantine_config::data_dir().join("data.db"), None)
-        .expect("the database opens");
+    let db = stored_database();
     for rule in rules {
         regex_rules::create(&db, rule).expect("the rule is stored");
     }
@@ -2801,8 +2765,7 @@ pub(crate) const ANNOTATED_ADA_CARD: &str = r#"{
 /// Ada (annotated, in two chats), Bob (no About, no first message, in none) and the persona
 /// Charles (in one chat). Returns the id of a session of Ada's.
 pub(crate) fn library_startup() -> (Startup, String) {
-    let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
+    let mut db = plaintext_database();
     let ada = import_card(&db, ANNOTATED_ADA_CARD);
     import_card(&db, BOB_CARD);
     let charles = import_persona(&db, "Charles", "An inventor of engines.");
@@ -2825,7 +2788,7 @@ pub(crate) fn library_startup() -> (Startup, String) {
     )
     .expect("a session is created");
     drop(db);
-    (launch::acquire(&Target::explicit(&dir)), id)
+    (acquire_startup(), id)
 }
 
 pub(crate) fn library(view: &Entity<AppView>, visual: &VisualTestContext) -> Entity<Library> {
@@ -2944,25 +2907,11 @@ pub(crate) fn store_preset(db: &Database, name: &str, temperature: f64) -> Uuid 
 
 /// A plaintext start-up with one stored session and a preset "Creative" at temperature 1.3.
 pub(crate) fn startup_with_preset() -> (Startup, String, Uuid) {
-    let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
+    let mut db = plaintext_database();
     let creative = store_preset(&db, "Creative", 1.3);
-    let session = adamantine_core::session::Session::default();
-    let id = adamantine_core::session::generate_session_id();
-    db.insert_session(&id, &session, None)
-        .expect("session is stored");
-    sessions_store::rename_session(&db, &id, CHAT_NAME).expect("session is renamed");
+    let id = store_named_session(&mut db, CHAT_NAME, &Session::default());
     drop(db);
-    (launch::acquire(&Target::explicit(&dir)), id, creative)
-}
-
-/// A start-up over a plaintext database that `prepare` has changed first.
-pub(crate) fn startup_after(prepare: impl FnOnce(&mut Database)) -> Startup {
-    let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
-    prepare(&mut db);
-    drop(db);
-    launch::acquire(&Target::explicit(&dir))
+    (acquire_startup(), id, creative)
 }
 
 /// Stores a Macro where the running app does not look again: the composer's drawer lists only what
@@ -2979,6 +2928,7 @@ pub(crate) fn insert_macro(db: &Database, name: &str, template: &str) {
     .expect("the macro is stored");
 }
 
+#[track_caller]
 pub(crate) fn stored_database() -> Database {
     Database::open(&adamantine_config::data_dir().join("data.db"), None)
         .expect("the database opens")
@@ -3457,7 +3407,7 @@ pub(crate) fn plaintext_copy_with_session(id: &str, name: &str) -> (TempDir, Pat
     let dir = tempfile::tempdir().expect("temp dir");
     let path = dir.path().join("copy.db");
     let mut copy = Database::open(&path, None).expect("the copy is created");
-    copy.insert_session(id, &adamantine_core::session::Session::default(), None)
+    copy.insert_session(id, &Session::default(), None)
         .expect("session is stored");
     sessions_store::rename_session(&copy, id, name).expect("session is renamed");
     (dir, path)
@@ -3566,10 +3516,9 @@ pub(crate) fn condensing_at(held: &HeldSummaries) -> Config {
     config
 }
 
+#[track_caller]
 pub(crate) fn stored_session(id: &str) -> Session {
-    let db = Database::open(&adamantine_config::data_dir().join("data.db"), None)
-        .expect("the database opens");
-    sessions_store::open_session(&db, id).expect("session opens")
+    sessions_store::open_session(&stored_database(), id).expect("session opens")
 }
 
 /// The stored Summary nodes with their parent and children.
@@ -3819,8 +3768,7 @@ pub(crate) fn open_group_with(
     messages: &[(Role, Option<&str>, &str)],
     theme: Option<Value>,
 ) -> (Entity<AppView>, VisualTestContext, String) {
-    let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
+    let mut db = plaintext_database();
     let ada = import_card(&db, ADA_CARD);
     let bob = import_card(&db, BOB_CARD);
     let charles = import_persona(&db, "Charles", "An inventor of engines.");
@@ -3846,26 +3794,18 @@ pub(crate) fn open_group_with(
     };
     let mut parent = None;
     for (role, speaker, text) in messages {
-        let speaker = speaker.map(|name| match name {
-            ADA => ada.clone(),
-            BOB => bob.clone(),
-            other => panic!("no member is named {other:?}"),
-        });
         let message = adamantine_core::session::Message {
-            speaker,
+            speaker: speaker.map(character_id),
             ..adamantine_core::session::Message::new(*role, (*text).to_owned())
         };
         parent = Some(session.tree.push(parent, message));
     }
-    let id = adamantine_core::session::generate_session_id();
-    db.insert_session(&id, &session, None)
-        .expect("session is stored");
-    sessions_store::rename_session(&db, &id, CHAT_NAME).expect("session is renamed");
+    let id = store_named_session(&mut db, CHAT_NAME, &session);
     drop(db);
     if let Some(theme) = theme {
         write_theme(theme);
     }
-    let startup = launch::acquire(&Target::explicit(&dir));
+    let startup = acquire_startup();
     let (view, visual) = open_chatting_configured(cx, config, api_url, startup);
     (view, visual, id)
 }

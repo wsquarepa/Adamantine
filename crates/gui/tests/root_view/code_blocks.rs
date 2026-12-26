@@ -3,7 +3,6 @@
 
 use std::time::Duration;
 
-use adamantine_app::data_dir::set_up_plaintext;
 use adamantine_core::session::Role;
 use adamantine_gui::app_view::AppView;
 use adamantine_gui::chat_view::{
@@ -14,7 +13,7 @@ use adamantine_gui::copy_feedback::{
     code_block_language_selector,
 };
 use adamantine_gui::detail_panel::DETAIL_SCROLLED_SELECTOR;
-use adamantine_gui::launch::{self, Startup, Target};
+use adamantine_gui::launch::Startup;
 use adamantine_gui::library::{
     DETAIL_SELECTOR as LIBRARY_DETAIL_SELECTOR,
     FIRST_MESSAGE_SELECTOR as LIBRARY_FIRST_MESSAGE_SELECTOR,
@@ -58,12 +57,11 @@ fn open_reply(
 
 /// A plaintext start-up whose only card has `first_message`.
 fn library_with_first_message(first_message: &str) -> Startup {
-    let dir = adamantine_config::data_dir();
-    let db = set_up_plaintext(&dir).expect("plaintext database is created");
-    let card = serde_json::json!({"name": "Coder", "description": "d", "first_mes": first_message});
-    import_card(&db, &card.to_string());
-    drop(db);
-    launch::acquire(&Target::explicit(&dir))
+    startup_after(|db| {
+        let card =
+            serde_json::json!({"name": "Coder", "description": "d", "first_mes": first_message});
+        import_card(db, &card.to_string());
+    })
 }
 
 #[gpui::test]

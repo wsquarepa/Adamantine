@@ -17,7 +17,7 @@ use adamantine_gui::app_view::{
 };
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 use adamantine_gui::keyboard::DUPLICATE_ITEM_KEYS;
-use adamantine_gui::launch::{self, Startup, Target};
+use adamantine_gui::launch::Startup;
 use adamantine_gui::library::{Kind, object_selector, rail_selector};
 use adamantine_gui::passkey_dialog::CHANGE_PASSKEY_SELECTOR;
 use adamantine_gui::settings_modal::{
@@ -175,7 +175,7 @@ fn encrypted_startup() -> Startup {
         set_up_passkey(&dir, passkey(PASSKEY)).expect("encrypted database is created");
     prepare_database(&mut opened);
     drop(opened);
-    launch::acquire(&Target::explicit(&dir))
+    acquire_startup()
 }
 
 /// Lets the app run while the write lock is held, long enough for work that does not wait for

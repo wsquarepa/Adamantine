@@ -19,13 +19,14 @@ use adamantine_backup::index::{load_index, save_index};
 use adamantine_core::config::BackupConfig;
 #[cfg(unix)]
 use adamantine_core::config::Config;
+use adamantine_core::session::Session;
 use adamantine_gui::app_view::{AppView, FEEDBACK_DETAILS_SELECTOR, FeedbackText};
 #[cfg(unix)]
 use adamantine_gui::app_view::{LOAN_PROGRESS_SELECTOR, TOGGLE_SIDEBAR_KEYS};
 use adamantine_gui::confirm::{
     CONFIRM_ACCEPT_SELECTOR, CONFIRM_ERROR_SELECTOR, CONFIRM_PASSKEY_SELECTOR,
 };
-use adamantine_gui::launch::{self, Startup, Target};
+use adamantine_gui::launch::Startup;
 #[cfg(unix)]
 use adamantine_gui::settings_modal::SEARCH_SELECTOR;
 use adamantine_gui::settings_modal::{
@@ -100,13 +101,7 @@ pub(crate) fn safety_copies() -> usize {
 
 /// Stores a new session named `name` in the plaintext database of the data directory.
 fn store_session(name: &str) -> String {
-    let mut db = Database::open(&adamantine_config::data_dir().join("data.db"), None)
-        .expect("the database opens");
-    let id = adamantine_core::session::generate_session_id();
-    db.insert_session(&id, &adamantine_core::session::Session::default(), None)
-        .expect("session is stored");
-    sessions_store::rename_session(&db, &id, name).expect("session is renamed");
-    id
+    store_named_session(&mut stored_database(), name, &Session::default())
 }
 
 /// A plaintext directory with one session, "kept", in its only backup point and a second,
@@ -433,10 +428,7 @@ fn archived_session_chain() -> (Startup, String) {
         .expect("the archived keys derive");
     let mut old = Database::open(&earlier.path().join("data.db"), Some(archived.db_key()))
         .expect("the old database is created");
-    let id = adamantine_core::session::generate_session_id();
-    old.insert_session(&id, &adamantine_core::session::Session::default(), None)
-        .expect("session is stored");
-    sessions_store::rename_session(&old, &id, "From the old passkey").expect("renamed");
+    store_named_session(&mut old, "From the old passkey", &Session::default());
     drop(old);
     back_up_now(earlier.path(), Some(&archived), &BackupConfig::default()).expect("a base");
 
@@ -458,7 +450,7 @@ fn archived_session_chain() -> (Startup, String) {
         .splice(0..0, earlier_index.entries.iter().cloned());
     adamantine_backup::index::save_index(&backups.join("index.json"), &index).expect("index saved");
 
-    let startup = launch::acquire(&Target::explicit(&dir));
+    let startup = acquire_startup();
     (startup, earlier_index.entries[0].id.clone())
 }
 
@@ -943,14 +935,10 @@ async fn replacing_the_database_from_a_file_backs_up_first_and_reloads_under_the
     let dir = adamantine_config::data_dir();
     let (mut database, keys) =
         set_up_passkey(&dir, passkey(PASSKEY)).expect("encrypted database is created");
-    let id = adamantine_core::session::generate_session_id();
-    database
-        .insert_session(&id, &adamantine_core::session::Session::default(), None)
-        .expect("session is stored");
-    sessions_store::rename_session(&database, &id, "Before").expect("session is renamed");
+    let id = store_named_session(&mut database, "Before", &Session::default());
     drop(database);
     let (_copy_dir, copy) = plaintext_copy_with_session(&id, "From the file");
-    let startup = launch::acquire(&Target::explicit(&dir));
+    let startup = acquire_startup();
     let (view, mut visual) = open_visual_app_with(cx, startup);
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     click_row(&mut visual, &id);
@@ -1271,7 +1259,7 @@ async fn a_restore_from_a_damaged_file_says_so_before_its_path(cx: &mut TestAppC
     // The key still opens from the file's start, so only its content no longer does.
     *sealed.last_mut().expect("the file is not empty") ^= 1;
     std::fs::write(&file, sealed).expect("the backup file is damaged");
-    let startup = launch::acquire(&Target::explicit(&dir));
+    let startup = acquire_startup();
     let (view, mut visual) = open_visual_app_with(cx, startup);
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     open_settings_at(&mut visual, Section::DataSecurity);

@@ -1,7 +1,6 @@
 //! What stays where it is when a reply ends or the window changes size, and what gives way to a long
 //! name.
 
-use adamantine_app::data_dir::set_up_plaintext;
 use adamantine_core::config::Config;
 use adamantine_core::files::build_snapshot_body;
 use adamantine_core::group_chat::CharacterAttachment;
@@ -19,7 +18,7 @@ use adamantine_gui::chat_view::{
     header_portrait_selector, message_selector, raw_selector, shown_actions_selector,
     thumbnail_selector, timestamp_selector, uncovered_badge_selector, uncovered_time_selector,
 };
-use adamantine_gui::launch::{self, Startup, Target};
+use adamantine_gui::launch::Startup;
 use adamantine_gui::panes::{CHAT_SELECTOR, SIDEBAR_SELECTOR};
 use adamantine_gui::sidebar::{SEARCH_FIELD_SELECTOR, SESSION_LIST_SELECTOR, row_selector};
 use gpui::{
@@ -59,8 +58,7 @@ pub(crate) fn open_tree(
     rules: &[RegexRule],
     fill: impl FnOnce(&mut MessageTree),
 ) -> (Entity<AppView>, VisualTestContext) {
-    let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
+    let mut db = plaintext_database();
     let characters = names.iter().map(|name| {
         CharacterAttachment::new(import_card(&db, &format!("{{\"name\": \"{name}\"}}")))
     });
@@ -73,7 +71,7 @@ pub(crate) fn open_tree(
         .expect("session is stored");
     drop(db);
     store_rules(rules);
-    open_chatting(cx, api_url, launch::acquire(&Target::explicit(&dir)))
+    open_chatting(cx, api_url, acquire_startup())
 }
 
 /// Where the portrait, the name and the text of the first `count` rows are, the last of which is

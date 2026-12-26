@@ -11,9 +11,7 @@ use std::time::Duration;
 
 use adamantine_app::backup_points::back_up_now;
 use adamantine_app::chat::system_clock;
-use adamantine_app::data_dir::{
-    DataDirState, classify, cli_command, set_up_passkey, set_up_plaintext,
-};
+use adamantine_app::data_dir::{DataDirState, classify, cli_command, set_up_passkey};
 use adamantine_app::os_reauth::AppWindowSlot;
 #[cfg(unix)]
 use adamantine_app::remembered_device::CredentialStore;
@@ -172,7 +170,7 @@ async fn an_encrypted_database_of_a_newer_build_is_refused_on_the_unlock_screen(
     let dir = adamantine_config::data_dir();
     let (_, keys) = set_up_passkey(&dir, passkey(PASSKEY)).expect("encrypted database is created");
     let before = stamped_by_a_newer_build(Some(keys.db_key()));
-    let (view, mut visual) = open_visual_app_with(cx, launch::acquire(&Target::explicit(&dir)));
+    let (view, mut visual) = open_visual_app_with(cx, acquire_startup());
 
     visual.simulate_input(PASSKEY);
     visual.simulate_keystrokes("enter");
@@ -208,12 +206,11 @@ async fn a_plaintext_database_from_before_4_0_0_is_refused_and_left_as_it_was(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let dir = adamantine_config::data_dir();
-    drop(set_up_plaintext(&dir).expect("plaintext database is created"));
+    drop(plaintext_database());
     mark_database(None, stamp_older_schema);
     let before = stored_files();
 
-    let (view, visual) = open_visual_app_with(cx, launch::acquire(&Target::explicit(&dir)));
+    let (view, visual) = open_visual_app_with(cx, acquire_startup());
 
     assert_eq!(error_message(&view, &visual), made_before_4_0_0());
     assert_eq!(stored_files(), before);
@@ -228,7 +225,7 @@ async fn an_encrypted_database_from_before_4_0_0_is_refused_once_its_passkey_is_
     let (_, keys) = set_up_passkey(&dir, passkey(PASSKEY)).expect("encrypted database is created");
     mark_database(Some(keys.db_key()), stamp_older_schema);
     let before = stored_files();
-    let (view, mut visual) = open_visual_app_with(cx, launch::acquire(&Target::explicit(&dir)));
+    let (view, mut visual) = open_visual_app_with(cx, acquire_startup());
 
     visual.simulate_input(PASSKEY);
     visual.simulate_keystrokes("enter");
@@ -299,7 +296,7 @@ async fn a_failing_askpass_falls_through_to_the_unlock_screen_with_the_reason(
 async fn first_run_scrolls_to_its_last_line_in_the_smallest_window(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (_window, _view, mut visual) =
-        open_with_store(cx, first_run_startup(), &in_memory_store(), None);
+        open_with_store(cx, acquire_startup(), &in_memory_store(), None);
     // A floating Linux window uses 20 px on each side for its shadow.
     for frame in [0., 40.] {
         visual.simulate_resize(size(
@@ -334,7 +331,7 @@ async fn first_run_scrolls_to_its_last_line_in_the_smallest_window(cx: &mut Test
 #[gpui::test]
 async fn using_no_encryption_stands_apart_from_the_passkey_form(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (_view, mut visual) = open_visual_app_with(cx, first_run_startup());
+    let (_view, mut visual) = open_visual_app_with(cx, acquire_startup());
     let form = bounds_of(&mut visual, FIRST_RUN_FORM_SELECTOR);
     let set_passkey = bounds_of(&mut visual, SET_PASSKEY_SELECTOR);
     let plaintext = bounds_of(&mut visual, USE_PLAINTEXT_SELECTOR);
@@ -359,7 +356,7 @@ async fn a_passkey_pasted_with_its_line_end_unlocks(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn a_first_passkey_pasted_with_its_line_end_is_the_one_typed_later(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (window, view) = open_app_with(cx, Config::default(), first_run_startup());
+    let (window, view) = open_app_with(cx, Config::default(), acquire_startup());
     let mut visual = VisualTestContext::from_window(window.into(), cx);
     let pasted = format!("{PASSKEY}\n");
     paste_into_focus(&mut visual, &pasted);
@@ -380,7 +377,7 @@ async fn first_run_passkey_setup_creates_an_encrypted_directory_and_opens_the_la
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_visual_app_with(cx, first_run_startup());
+    let (view, mut visual) = open_visual_app_with(cx, acquire_startup());
     assert!(rendered(&mut visual, FIRST_RUN_SELECTOR).is_some());
     let screen = first_run_screen(&view, &visual);
 
@@ -408,7 +405,7 @@ async fn first_run_passkey_setup_creates_an_encrypted_directory_and_opens_the_la
 #[gpui::test]
 async fn first_run_refuses_mismatched_passkeys(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_visual_app_with(cx, first_run_startup());
+    let (view, mut visual) = open_visual_app_with(cx, acquire_startup());
     let screen = first_run_screen(&view, &visual);
     let slot = bounds_of(&mut visual, FIRST_RUN_ERROR_SELECTOR);
 
@@ -440,7 +437,7 @@ async fn first_run_refuses_mismatched_passkeys(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn first_run_can_go_without_encryption(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_visual_app_with(cx, first_run_startup());
+    let (view, mut visual) = open_visual_app_with(cx, acquire_startup());
     let screen = first_run_screen(&view, &visual);
 
     screen.update(&mut visual, |_, cx| cx.emit(ScreenEvent::UsePlaintext));
@@ -541,7 +538,7 @@ async fn nothing_writes_the_config_before_the_directory_is_open(cx: &mut TestApp
             (startup, Some(holder))
         }),
         ("locked", |_| (encrypted_dir_startup(), None)),
-        ("not set up", |_| (first_run_startup(), None)),
+        ("not set up", |_| (acquire_startup(), None)),
     ];
     for (directory, launch) in launches {
         let data_dir = isolated_data_dir();
@@ -702,7 +699,7 @@ async fn closing_waits_for_the_first_set_up_to_end(cx: &mut TestAppContext) {
     ] {
         let _data_dir = isolated_data_dir();
         let dir = adamantine_config::data_dir();
-        let (view, mut visual) = open_visual_app_with(cx, first_run_startup());
+        let (view, mut visual) = open_visual_app_with(cx, acquire_startup());
         let screen = first_run_screen(&view, &visual);
         visual.simulate_input(PASSKEY);
         let confirmation = screen.read_with(&visual, |screen, cx| screen.confirmation_focus(cx));

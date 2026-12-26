@@ -22,7 +22,6 @@ use adamantine_gui::copy_feedback::COPIED_SELECTOR;
 use adamantine_gui::keyboard::PANE_FOCUS_KEYS;
 use adamantine_gui::panes::CHAT_SELECTOR;
 use adamantine_gui::row_menu::ROW_MENU_SELECTOR;
-use adamantine_storage::db::Database;
 use gpui::{
     Entity, Image, ImageFormat, Modifiers, ScrollDelta, ScrollEvent, TestAppContext,
     VisualTestContext, point, px, size,
@@ -37,10 +36,10 @@ async fn message_actions_are_reachable_by_tab_and_enter(cx: &mut TestAppContext)
     let runtime = Runtime::new().expect("test runtime starts");
     let server = chat_server(&runtime);
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_chat_showing(
+    let (view, mut visual, _) = open_chat_configured(
         cx,
-        &server,
         reasoning_config(),
+        &mock_backend_url(&server),
         &[(Role::User, "Why?"), (Role::Assistant, THINKING_REPLY)],
     );
     // The row's controls come in reading order: the actions in the header, then the reasoning
@@ -250,8 +249,7 @@ async fn a_reply_that_cannot_be_stored_stays_on_screen_marked_unsaved_until_a_re
     );
     let _data_dir = isolated_data_dir();
     let (view, mut visual, id) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
-    let db = Database::open(&adamantine_config::data_dir().join("data.db"), None)
-        .expect("the database opens");
+    let db = stored_database();
     db.execute_batch(
         "CREATE TRIGGER refuse_replies BEFORE INSERT ON messages WHEN NEW.role = 'assistant'
          BEGIN SELECT RAISE(ABORT, 'injected reply failure'); END;",
@@ -290,8 +288,7 @@ async fn a_reply_that_cannot_be_stored_is_saved_as_it_was_read_with_save(cx: &mu
     mount_replies(&runtime, &server, &["Words already read"]);
     let _data_dir = isolated_data_dir();
     let (view, mut visual, id) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
-    let db = Database::open(&adamantine_config::data_dir().join("data.db"), None)
-        .expect("the database opens");
+    let db = stored_database();
     db.execute_batch(
         "CREATE TRIGGER refuse_replies BEFORE INSERT ON messages WHEN NEW.role = 'assistant'
          BEGIN SELECT RAISE(ABORT, 'injected reply failure'); END;",
@@ -339,8 +336,7 @@ async fn a_reply_that_cannot_be_stored_is_saved_as_it_was_read_with_save(cx: &mu
 async fn a_fork_that_cannot_be_stored_is_reported_under_the_messages(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, id) = open_chat(cx, "http://127.0.0.1:9/v1", &FOUR_MESSAGES);
-    Database::open(&adamantine_config::data_dir().join("data.db"), None)
-        .expect("the database opens")
+    stored_database()
         .execute_batch(
             "CREATE TRIGGER refuse_forks BEFORE INSERT ON sessions
              BEGIN SELECT RAISE(ABORT, 'injected fork failure'); END;",
@@ -739,8 +735,7 @@ async fn a_pictured_portrait_opens_the_whole_picture_and_a_monogram_opens_nothin
         Some("Charles"),
         &[(Role::Assistant, None), (Role::User, None)],
     );
-    let db = Database::open(&adamantine_config::data_dir().join("data.db"), None)
-        .expect("the database opens");
+    let db = stored_database();
     let picture = include_bytes!("../../../cli/tests/fixtures/ada-card.png");
     db.set_character_picture(&character_id("Ada Lovelace"), picture)
         .expect("the character picture is stored");
@@ -777,8 +772,7 @@ async fn a_pictured_portrait_opens_the_whole_picture_and_a_monogram_opens_nothin
 async fn a_picture_is_decoded_whole_only_while_its_viewer_is_open(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, _) = store_cast_session(&["Ada Lovelace"], None, &[(Role::Assistant, None)]);
-    let db = Database::open(&adamantine_config::data_dir().join("data.db"), None)
-        .expect("the database opens");
+    let db = stored_database();
     db.set_character_picture(&character_id("Ada Lovelace"), ADA_PICTURE)
         .expect("the character picture is stored");
     drop(db);
@@ -803,8 +797,7 @@ async fn a_portrait_with_damaged_pixels_opens_at_its_shape_and_the_reason_is_sho
 ) {
     let _data_dir = isolated_data_dir();
     let (startup, _) = store_cast_session(&["Ada Lovelace"], None, &[(Role::Assistant, None)]);
-    let db = Database::open(&adamantine_config::data_dir().join("data.db"), None)
-        .expect("the database opens");
+    let db = stored_database();
     // Cut off where its pixels start, the picture never decodes, so its tile never loads.
     let pixels = ADA_PICTURE
         .windows(4)

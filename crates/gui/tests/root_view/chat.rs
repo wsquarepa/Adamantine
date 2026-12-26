@@ -27,7 +27,6 @@ use adamantine_gui::panes::CHAT_SELECTOR;
 use adamantine_gui::screens::UNLOCK_SELECTOR;
 use adamantine_gui::settings_modal::{CLOSE_SELECTOR, Field, SEND_WITH_ENTER_SELECTOR, Section};
 use adamantine_gui::sidebar::row_selector;
-use adamantine_storage::db::Database;
 use gpui::{
     Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, ScrollDelta, ScrollEvent,
     TestAppContext, VisualTestContext, point, px, size,
@@ -1232,9 +1231,7 @@ async fn each_turn_renders_the_linked_prompt_and_the_card_as_they_are_now(cx: &m
     let runtime = Runtime::new().expect("test runtime starts");
     let server = chat_server(&runtime);
     let _data_dir = isolated_data_dir();
-    let dir = adamantine_config::data_dir();
-    let mut db =
-        adamantine_app::data_dir::set_up_plaintext(&dir).expect("plaintext database is created");
+    let mut db = plaintext_database();
     db.update_system_prompt(ASSISTANT_SYSTEM_PROMPT_ID, "Assistant", "Be brief.")
         .expect("Assistant is edited");
     db.update_system_prompt(ROLEPLAY_SYSTEM_PROMPT_ID, "Roleplay", "Be vivid.")
@@ -1267,14 +1264,12 @@ async fn each_turn_renders_the_linked_prompt_and_the_card_as_they_are_now(cx: &m
     )
     .expect("a session is created");
     drop(db);
-    let startup = adamantine_gui::launch::acquire(&adamantine_gui::launch::Target::explicit(&dir));
-    let (view, mut visual) = open_chatting(cx, &format!("{}/v1", server.uri()), startup);
+    let (view, mut visual) = open_chatting(cx, &format!("{}/v1", server.uri()), acquire_startup());
 
     send_in(&view, &mut visual, &plain, "one");
     send_in(&view, &mut visual, &with_persona, "two");
     send_in(&view, &mut visual, &character, "three");
-    Database::open(&dir.join("data.db"), None)
-        .expect("the database opens")
+    stored_database()
         .update_character(&ada_id, &ada("Writes programs.", "Only {{char}}."))
         .expect("the card is edited");
     send_in(&view, &mut visual, &character, "four");

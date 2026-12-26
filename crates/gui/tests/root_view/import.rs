@@ -2,7 +2,6 @@
 
 use std::time::Duration;
 
-use adamantine_app::data_dir::set_up_plaintext;
 use adamantine_app::data_operation::DataOperation;
 use adamantine_app::import::{CollisionChoice, ImportKind};
 use adamantine_app::sessions_store::{self, NewChat};
@@ -25,7 +24,7 @@ use adamantine_gui::import_view::{
     kind_option_selector, kind_select_selector, row_selector,
 };
 use adamantine_gui::keyboard::{DUPLICATE_ITEM_KEYS, NEW_ITEM_KEYS};
-use adamantine_gui::launch::{self, Startup, Target};
+use adamantine_gui::launch::Startup;
 use adamantine_gui::library::importing::IMPORT_BACK_SELECTOR;
 use adamantine_gui::library::sampling_editor::SamplingEditor;
 use adamantine_gui::library::{
@@ -1235,7 +1234,7 @@ async fn a_library_read_during_an_import_leaves_the_wizard_under_it_the_new_card
     cx: &mut TestAppContext,
 ) {
     let data_dir = isolated_data_dir();
-    let (view, mut visual) = open_visual_app_with(cx, startup_after(|_| {}));
+    let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
     open_wizard(&view, &mut visual);
     let (_files, paths) = files_to_import(&[("grace.json", DROPPED_CARD)]);
     click(&mut visual, WIZARD_IMPORT_SELECTOR);
@@ -1580,11 +1579,9 @@ async fn replace_is_offered_against_a_stored_item_and_asks_naming_the_sessions_t
 }
 
 fn startup_with_a_persona_named_like_the_built_in_system_prompt() -> Startup {
-    let dir = adamantine_config::data_dir();
-    let db = set_up_plaintext(&dir).expect("plaintext database is created");
-    import_persona(&db, "Assistant", "A helper.");
-    drop(db);
-    launch::acquire(&Target::explicit(&dir))
+    startup_after(|db| {
+        import_persona(db, "Assistant", "A helper.");
+    })
 }
 
 #[gpui::test]
@@ -1663,21 +1660,19 @@ async fn a_confirmed_replace_backs_up_then_overwrites_the_stored_item_in_place(
 
 /// A plaintext start-up whose one session is Ada's with the persona Charles.
 fn startup_with_ada_and_charles() -> Startup {
-    let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
-    import_card(&db, ANNOTATED_ADA_CARD);
-    import_persona(&db, "Charles", "An inventor of engines.");
-    sessions_store::create_chat(
-        &mut db,
-        &NewChat {
-            character: &character_id(ADA_NAME),
-            persona: Some(&persona_id(CHARLES_NAME)),
-            sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
-        },
-    )
-    .expect("a session is created");
-    drop(db);
-    launch::acquire(&Target::explicit(&dir))
+    startup_after(|db| {
+        import_card(db, ANNOTATED_ADA_CARD);
+        import_persona(db, "Charles", "An inventor of engines.");
+        sessions_store::create_chat(
+            db,
+            &NewChat {
+                character: &character_id(ADA_NAME),
+                persona: Some(&persona_id(CHARLES_NAME)),
+                sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
+            },
+        )
+        .expect("a session is created");
+    })
 }
 
 #[gpui::test]

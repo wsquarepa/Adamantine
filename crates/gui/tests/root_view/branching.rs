@@ -11,7 +11,6 @@ use adamantine_gui::chat_view::{
 };
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 use adamantine_gui::sidebar::LIBRARY_BUTTON_SELECTOR;
-use adamantine_storage::db::Database;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use tokio::runtime::Runtime;
 use wiremock::matchers::{method, path};
@@ -206,8 +205,7 @@ async fn a_branch_switch_that_cannot_be_stored_says_why_in_the_chat(cx: &mut Tes
     click(&mut visual, leak(retry_row_selector(1)));
     wait_for_idle_chat(&view, &mut visual);
     {
-        let db = Database::open(&adamantine_config::data_dir().join("data.db"), None)
-            .expect("the database opens");
+        let db = stored_database();
         db.delete_session(&id).expect("session is deleted");
     }
 
@@ -371,8 +369,7 @@ async fn a_refused_edit_goes_back_to_the_composer_with_its_typed_text(cx: &mut T
     send_message(&view, &mut visual, "Tell me");
     open_editor_and_append(&mut visual, 0, " a story");
     // Another process turns the message into one that cannot be edited, so the edit is refused.
-    Database::open(&adamantine_config::data_dir().join("data.db"), None)
-        .expect("the database opens")
+    stored_database()
         .execute_batch("UPDATE messages SET role = 'summary' WHERE id = 0")
         .expect("the role is changed");
 
@@ -479,10 +476,10 @@ async fn a_display_rule_changes_the_shown_text_but_not_the_stored_text_or_the_ne
     let runtime = Runtime::new().expect("test runtime starts");
     let server = chat_server(&runtime);
     let _data_dir = isolated_data_dir();
-    let (view, mut visual, id) = open_chat_showing_with_rules(
+    let (view, mut visual, id) = open_chat_configured_with_rules(
         cx,
-        &server,
         Config::default(),
+        &mock_backend_url(&server),
         &[(Role::User, "Hi"), (Role::Assistant, "The colour is red")],
         &[display_rule("colour", "color", RuleTarget::Assistant)],
     );

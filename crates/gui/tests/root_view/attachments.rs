@@ -4,7 +4,6 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use adamantine_app::data_dir::set_up_plaintext;
 use adamantine_app::settings::{NumberSetting, PromptKind};
 use adamantine_core::config::{Config, SummarizationConfig};
 use adamantine_core::files::build_snapshot_body;
@@ -25,7 +24,6 @@ use adamantine_gui::import_view::{
     ATTACH_DROP_OVERLAY_SELECTOR, IMPORT_DROP_OVERLAY_SELECTOR, RowState,
 };
 use adamantine_gui::keyboard::PANE_FOCUS_KEYS;
-use adamantine_gui::launch::{self, Target};
 use adamantine_gui::settings_modal::{
     SHOW_THINKING_SELECTOR, Section, number_selector, prompt_selector, restore_selector,
 };
@@ -1328,8 +1326,7 @@ async fn the_viewer_keeps_no_summary_room_for_a_draft_with_no_session(cx: &mut T
 #[gpui::test]
 async fn the_viewer_keeps_no_summary_room_without_a_connection(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
+    let mut db = plaintext_database();
     let mut session = Session::default();
     let snapshot = build_snapshot_body("notes.md", STORED_TEXT);
     let file = session
@@ -1343,7 +1340,7 @@ async fn the_viewer_keeps_no_summary_room_without_a_connection(cx: &mut TestAppC
     db.insert_session(&id, &session, None)
         .expect("session is stored");
     drop(db);
-    let startup = launch::acquire(&Target::explicit(&dir));
+    let startup = acquire_startup();
     std::fs::write(adamantine_config::config_path(), "tls_skip_verify = nope\n")
         .expect("config.toml is writable");
     let (view, mut visual) = open_visual_app_with(cx, startup);

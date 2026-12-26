@@ -17,7 +17,6 @@ use adamantine_app::remembered_device::{
 use adamantine_gui::app_view::{
     AppView, FeedbackText, POLKIT_NOT_RELOADED, REMEMBERED_DEVICE_SETTINGS_SELECTOR,
 };
-use adamantine_gui::launch::{self, Target};
 use adamantine_gui::passkey_dialog::CHANGE_PASSKEY_SELECTOR;
 use adamantine_gui::screens::UNLOCK_SELECTOR;
 use adamantine_gui::settings_modal::{
@@ -584,7 +583,7 @@ async fn an_unavailable_os_sign_in_still_shows_its_toast_when_remembering_again_
     .expect("the entry is rewritten");
     close_app(window, view, visual, cx);
     store.refusing.store(true, Ordering::SeqCst);
-    let startup = launch::acquire(&Target::explicit(adamantine_config::data_dir()));
+    let startup = acquire_startup();
     let (_window, view, mut visual) = open_visual_authenticating(
         cx,
         saved_config(),

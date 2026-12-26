@@ -6,7 +6,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use adamantine_app::data_dir::set_up_plaintext;
 use adamantine_core::character::CharacterCard;
 use adamantine_core::config::{Config, ThemeChoice};
 use adamantine_core::group_chat::CharacterAttachment;
@@ -21,7 +20,7 @@ use adamantine_gui::app_view::{
 };
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 use adamantine_gui::keyboard::{DUPLICATE_ITEM_KEYS, NEW_ITEM_KEYS, SAVE_DRAFT_KEYS};
-use adamantine_gui::launch::{self, Startup, Target};
+use adamantine_gui::launch::Startup;
 use adamantine_gui::library::actions::Act;
 use adamantine_gui::library::editing::{BREADCRUMB_SELECTOR, EDITOR_BACK_SELECTOR};
 use adamantine_gui::library::editor::{EDITOR_NAME_ERROR_SELECTOR, EDITOR_NAME_SELECTOR};
@@ -1129,9 +1128,8 @@ async fn deleting_the_last_row_shown_from_its_details_in_a_narrow_window_goes_to
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let dir = adamantine_config::data_dir();
     let prompt = Uuid::new_v4();
-    let db = set_up_plaintext(&dir).unwrap();
+    let db = plaintext_database();
     let book = db
         .insert_worldbook(&WorldBook {
             name: "Only".to_owned(),
@@ -1143,8 +1141,7 @@ async fn deleting_the_last_row_shown_from_its_details_in_a_narrow_window_goes_to
     drop(db);
     store_rules(&[display_rule("Only", "", RuleTarget::User)]);
     let rule = stored_database().list_regex_rules().unwrap()[0].id;
-    let startup = launch::acquire(&Target::explicit(&dir));
-    let (_window, view, mut visual) = open_library(cx, startup, NARROW_WINDOW);
+    let (_window, view, mut visual) = open_library(cx, acquire_startup(), NARROW_WINDOW);
 
     for (kind, id, query) in [
         (Kind::WorldBook, book, ""),
@@ -1558,17 +1555,15 @@ async fn library_does_not_read_a_picture_that_is_already_shown(cx: &mut TestAppC
 
 /// Two personas in no session, so that only the Library reads the picture Grace has.
 fn pictured_persona_startup() -> Startup {
-    let dir = adamantine_config::data_dir();
-    let db = set_up_plaintext(&dir).expect("plaintext database is created");
-    let grace = import_persona(&db, "Grace", "A compiler.");
-    import_persona(&db, "Ida", "A countess.");
-    db.set_persona_picture(
-        &grace,
-        include_bytes!("../../../cli/tests/fixtures/ada-card.png"),
-    )
-    .expect("the picture is stored");
-    drop(db);
-    launch::acquire(&Target::explicit(&dir))
+    startup_after(|db| {
+        let grace = import_persona(db, "Grace", "A compiler.");
+        import_persona(db, "Ida", "A countess.");
+        db.set_persona_picture(
+            &grace,
+            include_bytes!("../../../cli/tests/fixtures/ada-card.png"),
+        )
+        .expect("the picture is stored");
+    })
 }
 
 #[gpui::test]
@@ -1653,8 +1648,7 @@ async fn library_picture_failure_after_closing_is_a_toast_with_details(cx: &mut 
 #[gpui::test]
 async fn library_details_of_another_card_start_at_the_top(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let dir = adamantine_config::data_dir();
-    let db = set_up_plaintext(&dir).expect("plaintext database is created");
+    let db = plaintext_database();
     for name in ["first", "second"] {
         let card = adamantine_core::character::CharacterCard {
             name: name.to_owned(),
@@ -1664,8 +1658,7 @@ async fn library_details_of_another_card_start_at_the_top(cx: &mut TestAppContex
         db.insert_character(&card).expect("the card is stored");
     }
     drop(db);
-    let (_window, _view, mut visual) =
-        open_library(cx, launch::acquire(&Target::explicit(&dir)), WIDE_WINDOW);
+    let (_window, _view, mut visual) = open_library(cx, acquire_startup(), WIDE_WINDOW);
     click(&mut visual, character_card("first"));
     let top = rendered(&mut visual, LIBRARY_CHANGE_PICTURE_SELECTOR)
         .expect("the details show")
@@ -1810,8 +1803,7 @@ async fn system_prompt_list_filters_and_delete_relinks_plain_and_group_sessions(
     let shown = capture_feedback(cx);
     let id = Uuid::new_v4();
     let other = Uuid::new_v4();
-    let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir).unwrap();
+    let mut db = plaintext_database();
     db.insert_system_prompt(id, "Alpha", "**Talk.**").unwrap();
     db.insert_system_prompt(other, "Zeta", "").unwrap();
     let ada = import_card(&db, ADA_CARD);
@@ -1825,8 +1817,7 @@ async fn system_prompt_list_filters_and_delete_relinks_plain_and_group_sessions(
     db.insert_session("group", &group, None).unwrap();
     link_prompt_for_fixture(id);
     drop(db);
-    let startup = launch::acquire(&Target::explicit(&dir));
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (_window, view, mut visual) = open_library(cx, acquire_startup(), WIDE_WINDOW);
 
     click(&mut visual, leak(rail_selector(Kind::SystemPrompt)));
     wait_until(&mut visual, |visual| {

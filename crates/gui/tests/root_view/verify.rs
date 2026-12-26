@@ -12,7 +12,6 @@ use adamantine_gui::app_view::{
 use adamantine_gui::confirm::{
     CONFIRM_ACCEPT_SELECTOR, CONFIRM_CANCEL_SELECTOR, CONFIRM_PASSKEY_SELECTOR,
 };
-use adamantine_gui::launch::{self, Target};
 #[cfg(unix)]
 use adamantine_gui::settings_modal::{
     CANCEL_OPERATION_SELECTOR, OPEN_PASSKEY_DIALOG_SELECTOR, settings_status_selector,
@@ -82,7 +81,7 @@ pub(crate) fn open_with_an_archived_chain(
         .splice(0..0, earlier_index.entries.iter().cloned());
     adamantine_backup::index::save_index(&backups.join("index.json"), &index).expect("index saved");
 
-    let startup = launch::acquire(&Target::explicit(&dir));
+    let startup = acquire_startup();
     let (view, mut visual) = open_visual_app_with(cx, startup);
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     let ids = [
@@ -304,7 +303,7 @@ async fn a_check_that_ends_behind_the_passkey_form_is_a_toast(cx: &mut TestAppCo
     drop(database);
     back_up_now(&dir, Some(&keys), &BackupConfig::default()).expect("a point is taken");
     let mut held = HeldFile::new(point_file(0));
-    let startup = launch::acquire(&Target::explicit(&dir));
+    let startup = acquire_startup();
     let (view, mut visual) = open_visual_app_with(cx, startup);
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     open_settings_at(&mut visual, Section::DataSecurity);
