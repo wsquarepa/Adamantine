@@ -1864,8 +1864,7 @@ async fn replace_overwrites_the_book_in_place_and_keeps_its_attachments(cx: &mut
 
     import_through_the_dialog(&mut visual, &paths);
     import_rows(&view, &mut visual);
-    choose_replace(&mut visual, 0, 0);
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
+    replace_item(&mut visual, 0, 0);
     commit_import(&view, &mut visual);
 
     let replaced = stored_book(books.alpha);

@@ -1314,9 +1314,7 @@ async fn a_replace_whose_sessions_cannot_be_listed_drops_the_old_databases_hits(
     );
     open_settings_at(&mut visual, Section::DataSecurity);
 
-    ask_to_replace_with(&mut visual, &copy);
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_for_restore(&view, &mut visual);
+    replace_database(&view, &mut visual, &copy);
 
     assert!(
         sidebar_error(&view, &visual).is_some(),
@@ -1366,9 +1364,7 @@ async fn a_search_the_store_cannot_run_is_a_failure_toast_with_details(cx: &mut 
         .expect("the copy loses its sessions table");
     let (view, mut visual) = open_visual_app_with(cx, startup);
     open_settings_at(&mut visual, Section::DataSecurity);
-    ask_to_replace_with(&mut visual, &copy);
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_for_restore(&view, &mut visual);
+    replace_database(&view, &mut visual, &copy);
     press(&mut visual, "escape");
     assert!(view.read_with(&visual, |view, _| view.settings_modal().is_none()));
 

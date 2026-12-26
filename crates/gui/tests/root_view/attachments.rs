@@ -17,13 +17,12 @@ use adamantine_gui::chat_view::{
     attachment_chip_selector, author_selector, body_selector, thumbnail_selector,
     timestamp_selector,
 };
-use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 use adamantine_gui::copy_feedback::COPIED_SELECTOR;
 use adamantine_gui::import_view::{
     ATTACH_DROP_OVERLAY_SELECTOR, IMPORT_DROP_OVERLAY_SELECTOR, RowState,
 };
 use adamantine_gui::keyboard::PANE_FOCUS_KEYS;
-use adamantine_gui::settings_modal::{SHOW_THINKING_SELECTOR, prompt_selector, restore_selector};
+use adamantine_gui::settings_modal::{SHOW_THINKING_SELECTOR, prompt_selector};
 use gpui::{
     ClipboardEntry, ClipboardItem, Entity, ExternalPaths, Keystroke, Modifiers, Point,
     TestAppContext, VisualTestContext, point, px,
@@ -1042,9 +1041,7 @@ async fn a_restored_database_asks_for_its_own_summary_while_one_for_the_old_is_u
     });
     press(&mut visual, "escape");
     open_backup_points(&view, &mut visual, 1);
-    click(&mut visual, leak(restore_selector(&point)));
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_for_restore(&view, &mut visual);
+    restore_point(&view, &mut visual, &point);
     press(&mut visual, "escape");
 
     summarize(&mut visual);

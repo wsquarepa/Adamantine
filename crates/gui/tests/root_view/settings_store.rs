@@ -417,8 +417,7 @@ impl BackedUp {
                 let ada = r#"{"name": "Ada Lovelace", "description": "Counts."}"#;
                 let (folder, paths) = files_on_disk(&[("ada.json", ada)]);
                 drop_in_the_window(view, visual, &paths);
-                choose_replace(visual, 0, 0);
-                click(visual, CONFIRM_ACCEPT_SELECTOR);
+                replace_item(visual, 0, 0);
                 Some(folder)
             }
         }

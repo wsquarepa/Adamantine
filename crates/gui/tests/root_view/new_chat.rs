@@ -1596,8 +1596,7 @@ async fn an_unreadable_card_that_an_import_replaced_can_be_chosen(cx: &mut TestA
         files_on_disk(&[("bob.json", r#"{"name": "Bob Builder", "description": "d"}"#)]);
     import_through_the_dialog(&mut visual, &paths);
     import_rows(&view, &mut visual);
-    choose_replace(&mut visual, 0, 0);
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
+    replace_item(&mut visual, 0, 0);
     commit_import(&view, &mut visual);
     press(&mut visual, "escape");
 
@@ -1646,8 +1645,7 @@ async fn an_unreadable_default_persona_that_an_import_replaced_is_preselected(
         kind_option_selector(1, persona),
     );
     import_rows(&view, &mut visual);
-    choose_replace(&mut visual, 1, 0);
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
+    replace_item(&mut visual, 1, 0);
     commit_import(&view, &mut visual);
     press(&mut visual, "escape");
     click(&mut visual, leak(new_chat_card("Grace")));
@@ -1718,8 +1716,7 @@ async fn a_character_replaced_by_an_import_shows_its_new_picture_in_the_library_
     std::fs::write(&card, ADA_PICTURE).expect("the file is written");
     import_through_the_dialog(&mut visual, &[card]);
     import_rows(&view, &mut visual);
-    choose_replace(&mut visual, 0, 0);
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
+    replace_item(&mut visual, 0, 0);
     commit_import(&view, &mut visual);
     press(&mut visual, "escape");
 

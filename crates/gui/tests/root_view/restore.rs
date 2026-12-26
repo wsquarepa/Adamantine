@@ -301,9 +301,7 @@ async fn after_a_restore_that_removes_sessions_none_is_open_and_their_messages_a
     type_message(&mut visual, "In the open one");
     open_backup_points(&view, &mut visual, 1);
 
-    click(&mut visual, leak(restore_selector(&point)));
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_for_restore(&view, &mut visual);
+    restore_point(&view, &mut visual, &point);
 
     assert_eq!(sidebar_session_ids(&view, &visual), [kept]);
     assert_eq!(open_id(&view, &visual), None);
@@ -898,9 +896,7 @@ async fn replacing_the_database_from_a_file_backs_up_first_and_reloads_under_the
     assert_eq!(open_session_names(&view, &visual), ["Before"]);
     assert!(!backup_index_exists(), "nothing is backed up on Cancel");
 
-    ask_to_replace_with(&mut visual, &copy);
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_for_restore(&view, &mut visual);
+    replace_database(&view, &mut visual, &copy);
 
     assert_eq!(open_session_names(&view, &visual), ["From the file"]);
     assert_eq!(
@@ -940,9 +936,7 @@ async fn replacing_a_plaintext_directory_keeps_it_plaintext(cx: &mut TestAppCont
     let (view, mut visual) = open_visual_app_with(cx, startup);
     open_settings_at(&mut visual, Section::DataSecurity);
 
-    ask_to_replace_with(&mut visual, &copy);
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_for_restore(&view, &mut visual);
+    replace_database(&view, &mut visual, &copy);
 
     let names: Vec<String> = stored_sessions().into_iter().map(|s| s.name).collect();
     assert_eq!(names, ["From the file"], "it opens without a key");
@@ -964,9 +958,7 @@ async fn a_replace_whose_sessions_cannot_be_listed_says_so_and_lists_none_of_the
     let (view, mut visual) = open_visual_app_with(cx, startup);
     open_settings_at(&mut visual, Section::DataSecurity);
 
-    ask_to_replace_with(&mut visual, &copy);
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_for_restore(&view, &mut visual);
+    replace_database(&view, &mut visual, &copy);
 
     let error = sidebar_error(&view, &visual).expect("the sidebar says why");
     assert!(error.contains("sessions"), "{error}");
@@ -1190,9 +1182,7 @@ async fn a_restore_from_a_damaged_file_says_so_before_its_path(cx: &mut TestAppC
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     open_backup_points(&view, &mut visual, 1);
 
-    click(&mut visual, leak(restore_selector(&point)));
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_for_restore(&view, &mut visual);
+    restore_point(&view, &mut visual, &point);
 
     let said = restore_result(&view, &visual).expect("the failure is shown");
     let (first, rest) = said.split_once('\n').expect("the reason is under Details");
@@ -1221,9 +1211,7 @@ async fn a_failed_restore_from_far_down_the_list_is_scrolled_into_view(cx: &mut 
         "the heading is scrolled out"
     );
 
-    click(&mut visual, leak(restore_selector(&oldest)));
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_for_restore(&view, &mut visual);
+    restore_point(&view, &mut visual, &oldest);
     draw_next_frame(&mut visual);
 
     let said = leak(settings_status_selector(Row::BackupPoints));

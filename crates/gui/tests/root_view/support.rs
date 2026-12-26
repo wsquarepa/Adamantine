@@ -90,7 +90,7 @@ use adamantine_gui::screens::REMEMBER_SELECTOR;
 use adamantine_gui::settings_modal::{
     AUTH_SELECTOR, REPLACE_DATABASE_SELECTOR, Row, SETTINGS_SELECTOR, Section, SettingsEvent,
     SettingsModal, THEME_SELECTOR, auth_mode_selector, backup_point_selector, number_selector,
-    section_selector, settings_row_selector, theme_option_selector,
+    restore_selector, section_selector, settings_row_selector, theme_option_selector,
 };
 use adamantine_gui::sidebar::{
     LIBRARY_BUTTON_SELECTOR, NEW_CHAT_SELECTOR, SidebarEvent, row_selector,
@@ -3543,6 +3543,13 @@ pub(crate) fn choose_replace(visual: &mut VisualTestContext, file: usize, item: 
     wait_for_confirmation(visual);
 }
 
+/// [`choose_replace`], then confirms it.
+#[track_caller]
+pub(crate) fn replace_item(visual: &mut VisualTestContext, file: usize, item: usize) {
+    choose_replace(visual, file, item);
+    click(visual, CONFIRM_ACCEPT_SELECTOR);
+}
+
 /// The data operation the app is running.
 pub(crate) fn running_operation(
     view: &Entity<AppView>,
@@ -3677,6 +3684,26 @@ pub(crate) fn choose_replacement_file(visual: &mut VisualTestContext, path: &Pat
 pub(crate) fn ask_to_replace_with(visual: &mut VisualTestContext, path: &Path) {
     choose_replacement_file(visual, path);
     wait_for_confirmation(visual);
+}
+
+/// Replaces the database with the copy at `path` and waits until the app takes input again.
+#[track_caller]
+pub(crate) fn replace_database(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    path: &Path,
+) {
+    ask_to_replace_with(visual, path);
+    click(visual, CONFIRM_ACCEPT_SELECTOR);
+    wait_for_restore(view, visual);
+}
+
+/// Restores the listed backup point `id` and waits until the app takes input again.
+#[track_caller]
+pub(crate) fn restore_point(view: &Entity<AppView>, visual: &mut VisualTestContext, id: &str) {
+    click(visual, leak(restore_selector(id)));
+    click(visual, CONFIRM_ACCEPT_SELECTOR);
+    wait_for_restore(view, visual);
 }
 
 pub(crate) fn thumbnails(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<String> {

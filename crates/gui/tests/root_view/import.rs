@@ -1233,8 +1233,7 @@ async fn a_replace_aborted_after_the_library_closed_is_a_toast_whose_details_try
     let (view, mut visual) = open_visual_app_with(cx, startup);
     let (_files, paths) = files_on_disk(&[("ada.json", DROPPED_ADA)]);
     drop_in_the_window(&view, &mut visual, &paths);
-    choose_replace(&mut visual, 0, 0);
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
+    replace_item(&mut visual, 0, 0);
     // A backups directory that cannot be written makes the backup fail once it has read the
     // database, which waits on the write lock another connection holds until the Library is
     // closed.
@@ -1437,14 +1436,12 @@ async fn replace_is_offered_against_a_stored_item_and_asks_naming_the_sessions_t
         "Cancel has the focus and keeps Rename"
     );
 
-    choose_replace(&mut visual, 1, 0);
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
+    replace_item(&mut visual, 1, 0);
     assert_eq!(
         import_rows(&view, &mut visual)[1].collision,
         Some(CollisionChoice::Replace)
     );
-    choose_replace(&mut visual, 0, 0);
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
+    replace_item(&mut visual, 0, 0);
 
     let rows = import_rows(&view, &mut visual);
     let shown_rows: Vec<(&str, Option<CollisionChoice>, &RowState)> = rows
@@ -1538,8 +1535,7 @@ async fn a_confirmed_replace_backs_up_then_overwrites_the_stored_item_in_place(
     let (view, mut visual) = open_visual_app_with(cx, startup);
     let (_files, paths) = files_on_disk(&[("ada.json", DROPPED_ADA)]);
     drop_in_the_window(&view, &mut visual, &paths);
-    choose_replace(&mut visual, 0, 0);
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
+    replace_item(&mut visual, 0, 0);
     let points_before = backup_point_count();
 
     commit_import(&view, &mut visual);
@@ -1597,8 +1593,7 @@ async fn replacing_the_open_chats_persona_recounts_its_prompt(cx: &mut TestAppCo
         kind_option_selector(0, PERSONA),
     );
     import_rows(&view, &mut visual);
-    choose_replace(&mut visual, 0, 0);
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
+    replace_item(&mut visual, 0, 0);
 
     commit_import(&view, &mut visual);
 
@@ -1614,8 +1609,7 @@ async fn a_failed_backup_before_a_replace_stores_nothing_says_why_and_can_be_ret
     let (view, mut visual) = open_visual_app_with(cx, startup);
     let (_files, paths) = files_on_disk(&[("ada.json", DROPPED_ADA), ("grace.json", DROPPED_CARD)]);
     drop_in_the_window(&view, &mut visual, &paths);
-    choose_replace(&mut visual, 0, 0);
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
+    replace_item(&mut visual, 0, 0);
     // A file where the backups directory belongs makes the backup fail.
     std::fs::write(adamantine_config::data_dir().join("backups"), "").expect("the file is written");
 
@@ -1906,8 +1900,7 @@ async fn replacing_only_a_theme_needs_no_backup_settings(cx: &mut TestAppContext
     let (view, mut visual) = open_visual_app_with(cx, startup);
     let (_files, paths) = files_on_disk(&[("ocean.json", &theme_set(&[OCEAN_THEME]))]);
     drop_in_the_window(&view, &mut visual, &paths);
-    choose_replace(&mut visual, 0, 0);
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
+    replace_item(&mut visual, 0, 0);
     std::fs::write(adamantine_config::config_path(), "not = [toml").expect("config is broken");
 
     commit_import(&view, &mut visual);
@@ -2109,8 +2102,7 @@ async fn replace_against_a_name_two_files_hold_is_refused_on_its_row_and_writes_
     let set = theme_set(&[deeper]);
     let (_files, paths) = files_on_disk(&[("deeper.json", &set)]);
     drop_in_the_window(&view, &mut visual, &paths);
-    choose_replace(&mut visual, 0, 0);
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
+    replace_item(&mut visual, 0, 0);
 
     commit_import(&view, &mut visual);
 

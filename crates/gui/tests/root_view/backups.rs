@@ -295,9 +295,7 @@ async fn a_restore_result_stays_when_the_backup_index_then_cannot_open(cx: &mut 
     let (view, mut visual) = unlock_with_a_backup_index_that_opens(cx);
     open_backup_points(&view, &mut visual, 1);
     let (point, _) = listed_points(&view, &visual).remove(0);
-    click(&mut visual, leak(restore_selector(&point)));
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_for_restore(&view, &mut visual);
+    restore_point(&view, &mut visual, &point);
     let said = leak(settings_status_selector(Row::BackupPoints));
     scroll_settings_to(&mut visual, "settings-heading-Backup points");
     assert!(rendered(&mut visual, said).is_some());
@@ -613,9 +611,7 @@ async fn replacing_the_database_after_a_damaged_full_backup_says_so_and_moves_no
     scroll_settings_to(&mut visual, REPLACE_DATABASE_SELECTOR);
     let idle = reporting_rows(&mut visual);
 
-    ask_to_replace_with(&mut visual, &copy);
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_for_restore(&view, &mut visual);
+    replace_database(&view, &mut visual, &copy);
 
     assert_eq!(
         replace_result(&view, &visual).as_deref(),
@@ -644,8 +640,7 @@ async fn an_import_replace_after_a_damaged_full_backup_says_so_in_its_status_and
     let ask_to_replace = |visual: &mut VisualTestContext| {
         drop_files(visual, position, &paths);
         import_rows(&view, visual);
-        choose_replace(visual, 0, 0);
-        click(visual, CONFIRM_ACCEPT_SELECTOR);
+        replace_item(visual, 0, 0);
     };
 
     ask_to_replace(&mut visual);
@@ -1014,9 +1009,7 @@ async fn replacing_the_database_while_the_backup_index_cannot_open_says_so_and_r
     });
     strand_a_passkey_change();
 
-    ask_to_replace_with(&mut visual, &copy);
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_for_restore(&view, &mut visual);
+    replace_database(&view, &mut visual, &copy);
 
     let error = replace_result(&view, &visual).expect("the failure is shown");
     let said = leak(settings_status_selector(Row::ReplaceDatabase));
@@ -1050,8 +1043,7 @@ async fn an_import_replace_while_the_backup_index_cannot_open_says_so_in_its_sta
     commit_import(&view, &mut visual);
     drop_files(&mut visual, position, &paths);
     import_rows(&view, &mut visual);
-    choose_replace(&mut visual, 0, 0);
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
+    replace_item(&mut visual, 0, 0);
 
     commit_import(&view, &mut visual);
 
