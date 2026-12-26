@@ -7,7 +7,7 @@ use adamantine_app::backup_schedule::{
     self, HourlyBackupBlocker, HourlyBackupDecision, HourlyBackupState,
 };
 use adamantine_app::data_operation::DataOperation;
-use adamantine_backup::snapshot::{Snapshot, Taken};
+use adamantine_backup::snapshot::{Snapshot, Taken, create_snapshot_if_changed};
 use adamantine_core::text::error_chain;
 use gpui::{Context, Task, Window};
 
@@ -56,7 +56,6 @@ impl AppView {
             enabled: self.saved(cx).backup.enabled,
             since_last_attempt: now.saturating_duration_since(timer.last_attempt),
             reply_streaming: self.chat.read(cx).is_generating(),
-            running: self.data_operations.running(),
             index_unavailable: self.backup_index_unavailable(),
         };
         match backup_schedule::decide_hourly_backup(&state) {
@@ -87,7 +86,7 @@ impl AppView {
         self.back_up_in_background(
             (directory, self.keys().cloned()),
             operation,
-            backup_schedule::take_hourly_backup,
+            create_snapshot_if_changed,
             Self::finish_hourly_backup,
             cx,
         );
