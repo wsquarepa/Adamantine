@@ -76,6 +76,7 @@ Of everything the workflow produces, CI starts only the macOS `admc`, to print i
 ### Windows
 
 - [ ] Unzip; both `adamantine.exe` and `admc.exe` run.
+- [ ] Start `adamantine.exe` from Explorer: no console window opens, also not while an `ADAMANTINE_ASKPASS` program such as a `.cmd` file runs. The PowerShell commands under [Debug Logs](troubleshooting.md#debug-logs) write the log to `adamantine.log`.
 - [ ] SmartScreen blocks the unsigned exe: choose More info, then Run anyway.
 - [ ] Dark and light mode follow the system setting.
 - [ ] Fonts: Medium and SemiBold differ visibly. In Settings, a row's title is Medium and the heading above its group is SemiBold.
