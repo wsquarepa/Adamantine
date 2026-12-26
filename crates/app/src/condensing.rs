@@ -76,7 +76,7 @@ pub enum CondenseError {
 /// `original` is the stored text the edit started from. Errors if the text is blank, the
 /// Summary has changed, or it cannot be read or stored.
 pub fn edit_summary(
-    db: &mut Database,
+    db: &Database,
     session_id: &str,
     node_id: NodeId,
     original: &str,
@@ -95,7 +95,7 @@ pub fn edit_summary(
             node_id,
         });
     }
-    store_summary_text(db, session_id, summary, text)
+    Ok(db.set_message_content(session_id, node_id, text)?)
 }
 
 fn summary_node<'a>(
@@ -114,18 +114,6 @@ fn summary_node<'a>(
         });
     }
     Ok(node)
-}
-
-fn store_summary_text(
-    db: &mut Database,
-    session_id: &str,
-    summary: &Node,
-    text: &str,
-) -> Result<(), CondenseError> {
-    let mut node = summary.clone();
-    node.message.content = text.to_owned();
-    db.upsert_message(session_id, &node)
-        .map_err(CondenseError::Storage)
 }
 
 #[derive(Debug)]
@@ -535,7 +523,7 @@ impl CondensePlan {
                 .splice_message(&self.session_id, current.id, summary)
                 .map_err(CondenseError::Storage),
             SummaryDestination::Replace(_) => {
-                store_summary_text(&mut db, &self.session_id, current, &summary.content)?;
+                db.set_message_content(&self.session_id, current.id, &summary.content)?;
                 Ok(current.id)
             }
         }
@@ -1107,14 +1095,8 @@ mod tests {
                 Message::new(Role::Summary, "They met.".to_owned()),
             ],
         );
-        let mut edit = |node_id, original: &str, text: &str| {
-            edit_summary(
-                &mut store.reader,
-                &store.session_id,
-                node_id,
-                original,
-                text,
-            )
+        let edit = |node_id, original: &str, text: &str| {
+            edit_summary(&store.reader, &store.session_id, node_id, original, text)
         };
 
         let blank = edit(ids[1], "They met.", " \n ");

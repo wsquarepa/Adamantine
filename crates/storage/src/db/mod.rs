@@ -725,9 +725,9 @@ pub(crate) mod test_rows {
 mod tests {
     use tempfile::TempDir;
 
-    use super::Database;
+    use super::{Database, SessionChanges, Under};
     use crate::error::DbError;
-    use adamantine_core::session::{Message, Node, Role, Session};
+    use adamantine_core::session::{Message, Role, Session};
     use adamantine_core::text::error_chain;
 
     #[test]
@@ -892,7 +892,7 @@ mod tests {
     }
 
     #[test]
-    fn upsert_message_on_a_fresh_connection_waits_for_a_write_lock_held_elsewhere() {
+    fn append_message_on_a_fresh_connection_waits_for_a_write_lock_held_elsewhere() {
         let dir = TempDir::new().unwrap();
         let db_path = dir.path().join("plain.db");
         let mut setup = Database::open(&db_path, None).unwrap();
@@ -909,15 +909,18 @@ mod tests {
             other.execute_batch("COMMIT").unwrap();
         });
         held_rx.recv().unwrap();
-        let node = Node {
-            id: 0,
-            parent: None,
-            children: Vec::new(),
-            message: Message::new(Role::User, "hello".to_owned()),
-        };
+        let message = Message::new(Role::User, "hello".to_owned());
 
         let mut fresh = Database::open(&db_path, None).unwrap();
-        fresh.upsert_message("sess", &node).unwrap();
+        fresh
+            .append_message(
+                "sess",
+                Under::Head,
+                &[],
+                &message,
+                &SessionChanges::default(),
+            )
+            .unwrap();
         holder.join().unwrap();
 
         assert_eq!(setup.load_session("sess").unwrap().tree.node_count(), 1);

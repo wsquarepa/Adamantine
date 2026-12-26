@@ -1016,15 +1016,8 @@ mod tests {
         let (new_note, new_character) = (note.clone(), bob.clone());
 
         continue_while(&mut db, CliOverrides::default(), None, move |app| {
-            let mut other_answer = app
-                .load_session(CONTINUED)
-                .unwrap()
-                .tree
-                .node(2)
-                .unwrap()
-                .clone();
-            other_answer.message.content = "West, edited.".to_owned();
-            app.upsert_message(CONTINUED, &other_answer).unwrap();
+            app.set_message_content(CONTINUED, 2, "West, edited.")
+                .unwrap();
             app.set_session_author_note(CONTINUED, &new_note).unwrap();
             app.set_session_worldbook(CONTINUED, book, true).unwrap();
             app.set_session_character(CONTINUED, &new_character)

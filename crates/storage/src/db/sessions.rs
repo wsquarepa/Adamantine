@@ -599,34 +599,6 @@ fn change_action_values(
     Ok(())
 }
 
-fn replace_message(conn: &Connection, session_id: &str, node: &Node) -> Result<()> {
-    let updated = conn
-        .execute(
-            "UPDATE messages SET parent_id = ?3, role = ?4, content = ?5, timestamp = ?6,
-             thought_seconds = ?7, speaker_id = ?8, pre_turn_action_points = ?9
-             WHERE session_id = ?1 AND id = ?2",
-            params![
-                session_id,
-                node.id as i64,
-                node.parent.map(|parent| parent as i64),
-                node.message.role.to_string(),
-                node.message.content,
-                node.message.timestamp,
-                node.message.thought_seconds.map(i64::from),
-                node.message.speaker.as_ref().map(CharacterId::to_string),
-                node.message.pre_turn_action_points,
-            ],
-        )
-        .map_err(query_error(format_args!(
-            "failed to replace message {} of session {session_id}",
-            node.id
-        )))?;
-    if updated == 0 {
-        insert_message(conn, session_id, node, None)?;
-    }
-    Ok(())
-}
-
 fn insert_message(
     conn: &Connection,
     session_id: &str,
@@ -1140,21 +1112,35 @@ impl Database {
         })
     }
 
-    pub fn upsert_message(&mut self, session_id: &str, node: &Node) -> Result<()> {
-        let node_id = node.id;
-        let role = node.message.role.to_string();
-        let content_bytes = node.message.content.len();
+    /// Replaces the text of the stored message `node_id` and nothing else of it. Errors with
+    /// [`DbError::MessageNotFound`] when no such message exists.
+    pub fn set_message_content(
+        &self,
+        session_id: &str,
+        node_id: NodeId,
+        content: &str,
+    ) -> Result<()> {
         adamantine_core::timed_result!(
             tracing::Level::INFO,
-            "db.message.upsert",
+            "db.message.set_content",
             session_id = session_id,
             node_id = node_id,
-            role = role,
-            content_bytes = content_bytes
+            content_bytes = content.len()
             ; {
-                let tx = begin_write(&mut self.conn)?;
-                replace_message(&tx, session_id, node)?;
-                tx.commit().map_err(query_error("failed to commit upsert_message"))?;
+                let changed = self.conn
+                    .execute(
+                        "UPDATE messages SET content = ?3 WHERE session_id = ?1 AND id = ?2",
+                        params![session_id, node_id as i64, content],
+                    )
+                    .map_err(query_error(format_args!(
+                        "failed to replace message {node_id} of session {session_id}"
+                    )))?;
+                if changed == 0 {
+                    return Err(DbError::MessageNotFound {
+                        session_id: session_id.to_owned(),
+                        node_id,
+                    });
+                }
                 Ok(())
             }
         )
@@ -1289,7 +1275,7 @@ mod tests {
     use rusqlite::params;
 
     use adamantine_core::files::{FileSummary, build_snapshot_body, content_hash_hex};
-    use adamantine_core::session::{Message, MessageTree, Node, Role, Session};
+    use adamantine_core::session::{Message, MessageTree, Role, Session};
 
     use super::*;
     use crate::db::test_rows::{
@@ -2336,36 +2322,6 @@ mod tests {
         assert!(user.message.pre_turn_action_points.is_none());
     }
 
-    #[test]
-    fn upserting_a_message_not_stored_adds_it() {
-        let mut db = setup_db();
-        let session = make_session_with_messages();
-        db.insert_session("sess-upsert", &session, None).unwrap();
-
-        let new_node = Node {
-            id: 2,
-            parent: Some(1),
-            children: vec![],
-            message: Message {
-                role: Role::User,
-                content: "Another message".to_owned(),
-                timestamp: "2026-01-01T00:00:05Z".to_owned(),
-                thought_seconds: None,
-                speaker: None,
-                pre_turn_action_points: None,
-            },
-        };
-
-        db.upsert_message("sess-upsert", &new_node).unwrap();
-
-        let loaded = db.load_session("sess-upsert").unwrap();
-        assert_eq!(loaded.tree.node_count(), 3);
-
-        let added = loaded.tree.node(2).unwrap();
-        assert_eq!(added.message.content, "Another message");
-        assert_eq!(added.parent, Some(1));
-    }
-
     fn summary_message() -> Message {
         Message::new(Role::Summary, "They said hello.".to_owned())
     }
@@ -2418,31 +2374,23 @@ mod tests {
     }
 
     #[test]
-    fn upserting_a_message_keeps_the_branch_it_follows() {
+    fn setting_the_text_of_a_message_keeps_the_branch_it_follows() {
         let mut db = setup_db();
-        db.insert_session("sess-upsert", &make_session_with_messages(), None)
+        db.insert_session("sess-edit", &make_session_with_messages(), None)
             .unwrap();
         db.append_message(
-            "sess-upsert",
+            "sess-edit",
             Under::Message(Some(0)),
             &[],
             &reply(),
             &SessionChanges::default(),
         )
         .unwrap();
-        db.select_branch("sess-upsert", &[(0, 1)], 1).unwrap();
-        let mut edited = db
-            .load_session("sess-upsert")
-            .unwrap()
-            .tree
-            .node(0)
-            .unwrap()
-            .clone();
-        edited.message.content = "Goodbye".to_owned();
+        db.select_branch("sess-edit", &[(0, 1)], 1).unwrap();
 
-        db.upsert_message("sess-upsert", &edited).unwrap();
+        db.set_message_content("sess-edit", 0, "Goodbye").unwrap();
 
-        let loaded = db.load_session("sess-upsert").unwrap();
+        let loaded = db.load_session("sess-edit").unwrap();
         assert_eq!(loaded.tree.node(0).unwrap().message.content, "Goodbye");
         assert_eq!(loaded.tree.preferred_child_map().get(&0), Some(&1));
         let hits = |term: &str| -> i64 {
@@ -2459,6 +2407,10 @@ mod tests {
             (0, 1),
             "the search index holds the new text alone"
         );
+        assert!(matches!(
+            db.set_message_content("sess-edit", 9, "Goodbye"),
+            Err(DbError::MessageNotFound { node_id: 9, .. })
+        ));
     }
 
     #[test]
