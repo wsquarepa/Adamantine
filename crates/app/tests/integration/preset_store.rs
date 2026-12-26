@@ -739,7 +739,7 @@ fn an_unknown_story_string_variable_warns_without_blocking_and_known_ones_do_not
     let known = "{{system}}{{description}}{{personality}}{{scenario}}{{persona}}{{wiBefore}}\
         {{wi_before}}{{wiAfter}}{{wi_after}}{{mesExamples}}{{mes_examples}}{{mesExamplesRaw}}\
         {{dialogueExamples}}{{activeSpeaker}}{{active_speaker}}{{otherSpeakers}}\
-        {{other_speakers}}{{characters_block}}{{roster_block}}{{char}}{{user}}{{trim}}\
+        {{other_speakers}}{{char}}{{user}}{{trim}}\
         {{#if wi_before}}x{{/if}}";
     assert_eq!(story("Known", known).diagnostics(), []);
 

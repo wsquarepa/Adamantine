@@ -104,7 +104,7 @@ enum StoryVariable {
     MesExamples,
     ActiveSpeaker,
     OtherSpeakers,
-    /// Accepted for compatibility with SillyTavern and older presets, and always empty.
+    /// Accepted for compatibility with SillyTavern, and always empty.
     Empty,
     /// Kept as written for the turn prompt's single substitution pass.
     Placeholder,
@@ -118,10 +118,8 @@ impl StoryVariable {
             "personality" => Self::Personality,
             "scenario" => Self::Scenario,
             "persona" => Self::Persona,
-            // World book entries inject only by depth (ADR-0027), and the group chat's XML
-            // character and roster blocks were replaced by the speaker variables.
-            "wiBefore" | "wi_before" | "wiAfter" | "wi_after" | "characters_block"
-            | "charactersBlock" | "roster_block" | "rosterBlock" => Self::Empty,
+            // World book entries inject only by depth (ADR-0027).
+            "wiBefore" | "wi_before" | "wiAfter" | "wi_after" => Self::Empty,
             "mesExamples" | "mes_examples" | "mesExamplesRaw" | "dialogueExamples" => {
                 Self::MesExamples
             }
@@ -389,12 +387,11 @@ mod tests {
     }
 
     #[test]
-    fn render_story_segments_resolves_the_speaker_vars_and_leaves_the_legacy_blocks_empty() {
+    fn render_story_segments_resolves_the_speaker_vars_and_leaves_the_world_book_slots_empty() {
         let preset = ContextPreset {
             name: "test".to_owned(),
-            story_string:
-                "{{characters_block}}|{{roster_block}}|{{active_speaker}}|{{other_speakers}}"
-                    .to_owned(),
+            story_string: "{{wiBefore}}|{{wiAfter}}|{{active_speaker}}|{{other_speakers}}"
+                .to_owned(),
         };
         let vars = ContextVars {
             system: String::new(),
