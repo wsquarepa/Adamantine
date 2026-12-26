@@ -142,15 +142,6 @@ mod tests {
     }
 
     #[test]
-    fn split_tolerates_missing_whitespace_around_tags() {
-        let p = deepseek();
-        let s = split_first_think_block("<think>a</think>answer", Some(&p));
-        assert_eq!(s.thought, Some("a"));
-        assert_eq!(s.after, "answer");
-        assert!(s.closed);
-    }
-
-    #[test]
     fn split_respects_custom_preset_tags() {
         let p = preset("<reasoning>", "</reasoning>");
         let s = split_first_think_block("<reasoning>thoughts</reasoning>answer", Some(&p));

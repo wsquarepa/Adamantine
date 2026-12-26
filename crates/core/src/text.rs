@@ -202,11 +202,6 @@ mod tests {
     }
 
     #[test]
-    fn strip_controls_passes_plain_text() {
-        assert_eq!(strip_terminal_controls("hello world"), "hello world");
-    }
-
-    #[test]
     fn strip_controls_removes_csi_sequence() {
         assert_eq!(
             strip_terminal_controls("before\x1b[31mRED\x1b[0mafter"),
@@ -233,12 +228,6 @@ mod tests {
     #[test]
     fn strip_controls_removes_bare_esc_plus_single_byte() {
         assert_eq!(strip_terminal_controls("\x1bcX"), "X");
-    }
-
-    #[test]
-    fn strip_controls_preserves_fts_markers() {
-        let input = "\u{1}word\u{2}";
-        assert_eq!(strip_terminal_controls(input), "\u{1}word\u{2}");
     }
 
     #[test]

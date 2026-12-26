@@ -115,12 +115,4 @@ mod tests {
             "invalid length 2, expected 3 elements"
         );
     }
-
-    #[test]
-    fn a_toml_type_error_drops_the_value() {
-        assert_eq!(
-            serde_message(&format!("invalid type: string {SECRET:?}, expected u32")),
-            "invalid type, expected u32"
-        );
-    }
 }

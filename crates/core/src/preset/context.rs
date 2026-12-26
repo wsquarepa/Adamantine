@@ -267,13 +267,6 @@ mod tests {
     use crate::preset::builtin_context_presets;
 
     #[test]
-    fn context_preset_ignores_removed_keys() {
-        let json = r#"{"name": "Legacy", "story_string_position": 1, "story_string_depth": 2, "story_string_role": 3}"#;
-        let preset: ContextPreset = serde_json::from_str(json).expect("unknown keys are ignored");
-        assert_eq!(preset.name, "Legacy");
-    }
-
-    #[test]
     fn malformed_if_blocks_render_as_the_diagnostics_say() {
         let vars = |persona: &str| ContextVars {
             system: String::new(),

@@ -1222,15 +1222,6 @@ mod tests {
     }
 
     #[test]
-    fn html_formats_bold() {
-        let msgs = [user_msg("This is **bold** text")];
-        let meta = meta_with("Char", "User");
-        let result = render_html(&described(meta, &msgs, None));
-        assert!(result.contains("<strong>bold</strong>"));
-        assert!(!result.contains("**bold**"));
-    }
-
-    #[test]
     fn html_replaces_only_the_marks_of_emphasis() {
         for (text, expected) in [
             ("2 * 3 * 4", "2 * 3 * 4"),

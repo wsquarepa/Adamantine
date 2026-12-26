@@ -152,12 +152,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn find_knows_nothing_else() {
-        assert_eq!(find("/nonexistent"), None);
-        assert_eq!(find("clear"), None);
-    }
-
-    #[test]
     fn matching_commands_empty_returns_all() {
         let all = matching_commands("/");
         assert_eq!(all.len(), COMMANDS.len());

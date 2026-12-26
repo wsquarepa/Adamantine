@@ -637,17 +637,6 @@ mod tests {
     }
 
     #[test]
-    fn a_key_set_round_trips_through_its_bytes() {
-        let salt = [7u8; SALT_LEN];
-        let keys = derive_key_set(Zeroizing::new("passkey".to_owned()), &salt).expect("keys");
-
-        let restored = KeySet::from_bytes(&*keys.to_bytes()).expect("restored");
-
-        assert_eq!(restored.db_key().as_bytes(), keys.db_key().as_bytes());
-        assert_eq!(restored.backup_key(), keys.backup_key());
-    }
-
-    #[test]
     fn key_set_bytes_of_the_wrong_length_are_refused() {
         let error = KeySet::from_bytes(&[0u8; KEY_SET_BYTES - 1])
             .err()

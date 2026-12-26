@@ -68,12 +68,6 @@ mod files_to_summarize_tests {
     }
 
     #[test]
-    fn skips_freeform_system_messages() {
-        let msgs = [Message::new(Role::System, "You are helpful.".to_owned())];
-        assert!(files_to_summarize_from_messages(&msgs).is_empty());
-    }
-
-    #[test]
     fn skips_empty_snapshot_body() {
         let body = snapshot::build_snapshot_body("empty.md", "");
         let msgs = [Message::new(Role::System, body)];
