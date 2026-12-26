@@ -9,13 +9,14 @@ use adamantine_app::display::DisplaySettings;
 use adamantine_app::sessions_store::{
     SessionStoreError, create_session, fork_session, list_sessions, open_session, rename_session,
 };
-use adamantine_core::character::CharacterCard;
 use adamantine_core::character::CharacterId;
 use adamantine_core::files::build_snapshot_body;
 use adamantine_core::session::{Message, Role, Session};
 use adamantine_storage::DbError;
 use adamantine_storage::db::Database;
 use tempfile::TempDir;
+
+use crate::conversation_export::card;
 
 /// Display settings with no rules and no reasoning preset.
 fn plain() -> DisplaySettings {
@@ -39,13 +40,6 @@ fn session_with(messages: &[&str]) -> Session {
         );
     }
     session
-}
-
-fn card(name: &str) -> CharacterCard {
-    CharacterCard {
-        name: name.to_owned(),
-        ..CharacterCard::default()
-    }
 }
 
 #[test]

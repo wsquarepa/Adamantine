@@ -12,7 +12,6 @@ use adamantine_core::preset::{DEFAULT_INSTRUCT_PRESET_ID, builtin_instruct_prese
 use adamantine_protocol::client::ApiClient;
 use adamantine_storage::db::Database;
 use serde_json::json;
-use tempfile::TempDir;
 use uuid::Uuid;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -31,19 +30,6 @@ fn chatml_id() -> Uuid {
     find_by_name(&builtin_instruct_presets(), "ChatML")
         .unwrap()
         .id
-}
-
-struct DataDir {
-    _dir: TempDir,
-    db: Database,
-}
-
-impl DataDir {
-    fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::open(&dir.path().join("data.db"), None).unwrap();
-        Self { _dir: dir, db }
-    }
 }
 
 fn config(mode: ServerTemplateMatch, instruct: Uuid) -> Config {
@@ -69,20 +55,20 @@ fn client(server: &MockServer) -> ApiClient {
 }
 
 /// What the probe and the decision make of `template` under `config`.
-async fn decision_for(data: &DataDir, config: &Config, template: &str) -> TemplateDecision {
+async fn decision_for(db: &Database, config: &Config, template: &str) -> TemplateDecision {
     let server = server_reporting(json!({ "chat_template": template })).await;
     let fetched = server_template::probe(&client(&server), config.server_template_match)
         .await
         .unwrap();
-    server_template::decide(&data.db, config, &fetched).unwrap()
+    server_template::decide(db, config, &fetched).unwrap()
 }
 
 #[tokio::test]
 async fn under_ask_a_confident_match_is_offered_naming_both_presets() {
-    let data = DataDir::new();
+    let db = Database::open_in_memory().unwrap();
     let config = config(ServerTemplateMatch::Ask, DEFAULT_INSTRUCT_PRESET_ID);
 
-    let decision = decision_for(&data, &config, CHATML_TEMPLATE).await;
+    let decision = decision_for(&db, &config, CHATML_TEMPLATE).await;
 
     let TemplateDecision::Ask(suggestion) = decision else {
         panic!("{decision:?}");
@@ -99,10 +85,10 @@ async fn under_ask_a_confident_match_is_offered_naming_both_presets() {
 
 #[tokio::test]
 async fn under_ask_a_near_match_is_offered_with_its_similarity() {
-    let data = DataDir::new();
+    let db = Database::open_in_memory().unwrap();
     let config = config(ServerTemplateMatch::Ask, DEFAULT_INSTRUCT_PRESET_ID);
 
-    let decision = decision_for(&data, &config, NEAR_CHATML_TEMPLATE).await;
+    let decision = decision_for(&db, &config, NEAR_CHATML_TEMPLATE).await;
 
     let TemplateDecision::Ask(suggestion) = decision else {
         panic!("{decision:?}");
@@ -121,10 +107,10 @@ async fn under_ask_a_near_match_is_offered_with_its_similarity() {
 
 #[tokio::test]
 async fn under_ask_a_template_like_no_preset_is_reported() {
-    let data = DataDir::new();
+    let db = Database::open_in_memory().unwrap();
     let config = config(ServerTemplateMatch::Ask, DEFAULT_INSTRUCT_PRESET_ID);
 
-    let decision = decision_for(&data, &config, UNLIKE_ANY_TEMPLATE).await;
+    let decision = decision_for(&db, &config, UNLIKE_ANY_TEMPLATE).await;
 
     let TemplateDecision::Ask(suggestion) = decision else {
         panic!("{decision:?}");
@@ -134,20 +120,20 @@ async fn under_ask_a_template_like_no_preset_is_reported() {
 
 #[tokio::test]
 async fn nothing_is_said_when_the_match_is_already_in_use() {
-    let data = DataDir::new();
+    let db = Database::open_in_memory().unwrap();
     let config = config(ServerTemplateMatch::Ask, chatml_id());
 
-    let decision = decision_for(&data, &config, CHATML_TEMPLATE).await;
+    let decision = decision_for(&db, &config, CHATML_TEMPLATE).await;
 
     assert_eq!(decision, TemplateDecision::Quiet);
 }
 
 #[tokio::test]
 async fn under_always_a_confident_match_is_switched_to() {
-    let data = DataDir::new();
+    let db = Database::open_in_memory().unwrap();
     let config = config(ServerTemplateMatch::Always, DEFAULT_INSTRUCT_PRESET_ID);
 
-    let decision = decision_for(&data, &config, CHATML_TEMPLATE).await;
+    let decision = decision_for(&db, &config, CHATML_TEMPLATE).await;
 
     assert_eq!(
         decision,
@@ -160,11 +146,11 @@ async fn under_always_a_confident_match_is_switched_to() {
 
 #[tokio::test]
 async fn under_always_a_near_match_or_no_match_still_asks() {
-    let data = DataDir::new();
+    let db = Database::open_in_memory().unwrap();
     let config = config(ServerTemplateMatch::Always, DEFAULT_INSTRUCT_PRESET_ID);
 
     for template in [NEAR_CHATML_TEMPLATE, UNLIKE_ANY_TEMPLATE] {
-        let decision = decision_for(&data, &config, template).await;
+        let decision = decision_for(&db, &config, template).await;
         assert!(matches!(decision, TemplateDecision::Ask(_)), "{decision:?}");
     }
 }
@@ -181,10 +167,10 @@ async fn under_never_the_server_is_not_asked_for_its_template() {
 
 #[tokio::test]
 async fn a_template_already_fetched_is_left_alone_once_the_setting_is_never() {
-    let data = DataDir::new();
+    let db = Database::open_in_memory().unwrap();
     let config = config(ServerTemplateMatch::Never, DEFAULT_INSTRUCT_PRESET_ID);
 
-    let decision = server_template::decide(&data.db, &config, CHATML_TEMPLATE).unwrap();
+    let decision = server_template::decide(&db, &config, CHATML_TEMPLATE).unwrap();
 
     assert_eq!(decision, TemplateDecision::Quiet);
 }
@@ -204,18 +190,18 @@ async fn a_server_without_a_template_or_props_endpoint_reports_nothing() {
 
 #[tokio::test]
 async fn a_dismissed_template_is_not_offered_again_until_dismissals_are_forgotten() {
-    let data = DataDir::new();
+    let db = Database::open_in_memory().unwrap();
     let config = config(ServerTemplateMatch::Ask, DEFAULT_INSTRUCT_PRESET_ID);
-    let TemplateDecision::Ask(suggestion) = decision_for(&data, &config, CHATML_TEMPLATE).await
+    let TemplateDecision::Ask(suggestion) = decision_for(&db, &config, CHATML_TEMPLATE).await
     else {
         panic!("the match is offered");
     };
 
-    server_template::dismiss(&data.db, &suggestion).unwrap();
+    server_template::dismiss(&db, &suggestion).unwrap();
 
-    assert_eq!(server_template::dismissed_count(&data.db).unwrap(), 1);
+    assert_eq!(server_template::dismissed_count(&db).unwrap(), 1);
     assert_eq!(
-        decision_for(&data, &config, CHATML_TEMPLATE).await,
+        decision_for(&db, &config, CHATML_TEMPLATE).await,
         TemplateDecision::Quiet
     );
     let always = Config {
@@ -223,7 +209,7 @@ async fn a_dismissed_template_is_not_offered_again_until_dismissals_are_forgotte
         ..config.clone()
     };
     assert_eq!(
-        decision_for(&data, &always, CHATML_TEMPLATE).await,
+        decision_for(&db, &always, CHATML_TEMPLATE).await,
         TemplateDecision::Switch {
             preset: chatml_id(),
             name: "ChatML".to_owned(),
@@ -231,15 +217,15 @@ async fn a_dismissed_template_is_not_offered_again_until_dismissals_are_forgotte
         "a dismissal stops the banner, not a confident switch under Always"
     );
     assert!(matches!(
-        decision_for(&data, &config, NEAR_CHATML_TEMPLATE).await,
+        decision_for(&db, &config, NEAR_CHATML_TEMPLATE).await,
         TemplateDecision::Ask(_)
     ));
 
-    assert_eq!(server_template::forget_dismissals(&data.db).unwrap(), 1);
+    assert_eq!(server_template::forget_dismissals(&db).unwrap(), 1);
 
-    assert_eq!(server_template::dismissed_count(&data.db).unwrap(), 0);
+    assert_eq!(server_template::dismissed_count(&db).unwrap(), 0);
     assert_eq!(
-        decision_for(&data, &config, CHATML_TEMPLATE).await,
+        decision_for(&db, &config, CHATML_TEMPLATE).await,
         TemplateDecision::Ask(suggestion)
     );
 }

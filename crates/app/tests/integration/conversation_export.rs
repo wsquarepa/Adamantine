@@ -384,7 +384,7 @@ fn an_export_of_a_session_whose_parent_links_form_a_loop_ends() {
     );
 }
 
-fn card(name: &str) -> CharacterCard {
+pub(crate) fn card(name: &str) -> CharacterCard {
     CharacterCard {
         name: name.to_owned(),
         ..CharacterCard::default()

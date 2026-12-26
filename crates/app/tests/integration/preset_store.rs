@@ -339,26 +339,18 @@ fn delete(data: &mut DataDir, id: Uuid) -> Result<SettingsDefault, PresetDeleteE
     preset_store::delete::<InstructPreset>(&mut data.db, &path, id)
 }
 
-fn assert_kept(result: Result<SettingsDefault, PresetDeleteError>, kept: &str) {
-    assert!(
-        matches!(
-            &result,
-            Err(PresetDeleteError::Database(DbError::KeptPreset { kind: PresetKind::Instruct, name }))
-                if name == kept
-        ),
-        "{result:?}"
-    );
-}
-
 #[test]
 fn mistral_and_raw_cannot_be_deleted_but_other_built_ins_can() {
     let mut data = DataDir::new();
 
-    assert_kept(
-        delete(&mut data, DEFAULT_INSTRUCT_PRESET_ID),
-        "Mistral V3-Tekken",
+    assert_eq!(
+        kept_error(delete(&mut data, DEFAULT_INSTRUCT_PRESET_ID)),
+        (PresetKind::Instruct, "Mistral V3-Tekken".to_owned())
     );
-    assert_kept(delete(&mut data, RAW_INSTRUCT_PRESET_ID), "Raw");
+    assert_eq!(
+        kept_error(delete(&mut data, RAW_INSTRUCT_PRESET_ID)),
+        (PresetKind::Instruct, "Raw".to_owned())
+    );
     delete(&mut data, CHATML_ID).unwrap();
 
     assert!(!data.entries().iter().any(|entry| entry.id == CHATML_ID));
@@ -436,6 +428,7 @@ fn thinking(name: &str, prefix: &str, suffix: &str) -> ReasoningPreset {
     }
 }
 
+#[track_caller]
 fn kept_error<T: std::fmt::Debug>(result: Result<T, PresetDeleteError>) -> (PresetKind, String) {
     match result {
         Err(PresetDeleteError::Database(DbError::KeptPreset { kind, name })) => (kind, name),
