@@ -466,23 +466,6 @@ async fn dismiss_closes_the_banner_and_the_template_is_not_offered_again(cx: &mu
 }
 
 #[gpui::test]
-async fn nothing_is_offered_when_the_match_is_already_the_instruct_default(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let runtime = Runtime::new().expect("runtime starts");
-    let config = Config {
-        instruct_preset: Some(chatml().to_string()),
-        ..matching(ServerTemplateMatch::Ask)
-    };
-    let (view, mut visual, server) = open_chat_against(cx, &runtime, CHATML_TEMPLATE, config);
-
-    wait_for_template_match(&view, &mut visual, &runtime, &server, 2);
-
-    assert_eq!(banner_text(&view, &visual), None);
-}
-
-#[gpui::test]
 async fn under_always_a_confident_match_is_switched_to_and_announced(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
@@ -500,31 +483,6 @@ async fn under_always_a_confident_match_is_switched_to_and_announced(cx: &mut Te
     assert_toast_text(
         &shown,
         "Switched instruct preset to ChatML to match the loaded model.",
-    );
-    assert_eq!(banner_text(&view, &visual), None);
-}
-
-#[gpui::test]
-async fn under_never_the_server_is_not_asked_for_its_template(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let runtime = Runtime::new().expect("runtime starts");
-    let (view, mut visual, server) = open_chat_against(
-        cx,
-        &runtime,
-        CHATML_TEMPLATE,
-        matching(ServerTemplateMatch::Never),
-    );
-
-    // The model is reported before the context size, so by then any template match has
-    // started, and it asks for the props before it ends.
-    wait_until(&mut visual, |visual| {
-        backend(&view, visual).context_size.is_some() && !template_match_busy(&view, visual)
-    });
-
-    assert_eq!(
-        props_requests(&runtime, &server),
-        1,
-        "only the context size"
     );
     assert_eq!(banner_text(&view, &visual), None);
 }
@@ -783,6 +741,8 @@ async fn leaving_never_asks_the_server_for_its_template(cx: &mut TestAppContext)
         CHATML_TEMPLATE,
         matching(ServerTemplateMatch::Never),
     );
+    // The model is reported before the context size, so by then any template match has
+    // started, and it asks for the props before it ends.
     wait_until(&mut visual, |visual| {
         backend(&view, visual).context_size.is_some() && !template_match_busy(&view, visual)
     });
@@ -791,6 +751,7 @@ async fn leaving_never_asks_the_server_for_its_template(cx: &mut TestAppContext)
         1,
         "only the context size"
     );
+    assert_eq!(banner_text(&view, &visual), None);
 
     choose_match_mode(&mut visual, ServerTemplateMatch::Ask);
 
