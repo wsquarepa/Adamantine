@@ -160,11 +160,7 @@ async fn the_first_frame_of_the_library_lists_everything(cx: &mut TestAppContext
     click_without_running_tasks(&mut visual, LIBRARY_BUTTON_SELECTOR);
     step_until_dialog(&mut visual);
 
-    let labels = rail_labels(&view, &visual);
-    assert!(
-        labels.iter().all(|label| label.contains(", ")),
-        "every kind is counted: {labels:?}"
-    );
+    assert_eq!(rail_labels(&view, &visual), SEEDED_RAIL);
 }
 
 #[gpui::test]
@@ -265,6 +261,21 @@ async fn library_rail_keeps_every_kind_name_on_one_line(cx: &mut TestAppContext)
     assert_eq!(heights, [heights[0]; 6]);
 }
 
+/// The rail over [`library_startup`].
+const SEEDED_RAIL: [&str; 11] = [
+    "Characters, 2",
+    "Personas, 1",
+    "World books, 0",
+    "System prompts, 2",
+    "Sampling presets, 1",
+    "Instruct presets, 6",
+    "Context presets, 1",
+    "Reasoning presets, 2",
+    "Regex rules, 0",
+    "Macros, 0",
+    "Themes, 2",
+];
+
 fn rail_labels(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<String> {
     library(view, visual).read_with(visual, |library, _| library.rail_labels())
 }
@@ -279,22 +290,7 @@ async fn library_rail_shows_each_kinds_count(cx: &mut TestAppContext) {
         let labels = rail_labels(&view, visual);
         labels[3] == "System prompts, 2"
     });
-    assert_eq!(
-        rail_labels(&view, &visual),
-        [
-            "Characters, 2",
-            "Personas, 1",
-            "World books, 0",
-            "System prompts, 2",
-            "Sampling presets, 1",
-            "Instruct presets, 6",
-            "Context presets, 1",
-            "Reasoning presets, 2",
-            "Regex rules, 0",
-            "Macros, 0",
-            "Themes, 2"
-        ]
-    );
+    assert_eq!(rail_labels(&view, &visual), SEEDED_RAIL);
     for kind in [
         Kind::Character,
         Kind::Persona,
