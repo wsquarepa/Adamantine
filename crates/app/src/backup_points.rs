@@ -290,10 +290,9 @@ pub(crate) fn backup_point(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use adamantine_backup::index::{
-        BackupEntry, BackupFileKind, BackupIndex, BackupType, FingerprintField, KeyStatus,
-        SCHEMA_VERSION, backup_filename,
+        BackupEntry, BackupIndex, BackupType, FingerprintField, KeyStatus,
     };
     use adamantine_core::config::BackupConfig;
     use chrono::{DateTime, FixedOffset, Utc};
@@ -304,7 +303,7 @@ mod tests {
     };
     use crate::data_dir::{set_up_passkey, set_up_plaintext};
 
-    const AUTOMATIC_BACKUPS_OFF: BackupConfig = BackupConfig {
+    pub(crate) const AUTOMATIC_BACKUPS_OFF: BackupConfig = BackupConfig {
         enabled: false,
         keep_all_days: 7,
         keep_daily_days: 30,
@@ -312,6 +311,17 @@ mod tests {
         rebase_threshold_percent: 50,
         rebase_hard_ceiling: 10,
     };
+
+    /// A plaintext data directory with `count` backup points.
+    #[track_caller]
+    pub(crate) fn plaintext_points(count: usize) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().expect("temp dir");
+        set_up_plaintext(dir.path()).expect("plaintext database is created");
+        for _ in 0..count {
+            back_up_now(dir.path(), None, &AUTOMATIC_BACKUPS_OFF).expect("a point is taken");
+        }
+        dir
+    }
 
     fn at(timestamp: &str) -> DateTime<Utc> {
         DateTime::parse_from_rfc3339(timestamp)
@@ -329,12 +339,7 @@ mod tests {
         BackupEntry {
             id: id.to_owned(),
             entry_type,
-            filename: backup_filename(
-                id,
-                &base_id.map_or(BackupFileKind::Base, |base_id| BackupFileKind::Diff {
-                    base_id: base_id.to_owned(),
-                }),
-            ),
+            filename: format!("{id}.bak"),
             base_id: base_id.map(str::to_owned),
             plaintext_hash: "aa".to_owned(),
             file_hash: "bb".to_owned(),
@@ -374,9 +379,7 @@ mod tests {
     #[test]
     fn a_database_that_is_gone_or_emptied_is_not_backed_up() {
         for (case, emptied) in [("gone", false), ("emptied", true)] {
-            let dir = tempfile::tempdir().expect("temp dir");
-            drop(set_up_plaintext(dir.path()).expect("plaintext database is created"));
-            back_up_now(dir.path(), None, &AUTOMATIC_BACKUPS_OFF).expect("the point is taken");
+            let dir = plaintext_points(1);
             let database = dir.path().join("data.db");
             std::fs::remove_file(&database).expect("the database is gone");
             if emptied {
@@ -403,9 +406,7 @@ mod tests {
 
     #[test]
     fn a_lost_index_is_an_error_that_names_the_rebuild_and_not_an_empty_list() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        set_up_plaintext(dir.path()).expect("plaintext database is created");
-        back_up_now(dir.path(), None, &AUTOMATIC_BACKUPS_OFF).expect("the point is taken");
+        let dir = plaintext_points(1);
         let index = dir.path().join("backups/index.json");
         std::fs::remove_file(&index).expect("the index is lost");
 
@@ -434,8 +435,6 @@ mod tests {
         let current = "1a2b3c4d5e6f708192a3b4c5d6e7f801";
         let earlier = "99887766554433221100ffeeddccbbaa";
         let index = BackupIndex {
-            version: SCHEMA_VERSION,
-            unusable: Vec::new(),
             entries: vec![
                 entry(
                     "old",
@@ -466,6 +465,7 @@ mod tests {
                     Some(FingerprintField::Known(current.to_owned())),
                 ),
             ],
+            ..BackupIndex::new()
         };
 
         let shown: Vec<_> = backup_points(&index, Some(current))
@@ -511,9 +511,8 @@ mod tests {
             None,
         );
         let index = BackupIndex {
-            version: SCHEMA_VERSION,
-            unusable: Vec::new(),
             entries: vec![plain, encrypted],
+            ..BackupIndex::new()
         };
 
         let shown: Vec<_> = backup_points(&index, Some("1a2b3c4d"))
@@ -536,8 +535,6 @@ mod tests {
     #[test]
     fn a_point_shows_its_local_time_age_and_stored_size() {
         let index = BackupIndex {
-            version: SCHEMA_VERSION,
-            unusable: Vec::new(),
             entries: vec![entry(
                 "p",
                 BackupType::Base,
@@ -545,6 +542,7 @@ mod tests {
                 "2026-11-30T09:05:00Z",
                 None,
             )],
+            ..BackupIndex::new()
         };
         let point: BackupPoint = backup_points(&index, None).remove(0);
         let two_hours_east = FixedOffset::east_opt(2 * 60 * 60).expect("a real offset");
@@ -565,13 +563,12 @@ mod tests {
     fn points_taken_in_the_same_minute_are_told_apart_by_their_seconds() {
         let base = |id, taken| entry(id, BackupType::Base, None, taken, None);
         let index = BackupIndex {
-            version: SCHEMA_VERSION,
-            unusable: Vec::new(),
             entries: vec![
                 base("second", "2026-11-30T09:05:42Z"),
                 base("first", "2026-11-30T09:05:07Z"),
                 base("alone", "2026-11-30T09:04:59Z"),
             ],
+            ..BackupIndex::new()
         };
         let points = backup_points(&index, None);
         let utc = FixedOffset::east_opt(0).expect("a real offset");

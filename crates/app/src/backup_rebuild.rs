@@ -327,39 +327,22 @@ mod tests {
     use adamantine_backup::crypto::compute_kek_fingerprint;
     use adamantine_backup::index::{FingerprintField, load_index};
     use adamantine_backup::rekey::prepare_rekey;
-    use adamantine_core::config::BackupConfig;
-    use adamantine_core::crypto::derive_key_set;
+    use adamantine_core::crypto::{KeySet, derive_key_set};
     use zeroize::Zeroizing;
 
-    use super::{Rebuild, RebuildEnd, rebuild_backup_index};
+    use super::{Rebuild, RebuildEnd, RebuiltIndex, rebuild_backup_index};
     use crate::backup_points::back_up_now;
+    use crate::backup_points::tests::{AUTOMATIC_BACKUPS_OFF, plaintext_points};
     use crate::data_dir::{read_salt, set_up_passkey, set_up_plaintext};
     use crate::operation_progress::{OperationProgress, Progress};
-
-    const AUTOMATIC_BACKUPS_OFF: BackupConfig = BackupConfig {
-        enabled: false,
-        keep_all_days: 7,
-        keep_daily_days: 30,
-        keep_weekly_days: 90,
-        rebase_threshold_percent: 50,
-        rebase_hard_ceiling: 10,
-    };
-
-    fn plaintext_points(count: usize) -> tempfile::TempDir {
-        let dir = tempfile::tempdir().expect("temp dir");
-        set_up_plaintext(dir.path()).expect("plaintext database is created");
-        for _ in 0..count {
-            back_up_now(dir.path(), None, &AUTOMATIC_BACKUPS_OFF).expect("a point is taken");
-        }
-        dir
-    }
 
     fn index_bytes(dir: &Path) -> Vec<u8> {
         std::fs::read(dir.join("backups/index.json")).expect("the index reads")
     }
 
-    fn rebuilt(dir: &Path, progress: &OperationProgress) -> super::RebuiltIndex {
-        match rebuild_backup_index(dir, None, progress).expect("the rebuild runs") {
+    #[track_caller]
+    fn rebuilt(dir: &Path, keys: Option<&KeySet>, progress: &OperationProgress) -> RebuiltIndex {
+        match rebuild_backup_index(dir, keys, progress).expect("the rebuild runs") {
             Rebuild::Ready(rebuilt) => rebuilt,
             Rebuild::Cancelled(report) => panic!("not cancelled: {report:?}"),
         }
@@ -371,7 +354,7 @@ mod tests {
         let old = index_bytes(dir.path());
         let progress = OperationProgress::default();
 
-        let rebuilt = rebuilt(dir.path(), &progress);
+        let rebuilt = rebuilt(dir.path(), None, &progress);
         assert_eq!(progress.progress(), Progress { done: 2, total: 2 });
         assert_eq!((rebuilt.points(), rebuilt.previous_points()), (2, Some(2)));
         assert!(!rebuilt.needs_confirming());
@@ -410,12 +393,7 @@ mod tests {
             .rekey(old_keys.db_key(), new_keys.db_key())
             .expect("the database is rekeyed");
 
-        let Rebuild::Ready(rebuilt) =
-            rebuild_backup_index(dir.path(), Some(&new_keys), &OperationProgress::default())
-                .expect("the rebuild runs")
-        else {
-            panic!("nothing cancelled the rebuild");
-        };
+        let rebuilt = rebuilt(dir.path(), Some(&new_keys), &OperationProgress::default());
         let copy = rebuilt
             .copy_old()
             .expect("copied")
@@ -459,12 +437,7 @@ mod tests {
                 back_up().expect_err(&case);
             }
 
-            let Rebuild::Ready(rebuilt) =
-                rebuild_backup_index(dir.path(), keys.as_ref(), &OperationProgress::default())
-                    .expect("the rebuild runs")
-            else {
-                panic!("nothing cancelled the rebuild");
-            };
+            let rebuilt = rebuilt(dir.path(), keys.as_ref(), &OperationProgress::default());
             assert!(rebuilt.needs_confirming(), "{case}");
             assert!(
                 rebuilt.warnings()[0]
@@ -525,7 +498,7 @@ mod tests {
             assert_eq!(index_bytes(dir.path()), old, "{case}");
 
             std::fs::rename(&file, dir.path().join(&name)).expect("the file is moved out");
-            rebuilt(dir.path(), &OperationProgress::default())
+            rebuilt(dir.path(), None, &OperationProgress::default())
                 .save()
                 .expect("saved");
             back_up_now(dir.path(), None, &AUTOMATIC_BACKUPS_OFF).expect(&case);
@@ -539,7 +512,7 @@ mod tests {
 
         let copies = [&b"damaged once"[..], b"damaged twice"].map(|damaged| {
             std::fs::write(&index, damaged).expect("the index is damaged");
-            let rebuilt = rebuilt(dir.path(), &OperationProgress::default());
+            let rebuilt = rebuilt(dir.path(), None, &OperationProgress::default());
             assert_eq!(rebuilt.previous_points(), None, "it is not counted");
             assert!(!rebuilt.needs_confirming());
             let report = rebuilt.save().expect("saved");
@@ -563,7 +536,7 @@ mod tests {
             .expect("a point's file is removed");
         let old = index_bytes(dir.path());
 
-        let rebuilt = rebuilt(dir.path(), &OperationProgress::default());
+        let rebuilt = rebuilt(dir.path(), None, &OperationProgress::default());
         assert!(rebuilt.needs_confirming());
         let report = rebuilt.keep_old();
 
@@ -613,7 +586,7 @@ mod tests {
         )
         .expect("a stray file is written");
 
-        let report = rebuilt(dir.path(), &OperationProgress::default())
+        let report = rebuilt(dir.path(), None, &OperationProgress::default())
             .save()
             .expect("saved");
 

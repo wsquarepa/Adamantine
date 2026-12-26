@@ -398,36 +398,19 @@ mod tests {
         BackupEntry, BackupIndex, BackupType, KeyStatus, load_index, save_index,
     };
     use adamantine_backup::verify::VerifyError;
-    use adamantine_core::config::BackupConfig;
     use zeroize::Zeroizing;
 
     use super::{
         ArchivedChain, ChainPasskeyError, VerifyFinding, VerifyProblem, VerifyScope,
         archived_chain_keys, chain_by_chain, check_archived_chain, verify_backups,
     };
+    use crate::backup_points::tests::{AUTOMATIC_BACKUPS_OFF, plaintext_points};
     use crate::backup_points::{back_up_now, list_backup_points, listed_when_label};
-    use crate::data_dir::{read_salt, set_up_passkey, set_up_plaintext};
+    use crate::data_dir::{read_salt, set_up_passkey};
     use crate::operation_progress::{OperationProgress, Progress};
     use adamantine_core::crypto::{KeySet, derive_key_set};
 
-    const AUTOMATIC_BACKUPS_OFF: BackupConfig = BackupConfig {
-        enabled: false,
-        keep_all_days: 7,
-        keep_daily_days: 30,
-        keep_weekly_days: 90,
-        rebase_threshold_percent: 50,
-        rebase_hard_ceiling: 10,
-    };
     const ARCHIVED_PASSKEY: &str = "the passkey before this one";
-
-    fn plaintext_points(count: usize) -> tempfile::TempDir {
-        let dir = tempfile::tempdir().expect("temp dir");
-        set_up_plaintext(dir.path()).expect("plaintext database is created");
-        for _ in 0..count {
-            back_up_now(dir.path(), None, &AUTOMATIC_BACKUPS_OFF).expect("a point is taken");
-        }
-        dir
-    }
 
     /// An encrypted directory with one point under its passkey and an archived chain of two
     /// points under [`ARCHIVED_PASSKEY`], made with the directory's salt as a passkey change
