@@ -553,7 +553,7 @@ impl AppView {
             "Could not open the World book",
             move |db| db.get_worldbook(id),
             move |library, book, window, cx| {
-                let draft = WorldBookDraft::stored(id, book);
+                let draft = WorldBookDraft { id: Some(id), book };
                 library.open_world_book_editor(draft, arrival, entry, window, cx);
             },
             cx,

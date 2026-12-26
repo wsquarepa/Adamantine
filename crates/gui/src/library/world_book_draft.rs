@@ -14,19 +14,10 @@ const NO_KEYS: &str = "No keys";
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct WorldBookDraft {
     pub(crate) id: Option<Uuid>,
-    pub(crate) name: String,
-    pub(crate) entries: Vec<Entry>,
+    pub(crate) book: WorldBook,
 }
 
 impl WorldBookDraft {
-    pub(crate) fn stored(id: Uuid, book: WorldBook) -> Self {
-        Self {
-            id: Some(id),
-            name: book.name,
-            entries: book.entries,
-        }
-    }
-
     /// An empty book named [`NEW_BOOK_NAME`], with a number after it when `taken` holds that
     /// name in any capitalisation.
     pub(crate) fn blank<'a>(taken: impl IntoIterator<Item = &'a str>) -> Self {
@@ -38,15 +29,10 @@ impl WorldBookDraft {
         );
         Self {
             id: None,
-            name,
-            entries: Vec::new(),
-        }
-    }
-
-    pub(crate) fn book(&self) -> WorldBook {
-        WorldBook {
-            name: self.name.clone(),
-            entries: self.entries.clone(),
+            book: WorldBook {
+                name,
+                entries: Vec::new(),
+            },
         }
     }
 }
@@ -125,7 +111,7 @@ mod tests {
 
     #[test]
     fn a_new_book_is_named_after_the_first_free_number() {
-        let name = |taken: &[&str]| WorldBookDraft::blank(taken.iter().copied()).name;
+        let name = |taken: &[&str]| WorldBookDraft::blank(taken.iter().copied()).book.name;
 
         assert_eq!(name(&[]), "New World book");
         assert_eq!(name(&["new WORLD book"]), "New World book 2");

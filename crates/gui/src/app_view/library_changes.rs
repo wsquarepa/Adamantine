@@ -260,7 +260,7 @@ fn save(db: &mut Database, editor: EditorId, draft: Draft) -> anyhow::Result<Out
             Draft::Persona(draft)
         }
         Draft::WorldBook(draft) => {
-            let id = worldbooks::save(db, draft.id, &draft.book())?;
+            let id = worldbooks::save(db, draft.id, &draft.book)?;
             Draft::WorldBook(WorldBookDraft {
                 id: Some(id),
                 ..draft

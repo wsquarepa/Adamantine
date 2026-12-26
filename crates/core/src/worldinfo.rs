@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use crate::redact::JsonError;
 
 /// A named collection of lorebook entries with keyword-activated content injection.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorldBook {
     pub name: String,
     pub entries: Vec<Entry>,

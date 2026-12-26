@@ -10,7 +10,7 @@ mod entry_list;
 
 use std::str::FromStr;
 
-use adamantine_core::worldinfo::Entry;
+use adamantine_core::worldinfo::{Entry, WorldBook};
 use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, FocusHandle, Focusable as _, Pixels,
     ScrollHandle, Subscription, Window, prelude::*, px,
@@ -173,12 +173,13 @@ impl WorldBookEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let head = DraftHead::new(&original.name, NEW_BOOK_NAME, window, cx);
+        let head = DraftHead::new(&original.book.name, NEW_BOOK_NAME, window, cx);
         let filter = cx.new(|cx| InputState::new(window, cx).placeholder("Filter entries"));
         let list = cx.new(|_| OrderedList::default());
         let form = EntryForm::new(window, cx);
         let list_focus = cx.focus_handle();
         let entries: Vec<EditorEntry> = original
+            .book
             .entries
             .iter()
             .map(|data| EditorEntry {
@@ -397,8 +398,10 @@ impl WorldBookEditor {
         }
         Ok(WorldBookDraft {
             id: self.original.id,
-            name: self.head.name(cx),
-            entries,
+            book: WorldBook {
+                name: self.head.name(cx),
+                entries,
+            },
         })
     }
 
@@ -584,12 +587,12 @@ impl LibraryEditor for WorldBookEditor {
     }
 
     fn is_dirty(&self, cx: &App) -> bool {
-        self.head.name(cx) != self.original.name
-            || self.entries.len() != self.original.entries.len()
+        self.head.name(cx) != self.original.book.name
+            || self.entries.len() != self.original.book.entries.len()
             || self
                 .entries
                 .iter()
-                .zip(&self.original.entries)
+                .zip(&self.original.book.entries)
                 .any(|(entry, original)| entry.data != *original)
             || !self.form.keys.read(cx).pending(cx).is_empty()
             || !self.form.secondary.read(cx).pending(cx).is_empty()
@@ -619,7 +622,7 @@ impl LibraryEditor for WorldBookEditor {
     }
 
     fn continue_on(&mut self, stored: WorldBookDraft) {
-        self.head.stored_as(&stored.name);
+        self.head.stored_as(&stored.book.name);
         self.original = stored;
     }
 
