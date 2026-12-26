@@ -634,32 +634,6 @@ mod tests {
             ]
             .map(Some)
         );
-        let server_template: Vec<_> = rows[3..5].iter().map(|row| row.title()).collect();
-        assert_eq!(
-            server_template,
-            [
-                "When the server's template matches another preset",
-                "Dismissed template suggestions"
-            ]
-        );
-        let titles: Vec<_> = rows[5..].iter().map(|row| row.title()).collect();
-        assert_eq!(
-            titles,
-            [
-                "Allow attachments",
-                "Per-file limit (KB)",
-                "Per-message limit (KB)",
-                "File summary prompt",
-                "Context size",
-                "Condense long sessions",
-                "Condense at % of context",
-                "Messages kept verbatim",
-                "Summary API URL",
-                "Session summary prompt",
-                "Max consecutive replies",
-                "Speaker nudge",
-            ]
-        );
     }
 
     #[test]

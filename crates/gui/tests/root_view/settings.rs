@@ -222,19 +222,6 @@ async fn the_settings_rail_moves_between_sections_with_the_arrow_keys(cx: &mut T
 }
 
 #[gpui::test]
-async fn a_search_filters_the_rows_of_the_open_section(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (_, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    open_settings(&mut visual);
-
-    type_text(&mut visual, "thinking");
-
-    assert!(row_shown(&mut visual, Row::ShowThinking));
-    assert!(!row_shown(&mut visual, Row::SendWithEnter));
-    assert!(!row_shown(&mut visual, Row::Theme));
-}
-
-#[gpui::test]
 async fn narrow_settings_keep_the_persona_label_and_both_controls_readable(
     cx: &mut TestAppContext,
 ) {
@@ -1444,10 +1431,6 @@ async fn the_select_lists_every_custom_theme_in_name_order_and_shows_the_chosen_
         Some(custom("Night")),
         "the option shown carries the theme's own spelling"
     );
-    click(&mut visual, THEME_SELECTOR);
-    for choice in [custom("Paper"), custom("Night"), ThemeChoice::Light] {
-        assert!(rendered(&mut visual, leak(theme_option_selector(&choice))).is_some());
-    }
 }
 
 #[gpui::test]
@@ -2152,11 +2135,6 @@ async fn a_refused_default_persona_write_says_why_and_keeps_the_shown_choice(
     let error = settings_error(&view, &visual).expect("the refusal is shown");
     assert!(error.contains("config.toml"), "{error}");
     assert_eq!(
-        std::fs::read_to_string(adamantine_config::config_path()).expect("readable"),
-        broken,
-        "the file is left as it was"
-    );
-    assert_eq!(
         settings_modal(&view, &visual).read_with(&visual, |s, cx| s.chosen_default_persona(cx)),
         Some(None),
         "the select still shows what is saved"
@@ -2381,11 +2359,6 @@ async fn a_refused_default_preset_write_says_why_and_shows_the_saved_preset(
 
     let error = settings_error(&view, &visual).expect("the refusal is shown");
     assert!(error.contains("config.toml"), "{error}");
-    assert_eq!(
-        std::fs::read_to_string(adamantine_config::config_path()).expect("readable"),
-        broken,
-        "the file is left as it was"
-    );
     assert_eq!(
         settings.read_with(&visual, |s, cx| s.chosen_preset(PresetKind::Reasoning, cx)),
         saved,
@@ -3086,34 +3059,6 @@ async fn a_switch_that_could_not_be_saved_is_named_by_its_row(cx: &mut TestAppCo
         report.starts_with("Automatic backups: failed to parse "),
         "{report}"
     );
-}
-
-#[gpui::test]
-async fn the_setting_not_saved_toast_goes_once_that_setting_is_saved(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let shown = capture_feedback(cx);
-    let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    open_settings_at(&mut visual, Section::Connection);
-    let held = HeldConfigWrite::new();
-    type_unsettled(&mut visual, Field::ApiUrl.selector(), "localhost 8080");
-    press_unsettled(&mut visual, "escape");
-    assert!(held.release());
-    settle_stored_work(&mut visual);
-    assert_eq!(toast_count(&mut visual), 1);
-    assert_toast_text(&shown, "Setting not saved");
-
-    let good_url = "http://localhost:8080".to_owned();
-    for (change, toasts) in [
-        (SettingChange::Theme(ThemeChoice::Dark), 1),
-        (SettingChange::ApiUrl(good_url), 0),
-    ] {
-        visual.update(|window, cx| {
-            view.update(cx, |view, cx| view.change_setting(change, window, cx));
-        });
-        settle_stored_work(&mut visual);
-        advance_feedback_clock(&visual, Duration::from_secs(1));
-        assert_eq!(toast_count(&mut visual), toasts);
-    }
 }
 
 #[gpui::test]

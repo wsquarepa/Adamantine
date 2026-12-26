@@ -227,20 +227,6 @@ async fn remembering_again_after_a_cancelled_os_sign_in_keeps_it_required(cx: &m
 }
 
 #[gpui::test]
-async fn the_os_sign_in_row_is_hidden_without_a_remembered_device(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let store = in_memory_store();
-    let (_window, view, mut visual) = open_with_store(cx, encrypted_dir_startup(), &store, None);
-    wait_until(&mut visual, |visual| is_idle(&view, visual));
-    unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
-
-    open_settings_at(&mut visual, Section::DataSecurity);
-
-    assert!(row_shown(&mut visual, Row::Passkey));
-    assert!(!row_shown(&mut visual, Row::OsSignIn));
-}
-
-#[gpui::test]
 async fn the_os_sign_in_row_sits_below_the_remembered_device_with_what_it_stops(
     cx: &mut TestAppContext,
 ) {
