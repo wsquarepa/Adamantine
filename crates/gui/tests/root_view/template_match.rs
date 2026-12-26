@@ -176,14 +176,8 @@ async fn a_confident_match_is_offered_and_switch_makes_it_the_instruct_default(
 
 #[gpui::test]
 async fn a_switch_that_cannot_be_saved_brings_the_banner_back(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let runtime = Runtime::new().expect("runtime starts");
-    let (view, mut visual, _server) = open_chat_against(
-        cx,
-        &runtime,
-        CHATML_TEMPLATE,
-        matching(ServerTemplateMatch::Ask),
-    );
+    let (_runtime, server, _data_dir) = template_fixture(CHATML_TEMPLATE);
+    let (view, mut visual) = open_chat_against(cx, &server, matching(ServerTemplateMatch::Ask));
     let offered = wait_for_banner(&view, &mut visual);
     std::fs::write(adamantine_config::config_path(), "instruct_preset = nope\n")
         .expect("config.toml is writable");

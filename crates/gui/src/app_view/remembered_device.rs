@@ -210,13 +210,13 @@ impl AppView {
     /// Deletes the remembered device's entry for this directory, turns the setting off and says
     /// so. Without a credential store, or with one that is unavailable, the setting is still
     /// turned off so the store is no longer consulted. Withdraws a wish to remember the device that
-    /// the store has not answered yet. Does nothing while the entry is being rewritten.
+    /// the store has not answered yet. Does nothing without an open data directory, or while the
+    /// entry is being rewritten.
     pub(super) fn forget_this_device(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.os_sign_in.can_forget() {
             return;
         }
         let Some(path) = self.data_dir().map(Path::to_path_buf) else {
-            feedback::failure("Nothing to forget", NO_STORE, window, cx);
             return;
         };
         let Some(store) = self.process.credential_store.clone() else {

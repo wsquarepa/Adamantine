@@ -1333,7 +1333,7 @@ fn sidebar_picture(view: &Entity<AppView>, visual: &VisualTestContext) -> Option
     view.read_with(visual, |view, cx| {
         view.sidebar()
             .read(cx)
-            .character_picture(&character_id(ADA_NAME))
+            .character_picture(&character_id(ADA))
             .map(|image| image.bytes.clone())
     })
 }
