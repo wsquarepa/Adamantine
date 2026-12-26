@@ -4,7 +4,7 @@
 
 use adamantine_core::text::folded_name;
 use rusqlite::types::{FromSql, FromSqlResult, ValueRef};
-use rusqlite::{Connection, OptionalExtension, ffi};
+use rusqlite::{Connection, OptionalExtension, Row, ffi};
 use uuid::Uuid;
 
 use super::{is_constraint, read_uuid};
@@ -50,6 +50,12 @@ impl FromSql for ListedText {
             String::from_utf8_lossy(value.as_bytes()?).into_owned(),
         ))
     }
+}
+
+/// Column `index` of a listed row as [`ListedText`] shows it, if it is not null.
+pub(super) fn listed_text(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<String>> {
+    let text: Option<ListedText> = row.get(index)?;
+    Ok(text.map(|ListedText(text)| text))
 }
 
 /// Errors with [`DbError::NotFound`] when a write to the row `id` `changed` nothing.

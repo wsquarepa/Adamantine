@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehavior, params};
 use uuid::Uuid;
 
+use super::named_rows::listed_text;
 use super::{Database, author_note_columns, sampling_presets};
 use crate::error::{DbError, ObjectKind, Result, query_error};
 use adamantine_core::author_note::{AuthorNote, DEFAULT_DEPTH};
@@ -1337,24 +1338,26 @@ impl Database {
         Ok(count > 0)
     }
 
+    /// The ids of the sessions whose custom or derived name holds `substring`, ignoring case. The
+    /// names are compared here because SQLite folds the case of ASCII letters only.
     pub fn session_ids_matching_name(&self, substring: &str) -> Result<Vec<String>> {
-        let escaped = substring
-            .replace('\\', "\\\\")
-            .replace('%', "\\%")
-            .replace('_', "\\_");
+        let wanted = substring.to_lowercase();
         let mut stmt = self
             .conn
-            .prepare(
-                "SELECT id FROM sessions \
-                 WHERE (display_name LIKE '%' || ?1 || '%' ESCAPE '\\' COLLATE NOCASE) \
-                    OR (custom_name LIKE '%' || ?1 || '%' ESCAPE '\\' COLLATE NOCASE) \
-                 ORDER BY id",
-            )
+            .prepare("SELECT id, display_name, custom_name FROM sessions ORDER BY id")
             .map_err(query_error("failed to prepare session lookup"))?;
         let rows = stmt
-            .query_map(params![escaped], |row| row.get::<_, String>(0))
+            .query_map([], |row| {
+                let names = [listed_text(row, 1)?, listed_text(row, 2)?];
+                let matches = names
+                    .iter()
+                    .flatten()
+                    .any(|name| name.to_lowercase().contains(&wanted));
+                matches.then(|| row.get::<_, String>(0)).transpose()
+            })
             .map_err(query_error("failed to execute session lookup"))?;
-        rows.collect::<rusqlite::Result<Vec<_>>>()
+        rows.filter_map(rusqlite::Result::transpose)
+            .collect::<rusqlite::Result<Vec<_>>>()
             .map_err(DbError::Sqlite)
     }
 }
@@ -2287,6 +2290,16 @@ mod tests {
         assert_eq!(db.session_ids_matching_name("plann").unwrap(), ["sess"]);
         assert_eq!(db.session_ids_matching_name("testchar").unwrap(), ["sess"]);
         assert!(db.session_ids_matching_name("nothing").unwrap().is_empty());
+    }
+
+    #[test]
+    fn name_lookup_ignores_the_case_of_every_letter() {
+        let mut db = setup_db();
+        db.insert_session("sess", &blank_session(), None).unwrap();
+        db.rename_session("sess", "Émile").unwrap();
+
+        assert_eq!(db.session_ids_matching_name("émile").unwrap(), ["sess"]);
+        assert_eq!(db.session_ids_matching_name("ÉMI").unwrap(), ["sess"]);
     }
 
     #[test]

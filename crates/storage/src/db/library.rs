@@ -5,7 +5,7 @@ use adamantine_core::persona::PersonaId;
 use rusqlite::Connection;
 use uuid::Uuid;
 
-use super::named_rows::ListedText;
+use super::named_rows::{ListedText, listed_text};
 use super::{Database, read_uuid};
 use crate::error::{Result, query_error};
 
@@ -73,17 +73,13 @@ fn entries<Id>(
     let query = || {
         conn.prepare(sql)?
             .query_map([], |row| {
-                let optional = |column| -> rusqlite::Result<Option<String>> {
-                    let text: Option<ListedText> = row.get(column)?;
-                    Ok(text.map(|ListedText(text)| text))
-                };
                 Ok(LibraryEntry {
                     id: id(read_uuid(row, 0)?),
                     name: row.get::<_, ListedText>(1)?.0,
                     chat_count: row.get(2)?,
-                    about: optional(3)?,
-                    first_message: optional(4)?,
-                    picture_key: optional(5)?,
+                    about: listed_text(row, 3)?,
+                    first_message: listed_text(row, 4)?,
+                    picture_key: listed_text(row, 5)?,
                 })
             })?
             .collect::<rusqlite::Result<_>>()
