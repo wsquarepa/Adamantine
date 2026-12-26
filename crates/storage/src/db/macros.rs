@@ -7,7 +7,7 @@ use adamantine_core::macros::{Macro, check_macro_name};
 use adamantine_core::text::folded_name;
 use rusqlite::{OptionalExtension, Row, ffi, params};
 
-use super::{Database, is_constraint};
+use super::{Database, is_constraint, read_rows};
 use crate::error::{DbError, ObjectKind, Result, query_error};
 
 fn valid_name(name: &str) -> Result<&str> {
@@ -50,13 +50,8 @@ fn require_macro(changed: usize, name: &str) -> Result<()> {
 impl Database {
     /// Every Macro, ordered by name ignoring case.
     pub fn list_macros(&self) -> Result<Vec<Macro>> {
-        let query = || {
-            self.conn
-                .prepare("SELECT name, template FROM macros ORDER BY name_key, name")?
-                .query_map([], read_macro)?
-                .collect::<rusqlite::Result<_>>()
-        };
-        query().map_err(query_error("failed to list the macros"))
+        let sql = "SELECT name, template FROM macros ORDER BY name_key, name";
+        read_rows(&self.conn, sql, [], read_macro).map_err(query_error("failed to list the macros"))
     }
 
     /// The Macro whose name equals `name` ignoring case and surrounding whitespace, if any.

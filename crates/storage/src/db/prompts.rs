@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::named_rows::{named_write_error, require_row, stored_name};
 use super::sessions::HAS_CHARACTER;
-use super::{Database, is_constraint, read_uuid};
+use super::{Database, is_constraint, read_rows, read_uuid};
 use crate::error::{DbError, ObjectKind, Result, query_error};
 
 const KIND: ObjectKind = ObjectKind::SystemPrompt;
@@ -40,16 +40,13 @@ fn load(conn: &Connection, id: Uuid) -> Result<SystemPrompt> {
 impl Database {
     /// Every system prompt, the built-ins first, then by name ignoring case.
     pub fn list_system_prompts(&self) -> Result<Vec<SystemPrompt>> {
-        let mut statement = self
-            .conn
-            .prepare(&format!(
-                "{SELECT_PROMPT} ORDER BY builtin DESC, name_folded"
-            ))
-            .map_err(query_error("failed to prepare the system prompt list"))?;
-        statement
-            .query_map([], read_prompt)
-            .and_then(Iterator::collect)
-            .map_err(query_error("failed to list system prompts"))
+        read_rows(
+            &self.conn,
+            &format!("{SELECT_PROMPT} ORDER BY builtin DESC, name_folded"),
+            [],
+            read_prompt,
+        )
+        .map_err(query_error("failed to list system prompts"))
     }
 
     /// Errors with [`DbError::NotFound`] when no prompt has `id`.

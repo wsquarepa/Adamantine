@@ -4,7 +4,7 @@
 use rusqlite::types::Type;
 use rusqlite::{Connection, Error as SqlError, OptionalExtension, params};
 
-use super::Database;
+use super::{Database, read_rows};
 use crate::error::{Result, query_error};
 use adamantine_core::files::{FileSummary, content_hash_hex, snapshot_file};
 use adamantine_core::session::{Role, now_iso8601};
@@ -19,18 +19,16 @@ pub(crate) fn copy_for_fork(conn: &Connection, source_id: &str, fork_id: &str) -
             "failed to copy the file summaries of session {source_id}"
         ))(source)
     };
-    let mut contents = conn
-        .prepare("SELECT content FROM messages WHERE session_id = ?1 AND role = 'system'")
-        .map_err(failed)?;
-    let hashes = contents
-        .query_map(params![fork_id], |row| row.get::<_, String>(0))
-        .map_err(failed)?
-        .collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(failed)?
-        .into_iter()
-        .filter_map(|content| {
-            snapshot_file(Role::System, &content).map(|file| content_hash_hex(file.text.as_bytes()))
-        });
+    let contents: Vec<String> = read_rows(
+        conn,
+        "SELECT content FROM messages WHERE session_id = ?1 AND role = 'system'",
+        [fork_id],
+        |row| row.get(0),
+    )
+    .map_err(failed)?;
+    let hashes = contents.iter().filter_map(|content| {
+        snapshot_file(Role::System, content).map(|file| content_hash_hex(file.text.as_bytes()))
+    });
     let mut copy = conn
         .prepare(
             "INSERT OR IGNORE INTO file_summaries

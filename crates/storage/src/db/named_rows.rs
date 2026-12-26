@@ -7,7 +7,7 @@ use rusqlite::types::{FromSql, FromSqlResult, ValueRef};
 use rusqlite::{Connection, OptionalExtension, Row, ffi};
 use uuid::Uuid;
 
-use super::{is_constraint, read_uuid};
+use super::{is_constraint, read_rows, read_uuid};
 use crate::error::{DbError, ObjectKind, Result, query_error};
 
 /// `name` trimmed. Errors with [`DbError::BlankName`] when nothing is left.
@@ -104,17 +104,12 @@ impl<T> NamedTable<T> {
         let Self {
             kind, table, live, ..
         } = self;
-        let query = || {
-            conn.prepare(&format!(
-                "SELECT id, name FROM {table} WHERE {live} ORDER BY name_key, name"
-            ))?
-            .query_map([], |row| {
-                let ListedText(name) = row.get(1)?;
-                Ok((self.entry)(read_uuid(row, 0)?, name))
-            })?
-            .collect::<rusqlite::Result<_>>()
-        };
-        query().map_err(query_error(format_args!("failed to list {kind}s")))
+        let sql = format!("SELECT id, name FROM {table} WHERE {live} ORDER BY name_key, name");
+        read_rows(conn, &sql, [], |row| {
+            let ListedText(name) = row.get(1)?;
+            Ok((self.entry)(read_uuid(row, 0)?, name))
+        })
+        .map_err(query_error(format_args!("failed to list {kind}s")))
     }
 
     /// [`named_write_error`], with a name in use given as the row holding it has it.

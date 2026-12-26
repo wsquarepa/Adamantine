@@ -6,7 +6,7 @@ use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehav
 use uuid::Uuid;
 
 use super::named_rows::{ListedText, listed_text};
-use super::{Database, author_note_columns, listed_uuid, sampling_presets};
+use super::{Database, author_note_columns, listed_uuid, read_rows, read_uuid, sampling_presets};
 use crate::error::{DbError, ObjectKind, Result, query_error};
 use adamantine_core::author_note::{AuthorNote, DEFAULT_DEPTH};
 use adamantine_core::character::CharacterId;
@@ -74,19 +74,15 @@ fn derived_name(conn: &Connection, session: &Session) -> Result<String> {
 /// would derive now, so that a renamed card's sessions are listed under its new name. A name the
 /// user chose stays in front of it, and the activity time is kept.
 pub(super) fn rename_sessions_of_character(conn: &Connection, id: &CharacterId) -> Result<()> {
-    let failed = |context: &str| {
-        query_error(format!(
-            "failed to {context} of the sessions of character {id}"
-        ))
-    };
-    let sessions: Vec<String> = conn
-        .prepare("SELECT session_id FROM session_characters WHERE character_id = ?1")
-        .and_then(|mut statement| {
-            statement
-                .query_map([id.to_string()], |row| row.get(0))?
-                .collect()
-        })
-        .map_err(failed("list the names"))?;
+    let sessions: Vec<String> = read_rows(
+        conn,
+        "SELECT session_id FROM session_characters WHERE character_id = ?1",
+        [id.to_string()],
+        |row| row.get(0),
+    )
+    .map_err(query_error(format_args!(
+        "failed to list the names of the sessions of character {id}"
+    )))?;
     for session_id in sessions {
         store_derived_name(conn, &session_id)?;
     }
@@ -123,21 +119,18 @@ pub(super) fn release_deleted_character(conn: &Connection, id: &CharacterId) -> 
             "failed to {context} character {id} leaving the group casts"
         ))
     };
-    let groups: Vec<String> = conn
-        .prepare(
-            "SELECT session_id FROM session_characters
-             WHERE character_id = ?1
-               AND session_id IN (
-                   SELECT session_id FROM session_characters
-                   GROUP BY session_id HAVING COUNT(*) > 1
-               )",
-        )
-        .and_then(|mut statement| {
-            statement
-                .query_map([id.to_string()], |row| row.get(0))?
-                .collect()
-        })
-        .map_err(failed("list the groups of"))?;
+    let groups: Vec<String> = read_rows(
+        conn,
+        "SELECT session_id FROM session_characters
+         WHERE character_id = ?1
+           AND session_id IN (
+               SELECT session_id FROM session_characters
+               GROUP BY session_id HAVING COUNT(*) > 1
+           )",
+        [id.to_string()],
+        |row| row.get(0),
+    )
+    .map_err(failed("list the groups of"))?;
     for session_id in groups {
         conn.execute(
             "DELETE FROM session_characters WHERE session_id = ?1 AND character_id = ?2",
@@ -272,27 +265,22 @@ fn begin_write(conn: &mut Connection) -> Result<Transaction<'_>> {
 /// The ids of the branch path that ends in `leaf`, first message first, or nothing when the
 /// session has no such message.
 fn path_to(conn: &Connection, session_id: &str, leaf: NodeId) -> Result<Vec<i64>> {
-    let failed = |source| {
-        query_error(format_args!(
-            "failed to read the path to message {leaf} of session {session_id}"
-        ))(source)
-    };
-    let mut statement = conn
-        .prepare(
-            "WITH RECURSIVE path(id, parent_id, steps) AS (
-                 SELECT id, parent_id, 0 FROM messages WHERE session_id = ?1 AND id = ?2
-                 UNION ALL
-                 SELECT m.id, m.parent_id, path.steps + 1
-                 FROM messages m JOIN path ON m.id = path.parent_id
-                 WHERE m.session_id = ?1
-             )
-             SELECT id FROM path ORDER BY steps DESC",
-        )
-        .map_err(failed)?;
-    let rows = statement
-        .query_map(params![session_id, leaf as i64], |row| row.get(0))
-        .map_err(failed)?;
-    rows.collect::<rusqlite::Result<Vec<_>>>().map_err(failed)
+    read_rows(
+        conn,
+        "WITH RECURSIVE path(id, parent_id, steps) AS (
+             SELECT id, parent_id, 0 FROM messages WHERE session_id = ?1 AND id = ?2
+             UNION ALL
+             SELECT m.id, m.parent_id, path.steps + 1
+             FROM messages m JOIN path ON m.id = path.parent_id
+             WHERE m.session_id = ?1
+         )
+         SELECT id FROM path ORDER BY steps DESC",
+        params![session_id, leaf as i64],
+        |row| row.get(0),
+    )
+    .map_err(query_error(format_args!(
+        "failed to read the path to message {leaf} of session {session_id}"
+    )))
 }
 
 /// Copies the messages of `path` into the session `fork_id` as one branch, numbered from zero
@@ -439,15 +427,13 @@ fn load_message_tree(
 
 /// The World books attached to the session, in attaching order.
 fn load_session_worldbooks(conn: &Connection, session_id: &str) -> Result<Vec<Uuid>> {
-    let mut wb_stmt = conn
-        .prepare("SELECT worldbook_id FROM session_worldbooks WHERE session_id = ?1 ORDER BY rowid")
-        .map_err(query_error("failed to prepare worldbooks query"))?;
-    let wb_rows = wb_stmt
-        .query_map(params![session_id], |row| super::read_uuid(row, 0))
-        .map_err(query_error("failed to query worldbooks"))?;
-    wb_rows
-        .collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(query_error("failed to read worldbook row"))
+    read_rows(
+        conn,
+        "SELECT worldbook_id FROM session_worldbooks WHERE session_id = ?1 ORDER BY rowid",
+        [session_id],
+        |row| read_uuid(row, 0),
+    )
+    .map_err(query_error("failed to query worldbooks"))
 }
 
 /// The session's characters, in order.
@@ -455,28 +441,21 @@ fn load_session_characters(
     conn: &Connection,
     session_id: &str,
 ) -> Result<Vec<CharacterAttachment>> {
-    let mut ch_stmt = conn
-        .prepare(
-            "SELECT character_id, talkativeness, action_points
-             FROM session_characters WHERE session_id = ?1
-             ORDER BY attach_index",
-        )
-        .map_err(query_error("failed to prepare session_characters query"))?;
-    let ch_rows = ch_stmt
-        .query_map(params![session_id], |row| {
-            let id = CharacterId::from_uuid(super::read_uuid(row, 0)?);
-            let talkativeness: f64 = row.get(1)?;
-            let action_points: f64 = row.get(2)?;
+    read_rows(
+        conn,
+        "SELECT character_id, talkativeness, action_points
+         FROM session_characters WHERE session_id = ?1
+         ORDER BY attach_index",
+        [session_id],
+        |row| {
             Ok(CharacterAttachment {
-                id,
-                talkativeness: talkativeness as f32,
-                action_points: action_points as f32,
+                id: CharacterId::from_uuid(read_uuid(row, 0)?),
+                talkativeness: row.get::<_, f64>(1)? as f32,
+                action_points: row.get::<_, f64>(2)? as f32,
             })
-        })
-        .map_err(query_error("failed to query session_characters"))?;
-    ch_rows
-        .collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(query_error("failed to read session_characters row"))
+        },
+    )
+    .map_err(query_error("failed to query session_characters"))
 }
 
 /// The session `id` with only its characters, persona, speaker mode and scenario read, every
@@ -518,23 +497,20 @@ fn stored_chat_mode(column: Option<&str>) -> ChatMode {
 
 /// The characters of every session that has any, in order, by session id.
 fn list_session_characters(conn: &Connection) -> Result<HashMap<String, Vec<CharacterId>>> {
-    let failed = query_error("failed to list the characters of the sessions");
-    let mut statement = conn
-        .prepare(
-            "SELECT session_id, character_id FROM session_characters
-             ORDER BY session_id, attach_index",
-        )
-        .map_err(&failed)?;
-    let rows = statement
-        .query_map([], |row| {
+    let rows = read_rows(
+        conn,
+        "SELECT session_id, character_id FROM session_characters
+         ORDER BY session_id, attach_index",
+        [],
+        |row| {
             let ListedText(session) = row.get(0)?;
             let character = listed_uuid(&session, row, 1).map(CharacterId::from_uuid);
             Ok((session, character))
-        })
-        .map_err(&failed)?;
+        },
+    )
+    .map_err(query_error("failed to list the characters of the sessions"))?;
     let mut characters: HashMap<String, Vec<CharacterId>> = HashMap::new();
-    for row in rows {
-        let (session, character) = row.map_err(&failed)?;
+    for (session, character) in rows {
         characters.entry(session).or_default().extend(character);
     }
     Ok(characters)
@@ -1139,18 +1115,15 @@ impl Database {
         adamantine_core::timed_result!(tracing::Level::INFO, "db.session.list", ; {
             // Each session's last message comes with its whole content, so a listing reads as much
             // as those messages hold. Cut the content here if this read ever measures slow.
-            let mut stmt = self.conn
-                .prepare(
-                    "SELECT s.id, COALESCE(s.custom_name, s.display_name), s.updated_at,
-                            s.persona_id, last.role, last.content, last.timestamp, last.speaker_id
-                     FROM sessions s
-                     LEFT JOIN messages last ON last.session_id = s.id AND last.id = s.head_id
-                     ORDER BY s.updated_at DESC, s.rowid DESC",
-                )
-                .map_err(query_error("failed to prepare list_sessions query"))?;
-
-            let rows = stmt
-                .query_map([], |row| {
+            let mut entries = read_rows(
+                &self.conn,
+                "SELECT s.id, COALESCE(s.custom_name, s.display_name), s.updated_at,
+                        s.persona_id, last.role, last.content, last.timestamp, last.speaker_id
+                 FROM sessions s
+                 LEFT JOIN messages last ON last.session_id = s.id AND last.id = s.head_id
+                 ORDER BY s.updated_at DESC, s.rowid DESC",
+                [],
+                |row| {
                     let ListedText(id) = row.get(0)?;
                     let name = listed_text(row, 1)?.unwrap_or_default();
                     let ListedText(updated_at) = row.get(2)?;
@@ -1170,12 +1143,9 @@ impl Database {
                         updated_at,
                         last_message,
                     })
-                })
-                .map_err(query_error("failed to query sessions"))?;
-
-            let mut entries = rows
-                .collect::<rusqlite::Result<Vec<_>>>()
-                .map_err(query_error("failed to read session row"))?;
+                },
+            )
+            .map_err(query_error("failed to query sessions"))?;
             let mut characters = list_session_characters(&self.conn)?;
             for entry in &mut entries {
                 entry.characters = characters.remove(&entry.id).unwrap_or_default();
@@ -1343,23 +1313,21 @@ impl Database {
     /// The ids of the sessions whose custom or derived name holds `substring`, ignoring case. The
     /// names are compared here because SQLite folds the case of ASCII letters only.
     pub fn session_ids_matching_name(&self, substring: &str) -> Result<Vec<String>> {
-        let mut stmt = self
-            .conn
-            .prepare("SELECT id, display_name, custom_name FROM sessions ORDER BY id")
-            .map_err(query_error("failed to prepare session lookup"))?;
-        let rows = stmt
-            .query_map([], |row| {
+        let ids = read_rows(
+            &self.conn,
+            "SELECT id, display_name, custom_name FROM sessions ORDER BY id",
+            [],
+            |row| {
                 let names = [listed_text(row, 1)?, listed_text(row, 2)?];
                 let matches = names
                     .iter()
                     .flatten()
                     .any(|name| contains_ignoring_case(name, substring));
-                matches.then(|| row.get::<_, String>(0)).transpose()
-            })
-            .map_err(query_error("failed to execute session lookup"))?;
-        rows.filter_map(rusqlite::Result::transpose)
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(DbError::Sqlite)
+                matches.then(|| row.get(0)).transpose()
+            },
+        )
+        .map_err(query_error("failed to execute session lookup"))?;
+        Ok(ids.into_iter().flatten().collect())
     }
 }
 

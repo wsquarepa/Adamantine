@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use rusqlite::fallible_iterator::FallibleIterator as _;
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::{
-    Batch, Connection, ErrorCode, MAIN_DB, OpenFlags, Row, Statement, TransactionBehavior,
+    Batch, Connection, ErrorCode, MAIN_DB, OpenFlags, Params, Row, Statement, TransactionBehavior,
     types::Type,
 };
 use uuid::Uuid;
@@ -94,6 +94,16 @@ fn author_note_columns(note: Option<&AuthorNote>) -> (Option<&str>, i64) {
         Some(note) => (Some(note.text.as_str()), i64::from(note.depth)),
         None => (None, i64::from(DEFAULT_DEPTH)),
     }
+}
+
+/// Every row of the query `sql`, as `read` makes of each.
+fn read_rows<T>(
+    conn: &Connection,
+    sql: &str,
+    params: impl Params,
+    read: impl FnMut(&Row<'_>) -> rusqlite::Result<T>,
+) -> rusqlite::Result<Vec<T>> {
+    conn.prepare(sql)?.query_map(params, read)?.collect()
 }
 
 /// Reads the UUID stored as text in column `index` of `row`.

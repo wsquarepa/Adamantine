@@ -6,7 +6,7 @@ use rusqlite::Connection;
 use uuid::Uuid;
 
 use super::named_rows::{ListedText, listed_text};
-use super::{Database, read_uuid};
+use super::{Database, read_rows, read_uuid};
 use crate::error::{Result, query_error};
 
 /// The stored fields the Library displays, read without parsing the prompt definition, so that an
@@ -70,19 +70,15 @@ fn entries<Id>(
     context: &str,
     id: fn(Uuid) -> Id,
 ) -> Result<Vec<LibraryEntry<Id>>> {
-    let query = || {
-        conn.prepare(sql)?
-            .query_map([], |row| {
-                Ok(LibraryEntry {
-                    id: id(read_uuid(row, 0)?),
-                    name: row.get::<_, ListedText>(1)?.0,
-                    chat_count: row.get(2)?,
-                    about: listed_text(row, 3)?,
-                    first_message: listed_text(row, 4)?,
-                    picture_key: listed_text(row, 5)?,
-                })
-            })?
-            .collect::<rusqlite::Result<_>>()
-    };
-    query().map_err(query_error(context))
+    read_rows(conn, sql, [], |row| {
+        Ok(LibraryEntry {
+            id: id(read_uuid(row, 0)?),
+            name: row.get::<_, ListedText>(1)?.0,
+            chat_count: row.get(2)?,
+            about: listed_text(row, 3)?,
+            first_message: listed_text(row, 4)?,
+            picture_key: listed_text(row, 5)?,
+        })
+    })
+    .map_err(query_error(context))
 }

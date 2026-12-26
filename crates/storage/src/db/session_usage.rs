@@ -8,7 +8,7 @@ use adamantine_core::persona::PersonaId;
 use rusqlite::{Connection, ToSql, types::Type};
 use uuid::Uuid;
 
-use super::{Database, read_uuid};
+use super::{Database, read_rows, read_uuid};
 use crate::error::{Result, query_error};
 
 /// The rows of a `SELECT COUNT(...)` query.
@@ -83,17 +83,15 @@ impl Database {
     /// links has no entry.
     pub fn count_sessions_by_system_prompt(&self) -> Result<HashMap<Uuid, usize>> {
         let context = "failed to count the sessions with each system prompt";
-        let failed = query_error(context);
-        let mut statement = self
-            .conn
-            .prepare("SELECT system_prompt_id, COUNT(*) FROM sessions GROUP BY system_prompt_id")
-            .map_err(&failed)?;
-        let rows = statement
-            .query_map([], |row| Ok((read_uuid(row, 0)?, row.get::<_, i64>(1)?)))
-            .and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>)
-            .map_err(&failed)?;
-        rows.into_iter()
-            .map(|(id, count)| Ok((id, to_count(count, context)?)))
-            .collect()
+        read_rows(
+            &self.conn,
+            "SELECT system_prompt_id, COUNT(*) FROM sessions GROUP BY system_prompt_id",
+            [],
+            |row| Ok((read_uuid(row, 0)?, row.get::<_, i64>(1)?)),
+        )
+        .map_err(query_error(context))?
+        .into_iter()
+        .map(|(id, count)| Ok((id, to_count(count, context)?)))
+        .collect()
     }
 }

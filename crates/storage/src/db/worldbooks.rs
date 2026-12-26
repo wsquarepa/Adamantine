@@ -8,7 +8,7 @@ use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
 use super::named_rows::{ListedText, NamedTable, named_write_error, require_row, stored_name};
-use super::{Database, read_uuid};
+use super::{Database, read_rows, read_uuid};
 use crate::error::{DbError, ObjectKind, Result, query_error};
 
 /// A stored World book's identity and name, as lists and lookups by name return it.
@@ -102,41 +102,39 @@ impl Database {
     /// entry and attaching session counts, read in one query without decoding any entries. Entries
     /// that are not JSON count as none, so that one damaged book does not hide the others.
     pub fn list_worldbook_counts(&self) -> Result<Vec<WorldBookCounts>> {
-        let query = || {
-            self.conn
-                .prepare(
-                    "SELECT w.id, w.name, json_array_length(w.entries),
-                         (SELECT COUNT(*) FROM json_each(w.entries)
-                          WHERE CASE type WHEN 'object' THEN json_extract(value, '$.enabled') END),
-                         (SELECT COUNT(*) FROM session_worldbooks s WHERE s.worldbook_id = w.id)
-                     FROM (SELECT id, name, name_key,
-                               CASE WHEN json_valid(entries) THEN entries ELSE '[]' END AS entries
-                           FROM worldbooks) w
-                     ORDER BY w.name_key, w.name",
-                )?
-                .query_map([], |row| {
-                    let count = |column: usize| {
-                        let count: i64 = row.get(column)?;
-                        usize::try_from(count).map_err(|error| {
-                            rusqlite::Error::FromSqlConversionFailure(
-                                column,
-                                Type::Integer,
-                                Box::new(error),
-                            )
-                        })
-                    };
-                    let ListedText(name) = row.get(1)?;
-                    Ok(WorldBookCounts {
-                        id: read_uuid(row, 0)?,
-                        name,
-                        entries: count(2)?,
-                        enabled: count(3)?,
-                        sessions: count(4)?,
+        read_rows(
+            &self.conn,
+            "SELECT w.id, w.name, json_array_length(w.entries),
+                 (SELECT COUNT(*) FROM json_each(w.entries)
+                  WHERE CASE type WHEN 'object' THEN json_extract(value, '$.enabled') END),
+                 (SELECT COUNT(*) FROM session_worldbooks s WHERE s.worldbook_id = w.id)
+             FROM (SELECT id, name, name_key,
+                       CASE WHEN json_valid(entries) THEN entries ELSE '[]' END AS entries
+                   FROM worldbooks) w
+             ORDER BY w.name_key, w.name",
+            [],
+            |row| {
+                let count = |column: usize| {
+                    let count: i64 = row.get(column)?;
+                    usize::try_from(count).map_err(|error| {
+                        rusqlite::Error::FromSqlConversionFailure(
+                            column,
+                            Type::Integer,
+                            Box::new(error),
+                        )
                     })
-                })?
-                .collect::<rusqlite::Result<_>>()
-        };
-        query().map_err(query_error(
+                };
+                let ListedText(name) = row.get(1)?;
+                Ok(WorldBookCounts {
+                    id: read_uuid(row, 0)?,
+                    name,
+                    entries: count(2)?,
+                    enabled: count(3)?,
+                    sessions: count(4)?,
+                })
+            },
+        )
+        .map_err(query_error(
             "failed to count the entries and sessions of the World books",
         ))
     }

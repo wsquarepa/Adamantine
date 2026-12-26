@@ -8,7 +8,7 @@ use adamantine_core::regex_rules::{RegexRule, StoredRegexRule};
 use rusqlite::{Connection, Row, TransactionBehavior, params, types::Type};
 use uuid::Uuid;
 
-use super::{Database, read_uuid};
+use super::{Database, read_rows, read_uuid};
 use crate::error::{DbError, Result, query_error};
 
 const SELECT_RULE: &str = "SELECT id, name, pattern, replacement, scopes, targets, enabled
@@ -62,10 +62,8 @@ fn require_rule(changed: usize, id: Uuid) -> Result<()> {
 }
 
 fn ordered_ids(conn: &Connection) -> Result<Vec<Uuid>> {
-    let mut statement = conn.prepare("SELECT id FROM regex_rules ORDER BY position")?;
-    Ok(statement
-        .query_map([], |row| read_uuid(row, 0))?
-        .collect::<rusqlite::Result<_>>()?)
+    let sql = "SELECT id FROM regex_rules ORDER BY position";
+    Ok(read_rows(conn, sql, [], |row| read_uuid(row, 0))?)
 }
 
 fn index_of(ids: &[Uuid], id: Uuid) -> Result<usize> {
@@ -93,12 +91,8 @@ fn rewrite_positions(conn: &Connection, ids: &[Uuid]) -> Result<()> {
 impl Database {
     /// The regex rules in their order.
     pub fn list_regex_rules(&self) -> Result<Vec<StoredRegexRule>> {
-        let mut statement = self
-            .conn
-            .prepare(&format!("{SELECT_RULE} ORDER BY position"))?;
-        Ok(statement
-            .query_map([], read_rule)?
-            .collect::<rusqlite::Result<_>>()?)
+        let sql = format!("{SELECT_RULE} ORDER BY position");
+        Ok(read_rows(&self.conn, &sql, [], read_rule)?)
     }
 
     /// Stores `rule` under `id` after the last rule.

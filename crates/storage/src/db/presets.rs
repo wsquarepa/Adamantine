@@ -11,7 +11,7 @@ use rusqlite::{OptionalExtension, Row, Transaction, TransactionBehavior, params_
 use uuid::Uuid;
 
 use super::named_rows::{named_write_error, require_row, stored_name};
-use super::{Database, read_uuid};
+use super::{Database, read_rows, read_uuid};
 use crate::error::{DbError, ObjectKind, Result};
 
 /// A kind of preset as its table stores it. The names of its items differ from those of
@@ -68,12 +68,8 @@ impl Database {
 
     /// The presets of kind `T`, ordered by name as stored.
     pub fn list_presets<T: PresetRow>(&self) -> Result<Vec<Stored<T>>> {
-        let mut statement = self
-            .conn
-            .prepare(&format!("{} ORDER BY name", select::<T>()))?;
-        Ok(statement
-            .query_map([], read_stored)?
-            .collect::<rusqlite::Result<_>>()?)
+        let sql = format!("{} ORDER BY name", select::<T>());
+        Ok(read_rows(&self.conn, &sql, [], read_stored)?)
     }
 
     /// The preset `id` of kind `T`. Errors with [`DbError::NotFound`] when there is none.
