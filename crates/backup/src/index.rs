@@ -451,6 +451,12 @@ pub fn parse_backup_filename(filename: &str) -> Option<(String, BackupFileKind)>
         .map(|id| (id.to_owned(), BackupFileKind::Base))
 }
 
+/// The id of the backup file `name`, or `None` when that is not a name [`backup_file_ids`] counts.
+pub(crate) fn backup_file_id(name: &str) -> Option<String> {
+    let (id, _) = parse_backup_filename(name)?;
+    backup_id_time(&id).is_some().then_some(id)
+}
+
 /// The id of every file in `backups_dir` named as a backup, whatever the index lists. A name whose
 /// id does not say when it was taken (see [`backup_id_time`]), such as another program's
 /// "mysql-base.bak", is not one: no build has written it, and a rebuild skips it. A missing
@@ -464,12 +470,9 @@ pub fn backup_file_ids(backups_dir: &Path) -> Result<HashSet<String>> {
     };
     let mut ids = HashSet::new();
     for entry in entries {
-        if let Some((id, _)) =
-            parse_backup_filename(&entry.map_err(&unreadable)?.file_name().to_string_lossy())
-            && backup_id_time(&id).is_some()
-        {
-            ids.insert(id);
-        }
+        ids.extend(backup_file_id(
+            &entry.map_err(&unreadable)?.file_name().to_string_lossy(),
+        ));
     }
     Ok(ids)
 }

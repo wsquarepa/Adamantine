@@ -441,6 +441,42 @@ fn rebase_threshold_triggers_new_base() {
 }
 
 #[test]
+fn a_backup_removes_the_files_a_killed_one_was_writing_and_nothing_else() {
+    let dir = tempfile::TempDir::new().unwrap();
+    setup_db(dir.path());
+    let backups = dir.path().join("backups");
+    std::fs::create_dir(&backups).unwrap();
+    let id = "9f0c2c1e-6b1f-4a55-9d2c-0f5f0c1d2e3a";
+    let torn = [
+        format!(".20260101T000000.000Z-base.bak.{id}.tmp"),
+        format!(".20260101T000001.000Z-diff-20260101T000000.000Z.bak.{id}.tmp"),
+        format!(".index.json.{id}.tmp"),
+        format!("..rekey.journal.{id}.tmp"),
+    ];
+    let others = [
+        format!(".chat.html.{id}.tmp"),
+        format!(".mysql-base.bak.{id}.tmp"),
+        format!("20260101T000000.000Z-base.bak.{id}.tmp"),
+        ".20260101T000000.000Z-base.bak.tmp".to_owned(),
+    ];
+    for name in torn.iter().chain(&others) {
+        std::fs::write(backups.join(name), "half a file").unwrap();
+    }
+    let folder = backups.join(".index.json.00000000-0000-4000-8000-000000000001.tmp");
+    std::fs::create_dir(&folder).unwrap();
+
+    snapshot::create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
+
+    for name in &torn {
+        assert!(!backups.join(name).exists(), "{name}");
+    }
+    for name in &others {
+        assert!(backups.join(name).exists(), "{name}");
+    }
+    assert!(folder.exists());
+}
+
+#[test]
 fn pruning_leaves_every_remaining_point_restorable() {
     let dir = tempfile::TempDir::new().unwrap();
     let db_path = setup_db(dir.path());

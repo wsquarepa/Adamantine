@@ -24,7 +24,7 @@ use crate::index::{
 use crate::kill_point;
 use crate::restore::read_backup_file;
 
-const JOURNAL_FILENAME: &str = ".rekey.journal";
+pub(crate) const JOURNAL_FILENAME: &str = ".rekey.journal";
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct RekeyJournal {

@@ -433,14 +433,14 @@ fn temp_write_path(path: &Path) -> Result<PathBuf, CryptoError> {
     Ok(parent.join(format!(".{file_name}.{}.tmp", uuid::Uuid::new_v4())))
 }
 
-/// Whether `name` is that of a temporary file of [`write_atomic`] for the file `file_name`, which a
-/// kill leaves behind.
-pub fn is_temp_file_of(file_name: &str, name: &str) -> bool {
-    name.strip_prefix('.')
-        .and_then(|name| name.strip_prefix(file_name))
-        .and_then(|name| name.strip_prefix('.'))
-        .and_then(|name| name.strip_suffix(".tmp"))
-        .is_some_and(|id| uuid::Uuid::try_parse(id).is_ok())
+/// The name of the file that a temporary file of [`write_atomic`] called `name` was to become, or
+/// `None` for the name of any other file. A kill leaves such a file behind.
+pub fn temp_file_target(name: &str) -> Option<&str> {
+    let (file_name, id) = name
+        .strip_prefix('.')?
+        .strip_suffix(".tmp")?
+        .rsplit_once('.')?;
+    uuid::Uuid::try_parse(id).is_ok().then_some(file_name)
 }
 
 /// `path` with `suffix` appended to its last component verbatim: `data.db` and `-wal` make

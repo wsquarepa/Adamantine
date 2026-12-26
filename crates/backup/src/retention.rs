@@ -151,8 +151,8 @@ fn apply_prune(mut index: BackupIndex, prunable_ids: &[String], index_path: &Pat
     Ok(())
 }
 
-/// Whether the file at `path` is gone.
-fn delete_backup_file(path: &Path) -> bool {
+/// Deletes the file at `path` and returns whether it is gone. A failure is logged.
+pub(crate) fn delete_backup_file(path: &Path) -> bool {
     match std::fs::remove_file(path) {
         Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
             tracing::warn!(path = %path.display(), error = %error, "backup.retention.file_not_deleted");

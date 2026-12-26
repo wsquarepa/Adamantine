@@ -5,7 +5,7 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use adamantine_core::config::BackupConfig;
-use adamantine_core::crypto::{KeySet, holds_database, sync_dir, write_atomic};
+use adamantine_core::crypto::{KeySet, holds_database, sync_dir, temp_file_target, write_atomic};
 use adamantine_core::text::{error_chain, strip_terminal_controls};
 use chrono::{DateTime, Utc};
 
@@ -17,10 +17,12 @@ use crate::format::{decode_base_blob, encode_base_blob, seal_base};
 use crate::hash::hash_bytes;
 use crate::index::{
     BackupEntry, BackupFileKind, BackupIndex, BackupType, FingerprintField, Point, WrappedDek,
-    backup_file_ids, backup_filename, backup_id_time, generate_backup_id, is_safe_backup_filename,
-    load_index, open_index, parse_backup_filename, save_index,
+    backup_file_id, backup_file_ids, backup_filename, backup_id_time, generate_backup_id,
+    is_safe_backup_filename, load_index, open_index, parse_backup_filename, save_index,
 };
+use crate::rekey::JOURNAL_FILENAME;
 use crate::restore::{ChainReplayer, OpenedBase, check_content};
+use crate::retention::{delete_backup_file, run_retention};
 
 /// Creates a new backup snapshot (base or diff) of the database at `data_dir/data.db`.
 ///
@@ -105,6 +107,7 @@ fn snapshot(
     let index_path = backups_dir.join("index.json");
     let backup_key = keys.map(KeySet::backup_key);
     let mut index = open_index(&index_path, keys)?;
+    remove_unfinished_writes(&backups_dir);
     let db_key = keys.map(KeySet::db_key);
     // Before a rebuild, because only this proves the keys.
     let plaintext = crate::export::export_plaintext_db(&database, db_key)?;
@@ -197,10 +200,33 @@ fn snapshot(
     };
 
     index.entries.push(entry);
-    crate::retention::run_retention(index, config, &backups_dir)?;
+    run_retention(index, config, &backups_dir)?;
     crate::kill_point::reached("backup point index");
 
     Ok(Snapshot::Taken { base_unreadable })
+}
+
+/// Removes the temporary files that a killed process left in `backups_dir` for a file of the backups,
+/// each up to the size of a full backup. The caller holds the writer lock, so nothing is writing
+/// one. A failure is logged and is no error: the files do no harm to the backup.
+fn remove_unfinished_writes(backups_dir: &Path) {
+    let is_of_the_backups = |name: &str| {
+        name == "index.json" || name == JOURNAL_FILENAME || backup_file_id(name).is_some()
+    };
+    let looked_through = std::fs::read_dir(backups_dir).and_then(|mut entries| {
+        entries.try_for_each(|entry| {
+            let entry = entry?;
+            if temp_file_target(&entry.file_name().to_string_lossy()).is_some_and(is_of_the_backups)
+                && entry.file_type()?.is_file()
+            {
+                delete_backup_file(&entry.path());
+            }
+            Ok(())
+        })
+    });
+    if let Err(error) = looked_through {
+        tracing::warn!(error = %error, "backup.snapshot.unfinished_writes_not_looked_for");
+    }
 }
 
 /// The index of every backup file in `backups_dir`. Errors with [`BackupError::UnlistedBackups`] when

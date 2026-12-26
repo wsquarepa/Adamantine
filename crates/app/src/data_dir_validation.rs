@@ -14,7 +14,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use adamantine_core::crypto::is_temp_file_of;
+use adamantine_core::crypto::temp_file_target;
 use thiserror::Error;
 
 use crate::data_dir::{
@@ -159,7 +159,7 @@ fn holds_only_housekeeping(data_path: &Path) -> Result<bool, DataDirCheckError> 
                 Ok(only_housekeeping
                     && (name == GUI_SOCKET
                         || (matches!(&*name, LOCK_FILE | PID_FILE | REPLACEMENT_FILE)
-                            || is_temp_file_of(PID_FILE, &name))
+                            || temp_file_target(&name) == Some(PID_FILE))
                             && entry.file_type()?.is_file()))
             })
         })
