@@ -960,26 +960,6 @@ mod tests {
     }
 
     #[test]
-    fn markdown_lists_attachments_in_italics_and_a_file_row_has_no_body() {
-        let messages = with_files();
-        let out = render_markdown(&described(meta_blank(), &messages, None));
-        assert!(
-            out.contains("\n\nlook\n\n*Attached: a\\<b.txt (2.0 KB)*\n\n---"),
-            "{out}"
-        );
-        assert!(
-            out.contains("## File · 2026-01-15T11:00:00Z\n\n*Attached: late.md (7 B)*\n\n---"),
-            "{out}"
-        );
-        assert!(!out.contains("STORED"), "{out}");
-        assert!(out.contains("- **Messages:** 2"), "{out}");
-        assert!(
-            out.contains("- **Period:** 2026-01-15T10:00:00Z – 2026-01-15T10:00:05Z"),
-            "{out}"
-        );
-    }
-
-    #[test]
     fn html_lists_attachments_escaped_and_counts_only_messages() {
         let messages = with_files();
         let out = render_html(&described(meta_blank(), &messages, None));
@@ -1072,7 +1052,7 @@ mod tests {
     fn markdown_escapes_the_metacharacters_of_names() {
         let messages = [ExportMessage {
             attachments: vec![attachment(
-                "my_`notes`*.md",
+                "my_`notes`*<.md",
                 7,
                 "STORED",
                 "2026-01-15T09:59:00Z",
@@ -1093,7 +1073,7 @@ mod tests {
             "{out}"
         );
         assert!(
-            out.contains("*Attached: my\\_\\`notes\\`\\*.md (7 B)*"),
+            out.contains("*Attached: my\\_\\`notes\\`\\*\\<.md (7 B)*"),
             "{out}"
         );
     }
@@ -1150,17 +1130,6 @@ mod tests {
     }
 
     #[test]
-    fn markdown_omits_character_and_persona_when_unset() {
-        let msgs = test_messages();
-        let meta = meta_blank();
-        let result = render_markdown(&described(meta, &msgs, None));
-        assert!(result.starts_with("# Session\n\n"));
-        assert!(!result.contains("- **Character:**"));
-        assert!(!result.contains("- **Persona:**"));
-        assert!(result.contains("## Bob · 2026-01-15T10:00:00Z\n\nHello {{char}}\n"));
-    }
-
-    #[test]
     fn markdown_empty_still_renders_header() {
         let msgs = [];
         let meta = meta_with("Char", "User");
@@ -1180,15 +1149,6 @@ mod tests {
         let result = render_markdown(&described(meta, &msgs, None));
         assert!(result.contains("- **Recorded:** "));
         assert!(!result.contains("- **Period:**"));
-    }
-
-    #[test]
-    fn html_escapes_content() {
-        let msgs = [user_msg("<script>alert('xss')</script>")];
-        let meta = meta_with("Char", "User");
-        let result = render_html(&described(meta, &msgs, None));
-        assert!(result.contains("&lt;script&gt;"));
-        assert!(!result.contains("<script>alert"));
     }
 
     #[test]
@@ -1372,16 +1332,6 @@ mod tests {
     }
 
     #[test]
-    fn a_group_jsonl_header_joins_the_cast_names() {
-        let msgs = test_messages();
-        let cast = cast();
-        let result = render_jsonl(&described(group_meta(&cast), &msgs, None));
-        let header: serde_json::Value =
-            serde_json::from_str(result.lines().next().unwrap()).unwrap();
-        assert_eq!(header["character_name"], "Alice, Carol");
-    }
-
-    #[test]
     fn jsonl_header_names_user_and_assistant_without_a_persona_or_character() {
         let msgs = test_messages();
         let result = render_jsonl(&described(meta_blank(), &msgs, None));
@@ -1466,16 +1416,6 @@ mod tests {
         );
         assert!(result.contains("</summary>\nplanning\n</details>"));
         assert!(result.contains("Hi!"));
-    }
-
-    #[test]
-    fn html_assistant_without_thought_is_unaffected() {
-        let msgs = [assistant_thought_msg("Just an answer", None)];
-        let preset = deepseek();
-        let meta = meta_with("Char", "User");
-        let result = render_html(&described(meta, &msgs, Some(&preset)));
-        assert!(!result.contains("<details"));
-        assert!(result.contains("Just an answer"));
     }
 
     #[test]

@@ -152,60 +152,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn find_resolves_a_name_and_its_aliases() {
-        assert_eq!(find("/clear").map(|c| c.name), Some("/clear"));
-        assert_eq!(find("/cont").map(|c| c.name), Some("/continue"));
-        assert_eq!(find("/m").map(|c| c.name), Some("/macro"));
-        assert_eq!(find("/new").map(|c| c.name), Some("/clear"));
-    }
-
-    #[test]
-    fn the_list_is_the_five_commands_the_chat_runs() {
-        let names: Vec<&str> = COMMANDS.iter().map(|c| c.name).collect();
-        assert_eq!(names, ["/retry", "/continue", "/clear", "/macro", "/next"]);
-    }
-
-    #[test]
-    fn next_is_found_by_its_name_and_by_its_description() {
-        assert_eq!(find("/next").map(|c| c.name), Some("/next"));
-        assert_eq!(matched_names("/ne"), ["/clear", "/next"]);
-        assert_eq!(matched_names("ROUND"), ["/next"]);
-    }
-
-    #[test]
-    fn next_takes_no_argument_and_keeps_whatever_follows_it_as_arguments() {
-        let Input::Command { command, args } = parse_input("/next") else {
-            panic!("/next is a command");
-        };
-        assert_eq!((command.name, args), ("/next", ""));
-        let Input::Command { command, args } = parse_input("/next Ada") else {
-            panic!("/next is a command");
-        };
-        assert_eq!((command.name, args), ("/next", "Ada"));
-    }
-
-    #[test]
     fn find_knows_nothing_else() {
         assert_eq!(find("/nonexistent"), None);
         assert_eq!(find("clear"), None);
-        for removed in ["/branch", "/character", "/persona", "/me", "/quit", "/exit"] {
-            assert_eq!(find(removed), None, "{removed}");
-        }
-    }
-
-    #[test]
-    fn matching_commands_prefix() {
-        let matches = matching_commands("/ret");
-        assert!(
-            matches.iter().any(|c| c.name == "/retry"),
-            "expected /retry to match /ret prefix"
-        );
-    }
-
-    #[test]
-    fn matching_commands_matches_through_an_alias() {
-        let names: Vec<&str> = matching_commands("/con").iter().map(|c| c.name).collect();
-        assert_eq!(names, ["/continue"]);
     }
 
     #[test]

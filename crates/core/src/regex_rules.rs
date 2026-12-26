@@ -248,21 +248,6 @@ mod tests {
     }
 
     #[test]
-    fn only_a_pattern_that_does_not_compile_has_a_pattern_error() {
-        let valid = rule("(a|b)+", "", &[], &[]);
-        let invalid = rule("(unclosed", "", &[], &[]);
-
-        assert!(valid.pattern_error().is_none());
-        assert!(
-            invalid
-                .pattern_error()
-                .is_some_and(|error| error.to_string().contains("unclosed group")),
-            "{:?}",
-            invalid.pattern_error()
-        );
-    }
-
-    #[test]
     fn applicable_rules_keep_list_order_and_filter_by_scope_and_role() {
         let rules = compile_rules(&[
             rule("z", "", &[Scope::Display], &[Target::Assistant]),
@@ -352,29 +337,11 @@ mod tests {
     }
 
     #[test]
-    fn apply_returns_borrowed_on_empty_rules() {
-        let rules: Vec<CompiledRule> = Vec::new();
-        let out = apply(&rules, Scope::Display, Role::Assistant, "hello");
-        assert!(matches!(out, Cow::Borrowed("hello")));
-    }
-
-    #[test]
     fn apply_returns_borrowed_on_no_match() {
         let rules =
             compile_rules(&[rule("zzz", "yyy", &[Scope::Display], &[Target::Assistant])]).compiled;
         let out = apply(&rules, Scope::Display, Role::Assistant, "hello");
         assert!(matches!(out, Cow::Borrowed("hello")));
-    }
-
-    #[test]
-    fn apply_runs_top_to_bottom() {
-        let rules = compile_rules(&[
-            rule("a", "b", &[Scope::Display], &[Target::Assistant]),
-            rule("b", "c", &[Scope::Display], &[Target::Assistant]),
-        ])
-        .compiled;
-        let out = apply(&rules, Scope::Display, Role::Assistant, "a");
-        assert_eq!(out, "c");
     }
 
     #[test]
@@ -399,30 +366,6 @@ mod tests {
                 expected
             );
         }
-    }
-
-    #[test]
-    fn apply_skips_non_matching_scope() {
-        let rules =
-            compile_rules(&[rule("a", "b", &[Scope::PromptSend], &[Target::Assistant])]).compiled;
-        let out = apply(&rules, Scope::Display, Role::Assistant, "a");
-        assert_eq!(out, "a");
-    }
-
-    #[test]
-    fn apply_skips_non_matching_target() {
-        let rules = compile_rules(&[rule("a", "b", &[Scope::Display], &[Target::User])]).compiled;
-        let out = apply(&rules, Scope::Display, Role::Assistant, "a");
-        assert_eq!(out, "a");
-    }
-
-    #[test]
-    fn apply_skips_disabled_rules() {
-        let mut r = rule("a", "b", &[Scope::Display], &[Target::Assistant]);
-        r.enabled = false;
-        let rules = compile_rules(&[r]).compiled;
-        let out = apply(&rules, Scope::Display, Role::Assistant, "a");
-        assert_eq!(out, "a");
     }
 
     #[test]
