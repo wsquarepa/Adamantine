@@ -64,8 +64,7 @@ pub(super) fn check_name(path: &Path, name: &str) -> Result<(), ImportError> {
     })
 }
 
-/// A Macro name holds no whitespace, so a rename numbers it `name-2`, `name-3` and so on, as the
-/// migration of 3.x macros does.
+/// A Macro name holds no whitespace, so a rename numbers it `name-2`, `name-3` and so on.
 pub(super) fn numbered_name(name: &str, number: u64) -> String {
     format!("{name}-{number}")
 }
