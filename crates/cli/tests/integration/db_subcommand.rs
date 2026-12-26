@@ -1028,6 +1028,31 @@ fn the_schema_lists_only_what_has_a_definition() {
 }
 
 #[test]
+fn the_shell_runs_every_statement_of_a_line() {
+    let dir = common::temp_dir();
+    common::seed_persona_db(&dir.path().join("data.db"));
+    let script = dir.path().join("script.sql");
+    std::fs::write(&script, "SELECT 11; SELECT 22;\nSELECT 33;\n").expect("write the script");
+
+    let output = run_shell(
+        dir.path(),
+        None,
+        &["--private"],
+        &format!(
+            ".mode csv\n.headers off\nSELECT 1; SELECT 2;\n.read {}\n",
+            script.display()
+        ),
+    );
+
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "1\n2\n11\n22\n33\n",
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
 fn no_spelling_makes_a_read_only_shell_writable() {
     let dir = common::temp_dir();
     common::seed_persona_db(&dir.path().join("data.db"));

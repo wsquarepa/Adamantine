@@ -103,7 +103,7 @@ pub fn run(ctx: &mut DbContext, write: bool, private: bool) -> Result<()> {
                     {
                         tracing::debug!(error = %error_chain(&err), "shell.history.add_failed");
                     }
-                    if let Err(err) = run_statement(&state, &stmt) {
+                    if let Err(err) = run_statements(&state, &stmt) {
                         eprintln!("{err:#}");
                     }
                 }
@@ -175,7 +175,7 @@ fn handle_dot_command(state: &mut ShellState, line: &str) -> Result<DotCommandOu
                 buffer.push_str(raw_line);
                 if is_statement_complete(&buffer) {
                     let stmt = std::mem::take(&mut buffer);
-                    run_statement(state, &stmt)?;
+                    run_statements(state, &stmt)?;
                 }
             }
             Ok(DotCommandOutcome::Continue)
@@ -243,19 +243,22 @@ fn print_help() {
     );
 }
 
-fn run_statement(state: &ShellState, sql: &str) -> Result<()> {
-    let started = std::time::Instant::now();
-    let rows = state.db.execute_query(sql)?;
-    if rows.headers.is_empty() {
-        eprintln!("{} row(s) affected", rows.affected);
-    } else {
-        print_rows(state, &rows)?;
-    }
-    if state.timer {
-        let elapsed = started.elapsed();
-        eprintln!("({elapsed:?})");
-    }
-    Ok(())
+/// Runs the statements of `sql`, printing what each gave, up to the first that fails.
+fn run_statements(state: &ShellState, sql: &str) -> Result<()> {
+    let mut started = std::time::Instant::now();
+    state.db.execute_script(sql, |rows| {
+        if rows.headers.is_empty() {
+            eprintln!("{} row(s) affected", rows.affected);
+        } else {
+            print_rows(state, &rows)?;
+        }
+        if state.timer {
+            let elapsed = started.elapsed();
+            eprintln!("({elapsed:?})");
+        }
+        started = std::time::Instant::now();
+        Ok(())
+    })
 }
 
 fn print_rows(state: &ShellState, rows: &QueryRows) -> Result<()> {

@@ -1,10 +1,12 @@
 //! SQLite/SQLCipher database layer with CRUD operations for all persistent entities.
 
+use std::ffi::CString;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use rusqlite::fallible_iterator::FallibleIterator as _;
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
-use rusqlite::{Connection, ErrorCode, OpenFlags, Row, types::Type};
+use rusqlite::{Batch, Connection, ErrorCode, OpenFlags, Row, Statement, types::Type};
 use uuid::Uuid;
 
 use crate::error::{DbError, Result, query_error};
@@ -221,7 +223,32 @@ fn keep_query_only(context: AuthContext<'_>) -> Authorization {
     }
 }
 
-/// Maps the failure to prepare a statement given to [`Database::execute_query`].
+/// Cuts the SQL that a syntax error quotes, all that was left of a script, to the line it is on.
+fn quoting_one_line(source: rusqlite::Error) -> rusqlite::Error {
+    let rusqlite::Error::SqlInputError {
+        error,
+        msg,
+        sql,
+        offset,
+    } = source
+    else {
+        return source;
+    };
+    let before = usize::try_from(offset)
+        .ok()
+        .and_then(|offset| sql.get(..offset))
+        .unwrap_or_default();
+    let line_start = before.rfind('\n').map_or(0, |newline| newline + 1);
+    let line = sql[line_start..].lines().next().unwrap_or_default();
+    rusqlite::Error::SqlInputError {
+        error,
+        msg,
+        sql: line.to_owned(),
+        offset: i32::try_from(before.len() - line_start).unwrap_or(offset),
+    }
+}
+
+/// Maps the failure to prepare a statement the user wrote.
 fn prepare_error(source: rusqlite::Error) -> DbError {
     if source.sqlite_error_code() == Some(ErrorCode::AuthorizationForStatementDenied) {
         DbError::QueryOnlyLocked
@@ -443,12 +470,43 @@ impl Database {
     /// Routing every statement through here handles `INSERT ... RETURNING`, bare `VALUES`, and
     /// comment-leading SQL uniformly, so callers must not reintroduce a leading-keyword heuristic.
     pub fn execute_query(&self, sql: &str) -> Result<QueryRows> {
-        let mut stmt = self.conn.prepare(sql).map_err(prepare_error)?;
+        let mut statement = self.conn.prepare(sql).map_err(prepare_error)?;
+        self.run(&mut statement)
+    }
+
+    /// Runs the statements of `sql` in order, handing what each gave to `each`. SQLite finds where
+    /// a statement ends, so only it decides what is one, and the last one needs no `;`. Blank SQL
+    /// and comments run nothing.
+    ///
+    /// Stops at the first error, of a statement as in [`Self::execute_query`] or of `each`; what
+    /// ran before it stays done. Refuses SQL with a NUL character, where SQLite stops reading,
+    /// before it runs any.
+    pub fn execute_script<E: From<DbError>>(
+        &self,
+        sql: &str,
+        mut each: impl FnMut(QueryRows) -> std::result::Result<(), E>,
+    ) -> std::result::Result<(), E> {
+        CString::new(sql).map_err(|nul| prepare_error(nul.into()))?;
+        let mut statements = Batch::new(&self.conn, sql);
+        while let Some(mut statement) = statements
+            .next()
+            .map_err(|source| prepare_error(quoting_one_line(source)))?
+        {
+            each(self.run(&mut statement)?)?;
+        }
+        Ok(())
+    }
+
+    fn run(&self, statement: &mut Statement<'_>) -> Result<QueryRows> {
         let changes_before = self.conn.total_changes();
-        let headers: Vec<String> = stmt.column_names().into_iter().map(str::to_owned).collect();
+        let headers: Vec<String> = statement
+            .column_names()
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
         let column_count = headers.len();
         let mut rows = Vec::new();
-        let mut cursor = stmt
+        let mut cursor = statement
             .query([])
             .map_err(query_error("failed to execute query"))?;
         while let Some(row) = cursor.next().map_err(query_error("failed to read row"))? {
@@ -548,8 +606,10 @@ mod tests {
     use tempfile::TempDir;
 
     use super::Database;
+    use crate::error::DbError;
     use adamantine_core::crypto::{derive_key, load_or_create_salt};
     use adamantine_core::session::{Message, Node, NodeId, Role, Session};
+    use adamantine_core::text::error_chain;
 
     fn make_key(dir: &TempDir) -> adamantine_core::crypto::DerivedKey {
         let salt_path = dir.path().join(".salt");
@@ -702,6 +762,41 @@ mod tests {
             }
             other => panic!("unexpected row values: {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_script_stops_at_its_first_error_and_quotes_only_its_line() {
+        let db = Database::in_memory();
+        let mut ran = Vec::new();
+
+        let refused = db
+            .execute_script::<DbError>(
+                "CREATE TABLE a(b);\nINSERT INTO a VALUES (1), (2); -- two\nSELECT 'é' AS\n  é nonsense b;\nDROP TABLE a;",
+                |rows| {
+                    ran.push(rows.affected);
+                    Ok(())
+                },
+            )
+            .unwrap_err();
+
+        assert_eq!(ran, [0, 2]);
+        let message = error_chain(&refused);
+        assert!(
+            message.contains("syntax error in   é nonsense b; at offset 5"),
+            "{message}"
+        );
+        assert_eq!(db.execute_query("SELECT * FROM a").unwrap().rows.len(), 2);
+    }
+
+    #[test]
+    fn a_script_sqlite_would_read_only_in_part_runs_nothing() {
+        let db = Database::in_memory();
+
+        let refused =
+            db.execute_script::<DbError>("CREATE TABLE a(b);\0 DROP TABLE a;", |_| Ok(()));
+
+        assert!(refused.is_err());
+        assert!(db.execute_query("SELECT * FROM a").is_err());
     }
 
     #[test]
