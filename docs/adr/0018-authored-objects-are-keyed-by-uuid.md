@@ -14,7 +14,7 @@ What deletion does to references is decided per kind in its spec. Presets move t
 
 - Renaming cannot orphan a session.
 - Names made only of non-ASCII characters are ordinary distinct names.
-- `slugify` is not a storage key. Only the file names of custom themes use it.
+- A slug of the name is not a storage key. Only the file names of custom themes use one.
 - A backup holds the UUIDs of its rows, so `config.toml` references (the default persona, global World books, preset defaults) still resolve after a restore.
 
 Keeping slugs and rewriting every reference inside the rename transaction was rejected. Every new referencing column would have to join that rewrite, and the database could not enforce the links.
