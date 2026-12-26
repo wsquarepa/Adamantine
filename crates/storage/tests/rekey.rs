@@ -120,9 +120,10 @@ fn a_rekey_on_a_full_disk_names_the_failed_write() {
         .output()
         .unwrap();
 
+    let said = String::from_utf8_lossy(&run.stdout);
     assert!(
-        run.status.success(),
-        "{}",
+        run.status.success() && said.contains("1 passed"),
+        "{said}{}",
         String::from_utf8_lossy(&run.stderr)
     );
 }
