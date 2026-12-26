@@ -299,6 +299,17 @@ fn hold_open(path: &Path) -> Database {
     db
 }
 
+/// The destination that exporting `source` to `destination` refuses as the source itself.
+#[track_caller]
+fn refused_as_source(source: &Path, destination: &Path) -> PathBuf {
+    match export_database(source, None, destination, &ExportCancel::default()) {
+        Err(DbError::ExportOntoSource {
+            destination: refused,
+        }) => refused,
+        other => panic!("{}: {other:?}", destination.display()),
+    }
+}
+
 #[test]
 fn a_destination_that_is_the_source_or_its_wal_files_is_refused_and_nothing_is_written() {
     let source_dir = TempDir::new().unwrap();
@@ -317,13 +328,7 @@ fn a_destination_that_is_the_source_or_its_wal_files_is_refused_and_nothing_is_w
         source_dir.path().join("sub").join("..").join("data.db"),
         hard_link,
     ] {
-        let exported = export_database(&source, None, &destination, &ExportCancel::default());
-
-        assert!(
-            matches!(&exported, Err(DbError::ExportOntoSource { destination: refused }) if *refused == destination),
-            "{}: {exported:?}",
-            destination.display()
-        );
+        assert_eq!(refused_as_source(&source, &destination), destination);
     }
     assert_eq!(std::fs::read(&source).unwrap(), before);
     assert_eq!(entries(source_dir.path()), listed);
@@ -343,13 +348,7 @@ fn the_absent_log_files_of_a_closed_source_are_refused_and_nothing_is_written() 
     ] {
         assert!(!destination.exists(), "{}", destination.display());
 
-        let exported = export_database(&source, None, &destination, &ExportCancel::default());
-
-        assert!(
-            matches!(&exported, Err(DbError::ExportOntoSource { destination: refused }) if *refused == destination),
-            "{}: {exported:?}",
-            destination.display()
-        );
+        assert_eq!(refused_as_source(&source, &destination), destination);
     }
     assert_eq!(entries(source_dir.path()), listed);
 }
@@ -384,13 +383,7 @@ fn a_destination_at_the_target_of_a_symlinked_source_is_refused() {
     std::os::unix::fs::symlink(&real, &link).unwrap();
 
     for destination in [real.clone(), real_dir.path().join("data.db-wal")] {
-        let exported = export_database(&link, None, &destination, &ExportCancel::default());
-
-        assert!(
-            matches!(&exported, Err(DbError::ExportOntoSource { .. })),
-            "{}: {exported:?}",
-            destination.display()
-        );
+        assert_eq!(refused_as_source(&link, &destination), destination);
     }
     assert_eq!(std::fs::read(&real).unwrap(), before);
 }
