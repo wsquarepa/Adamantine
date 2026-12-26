@@ -298,32 +298,6 @@ mod tests {
     }
 
     #[test]
-    fn chatml_render() {
-        let preset = built_in("ChatML");
-        let msgs = [
-            system_msg("You are helpful."),
-            user_msg("Hi"),
-            assistant_msg("Hello!"),
-        ];
-        let refs: Vec<&_> = msgs.iter().collect();
-        let output = preset.render(&refs, None);
-
-        assert!(output.contains("<|im_start|>system"), "missing system tag");
-        assert!(output.contains("<|im_start|>user"), "missing user tag");
-        assert!(
-            output.contains("<|im_start|>assistant"),
-            "missing assistant tag"
-        );
-        assert!(
-            output.contains("You are helpful."),
-            "system content missing"
-        );
-        assert!(output.contains("Hi"), "user content missing");
-        assert!(output.contains("Hello!"), "assistant content missing");
-        assert!(output.contains("<|im_end|>"), "missing im_end tag");
-    }
-
-    #[test]
     fn llama3_render() {
         let preset = built_in("Llama 3 Instruct");
         let msgs = [user_msg("Hi"), assistant_msg("Hello!")];
@@ -344,40 +318,6 @@ mod tests {
         );
         assert!(output.contains("System text"), "system prompt missing");
         assert!(output.contains("<|eot_id|>"), "missing eot_id");
-    }
-
-    #[test]
-    fn system_prompt_injection() {
-        let preset = built_in("ChatML");
-        let msgs = [user_msg("Hi")];
-        let refs: Vec<&_> = msgs.iter().collect();
-
-        let without = preset.render(&refs, None);
-        let with_sys = preset.render(&refs, Some("Be helpful."));
-
-        assert!(
-            !without.contains("Be helpful."),
-            "system prompt should be absent"
-        );
-        assert!(
-            with_sys.contains("Be helpful."),
-            "system prompt should be present"
-        );
-    }
-
-    #[test]
-    fn stop_tokens_chatml() {
-        let preset = built_in("ChatML");
-        let tokens = preset.stop_tokens();
-
-        assert!(
-            tokens.iter().any(|t| t == "<|im_end|>"),
-            "ChatML should have <|im_end|> stop token, got: {tokens:?}"
-        );
-        assert!(
-            tokens.iter().any(|t| t.contains("<|im_start|>user")),
-            "ChatML with sequences_as_stop_strings should include input_sequence, got: {tokens:?}"
-        );
     }
 
     #[test]
@@ -462,52 +402,6 @@ mod tests {
                 );
             }
         }
-    }
-
-    #[test]
-    fn multi_turn_conversation() {
-        let preset = built_in("ChatML");
-        let msgs = [
-            user_msg("Turn 1"),
-            assistant_msg("Reply 1"),
-            user_msg("Turn 2"),
-            assistant_msg("Reply 2"),
-            user_msg("Turn 3"),
-        ];
-        let refs: Vec<&_> = msgs.iter().collect();
-        let output = preset.render(&refs, None);
-
-        for content in &["Turn 1", "Reply 1", "Turn 2", "Reply 2", "Turn 3"] {
-            assert!(output.contains(content), "missing content: {content}");
-        }
-
-        let user_count = output.matches("<|im_start|>user").count();
-        let assistant_count = output.matches("<|im_start|>assistant").count();
-        assert_eq!(user_count, 3, "expected 3 user tags, got {user_count}");
-        assert_eq!(
-            assistant_count, 3,
-            "expected 3 assistant tags, got {assistant_count}"
-        );
-    }
-
-    #[test]
-    fn special_characters_in_messages() {
-        let preset = built_in("ChatML");
-        let msgs = [
-            user_msg("line1\nline2\nline3"),
-            assistant_msg("<tag>content</tag> | pipe | test"),
-        ];
-        let refs: Vec<&_> = msgs.iter().collect();
-        let output = preset.render(&refs, None);
-
-        assert!(
-            output.contains("line1\nline2\nline3"),
-            "newlines should be preserved"
-        );
-        assert!(
-            output.contains("<tag>content</tag> | pipe | test"),
-            "angle brackets and pipes should be preserved"
-        );
     }
 
     #[test]

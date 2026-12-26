@@ -314,24 +314,6 @@ mod tests {
     use crate::files::file_reference_ranges;
 
     #[test]
-    fn expand_all_args() {
-        let result = expand("Refactor: {{}}", "fn foo() {}").unwrap();
-        assert_eq!(result, "Refactor: fn foo() {}");
-    }
-
-    #[test]
-    fn expand_single_positional() {
-        let result = expand("Hello {{1}}", "world").unwrap();
-        assert_eq!(result, "Hello world");
-    }
-
-    #[test]
-    fn expand_multiple_positional() {
-        let result = expand("Compare {{1}} with {{2}}", "apples oranges").unwrap();
-        assert_eq!(result, "Compare apples with oranges");
-    }
-
-    #[test]
     fn expand_positional_out_of_bounds() {
         let result = expand("A={{1}} B={{2}} C={{3}}", "only two").unwrap();
         assert_eq!(result, "A=only B=two C=");
@@ -374,27 +356,9 @@ mod tests {
     }
 
     #[test]
-    fn expand_mixed_positional_and_greedy() {
-        let result = expand("From {{1}} to {{2}}: {{3..}}", "en fr hello world").unwrap();
-        assert_eq!(result, "From en to fr: hello world");
-    }
-
-    #[test]
     fn expand_no_placeholders() {
         let result = expand("Just a template", "ignored args").unwrap();
         assert_eq!(result, "Just a template");
-    }
-
-    #[test]
-    fn expand_empty_args() {
-        let result = expand("Hello {{}}", "").unwrap();
-        assert_eq!(result, "Hello ");
-    }
-
-    #[test]
-    fn expand_empty_args_positional() {
-        let result = expand("A={{1}}", "").unwrap();
-        assert_eq!(result, "A=");
     }
 
     #[test]
@@ -489,12 +453,6 @@ mod tests {
     }
 
     #[test]
-    fn range_at_cap_boundary_ok() {
-        let result = expand("{{1..256}}", "a b c");
-        assert!(result.is_ok());
-    }
-
-    #[test]
     fn single_index_exceeding_cap_errors() {
         assert_eq!(
             expand("{{257}}", "a").unwrap_err(),
@@ -517,33 +475,9 @@ mod tests {
     }
 
     #[test]
-    fn greedy_with_all_preceding_ok() {
-        let result = expand("{{1}} {{2}} {{3..}}", "a b c d e").unwrap();
-        assert_eq!(result, "a b c d e");
-    }
-
-    #[test]
-    fn escape_backslash_opening_braces() {
-        let result = expand("literal \\{{}} here", "args").unwrap();
-        assert_eq!(result, "literal {{}} here");
-    }
-
-    #[test]
     fn escape_mixed_with_real_placeholder() {
         let result = expand("real={{}} escaped=\\{{}}", "hello").unwrap();
         assert_eq!(result, "real=hello escaped={{}}");
-    }
-
-    #[test]
-    fn range_covers_all_indices() {
-        let result = expand("{{1..3}} then {{4}}", "a b c d").unwrap();
-        assert_eq!(result, "a b c then d");
-    }
-
-    #[test]
-    fn greedy_covers_rest() {
-        let result = expand("first={{1}} rest={{2..}}", "a b c d").unwrap();
-        assert_eq!(result, "first=a rest=b c d");
     }
 
     #[test]

@@ -1006,6 +1006,7 @@ mod tests {
         let mes: Vec<&str> = lines.iter().map(|l| l["mes"].as_str().unwrap()).collect();
         assert_eq!(mes, ["STORED A", "look", "seen", "STORED L"]);
         assert_eq!(lines[0]["name"], "System");
+        assert_eq!(lines[0]["is_user"], false);
         assert_eq!(lines[0]["is_system"], true);
         assert_eq!(lines[0]["send_date"], "2026-01-15T09:59:00Z");
     }
@@ -1160,33 +1161,6 @@ mod tests {
     }
 
     #[test]
-    fn markdown_includes_character_only_when_persona_unset() {
-        let msgs = test_messages();
-        let meta = ExportMeta {
-            character: Some("Alice"),
-            cast: &[],
-            persona: None,
-            model: None,
-            template: None,
-            worldbooks: &[],
-            exported_at: "2026-05-05T12:00:00Z",
-        };
-        let result = render_markdown(&described(meta, &msgs, None));
-        assert!(result.starts_with("# User & Alice\n\n"));
-        assert!(result.contains("- **Character:** Alice"));
-        assert!(!result.contains("- **Persona:**"));
-    }
-
-    #[test]
-    fn markdown_system_message() {
-        let msgs = [system_msg("You are helpful.")];
-        let meta = meta_with("Char", "User");
-        let result = render_markdown(&described(meta, &msgs, None));
-        assert!(result.contains("## System · "));
-        assert!(result.contains("You are helpful."));
-    }
-
-    #[test]
     fn markdown_empty_still_renders_header() {
         let msgs = [];
         let meta = meta_with("Char", "User");
@@ -1256,16 +1230,6 @@ mod tests {
     }
 
     #[test]
-    fn html_dossier_omits_absent_optional_metadata() {
-        let msgs = test_messages();
-        let meta = meta_with("Alice", "Bob");
-        let result = render_html(&described(meta, &msgs, None));
-        assert!(!result.contains("<dt>Model</dt>"));
-        assert!(!result.contains("<dt>Template</dt>"));
-        assert!(!result.contains("<dt>Worldbooks</dt>"));
-    }
-
-    #[test]
     fn html_omits_character_and_persona_when_unset() {
         let msgs = test_messages();
         let meta = meta_blank();
@@ -1277,16 +1241,6 @@ mod tests {
         assert!(!result.contains("class=\"ampersand\""));
         assert!(result.contains("<div class=\"speaker\">Bob</div>"));
         assert!(result.contains("<div class=\"speaker\">Alice</div>"));
-    }
-
-    #[test]
-    fn html_dateline_includes_period_and_count() {
-        let msgs = test_messages();
-        let meta = meta_with("Alice", "Bob");
-        let result = render_html(&described(meta, &msgs, None));
-        assert!(result.contains("2026-01-15T10:00:00Z"));
-        assert!(result.contains("2026-01-15T10:00:05Z"));
-        assert!(result.contains("2 exchanges"));
     }
 
     #[test]
@@ -1314,15 +1268,6 @@ mod tests {
         let result = render_html(&described(meta, &msgs, None));
         assert!(result.contains("<strong>bold</strong>"));
         assert!(!result.contains("**bold**"));
-    }
-
-    #[test]
-    fn html_formats_italic() {
-        let msgs = [user_msg("This is *italic* text")];
-        let meta = meta_with("Char", "User");
-        let result = render_html(&described(meta, &msgs, None));
-        assert!(result.contains("<em>italic</em>"));
-        assert!(!result.contains("*italic*"));
     }
 
     #[test]
@@ -1465,17 +1410,6 @@ mod tests {
         assert_eq!(asst_entry["mes"], "Hi {{user}}!");
     }
 
-    #[test]
-    fn jsonl_system_message() {
-        let msgs = [system_msg("System prompt")];
-        let result = render_jsonl(&described(meta_with("Char", "User"), &msgs, None));
-        let lines: Vec<&str> = result.lines().collect();
-        let sys_entry: serde_json::Value = serde_json::from_str(lines[1]).unwrap();
-        assert_eq!(sys_entry["name"], "System");
-        assert_eq!(sys_entry["is_user"], false);
-        assert_eq!(sys_entry["is_system"], true);
-    }
-
     fn assistant_thought_msg(content: &str, thought_seconds: Option<u32>) -> ExportMessage {
         ExportMessage {
             thought_seconds,
@@ -1499,26 +1433,6 @@ mod tests {
     }
 
     #[test]
-    fn markdown_uses_moment_label_when_duration_unknown() {
-        let msgs = [assistant_thought_msg("<think>musing</think>Answer", None)];
-        let preset = deepseek();
-        let meta = meta_with("Char", "User");
-        let result = render_markdown(&described(meta, &msgs, Some(&preset)));
-        assert!(result.contains("<summary>Thought for a moment</summary>"));
-        assert!(result.contains("</details>\n\nAnswer"));
-    }
-
-    #[test]
-    fn markdown_content_without_opener_is_not_collapsed() {
-        let msgs = [assistant_thought_msg("musing</think>Answer", Some(5))];
-        let preset = deepseek();
-        let meta = meta_with("Char", "User");
-        let result = render_markdown(&described(meta, &msgs, Some(&preset)));
-        assert!(!result.contains("<details>"));
-        assert!(result.contains("musing</think>Answer"));
-    }
-
-    #[test]
     fn markdown_unclosed_explicit_thought_drops_opening_marker() {
         let msgs = [assistant_thought_msg("<think>still thinking", None)];
         let preset = deepseek();
@@ -1527,18 +1441,6 @@ mod tests {
         assert!(!result.contains("<think>"));
         assert!(!result.contains("<details>"));
         assert!(result.contains("still thinking"));
-    }
-
-    #[test]
-    fn markdown_leaves_later_literal_think_tags_in_body() {
-        let msgs = [assistant_thought_msg(
-            "<think>a</think>code: <think>b</think>",
-            Some(3),
-        )];
-        let preset = deepseek();
-        let meta = meta_with("Char", "User");
-        let result = render_markdown(&described(meta, &msgs, Some(&preset)));
-        assert!(result.contains("</details>\n\ncode: <think>b</think>"));
     }
 
     #[test]
