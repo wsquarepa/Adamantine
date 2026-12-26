@@ -470,6 +470,14 @@ pub(crate) fn questions_asked(shown: &RefCell<Vec<FeedbackText>>) -> Vec<(&'stat
         .collect()
 }
 
+/// Whether any question was asked in a modal.
+pub(crate) fn asked_anything(shown: &RefCell<Vec<FeedbackText>>) -> bool {
+    let shown = shown.borrow();
+    shown
+        .iter()
+        .any(|text| matches!(text, FeedbackText::Question { .. }))
+}
+
 /// The body of the question asked last, or an empty text when a report followed it.
 pub(crate) fn last_question(shown: &RefCell<Vec<FeedbackText>>) -> String {
     match shown.borrow().last() {
@@ -1335,7 +1343,8 @@ pub(crate) fn wait_until_remembered(view: &Entity<AppView>, visual: &mut VisualT
 
 /// Restores the older of two points and holds the restore as it reads it. The restore then cannot
 /// keep its safety copy, so it stops, and the database it leaves in place no longer opens.
-/// Releasing the returned file lets it go on.
+/// That database has a change no point holds, so a backup taken of it would show. Releasing the
+/// returned file lets the restore go on.
 #[cfg(unix)]
 #[track_caller]
 pub(crate) fn start_a_restore_that_loses_the_database(
@@ -1343,6 +1352,7 @@ pub(crate) fn start_a_restore_that_loses_the_database(
 ) -> (Entity<AppView>, VisualTestContext, HeldFile) {
     let startup = plaintext_startup();
     take_points(2);
+    import_persona(&stored_database(), "Alice", "newer than every point");
     let diff = indexed_points_newest_first().remove(0);
     let held = HeldFile::new(point_file(1));
     let (view, mut visual) = open_visual_app_with(cx, startup);
@@ -3173,10 +3183,12 @@ pub(crate) fn startup_with_preset() -> (Startup, String, Uuid) {
 
 /// Stores a Macro where the running app does not look again: the composer's drawer lists only what
 /// was stored before the app opened or through it.
+#[track_caller]
 pub(crate) fn store_macro(name: &str, template: &str) {
     insert_macro(&stored_database(), name, template);
 }
 
+#[track_caller]
 pub(crate) fn insert_macro(db: &Database, name: &str, template: &str) {
     db.insert_macro(&Macro {
         name: name.to_owned(),
