@@ -103,8 +103,8 @@ pub enum PasskeyChangeError {
 #[derive(Debug, Error)]
 pub enum CleanupFailure {
     #[error(
-        "The backups could not be fully moved to the new passkey yet; the next backup will \
-         finish it"
+        "The backups are not all moved to the new passkey yet. Each backup first tries again, and is \
+         taken only when that works"
     )]
     BackupsUnsettled(#[source] BackupError),
     #[error("A safety copy that a restore left may still open with the old passkey")]
@@ -832,6 +832,48 @@ mod tests {
         let changed = change_passkey(dir.path(), &mut db, &keys, passkey(NEW), &BACKUP).unwrap();
         assert!(changed.cleanup_failures.is_empty());
         create_snapshot(dir.path(), Some(&changed.keys), &BACKUP).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn backups_that_cannot_be_moved_after_the_change_are_said_to_hold_up_the_next_ones() {
+        use std::os::unix::fs::PermissionsExt;
+
+        use adamantine_backup::kill_point::recording::doing_after;
+
+        let (dir, mut db, keys) = encrypted_dir();
+        create_snapshot(dir.path(), Some(&keys), &BACKUP).unwrap();
+        rebuild_and_save(dir.path(), &keys);
+        let (copy, _) = index_copies(dir.path()).remove(0);
+        let set_mode = |path: &Path, mode| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let unreadable = copy.clone();
+
+        let changed = doing_after(
+            "database",
+            move || set_mode(&unreadable, 0o000),
+            || change_passkey(dir.path(), &mut db, &keys, passkey(NEW), &BACKUP).unwrap(),
+        );
+
+        let [failure] = changed.cleanup_failures.as_slice() else {
+            panic!("{:?}", changed.cleanup_failures);
+        };
+        let said = error_chain(failure);
+        assert!(
+            said.starts_with(&format!(
+                "The backups are not all moved to the new passkey yet. Each backup first tries \
+                 again, and is taken only when that works: {}, a copy of an earlier backup index, \
+                 could not be read",
+                copy.display()
+            )),
+            "{said}"
+        );
+        let back_up = || create_snapshot(dir.path(), Some(&changed.keys), &BACKUP);
+        assert!(back_up().is_err());
+        set_mode(&copy, 0o600);
+        back_up().unwrap();
+        assert!(!journal_path(&dir.path().join("backups")).exists());
     }
 
     #[test]
