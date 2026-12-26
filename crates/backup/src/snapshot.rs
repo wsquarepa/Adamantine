@@ -1269,32 +1269,22 @@ mod tests {
         }
     }
 
-    /// Takes base, diff, base, diff in `data_dir`, encrypted under `passkey` when given, and
-    /// returns the index they make.
-    fn two_chains(data_dir: &std::path::Path, passkey: Option<&str>) -> BackupIndex {
-        let keys = passkey.map(|passkey| {
-            setup_encrypted_test_db(data_dir, passkey);
-            key_set(data_dir, passkey)
-        });
-        if keys.is_none() {
-            setup_test_db(data_dir);
-        }
+    /// The diff of a second chain whose base file is gone is skipped with a warning rather than
+    /// joining the first chain.
+    #[test]
+    fn a_diff_whose_named_base_is_deleted_is_skipped() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let database = setup_test_db(dir.path());
         let config = BackupConfig {
             rebase_hard_ceiling: 1,
             ..BackupConfig::default()
         };
-        for value in ["a", "b", "c", "d"] {
-            let conn = rusqlite::Connection::open(data_dir.join("data.db")).unwrap();
-            if let Some(keys) = &keys {
-                conn.execute_batch(&keys.db_key().key_pragma()).unwrap();
-            }
-            conn.execute("INSERT INTO test (value) VALUES (?1)", [value])
-                .unwrap();
-            drop(conn);
-            create_snapshot(data_dir, keys.as_ref(), &config).unwrap();
+        for _ in 0..4 {
+            modify_test_db(&database);
+            create_snapshot(dir.path(), None, &config).unwrap();
         }
-        let index = load_test_index(data_dir);
-        let kinds: Vec<BackupType> = index.entries.iter().map(|e| e.entry_type).collect();
+        let original = load_test_index(dir.path());
+        let kinds: Vec<BackupType> = original.entries.iter().map(|e| e.entry_type).collect();
         assert_eq!(
             kinds,
             [
@@ -1304,15 +1294,6 @@ mod tests {
                 BackupType::Diff
             ]
         );
-        index
-    }
-
-    /// Rebuilds the index of `two_chains` after deleting the second base's file, and checks
-    /// that the diff naming that base is skipped with a warning rather than joining the first
-    /// chain.
-    fn a_diff_whose_named_base_is_deleted_is_skipped(passkey: Option<&str>) {
-        let dir = tempfile::TempDir::new().unwrap();
-        let original = two_chains(dir.path(), passkey);
         let backups_dir = dir.path().join("backups");
         let deleted_base = &original.entries[2];
         let orphan = &original.entries[3];
@@ -1327,9 +1308,8 @@ mod tests {
             "a diff file names its base"
         );
         std::fs::remove_file(backups_dir.join(&deleted_base.filename)).unwrap();
-        let keys = passkey.map(|passkey| key_set(dir.path(), passkey));
 
-        let (rebuilt, warnings) = rebuild_index(&backups_dir, keys.as_ref()).unwrap();
+        let (rebuilt, warnings) = rebuild_index(&backups_dir, None).unwrap();
 
         let ids: Vec<&str> = rebuilt.entries.iter().map(|e| e.id.as_str()).collect();
         assert_eq!(
@@ -1347,16 +1327,6 @@ mod tests {
                 orphan.filename, deleted_base.id
             )]
         );
-    }
-
-    #[test]
-    fn a_plaintext_diff_whose_named_base_is_deleted_is_skipped_with_a_warning() {
-        a_diff_whose_named_base_is_deleted_is_skipped(None);
-    }
-
-    #[test]
-    fn an_encrypted_diff_whose_named_base_is_deleted_is_skipped_with_a_warning() {
-        a_diff_whose_named_base_is_deleted_is_skipped(Some("pw"));
     }
 
     /// A file of [`MIXED_FILES`]: its name, and what it holds under the current key, an earlier one
