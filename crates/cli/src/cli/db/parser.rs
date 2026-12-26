@@ -75,20 +75,8 @@ fn is_in_word(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '_' || c == '$' || !c.is_ascii()
 }
 
-/// Whether every statement in `sql` has its end. Holds for blank SQL and for comments alone.
-pub fn is_finished(mut sql: &str) -> bool {
-    let mut place = Place::BetweenStatements;
-    while let Some((token, rest)) = next_token(sql) {
-        place = place.after(token);
-        sql = rest;
-    }
-    place == Place::BetweenStatements
-}
-
-/// Accepts `sql` when it holds one statement, with or without its end. Errors with
-/// [`DbError::BlankSql`] when it holds none, and with [`DbError::SeveralStatements`] when it holds
-/// more.
-pub fn single_statement(mut sql: &str) -> Result<(), DbError> {
+/// How many statements `sql` holds, and where in them its end is.
+fn walk(mut sql: &str) -> (usize, Place) {
     let mut place = Place::BetweenStatements;
     let mut statements = 0;
     while let Some((token, rest)) = next_token(sql) {
@@ -99,9 +87,22 @@ pub fn single_statement(mut sql: &str) -> Result<(), DbError> {
         place = place.after(token);
         sql = rest;
     }
-    match statements {
-        0 => Err(DbError::BlankSql),
-        1 => Ok(()),
+    (statements, place)
+}
+
+/// Whether every statement in `sql` has its end. Holds for blank SQL and for comments alone.
+pub fn is_finished(sql: &str) -> bool {
+    let (_, place) = walk(sql);
+    place == Place::BetweenStatements
+}
+
+/// Accepts `sql` when it holds one statement, with or without its end. Errors with
+/// [`DbError::BlankSql`] when it holds none, and with [`DbError::SeveralStatements`] when it holds
+/// more.
+pub fn single_statement(sql: &str) -> Result<(), DbError> {
+    match walk(sql) {
+        (0, _) => Err(DbError::BlankSql),
+        (1, _) => Ok(()),
         _ => Err(DbError::SeveralStatements),
     }
 }
