@@ -371,6 +371,7 @@ fn remove_if_present(path: &Path) -> Result<(), DatabaseReplaceError> {
 #[cfg(test)]
 mod tests {
     use adamantine_backup::index::load_index;
+    use adamantine_backup::kill_point::recording::states_during;
     use adamantine_core::crypto::with_suffix;
     use adamantine_core::persona::PersonaFile;
     use adamantine_core::text::error_chain;
@@ -470,6 +471,31 @@ mod tests {
             assert!(!stale.exists(), "{}", stale.display());
         }
         assert_eq!(live_personas(dir.path()), ["from-the-copy"]);
+    }
+
+    #[test]
+    fn the_backup_is_flushed_to_disk_before_the_live_database_is_replaced() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let source = tempfile::tempdir().expect("temp dir");
+        let copy = plaintext_copy(source.path(), "from-the-copy");
+        drop(Database::open(&dir.path().join(DATABASE_FILE), None).expect("a live database"));
+
+        let (replaced, states) = states_during(dir.path(), || {
+            replace_database(dir.path(), None, &copy, &BackupConfig::default())
+        });
+
+        replaced.expect("the database is replaced");
+        let backups = dir.path().join("backups");
+        let changes: Vec<_> = states.iter().map(|state| state.change).collect();
+        let position = |change| changes.iter().position(|made| *made == change);
+        let (index, database) = position("backup point index")
+            .zip(position("database"))
+            .expect("both changes are made");
+        let mut between = states[index + 1..=database].iter();
+        assert!(
+            between.any(|state| state.flushed.contains(&backups)),
+            "{changes:?}"
+        );
     }
 
     /// The reader keeps `SQLite` from moving the latest change out of the WAL.

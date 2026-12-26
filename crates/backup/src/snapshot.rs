@@ -201,7 +201,6 @@ fn snapshot(
 
     index.entries.push(entry);
     run_retention(index, config, &backups_dir)?;
-    crate::kill_point::reached("backup point index");
 
     Ok(Snapshot::Taken { base_unreadable })
 }

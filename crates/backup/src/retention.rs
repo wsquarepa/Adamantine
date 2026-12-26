@@ -105,19 +105,26 @@ fn compute_prunable_entries(
         .collect()
 }
 
-/// Saves the index without the entries of `prunable_ids`, then deletes their files, so an interrupted
-/// pass can only leave orphans.
+/// Saves the index in `backups_dir` without the entries of `prunable_ids`, then deletes their files, so
+/// an interrupted pass can only leave orphans.
+///
+/// The folder is flushed to disk in between. So the files of a new point outlive a power cut before
+/// anything is changed that they are the way back from, and no file is deleted that an index on
+/// disk still lists.
 ///
 /// The index is saved again with an entry whose file could not be deleted, and with the base that
 /// entry needs, so that a later pass tries again. That is logged and is no error: the points that are
 /// kept are safe either way.
-fn apply_prune(mut index: BackupIndex, prunable_ids: &[String], index_path: &Path) -> Result<()> {
+fn apply_prune(mut index: BackupIndex, prunable_ids: &[String], backups_dir: &Path) -> Result<()> {
+    let index_path = &backups_dir.join("index.json");
     let prunable: HashSet<&str> = prunable_ids.iter().map(String::as_str).collect();
     let before = index.entries.clone();
     index
         .entries
         .retain(|entry| !prunable.contains(entry.id.as_str()));
     save_index(index_path, &index)?;
+    crate::kill_point::reached("backup point index");
+    crate::rekey::sync(backups_dir)?;
 
     let mut undeleted: HashSet<&str> = HashSet::new();
     // A point is listed after its base, so the reverse order meets the points that need a base first.
@@ -126,9 +133,7 @@ fn apply_prune(mut index: BackupIndex, prunable_ids: &[String], index_path: &Pat
         if !prunable.contains(id) {
             continue;
         }
-        if undeleted.contains(id)
-            || !delete_backup_file(&index_path.with_file_name(&entry.filename))
-        {
+        if undeleted.contains(id) || !delete_backup_file(&backups_dir.join(&entry.filename)) {
             undeleted.insert(id);
             undeleted.extend(entry.base_id.as_deref());
         }
@@ -199,7 +204,7 @@ pub(crate) fn run_retention(
             entry.found_damaged = found.err().flatten();
         }
     }
-    apply_prune(index, &prunable, &backups_dir.join("index.json"))
+    apply_prune(index, &prunable, backups_dir)
 }
 
 /// Whether the file of `entry` is missing, or has not changed since it was found damaged.
@@ -582,7 +587,7 @@ mod tests {
         std::fs::write(&kept, b"data").unwrap();
 
         let prunable = ["missing_file", "pruned"].map(String::from);
-        apply_prune(index, &prunable, &index_path).unwrap();
+        apply_prune(index, &prunable, dir.path()).unwrap();
 
         assert!(!pruned.exists());
         assert!(kept.exists());
@@ -613,7 +618,7 @@ mod tests {
         std::fs::create_dir(dir.path().join("held-diff-base.bak")).unwrap();
 
         let prunable = ["first", "base", "held", "last"].map(String::from);
-        let pruned = apply_prune(index, &prunable, &index_path);
+        let pruned = apply_prune(index, &prunable, dir.path());
 
         assert!(pruned.is_ok(), "{pruned:?}");
         assert!(deletable.iter().all(|file| !file.exists()));
@@ -632,7 +637,7 @@ mod tests {
         std::fs::write(&pruned, b"data").unwrap();
 
         let index = index_of(&[("pruned", None, Utc::now())]);
-        let result = apply_prune(index, &["pruned".to_owned()], &index_path);
+        let result = apply_prune(index, &["pruned".to_owned()], dir.path());
 
         assert!(result.is_err());
         assert!(pruned.exists());

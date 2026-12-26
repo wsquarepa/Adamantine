@@ -2,9 +2,11 @@
 //! the changes they make on disk, and a test records the directory at every one
 //! (`recording::states_during`) to check that each state recovers. Outside tests it does nothing.
 //!
-//! Two kinds of change have no call: the deletion of pruned backup files, which leaves files the
-//! index does not list, like a backup point killed before the index; and the deletion of the
-//! remembered device, which is not in the directory.
+//! Two kinds of change have no call: the deletion of pruned backup files and of what a killed write
+//! left, which leaves files the index does not list, like a backup point killed before the index;
+//! and the deletion of the remembered device, which is not in the directory.
+
+use std::path::Path;
 
 /// `change` has just been made on disk, and the next one has not.
 pub fn reached(change: &'static str) {
@@ -12,6 +14,15 @@ pub fn reached(change: &'static str) {
     recording::record(change);
     #[cfg(not(any(test, feature = "test-support")))]
     let _ = change;
+}
+
+/// Everything changed so far in the backups folder `dir` has just been flushed to disk, so that it
+/// outlives a power cut. A test sees between which two changes that was ([`recording::State`]).
+pub(crate) fn flushed(dir: &Path) {
+    #[cfg(any(test, feature = "test-support"))]
+    recording::record_flush(dir);
+    #[cfg(not(any(test, feature = "test-support")))]
+    let _ = dir;
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -30,11 +41,14 @@ pub mod recording {
     pub struct State {
         pub change: &'static str,
         pub dir: TempDir,
+        /// The backups folders flushed since the change before this one.
+        pub flushed: Vec<PathBuf>,
     }
 
     struct Recording {
         dir: PathBuf,
         states: Vec<State>,
+        flushed: Vec<PathBuf>,
     }
 
     thread_local! {
@@ -46,6 +60,7 @@ pub mod recording {
         RECORDING.set(Some(Recording {
             dir: dir.to_owned(),
             states: Vec::new(),
+            flushed: Vec::new(),
         }));
         let result = work();
         let recording = RECORDING.take().expect("the recording is still running");
@@ -54,10 +69,27 @@ pub mod recording {
 
     pub(super) fn record(change: &'static str) {
         RECORDING.with_borrow_mut(|recording| {
-            if let Some(Recording { dir, states }) = recording {
+            if let Some(Recording {
+                dir,
+                states,
+                flushed,
+            }) = recording
+            {
                 let copy = tempfile::tempdir().expect("a directory for the state");
                 copy_tree(dir, copy.path());
-                states.push(State { change, dir: copy });
+                states.push(State {
+                    change,
+                    dir: copy,
+                    flushed: std::mem::take(flushed),
+                });
+            }
+        });
+    }
+
+    pub(super) fn record_flush(dir: &Path) {
+        RECORDING.with_borrow_mut(|recording| {
+            if let Some(recording) = recording {
+                recording.flushed.push(dir.to_owned());
             }
         });
     }

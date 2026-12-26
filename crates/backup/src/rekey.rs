@@ -338,11 +338,13 @@ fn embed_wrap(backups_dir: &Path, entry: &BackupEntry, wrapped: &WrappedDek) -> 
     Ok(())
 }
 
-fn sync(backups_dir: &Path) -> Result<()> {
+pub(crate) fn sync(backups_dir: &Path) -> Result<()> {
     sync_dir(backups_dir).map_err(BackupError::io(
         "a change could not be flushed to disk",
         backups_dir,
-    ))
+    ))?;
+    kill_point::flushed(backups_dir);
+    Ok(())
 }
 
 /// Removes the file at `path` if there is one; `change` names that to [`kill_point`].
