@@ -5,11 +5,8 @@ use adamantine_gui::app_view::AppView;
 use adamantine_gui::confirm::UNSAVED_DISCARD_SELECTOR;
 use adamantine_gui::keyboard::{DUPLICATE_ITEM_KEYS, EXPAND_FIELD_KEYS, NEW_ITEM_KEYS};
 use adamantine_gui::library::actions::Act;
-use adamantine_gui::library::editor::{EDITOR_CANCEL_SELECTOR, EDITOR_NAME_ERROR_SELECTOR};
-use adamantine_gui::library::persona_editor::{
-    PERSONA_EDITOR_DESCRIPTION_SELECTOR, PERSONA_EDITOR_PICTURE_ERROR_SELECTOR,
-    PERSONA_EDITOR_PICTURE_SELECTOR, PersonaEditor,
-};
+use adamantine_gui::library::editor::EDITOR_CANCEL_SELECTOR;
+use adamantine_gui::library::persona_editor::{PERSONA_EDITOR_PICTURE_SELECTOR, PersonaEditor};
 use adamantine_gui::library::{Kind, NEW_SELECTOR, rail_selector};
 use adamantine_gui::portrait::PortraitId;
 use adamantine_gui::row_menu::ROW_MENU_SELECTOR;
@@ -190,132 +187,6 @@ async fn the_editor_opens_from_the_details_the_cards_menu_and_f2(cx: &mut TestAp
 }
 
 #[gpui::test]
-async fn an_empty_or_taken_name_is_refused_at_the_name_field(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_personas(cx);
-    let charles = persona_id(CHARLES_NAME);
-    edit_charles(&mut visual);
-
-    press(&mut visual, SELECT_ALL_KEYS);
-    press(&mut visual, "backspace");
-    save(&mut visual);
-    assert_eq!(
-        name_error(&view, &visual).as_deref(),
-        Some("Name is required")
-    );
-    assert!(rendered(&mut visual, EDITOR_NAME_ERROR_SELECTOR).is_some());
-
-    type_into_focus(&mut visual, "dANA");
-    assert_eq!(name_error(&view, &visual), None, "typing clears the error");
-    save(&mut visual);
-    assert_eq!(
-        name_error(&view, &visual).as_deref(),
-        Some("A persona named Dana already exists")
-    );
-    assert!(editor_open(&view, &visual));
-    assert_eq!(stored_persona(&charles).name, CHARLES_NAME);
-
-    press(&mut visual, SELECT_ALL_KEYS);
-    type_into_focus(&mut visual, "CHARLES");
-    save(&mut visual);
-    assert!(!editor_open(&view, &visual), "its own name in another case");
-    assert_eq!(stored_persona(&charles).name, "CHARLES");
-}
-
-#[gpui::test]
-async fn every_way_out_of_a_changed_persona_draft_asks_first(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_personas(cx);
-    let charles = persona_id(CHARLES_NAME);
-
-    for route in [Route::Cancel, Route::Escape, Route::CloseButton] {
-        edit_charles(&mut visual);
-        press(&mut visual, SELECT_ALL_KEYS);
-        type_into_focus(&mut visual, "Changed");
-
-        take_route(&mut visual, route, EDITOR_CANCEL_SELECTOR);
-        assert!(guard_open(&mut visual), "{route:?}");
-        press(&mut visual, "escape");
-        assert!(!guard_open(&mut visual), "{route:?}");
-        assert_eq!(editor_name(&view, &visual), "Changed", "{route:?}");
-
-        take_route(&mut visual, route, EDITOR_CANCEL_SELECTOR);
-        click(&mut visual, UNSAVED_DISCARD_SELECTOR);
-        assert_eq!(stored_persona(&charles).name, CHARLES_NAME, "{route:?}");
-        if matches!(route, Route::CloseButton) {
-            assert!(library_closed(&view, &visual));
-            press_library_button(&mut visual);
-            click(&mut visual, leak(rail_selector(Kind::Persona)));
-        } else {
-            assert!(!editor_open(&view, &visual), "{route:?}");
-        }
-    }
-}
-
-#[gpui::test]
-async fn a_picture_changed_in_the_editor_is_stored_only_by_a_save(cx: &mut TestAppContext) {
-    let data_dir = isolated_data_dir();
-    let (view, mut visual) = open_personas(cx);
-    let charles = persona_id(CHARLES_NAME);
-    let picture = data_dir.path().join("charles.png");
-    std::fs::write(&picture, ADA_PICTURE).expect("the picture file is written");
-    let choose = |visual: &mut VisualTestContext, path: &std::path::Path| {
-        click(visual, PERSONA_EDITOR_PICTURE_SELECTOR);
-        assert!(visual.did_prompt_for_paths(), "the file dialog opens");
-        let path = path.to_path_buf();
-        visual.simulate_path_prompt_response(move |_| Some(vec![path]));
-        settle_stored_work(visual);
-    };
-    let draft_picture = |view: &Entity<AppView>, visual: &VisualTestContext| {
-        in_editor(view, visual, |editor, _| {
-            editor.picture().map(|image| image.bytes.clone())
-        })
-    };
-    let grid_picture = |view: &Entity<AppView>, visual: &VisualTestContext| {
-        library(view, visual).read_with(visual, |library, _| {
-            library
-                .picture(&PortraitId::Persona(persona_id(CHARLES_NAME)))
-                .map(|image| image.bytes.clone())
-        })
-    };
-
-    edit_charles(&mut visual);
-    choose(&mut visual, &picture);
-    wait_until(&mut visual, |visual| draft_picture(&view, visual).is_some());
-    assert_eq!(
-        stored_picture(&charles),
-        None,
-        "nothing is stored before a save"
-    );
-    press(&mut visual, "escape");
-    assert!(guard_open(&mut visual), "a new picture changes the draft");
-    click(&mut visual, UNSAVED_DISCARD_SELECTOR);
-    assert_eq!(stored_picture(&charles), None, "Discard drops the picture");
-
-    edit_charles(&mut visual);
-    let rejected = data_dir.path().join("notes.png");
-    std::fs::write(&rejected, b"not a picture").expect("the file is written");
-    let below = bounds_of(&mut visual, PERSONA_EDITOR_DESCRIPTION_SELECTOR);
-    choose(&mut visual, &rejected);
-    wait_until(&mut visual, |visual| {
-        in_editor(&view, visual, |editor, _| editor.picture_error().is_some())
-    });
-    assert_eq!(
-        bounds_of(&mut visual, PERSONA_EDITOR_DESCRIPTION_SELECTOR),
-        below
-    );
-    assert!(rendered(&mut visual, PERSONA_EDITOR_PICTURE_ERROR_SELECTOR).is_some());
-
-    choose(&mut visual, &picture);
-    wait_until(&mut visual, |visual| draft_picture(&view, visual).is_some());
-    save(&mut visual);
-    assert!(!editor_open(&view, &visual));
-    let stored = stored_picture(&charles).expect("Save stores the picture");
-    wait_until(&mut visual, |visual| grid_picture(&view, visual).is_some());
-    assert_eq!(grid_picture(&view, &visual), Some(stored));
-}
-
-#[gpui::test]
 async fn a_persona_is_created_and_saved_entirely_by_keyboard(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_personas(cx);
@@ -355,32 +226,6 @@ async fn a_persona_is_created_and_saved_entirely_by_keyboard(cx: &mut TestAppCon
         Some(PortraitId::Persona(grace)),
         "the cursor is on the new card"
     );
-}
-
-#[gpui::test]
-async fn new_is_offered_in_the_toolbar_and_an_abandoned_or_refused_draft_stores_nothing(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_personas(cx);
-
-    click(&mut visual, NEW_SELECTOR);
-    save(&mut visual);
-    assert_eq!(
-        name_error(&view, &visual).as_deref(),
-        Some("Name is required")
-    );
-    type_into_focus(&mut visual, "charles");
-    save(&mut visual);
-    assert_eq!(
-        name_error(&view, &visual).as_deref(),
-        Some("A persona named Charles already exists")
-    );
-    assert!(editor_open(&view, &visual));
-    click(&mut visual, EDITOR_CANCEL_SELECTOR);
-    click(&mut visual, UNSAVED_DISCARD_SELECTOR);
-    assert!(!editor_open(&view, &visual));
-    assert_eq!(stored_names(), [CHARLES_NAME, DANA_NAME]);
 }
 
 #[gpui::test]

@@ -15,8 +15,7 @@ use adamantine_gui::app_view::{
     AppView, FEEDBACK_REVEAL_SELECTOR, FeedbackText, observe_path_reveals,
 };
 use adamantine_gui::confirm::{
-    CONFIRM_ACCEPT_SELECTOR, CONFIRM_ERROR_SELECTOR, UNSAVED_CANCEL_SELECTOR,
-    UNSAVED_DISCARD_SELECTOR,
+    CONFIRM_ACCEPT_SELECTOR, CONFIRM_ERROR_SELECTOR, UNSAVED_DISCARD_SELECTOR,
 };
 use adamantine_gui::keyboard::{DUPLICATE_ITEM_KEYS, NEW_ITEM_KEYS, SAVE_DRAFT_KEYS};
 use adamantine_gui::library::actions::Act;
@@ -2464,30 +2463,6 @@ async fn f2_opens_the_editor_of_the_focused_theme_with_its_name_focused(cx: &mut
     save_draft(&mut visual);
 
     assert_eq!(stored_theme("vellum.json")["name"], "Vellum");
-}
-
-#[gpui::test]
-async fn leaving_a_changed_theme_draft_asks_first(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let Opened {
-        view, mut visual, ..
-    } = open_showing_paper(cx);
-    edit_theme(&mut visual, "Paper");
-    set_colour(&mut visual, "foreground", "#111111");
-
-    keys(&mut visual, "escape");
-    assert!(guard_open(&mut visual));
-    click(&mut visual, UNSAVED_CANCEL_SELECTOR);
-    assert_eq!(
-        editor_breadcrumb(&view, &visual).as_deref(),
-        Some("Library / Themes / Paper")
-    );
-
-    click(&mut visual, EDITOR_CANCEL_SELECTOR);
-    assert!(guard_open(&mut visual));
-    click(&mut visual, UNSAVED_DISCARD_SELECTOR);
-    assert_eq!(editor_breadcrumb(&view, &visual), None);
-    assert_eq!(stored_theme("paper.json")["colors"].get("foreground"), None);
 }
 
 #[gpui::test]

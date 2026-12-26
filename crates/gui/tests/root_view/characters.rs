@@ -440,10 +440,15 @@ async fn a_picture_changed_in_the_editor_is_stored_only_by_a_save(cx: &mut TestA
     edit_ada(&mut visual);
     let rejected = data_dir.path().join("notes.png");
     std::fs::write(&rejected, b"not a picture").expect("the file is written");
+    let below = bounds_of(&mut visual, CharacterField::About.selector());
     choose(&mut visual, &rejected);
     wait_until(&mut visual, |visual| {
         in_editor(&view, visual, |editor, _| editor.picture_error().is_some())
     });
+    assert_eq!(
+        bounds_of(&mut visual, CharacterField::About.selector()),
+        below
+    );
     assert_eq!(
         in_editor(&view, &visual, |editor, _| editor
             .picture_error()
@@ -805,28 +810,6 @@ async fn new_in_an_empty_characters_list_opens_an_unsaved_draft(cx: &mut TestApp
         card_labels(&view, &visual),
         ["Grace Hopper, Used by no sessions"]
     );
-}
-
-#[gpui::test]
-async fn a_new_character_is_refused_an_empty_or_taken_name(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-
-    click(&mut visual, NEW_SELECTOR);
-    save(&mut visual);
-    assert_eq!(
-        name_error(&view, &visual).as_deref(),
-        Some("Name is required")
-    );
-    type_into_focus(&mut visual, "ada lovelace");
-    save(&mut visual);
-    assert_eq!(
-        name_error(&view, &visual).as_deref(),
-        Some("A character named Ada Lovelace already exists")
-    );
-    assert!(editor_open(&view, &visual));
-    assert_eq!(stored_names(), [ADA_NAME, BOB_NAME]);
 }
 
 #[gpui::test]

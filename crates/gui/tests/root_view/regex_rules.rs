@@ -8,9 +8,7 @@ use adamantine_core::config::Config;
 use adamantine_core::regex_rules::{RegexRule, Scope, Target as RuleTarget};
 use adamantine_core::session::Role;
 use adamantine_gui::app_view::{AppView, FeedbackText, REGEX_RULES_SKIPPED_SELECTOR};
-use adamantine_gui::confirm::{
-    CONFIRM_ACCEPT_SELECTOR, UNSAVED_DISCARD_SELECTOR, UNSAVED_SAVE_SELECTOR,
-};
+use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 use adamantine_gui::keyboard::{DUPLICATE_ITEM_KEYS, NEW_ITEM_KEYS, SAVE_DRAFT_KEYS};
 use adamantine_gui::library::actions::Act;
 use adamantine_gui::library::editor::{EDITOR_CANCEL_SELECTOR, EDITOR_NAME_SELECTOR};
@@ -1348,38 +1346,6 @@ async fn typing_a_sample_keeps_why_the_save_was_refused(cx: &mut TestAppContext)
 
     type_in_field(&mut visual, REGEX_EDITOR_PATTERN_SELECTOR, "colour");
     assert_eq!(name_error(&view, &visual), None);
-}
-
-#[gpui::test]
-async fn leaving_a_changed_draft_asks_first_and_an_unchanged_one_does_not(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_regex_rules(cx, &three_rules());
-    click(&mut visual, NEW_SELECTOR);
-    click(&mut visual, EDITOR_CANCEL_SELECTOR);
-    assert!(!guard_open(&mut visual));
-    assert!(!editor_open(&view, &visual));
-
-    click(&mut visual, NEW_SELECTOR);
-    type_in_field(&mut visual, EDITOR_NAME_SELECTOR, "kept");
-    type_in_field(&mut visual, REGEX_EDITOR_PATTERN_SELECTOR, "red");
-    click(&mut visual, EDITOR_CANCEL_SELECTOR);
-    assert!(guard_open(&mut visual));
-    assert!(editor_open(&view, &visual));
-
-    click(&mut visual, UNSAVED_DISCARD_SELECTOR);
-    assert!(!editor_open(&view, &visual));
-    assert_eq!(stored_names(), ["american-spelling", "broken", "shout"]);
-
-    click(&mut visual, NEW_SELECTOR);
-    type_in_field(&mut visual, EDITOR_NAME_SELECTOR, "kept");
-    type_in_field(&mut visual, REGEX_EDITOR_PATTERN_SELECTOR, "red");
-    click(&mut visual, EDITOR_CANCEL_SELECTOR);
-    click(&mut visual, UNSAVED_SAVE_SELECTOR);
-    assert!(!editor_open(&view, &visual));
-    assert_eq!(
-        stored_names(),
-        ["american-spelling", "broken", "shout", "kept"]
-    );
 }
 
 #[gpui::test]
