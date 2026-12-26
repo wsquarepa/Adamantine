@@ -195,10 +195,10 @@ pub enum BackupError {
     )]
     RestoreHashMismatch { expected: String, actual: String },
 
-    /// The restored database is in place, but not known to survive a power cut yet.
+    /// The new database is in place, but not known to survive a power cut yet.
     #[error(
-        "the backup was restored and is now the live database, but the change could not be \
-         flushed to disk, so a power cut may still undo it"
+        "the database was replaced, but the change could not be flushed to disk, so a power cut may \
+         still undo it"
     )]
     FlushReplacedDatabase(#[source] std::io::Error),
 

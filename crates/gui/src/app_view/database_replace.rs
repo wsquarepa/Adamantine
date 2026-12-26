@@ -33,9 +33,11 @@ const REPLACE_PROGRESS: &str =
 const STREAMING_NOTE: &str = "Wait for the reply to finish before replacing the database.";
 const REPLACED: &str =
     "The database is replaced. A backup point of the data it replaced was taken first.";
+const REPLACED_WITH_WARNING: &str = "The database was replaced with a warning";
 const PROBLEM_TITLE: &str = "The database was not replaced";
 
-/// Why a copy did not replace the database.
+/// Why a copy did not replace the database, or, when [`DatabaseReplaceError::is_replaced`], what
+/// went wrong after it did.
 #[derive(Debug, thiserror::Error)]
 enum ReplaceError {
     #[error("The backup settings could not be read, so the database was not replaced")]
@@ -81,15 +83,31 @@ fn refusal(error: &DatabaseReplaceError) -> String {
     }
 }
 
+/// What to say of a replace that ended in `error`: that it did not happen, or that it did and then
+/// could not be made safe on disk, which is a warning.
+fn report_of(error: &ReplaceError) -> RowReport {
+    match error {
+        ReplaceError::Replace(error) if error.is_replaced() => RowReport::Reported {
+            level: Level::Warning,
+            title: REPLACED_WITH_WARNING,
+            report: format!("{REPLACED_WITH_WARNING}: {}", error_chain(error)),
+        },
+        _ => problem_report(error_chain(error)),
+    }
+}
+
+fn problem_report(reason: String) -> RowReport {
+    RowReport::Reported {
+        level: Level::Error,
+        title: PROBLEM_TITLE,
+        report: reason,
+    }
+}
+
 impl AppView {
     /// Says why the database was not replaced, in the "Replace database" row.
     fn report_replace_problem(&self, reason: String, window: &mut Window, cx: &mut Context<Self>) {
-        let report = RowReport::Reported {
-            level: Level::Error,
-            title: PROBLEM_TITLE,
-            report: reason,
-        };
-        self.finish_row_operation(Row::ReplaceDatabase, report, window, cx);
+        self.finish_row_operation(Row::ReplaceDatabase, problem_report(reason), window, cx);
     }
 
     /// Asks for the copy to replace the database with in the platform's open dialog, or says
@@ -240,11 +258,33 @@ impl AppView {
                 {
                     self.set_backup_index_unavailable(Some(unavailable.clone()), cx);
                 }
-                let message = error_chain(&error);
-                self.report_replace_problem(message, window, cx);
+                self.finish_row_operation(Row::ReplaceDatabase, report_of(&error), window, cx);
             }
         }
         // The point taken first is new in the list, also when the replacement failed after it.
         self.load_backup_points(cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use adamantine_backup::BackupError;
+
+    use super::*;
+
+    #[test]
+    fn a_replace_that_is_not_yet_on_disk_is_not_said_to_have_failed() {
+        let unflushed = BackupError::FlushReplacedDatabase(std::io::Error::other("no space"));
+
+        let RowReport::Reported {
+            level: Level::Warning,
+            report,
+            ..
+        } = report_of(&DatabaseReplaceError::PutInPlace(unflushed).into())
+        else {
+            panic!("the replaced database is reported with a warning");
+        };
+
+        assert!(!report.contains("was not replaced"), "{report}");
     }
 }

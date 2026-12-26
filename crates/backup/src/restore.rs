@@ -9,6 +9,7 @@ use adamantine_core::crypto::{DerivedKey, KeySet, sqlite_sidecars, sync_dir, wit
 use adamantine_core::text::error_chain;
 use chrono::{DateTime, Utc};
 use rusqlite::{ErrorCode, OpenFlags};
+use tempfile::TempPath;
 use zeroize::Zeroizing;
 
 use crate::crypto::{compute_kek_fingerprint, decrypt_payload, require_salt, unwrap_dek};
@@ -258,8 +259,8 @@ impl ReplayedPoint {
     }
 }
 
-/// Every change here is flushed before the next one that relies on it, so a kill or a power cut
-/// leaves the old live database, whole and with its latest changes, or the restored one.
+/// A kill or a power cut leaves the old live database, whole and with its latest changes, or the
+/// restored one.
 fn write_live_database(
     data_dir: &Path,
     plaintext: &[u8],
@@ -271,17 +272,44 @@ fn write_live_database(
     kill_point::reached("replacement");
     if db_path.exists() {
         replace_safety_copy(&data_dir.join("pre_restore"), &db_path, time)?;
+    }
+    replace_live_database(data_dir, keys, replacement)
+}
+
+/// Moves the database at `replacement` over the live one of `data_dir`, which `keys` open. The
+/// caller holds the writer lock and has a copy of the live database: one that is damaged, or that
+/// `keys` do not open, loses the changes that are only in its WAL.
+///
+/// A kill, a power cut or an error leaves the old live database, whole and with its latest changes,
+/// or the new one, and only [`BackupError::FlushReplacedDatabase`] means the new one. Errors
+/// without a change when another connection keeps the changes in the WAL from being moved into the
+/// database file. `replacement` is removed again unless it is moved into place.
+pub fn replace_live_database(
+    data_dir: &Path,
+    keys: Option<&KeySet>,
+    replacement: TempPath,
+) -> Result<()> {
+    File::options()
+        .write(true)
+        .open(&replacement)
+        .and_then(|file| file.sync_all())
+        .map_err(BackupError::io(
+            "the new database could not be flushed to disk",
+            &replacement,
+        ))?;
+    let db_path = data_dir.join("data.db");
+    if db_path.exists() {
         settle_live_database(&db_path, keys)?;
     }
     remove_database_sidecars(&db_path)?;
-    // A WAL that outlived the rename would be replayed into the restored database, and a rollback
+    // A WAL that outlived the rename would be replayed into the new database, and a rollback
     // journal rolled back into it.
     sync(data_dir)?;
     replacement
         .persist(&db_path)
         .map_err(|failure| failure.error)
         .map_err(BackupError::io(
-            "the restored database could not be put in place",
+            "the new database could not be put in place",
             &db_path,
         ))?;
     kill_point::reached("database");
@@ -291,11 +319,7 @@ fn write_live_database(
 /// Writes `plaintext` as a database under `keys` into a new file in `data_dir`, beside the live
 /// database, which is removed again unless it is moved into place. One that a killed restore
 /// left there is replaced.
-fn build_replacement(
-    data_dir: &Path,
-    plaintext: &[u8],
-    keys: Option<&KeySet>,
-) -> Result<tempfile::NamedTempFile> {
+fn build_replacement(data_dir: &Path, plaintext: &[u8], keys: Option<&KeySet>) -> Result<TempPath> {
     let path = data_dir.join(REPLACEMENT_FILENAME);
     let write_error = BackupError::io("the restored database could not be written", &path);
     match std::fs::remove_file(&path) {
@@ -317,8 +341,7 @@ fn build_replacement(
                 source,
             })?,
     }
-    replacement.as_file().sync_all().map_err(&write_error)?;
-    Ok(replacement)
+    Ok(replacement.into_temp_path())
 }
 
 const REPLACEMENT_FILENAME: &str = "data.db.restore.tmp";
@@ -364,7 +387,8 @@ const LOG_SUFFIXES: [&str; 2] = ["-wal", "-journal"];
 
 /// Lets `SQLite` write what the live WAL holds into the database file and undo what the rollback
 /// journal is there for, so that removing the two leaves the last committed state. A database that
-/// does not open with `keys` keeps them only in the safety copy: nothing could read them in place.
+/// does not open with `keys` keeps them only in the copy the caller has: nothing could read them in
+/// place.
 fn settle_live_database(db_path: &Path, keys: Option<&KeySet>) -> Result<()> {
     if !LOG_SUFFIXES
         .iter()
@@ -380,11 +404,11 @@ fn settle_live_database(db_path: &Path, keys: Option<&KeySet>) -> Result<()> {
                 Some(ErrorCode::NotADatabase | ErrorCode::DatabaseCorrupt)
             ) =>
         {
-            tracing::warn!(error = %error_chain(&error), "backup.restore.live_log_unreadable");
+            tracing::warn!(error = %error_chain(&error), "backup.replace.live_log_unreadable");
         }
         Err(source) => {
             return Err(BackupError::Sqlite {
-                action: "failed to finish or undo the live database's latest changes before restore",
+                action: "failed to finish or undo the live database's latest changes before it is replaced",
                 source,
             });
         }
@@ -1047,6 +1071,52 @@ mod tests {
                 assert!(std::fs::read(&safety[0]).unwrap() == damaged);
                 assert!(std::fs::read(with_suffix(&safety[0], "-journal")).unwrap() == journal);
             }
+        }
+    }
+
+    /// The new database is in a folder that takes no change, so it cannot be moved out.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_rename_keeps_a_change_that_was_only_in_the_wal() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        for passkey in [None, Some("test-passkey")] {
+            let running = tempfile::TempDir::new().unwrap();
+            let keys = passkey.map(|passkey| key_set(running.path(), passkey));
+            let keys = keys.as_ref();
+            let running_db = setup_test_db(running.path(), keys.map(KeySet::db_key));
+            let writer = open_live(&running_db, keys);
+            writer
+                .execute_batch(
+                    "PRAGMA journal_mode = WAL;
+                     INSERT INTO test (value) VALUES ('only in the wal');",
+                )
+                .unwrap();
+            let dir = tempfile::TempDir::new().unwrap();
+            for name in ["data.db", "data.db-wal"] {
+                std::fs::copy(running.path().join(name), dir.path().join(name)).unwrap();
+            }
+            let locked = tempfile::TempDir::new().unwrap();
+            let replacement = locked.path().join("new.db");
+            std::fs::write(&replacement, "the new database").unwrap();
+            let set_mode = |mode| {
+                let permissions = std::fs::Permissions::from_mode(mode);
+                std::fs::set_permissions(locked.path(), permissions).unwrap();
+            };
+            set_mode(0o500);
+
+            let replaced = replace_live_database(
+                dir.path(),
+                keys,
+                TempPath::try_from_path(replacement).unwrap(),
+            );
+
+            set_mode(0o700);
+            assert_eq!(live_rows(dir.path(), keys).unwrap(), LIVE);
+            assert!(
+                matches!(&replaced, Err(BackupError::Io { path, .. }) if *path == dir.path().join("data.db")),
+                "{replaced:?}"
+            );
         }
     }
 

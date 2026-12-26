@@ -271,7 +271,7 @@ mod tests {
         };
 
         assert!(
-            report.starts_with("The backup was restored with a warning: the backup was restored"),
+            report.starts_with("The backup was restored with a warning: the database was replaced"),
             "{report}"
         );
     }

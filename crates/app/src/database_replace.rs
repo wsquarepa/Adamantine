@@ -6,10 +6,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use adamantine_backup::BackupError;
+use adamantine_backup::restore::replace_live_database;
 use adamantine_backup::snapshot::{Snapshot, create_snapshot, holds_database};
 use adamantine_core::config::BackupConfig;
-use adamantine_core::crypto::{DerivedKey, KeySet, chmod_0600, sqlite_sidecars, with_suffix};
-use adamantine_core::text::error_chain;
+use adamantine_core::crypto::{DerivedKey, KeySet, sqlite_sidecars};
 use adamantine_storage::db::migrations::schema_version;
 use adamantine_storage::db::{BASE_VERSION, CURRENT_VERSION, Database, connect_without_a_trace};
 use adamantine_storage::{DbError, OlderDatabase};
@@ -19,7 +19,7 @@ use thiserror::Error;
 use crate::backup_points::IndexUnavailable;
 use crate::data_dir::{DATABASE_FILE, is_not_a_database};
 
-const REPLACEMENT_SUFFIX: &str = ".import.tmp";
+const REPLACEMENT_FILE: &str = "data.db.import.tmp";
 
 #[derive(Debug, Error)]
 pub enum DatabaseReplaceError {
@@ -72,18 +72,16 @@ pub enum DatabaseReplaceError {
         #[source]
         source: rusqlite::Error,
     },
-    #[error("failed to make the new database {} private", .path.display())]
-    Restrict {
+    #[error("failed to create the new database {}", .path.display())]
+    CreateReplacement {
         path: PathBuf,
         #[source]
         source: io::Error,
     },
-    #[error("failed to move {} into place", .from.display())]
-    MoveIntoPlace {
-        from: PathBuf,
-        #[source]
-        source: io::Error,
-    },
+    /// The new database could not take the place of the live one, or only the flush after that
+    /// failed, see [`DatabaseReplaceError::is_replaced`].
+    #[error(transparent)]
+    PutInPlace(BackupError),
 }
 
 /// Why a file that was read is no copy that could replace the database.
@@ -97,6 +95,15 @@ pub enum NotACopy {
 }
 
 impl DatabaseReplaceError {
+    /// Whether the new database is the live one all the same, and only flushing it to disk failed.
+    /// Every other error leaves the old one, whole and with its latest changes.
+    pub fn is_replaced(&self) -> bool {
+        matches!(
+            self,
+            Self::PutInPlace(BackupError::FlushReplacedDatabase(_))
+        )
+    }
+
     /// What the chosen file was found to be, when it was read and is no copy. `None` for a file
     /// that could not be read, and for every other error.
     pub fn not_a_copy(&self) -> Option<NotACopy> {
@@ -215,11 +222,12 @@ pub fn check_replacement(
 /// In order: the copy and the live database are checked ([`check_replacement`]); a backup of the
 /// live one is taken with `backup_config`, whatever its `enabled` says (ADR-0003), which fails with
 /// [`DatabaseReplaceError::IndexUnavailable`] when a journal that matches neither passkey keeps the
-/// backup index from opening; the copy is exported into a new file beside the live database; the
-/// live database's WAL, SHM and rollback journal are removed; and the new file is renamed over the
-/// live one. A live database whose file is missing or empty is neither checked nor backed up. An
-/// error at any step before the rename leaves the live database as it was, those three files aside,
-/// which hold nothing the backup does not.
+/// backup index from opening; the copy is exported into a new file beside the live database; and
+/// that file takes the place of the live one ([`replace_live_database`]), which is refused while
+/// another program keeps changes in the WAL from being moved into the live database. A live database
+/// whose file is missing or empty is neither checked nor backed up. After an error, a kill or a power
+/// cut the live database is the old one, whole and with its latest changes, or the new one: which of
+/// them after an error, [`DatabaseReplaceError::is_replaced`] tells.
 ///
 /// Returns the backup, or `None` when there was no database to back up.
 pub fn replace_database(
@@ -237,35 +245,32 @@ pub fn replace_database(
             Ok(unavailable) => DatabaseReplaceError::IndexUnavailable(unavailable),
             Err(other) => DatabaseReplaceError::Backup(other),
         })?;
-    let replacement = with_suffix(&live, REPLACEMENT_SUFFIX);
+    let replacement = data_dir.join(REPLACEMENT_FILE);
     database_files(&replacement).try_for_each(|path| remove_if_present(&path))?;
-    let staged = build_replacement(&replacement, copy, keys.map(KeySet::db_key))
-        .and_then(|()| remove_sidecars(&live));
-    if let Err(error) = staged {
-        discard_replacement(&replacement);
-        return Err(error);
-    }
-    std::fs::rename(&replacement, &live).map_err(|source| DatabaseReplaceError::MoveIntoPlace {
-        from: replacement,
-        source,
-    })?;
+    // Private to the owner, and removed again unless it is moved into place.
+    let replacement = tempfile::Builder::new()
+        .prefix(REPLACEMENT_FILE)
+        .rand_bytes(0)
+        .tempfile_in(data_dir)
+        .map_err(|source| DatabaseReplaceError::CreateReplacement {
+            path: replacement,
+            source,
+        })?
+        .into_temp_path();
+    build_replacement(&replacement, copy, keys.map(KeySet::db_key))?;
+    replace_live_database(data_dir, keys, replacement).map_err(DatabaseReplaceError::PutInPlace)?;
     Ok(backup)
 }
 
-/// Writes the plaintext copy at `copy` into a new database at `replacement`, encrypted with
-/// `key` when there is one.
+/// Writes the plaintext copy at `copy` into the empty file `replacement` as a database, encrypted
+/// with `key` when there is one.
 fn build_replacement(
     replacement: &Path,
     copy: &Path,
     key: Option<&DerivedKey>,
 ) -> Result<(), DatabaseReplaceError> {
     let step = |action| move |source| DatabaseReplaceError::BuildReplacement { action, source };
-    let connection = Connection::open(replacement).map_err(step("create the new database"))?;
-    // SQLite creates the file with the umask's mode.
-    chmod_0600(replacement).map_err(|source| DatabaseReplaceError::Restrict {
-        path: replacement.to_path_buf(),
-        source,
-    })?;
+    let connection = Connection::open(replacement).map_err(step("open the new database"))?;
     if let Some(key) = key {
         connection
             .execute_batch(&key.key_pragma())
@@ -291,12 +296,6 @@ fn build_replacement(
         .map_err(step("copy the plaintext copy into the new database"))
 }
 
-fn remove_sidecars(live: &Path) -> Result<(), DatabaseReplaceError> {
-    sqlite_sidecars(live)
-        .iter()
-        .try_for_each(|path| remove_if_present(path))
-}
-
 /// The database at `path`, then the files `SQLite` keeps beside it.
 fn database_files(path: &Path) -> impl Iterator<Item = PathBuf> {
     std::iter::once(path.to_path_buf()).chain(sqlite_sidecars(path))
@@ -314,34 +313,37 @@ fn remove_if_present(path: &Path) -> Result<(), DatabaseReplaceError> {
     }
 }
 
-/// Removes a replacement that was not moved into place. One left behind is removed by the next
-/// replace before it builds its own, so a failure here is only logged.
-fn discard_replacement(replacement: &Path) {
-    for path in database_files(replacement) {
-        if let Err(error) = remove_if_present(&path) {
-            tracing::warn!(error = %error_chain(&error), "database_replace.discard_replacement");
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use adamantine_backup::index::load_index;
+    use adamantine_core::crypto::with_suffix;
     use adamantine_core::persona::PersonaFile;
+    use adamantine_core::text::error_chain;
     use adamantine_storage::db::migrations::stamp::{stamp_newer_schema, stamp_older_schema};
 
     use super::*;
+
+    fn add_persona(database: &Database, name: &str) {
+        database
+            .insert_persona(&PersonaFile {
+                name: name.to_owned(),
+                persona: "a persona".to_owned(),
+            })
+            .expect("a persona is stored");
+    }
+
+    /// The names of the personas in the database of `data_dir`.
+    fn live_personas(data_dir: &Path) -> Vec<String> {
+        let live = Database::open(&data_dir.join(DATABASE_FILE), None).expect("it opens");
+        let personas = live.list_personas().expect("personas are listed");
+        personas.into_iter().map(|(_, name)| name).collect()
+    }
 
     /// A plaintext copy at this build's schema version holding one persona, `name`.
     fn plaintext_copy(dir: &Path, name: &str) -> PathBuf {
         let path = dir.join("copy.db");
         let database = Database::open(&path, None).expect("the copy is created");
-        database
-            .insert_persona(&PersonaFile {
-                name: name.to_owned(),
-                persona: "from the copy".to_owned(),
-            })
-            .expect("a persona is stored");
+        add_persona(&database, name);
         path
     }
 
@@ -393,8 +395,7 @@ mod tests {
     }
 
     fn replacement_files(data_dir: &Path) -> Vec<PathBuf> {
-        let replacement = with_suffix(&data_dir.join(DATABASE_FILE), REPLACEMENT_SUFFIX);
-        database_files(&replacement).collect()
+        database_files(&data_dir.join(REPLACEMENT_FILE)).collect()
     }
 
     #[test]
@@ -413,9 +414,33 @@ mod tests {
         for stale in replacement_files(dir.path()) {
             assert!(!stale.exists(), "{}", stale.display());
         }
-        let replaced = Database::open(&dir.path().join(DATABASE_FILE), None).expect("it opens");
-        let personas = replaced.list_personas().expect("personas are listed");
-        assert_eq!(personas.len(), 1, "{personas:?}");
+        assert_eq!(live_personas(dir.path()), ["from-the-copy"]);
+    }
+
+    /// The reader keeps `SQLite` from moving the latest change out of the WAL.
+    #[test]
+    fn a_database_another_program_is_reading_is_not_replaced_and_keeps_its_latest_change() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let source = tempfile::tempdir().expect("temp dir");
+        let copy = plaintext_copy(source.path(), "from-the-copy");
+        let path = dir.path().join(DATABASE_FILE);
+        let live = Database::open(&path, None).expect("a database");
+        let reader = Connection::open(&path).expect("it opens");
+        reader
+            .execute_batch("BEGIN; SELECT count(*) FROM personas;")
+            .expect("a read is under way");
+        add_persona(&live, "only-in-the-wal");
+
+        let error = replace_database(dir.path(), None, &copy, &BackupConfig::default())
+            .expect_err("the reader keeps the change in the WAL");
+
+        assert!(!error.is_replaced(), "{error:?}");
+        drop(reader);
+        drop(live);
+        assert_eq!(live_personas(dir.path()), ["only-in-the-wal"]);
+        for left in replacement_files(dir.path()) {
+            assert!(!left.exists(), "{}", left.display());
+        }
     }
 
     #[cfg(unix)]
@@ -573,8 +598,7 @@ mod tests {
         replace_database(dir.path(), None, &copy, &config).expect("the database is replaced");
 
         assert_eq!(newest_point(), before);
-        let replaced = Database::open(&live, None).expect("it opens");
-        assert_eq!(replaced.list_personas().expect("personas").len(), 1);
+        assert_eq!(live_personas(dir.path()), ["from-the-copy"]);
     }
 
     #[test]
@@ -614,7 +638,11 @@ mod tests {
                 .expect_err("the sidecar cannot be removed");
 
             assert!(
-                matches!(&error, DatabaseReplaceError::RemoveStale { path, .. } if *path == blocked),
+                matches!(
+                    &error,
+                    DatabaseReplaceError::PutInPlace(BackupError::Io { path, .. })
+                        if *path == blocked
+                ),
                 "{error:?}"
             );
             assert!(!live.exists(), "nothing is moved into place");
