@@ -81,7 +81,6 @@ impl WriterLock {
                 path: pid_path.clone(),
                 source,
             })?;
-        file.0.set_len(0).map_err(io_error)?;
         write_atomic(&pid_path, format!("{}\n", std::process::id()).as_bytes()).map_err(
             |source| WriterLockError::Io {
                 path: pid_path.clone(),
