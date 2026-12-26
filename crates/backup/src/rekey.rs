@@ -9,7 +9,6 @@
 //! passkey opens. Each stage is flushed to disk before the next one starts.
 
 use adamantine_core::crypto::{KeySet, sync_dir, write_atomic};
-use adamantine_core::text::error_chain;
 use rusqlite::{ErrorCode, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -26,10 +25,7 @@ use crate::kill_point;
 use crate::restore::read_backup_file;
 use crate::snapshot::holds_database;
 
-pub const JOURNAL_FILENAME: &str = ".rekey.journal";
-/// The index from before the change. Older builds copied it aside, because they saved the new
-/// index before the database had changed; no change writes it now.
-pub const PRE_REKEY_SIDECAR: &str = "index.json.pre-rekey";
+const JOURNAL_FILENAME: &str = ".rekey.journal";
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct RekeyJournal {
@@ -47,10 +43,6 @@ pub fn change_is_pending(backups_dir: &Path) -> Result<bool> {
 
 pub fn journal_path(backups_dir: &Path) -> PathBuf {
     backups_dir.join(JOURNAL_FILENAME)
-}
-
-pub fn sidecar_path(backups_dir: &Path) -> PathBuf {
-    backups_dir.join(PRE_REKEY_SIDECAR)
 }
 
 pub fn write_journal(backups_dir: &Path, journal: &RekeyJournal) -> Result<()> {
@@ -167,9 +159,7 @@ pub fn prepare_rekey(data_dir: &Path, old_keys: &KeySet, new_keys: &KeySet) -> R
 /// again.
 ///
 /// Which way to settle rests on which passkey opens the database, so `keys` are tried on it first.
-/// Without a database file, either passkey the journal names will do. Without a journal either, only
-/// the backups can show a mistyped one: while `keys` open no chain, the copy of the index that an
-/// older build left stays, since it can hold the only keys under the right one.
+/// Without a database file, either passkey the journal names will do.
 ///
 /// Errors with [`BackupError::OlderIndex`] or [`BackupError::NewerIndex`] before it looks for a
 /// journal, which is then of another version too.
@@ -186,64 +176,30 @@ pub fn settle_rekey(data_dir: &Path, keys: Option<&KeySet>) -> Result<()> {
     {
         return Err(refusal);
     }
-    let sidecar = sidecar_path(&backups_dir);
-    let journal = read_journal(&backups_dir)?;
-    let has_journal = journal.is_some();
-    if !has_journal && !sidecar.exists() {
+    let Some(journal) = read_journal(&backups_dir)? else {
         return Ok(());
-    }
+    };
+    let keys = keys.ok_or(BackupError::RekeyJournalNoKek)?;
     let database = data_dir.join("data.db");
-    let proven = match keys {
-        None => Err(BackupError::RekeyJournalNoKek),
-        Some(keys) if opens_database(&database, keys)? => Ok(keys.backup_key()),
-        Some(_) => Err(BackupError::RekeyWrongPasskey {
-            database: database.clone(),
-        }),
-    };
-    let kek = match proven {
-        Ok(kek) => kek,
-        // Only a sidecar, which an older build left before its journal or after removing it:
-        // nothing is blocked, so it waits for the passkey that opens the database.
-        Err(_) if !has_journal => return Ok(()),
-        Err(refusal) => return Err(refusal),
-    };
+    if !opens_database(&database, keys)? {
+        return Err(BackupError::RekeyWrongPasskey { database });
+    }
+    let kek = keys.backup_key();
     let current = compute_kek_fingerprint(kek);
-    if let Some(journal) = journal
-        && current != journal.old_fp
-        && current != journal.new_fp
-    {
+    if current != journal.old_fp && current != journal.new_fp {
         return Err(BackupError::RekeyJournalUnresolvable(Box::new(
             RekeyJournalUnresolvable {
                 current,
                 old_fp: journal.old_fp,
                 new_fp: journal.new_fp,
-                sidecar: sidecar.exists().then_some(sidecar),
-                index: backups_dir.join("index.json"),
                 journal: journal_path(&backups_dir),
             },
         )));
     }
-    restore_index_from_sidecar(&backups_dir, &current)?;
     restore_headers(&backups_dir, kek)?;
     adopt_headers(&backups_dir, kek, &current)?;
     sync(&backups_dir)?;
-    let settled = load_index(&backups_dir.join("index.json"))?;
-    let opens_a_chain = settled
-        .entries
-        .iter()
-        .any(|entry| is_base_under(entry, &current));
-    if !has_journal && !opens_a_chain && !has_database(&database)? {
-        return Ok(());
-    }
-    remove(&sidecar, "sidecar removed")?;
     remove(&journal_path(&backups_dir), "journal removed")
-}
-
-fn has_database(path: &Path) -> Result<bool> {
-    holds_database(path).map_err(BackupError::io(
-        "the database could not be looked for",
-        path,
-    ))
 }
 
 /// Whether `keys` open the database at `path`, or there is none (see [`holds_database`]). Only the
@@ -256,7 +212,10 @@ fn opens_database(path: &Path, keys: &KeySet) -> Result<bool> {
         connection.execute_batch(&keys.db_key().key_pragma())?;
         connection.query_row("PRAGMA schema_version", [], |_| Ok(()))
     };
-    if !has_database(path)? {
+    if !holds_database(path).map_err(BackupError::io(
+        "the database could not be looked for",
+        path,
+    ))? {
         return Ok(true);
     }
     match probe() {
@@ -335,43 +294,6 @@ fn restore_headers(backups_dir: &Path, kek: &[u8; 32]) -> Result<()> {
     Ok(())
 }
 
-/// Undoes the index an older build saved before the database had changed: puts its copy of the
-/// one before back, when only the copy has chains under `current`, the fingerprint of the key
-/// that opens the database. The copy itself stays until the headers are back too, since it can be
-/// the only sign that they are not.
-///
-/// The copy was never flushed, so a power cut may have left it cut short. The index then stays,
-/// and chains the older build had already moved in it open with the new passkey only.
-fn restore_index_from_sidecar(backups_dir: &Path, current: &str) -> Result<()> {
-    let sidecar = sidecar_path(backups_dir);
-    let index_path = backups_dir.join("index.json");
-    let has_current = |index: &BackupIndex| {
-        index
-            .entries
-            .iter()
-            .any(|entry| is_base_under(entry, current))
-    };
-    let copy = match load_index(&sidecar) {
-        Ok(copy) => copy,
-        // Not as an index that cannot be read, which a rebuild would replace.
-        Err(BackupError::IndexRead { path, source }) => {
-            return Err(BackupError::io(
-                "a file of the backups could not be read",
-                &path,
-            )(source));
-        }
-        Err(error) => {
-            tracing::warn!(error = %error_chain(&error), "backup.rekey.index_copy_damaged");
-            return Ok(());
-        }
-    };
-    if has_current(&copy) && !load_index(&index_path).is_ok_and(|index| has_current(&index)) {
-        save_index(&index_path, &copy)?;
-        kill_point::reached("index");
-    }
-    Ok(())
-}
-
 fn is_base_under(entry: &BackupEntry, fingerprint: &str) -> bool {
     entry.entry_type == BackupType::Base
         && matches!(&entry.kek_fingerprint, Some(FingerprintField::Known(known)) if known == fingerprint)
@@ -379,8 +301,8 @@ fn is_base_under(entry: &BackupEntry, fingerprint: &str) -> bool {
 
 /// The key of the chain based on `entry`, from the index. The index's copy is the one an
 /// interrupted change falls back to, so a header that holds another key errors with
-/// [`BackupError::RekeyHeaderMismatch`] rather than be replaced. A header `kek` does not open was
-/// left by an older build that was killed before its journal.
+/// [`BackupError::RekeyHeaderMismatch`] rather than be replaced. A header `kek` does not open is
+/// damaged, and the change replaces it.
 fn chain_dek(backups_dir: &Path, entry: &BackupEntry, kek: &[u8; 32]) -> Result<[u8; 32]> {
     let wrapped = entry
         .wrapped_dek
@@ -555,35 +477,19 @@ mod tests {
             &key_set(tmp.path(), "new-pw"),
         )
         .unwrap();
-        let backups_dir = tmp.path().join("backups");
-        let refusal = || {
-            settle_rekey(tmp.path(), Some(&other))
-                .unwrap_err()
-                .to_string()
-        };
-        let journal = journal_path(&backups_dir);
+        let journal = journal_path(&tmp.path().join("backups"));
 
-        let without_sidecar = refusal();
-        std::fs::write(sidecar_path(&backups_dir), "").unwrap();
-        let with_sidecar = refusal();
+        let refusal = settle_rekey(tmp.path(), Some(&other))
+            .unwrap_err()
+            .to_string();
 
-        assert!(without_sidecar.contains("check the passkey and try again"));
+        assert!(refusal.contains("check the passkey and try again"));
         assert!(
-            without_sidecar.ends_with(&format!(
+            refusal.ends_with(&format!(
                 "abandon the change by hand: delete '{}' to remove the journal.",
                 journal.display()
             )),
-            "{without_sidecar}"
-        );
-        assert!(
-            with_sidecar.ends_with(&format!(
-                "abandon the change by hand: (1) rename '{}' over '{}' to restore the \
-                 index from before the change, (2) delete '{}' to remove the journal.",
-                sidecar_path(&backups_dir).display(),
-                backups_dir.join("index.json").display(),
-                journal.display()
-            )),
-            "{with_sidecar}"
+            "{refusal}"
         );
         assert!(journal.exists());
     }

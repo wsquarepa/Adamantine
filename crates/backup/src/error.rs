@@ -277,9 +277,8 @@ pub enum BackupError {
     RekeyJournalUnresolvable(Box<RekeyJournalUnresolvable>),
 
     /// The journal of an interrupted passkey change does not parse, so it does not name the two
-    /// passkeys. The chain keys are safe without it: the index or its copy from before the change
-    /// has them under the old passkey, and the headers have those already moved under the new
-    /// one. A rebuild takes whichever of the two the passkey opens, but only once the journal is
+    /// passkeys. The chain keys are safe without it: the index has them under the old passkey,
+    /// and the headers have those already moved under the new one. A rebuild takes whichever of the two the passkey opens, but only once the journal is
     /// gone, because it would settle the change first.
     #[error(
         "a passkey change was interrupted, and its journal is damaged, so nothing was changed. \
@@ -360,33 +359,14 @@ impl BackupError {
 #[error(
     "a passkey change was interrupted, and this passkey (fingerprint {current}) is neither the \
      old one ({old_fp}) nor the new one ({new_fp}); check the passkey and try again. \
-     If it is right, abandon the change by hand: {}",
-    self.manual_steps()
+     If it is right, abandon the change by hand: delete '{}' to remove the journal.",
+    self.journal.display()
 )]
 pub struct RekeyJournalUnresolvable {
     pub current: String,
     pub old_fp: String,
     pub new_fp: String,
-    /// The index from before the change, when an older build left one. Without it `index` is
-    /// still the one from before.
-    pub sidecar: Option<PathBuf>,
-    pub index: PathBuf,
     pub journal: PathBuf,
-}
-
-impl RekeyJournalUnresolvable {
-    fn manual_steps(&self) -> String {
-        let journal = self.journal.display();
-        match &self.sidecar {
-            Some(sidecar) => format!(
-                "(1) rename '{}' over '{}' to restore the index from before the change, \
-                 (2) delete '{journal}' to remove the journal.",
-                sidecar.display(),
-                self.index.display()
-            ),
-            None => format!("delete '{journal}' to remove the journal."),
-        }
-    }
 }
 
 /// Convenience alias used throughout the backup crate.

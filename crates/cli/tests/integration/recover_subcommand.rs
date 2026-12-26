@@ -10,7 +10,7 @@ use adamantine_app::data_dir::cli_command;
 use adamantine_app::operation_progress::OperationProgress;
 use adamantine_app::writer_lock::WriterLock;
 use adamantine_backup::index::{BackupEntry, SCHEMA_VERSION, load_index};
-use adamantine_backup::rekey::{journal_path, prepare_rekey, sidecar_path};
+use adamantine_backup::rekey::{journal_path, prepare_rekey};
 use adamantine_backup::snapshot::create_snapshot;
 use adamantine_core::config::BackupConfig;
 use adamantine_core::persona::PersonaFile;
@@ -197,12 +197,46 @@ pub(crate) fn cut_database_short(data_dir: &Path) {
 #[test]
 fn verify_refuses_a_pending_passkey_change_without_writing() {
     let dir = directory_with_a_pending_passkey_change(true);
-
-    assert_refuses_maintenance(
-        dir.path(),
-        &["--passkey", "new"],
-        &[&["verify"], &["verify", "--full"]],
+    let data_dir = dir.path();
+    let message = format!(
+        "The backup index needs maintenance; unlock this data directory in Adamantine Chat or, if \
+         it does not open, run `{} recover rebuild-index`, then run this again",
+        cli_command(data_dir)
     );
+    let _writer_lock = WriterLock::acquire(data_dir).expect("hold app writer lock");
+    let backups_dir = data_dir.join("backups");
+    let before = backup_files(&backups_dir);
+    let logs = common::temp_dir();
+    for (number, args) in [&["verify"][..], &["verify", "--full"]]
+        .into_iter()
+        .enumerate()
+    {
+        let log = logs.path().join(number.to_string());
+        let output = Command::new(client_bin())
+            .arg("-d")
+            .arg(data_dir)
+            .arg("--debug")
+            .arg(&log)
+            .args(["--passkey", "new"])
+            .arg("recover")
+            .args(args)
+            .output()
+            .expect("spawn recovery command");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let unchanged = backup_files(&backups_dir) == before;
+        let maintenance_message = stderr.trim_end().strip_prefix("Error: ") == Some(&message);
+        assert!(
+            !output.status.success() && unchanged && stdout.is_empty() && maintenance_message,
+            "{args:?}: status={}, backups unchanged={unchanged}, stdout={stdout:?}, stderr={stderr:?}",
+            output.status
+        );
+        let log = std::fs::read_to_string(log).expect("read debug log");
+        assert!(
+            log.contains("recover.maintenance_refused"),
+            "{args:?}: {log}"
+        );
+    }
 }
 
 #[test]
@@ -607,70 +641,6 @@ fn a_pending_passkey_change_refuses_the_passkey_that_does_not_open_the_database(
             let (succeeded, stderr) = recover(opening, args);
             assert!(succeeded, "{opening} {args:?}: {stderr}");
         }
-    }
-}
-
-#[test]
-fn an_older_builds_index_copy_does_not_block_a_restore_over_a_database_cut_short() {
-    let dir = directory_with_a_pending_passkey_change(false);
-    let backups_dir = dir.path().join("backups");
-    std::fs::copy(backups_dir.join("index.json"), sidecar_path(&backups_dir)).unwrap();
-    std::fs::remove_file(journal_path(&backups_dir)).unwrap();
-    cut_database_short(dir.path());
-    let point = load_index(&backups_dir.join("index.json")).unwrap().entries[0]
-        .id
-        .clone();
-
-    let output = Command::new(client_bin())
-        .arg("-d")
-        .arg(dir.path())
-        .args(["--passkey", "old", "recover", "restore", &point, "--yes"])
-        .output()
-        .unwrap();
-
-    assert!(output.status.success(), "{output:?}");
-}
-
-#[expect(
-    clippy::expect_used,
-    reason = "test fixtures contain readable backup files and subprocesses must run"
-)]
-fn assert_refuses_maintenance(data_dir: &Path, encryption_args: &[&str], commands: &[&[&str]]) {
-    let message = format!(
-        "The backup index needs maintenance; unlock this data directory in Adamantine Chat or, if \
-         it does not open, run `{} recover rebuild-index`, then run this again",
-        cli_command(data_dir)
-    );
-    let _writer_lock = WriterLock::acquire(data_dir).expect("hold app writer lock");
-    let backups_dir = data_dir.join("backups");
-    let before = backup_files(&backups_dir);
-    let logs = common::temp_dir();
-    for (number, &args) in commands.iter().enumerate() {
-        let log = logs.path().join(number.to_string());
-        let output = Command::new(client_bin())
-            .arg("-d")
-            .arg(data_dir)
-            .arg("--debug")
-            .arg(&log)
-            .args(encryption_args)
-            .arg("recover")
-            .args(args)
-            .output()
-            .expect("spawn recovery command");
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let unchanged = backup_files(&backups_dir) == before;
-        let maintenance_message = stderr.trim_end().strip_prefix("Error: ") == Some(&message);
-        assert!(
-            !output.status.success() && unchanged && stdout.is_empty() && maintenance_message,
-            "{args:?}: status={}, backups unchanged={unchanged}, stdout={stdout:?}, stderr={stderr:?}",
-            output.status
-        );
-        let log = std::fs::read_to_string(log).expect("read debug log");
-        assert!(
-            log.contains("recover.maintenance_refused"),
-            "{args:?}: {log}"
-        );
     }
 }
 
