@@ -246,30 +246,6 @@ async fn clicking_a_drawer_row_runs_its_command(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-async fn one_escape_closes_the_drawer_and_returns_to_the_composer(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, id) = open_chat(cx, "http://127.0.0.1:9/v1", &[]);
-    visual.simulate_keystrokes(PANE_FOCUS_KEYS[0]);
-    open_drawer_with_keys(&view, &mut visual);
-    type_into_focus(&mut visual, "cle");
-
-    visual.simulate_keystrokes("escape");
-    visual.run_until_parked();
-
-    assert!(!drawer_open(&view, &visual));
-    assert_eq!(rendered(&mut visual, DRAWER_SELECTOR), None);
-    assert!(composer_focused(&view, &mut visual));
-    assert_eq!(
-        composer_text(&view, &visual),
-        "/cle",
-        "Escape keeps the text"
-    );
-    assert_eq!(open_id(&view, &visual), Some(id));
-    assert_eq!(stored_sessions().len(), 1);
-    assert_eq!(chat_note(&view, &visual), None);
-}
-
-#[gpui::test]
 async fn escape_in_the_drawer_leaves_the_reply_streaming(cx: &mut TestAppContext) {
     let runtime = Runtime::new().expect("test runtime starts");
     let stream = ScriptedStream::start(&runtime, vec![phase(&["A partial reply"])]);

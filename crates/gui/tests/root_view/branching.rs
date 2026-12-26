@@ -510,7 +510,7 @@ async fn during_an_edit_no_command_runs(cx: &mut TestAppContext) {
     );
     click(&mut visual, leak(edit_selector(0)));
 
-    for typed in ["/retry", "/macro", "/mac"] {
+    for typed in ["/retry", "/macro", "/mac", "/macro greet Ada"] {
         select_all_and_clear(&mut visual);
         submit(&mut visual, typed);
         assert_said_by_the_hint(

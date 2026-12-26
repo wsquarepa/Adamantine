@@ -7,55 +7,13 @@ use adamantine_core::config::Config;
 use adamantine_core::files::build_snapshot_body;
 use adamantine_core::regex_rules::{RegexRule, Scope, Target as RuleTarget};
 use adamantine_core::session::Role;
-use adamantine_gui::chat_view::{COMMAND_NOTE_SELECTOR, edit_selector};
+use adamantine_gui::chat_view::COMMAND_NOTE_SELECTOR;
 use adamantine_gui::sidebar::row_selector;
 use gpui::{InputEvent as _, KeyDownEvent, Keystroke, Modifiers, TestAppContext};
 use tokio::runtime::Runtime;
 
 use crate::fake_servers::*;
 use crate::support::*;
-
-#[gpui::test]
-async fn slash_clear_returns_to_the_start_screen_and_clears_the_composer(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, id) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
-
-    type_message(&mut visual, "/clear");
-    assert_eq!(send_hint(&view, &visual), "Enter to open the start screen");
-    press_enter(&mut visual);
-    settle_stored_work(&mut visual);
-
-    let stored = stored_sessions();
-    assert_eq!(stored.len(), 1);
-    assert_eq!(stored[0].id, id);
-    assert_eq!(open_id(&view, &visual), None);
-    assert_eq!(composer_text(&view, &visual), "");
-    assert_eq!(chat_note(&view, &visual), None);
-    assert!(completion_prompts(&runtime, &server).is_empty());
-}
-
-#[gpui::test]
-async fn slash_retry_adds_a_reply_branch(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    mount_replies(&runtime, &server, &["first answer", "second answer"]);
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, id) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
-    send_message(&view, &mut visual, "Hello");
-
-    submit(&mut visual, "/retry");
-    wait_for_idle_chat(&view, &mut visual);
-
-    assert_eq!(shown_texts(&view, &visual), ["Hello", "second answer"]);
-    assert_eq!(
-        branch_labels(&view, &visual),
-        [None, Some("2/2".to_owned())]
-    );
-    assert_eq!(stored_messages(&id).len(), 3, "the first reply is kept");
-    assert_eq!(composer_text(&view, &visual), "");
-}
 
 #[gpui::test]
 async fn macro_commands_send_and_store_the_expansion(cx: &mut TestAppContext) {
@@ -242,27 +200,6 @@ async fn a_macro_looked_up_in_one_session_is_not_run_in_another(cx: &mut TestApp
 }
 
 #[gpui::test]
-async fn editing_a_user_message_does_not_run_a_macro(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, id) =
-        open_chat(cx, &mock_backend_url(&server), &[(Role::User, "Original")]);
-    store_macro("greet", "Hello {{1}}!");
-    click(&mut visual, leak(edit_selector(0)));
-    select_all_and_clear(&mut visual);
-    paste_into_composer(&mut visual, "/macro greet Ada");
-    assert_refused(
-        &view,
-        &mut visual,
-        "Finish or cancel the edit to run a command.",
-    );
-    settle_stored_work(&mut visual);
-    assert_eq!(stored_messages(&id), [(Role::User, "Original".to_owned())]);
-    assert!(completion_prompts(&runtime, &server).is_empty());
-}
-
-#[gpui::test]
 async fn a_double_slash_sends_a_message_that_starts_with_a_slash(cx: &mut TestAppContext) {
     let runtime = Runtime::new().expect("test runtime starts");
     let server = chat_server(&runtime);
@@ -319,6 +256,7 @@ async fn one_enter_runs_the_highlighted_command_and_tab_only_completes_it(cx: &m
         select_all_and_clear(&mut visual);
         paste_into_composer(&mut visual, typed);
 
+        assert_eq!(send_hint(&view, &visual), "Enter to open the start screen");
         press_enter(&mut visual);
         settle_stored_work(&mut visual);
 

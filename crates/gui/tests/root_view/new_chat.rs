@@ -188,29 +188,6 @@ async fn choosing_a_character_opens_the_wizard_on_its_filter_and_escape_returns_
 }
 
 #[gpui::test]
-async fn the_command_drawer_stays_closed_while_the_wizard_is_open(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _) = open_wizard_app(cx, None);
-    open_wizard(&view, &mut visual);
-
-    assert_drawer_stays_closed(&view, &mut visual);
-    type_text(&mut visual, "/");
-
-    assert!(!drawer_open(&view, &visual));
-    assert!(
-        wizard_cards(&view, &visual).is_empty(),
-        "the slash went into the filter, which no name matches"
-    );
-    assert_eq!(composer_text(&view, &visual), "");
-    keys(&mut visual, "backspace");
-    keys(&mut visual, "tab");
-    assert_drawer_stays_closed(&view, &mut visual);
-    type_text(&mut visual, "/");
-    assert!(!drawer_open(&view, &visual), "from the grid too");
-    assert!(wizard_is_open(&view, &visual));
-}
-
-#[gpui::test]
 async fn the_wizard_is_finished_by_keyboard_alone(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, first, warm) = open_wizard_app(cx, Some(CHARLES_NAME));

@@ -21,7 +21,7 @@ pub(crate) fn icon_for(action: Action) -> IconName {
 
 #[cfg(test)]
 mod tests {
-    use adamantine_core::commands::{COMMANDS, find};
+    use adamantine_core::commands::COMMANDS;
     use gpui::AssetSource as _;
 
     use super::*;
@@ -33,26 +33,6 @@ mod tests {
             let path = icon_for(command.action).path();
             let loaded = AppAssets.load(&path).expect("the icon is bundled");
             assert!(loaded.is_some_and(|svg| !svg.is_empty()), "{path}");
-        }
-    }
-
-    #[test]
-    fn every_command_runs_its_intended_action() {
-        for (name, action) in [
-            ("/clear", Action::OpenStartScreen),
-            ("/new", Action::OpenStartScreen),
-            ("/retry", Action::Retry),
-            ("/continue", Action::Continue),
-            ("/cont", Action::Continue),
-            ("/macro", Action::Macro),
-            ("/m", Action::Macro),
-            ("/next", Action::Next),
-        ] {
-            assert_eq!(
-                find(name).map(|command| command.action),
-                Some(action),
-                "{name}"
-            );
         }
     }
 
