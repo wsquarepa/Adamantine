@@ -30,20 +30,12 @@ pub enum CryptoError {
         db_path: PathBuf,
         salt_path: PathBuf,
     },
-    #[error("failed to create directory for salt file {path}")]
-    CreateSaltDir {
-        path: PathBuf,
-        #[source]
-        source: std::io::Error,
-    },
     #[error("failed to write salt file {path}")]
     WriteSaltFile {
         path: PathBuf,
         #[source]
         source: std::io::Error,
     },
-    #[error("salt file vanished after concurrent create: {path}")]
-    SaltVanished { path: PathBuf },
     #[error("invalid key set length: expected {expected} bytes, got {actual}")]
     InvalidKeySetLength { expected: usize, actual: usize },
     #[error("key derivation failed: {0}")]
@@ -291,9 +283,9 @@ impl DerivedKey {
 /// Returns an error if the file exists but has the wrong length, if I/O fails, or
 /// if a sibling `data.db` exists without a salt (which would signal that a prior
 /// encrypted database has lost its salt: silently minting a new one would render
-/// that database undecryptable). When two callers race to create the salt, the
-/// loser detects the existing file via `O_EXCL` and re-reads the winner's value
-/// so both end up with identical key material.
+/// that database undecryptable). Never replaces a salt that another process
+/// created meanwhile: that is a [`CryptoError::WriteSaltFile`]. The directory of
+/// `path` must exist.
 pub fn load_or_create_salt(path: &Path) -> Result<[u8; SALT_LEN], CryptoError> {
     if let Some(salt) = read_salt_file(path)? {
         return Ok(salt);
@@ -318,12 +310,6 @@ pub fn load_or_create_salt(path: &Path) -> Result<[u8; SALT_LEN], CryptoError> {
     }
 
     let salt: [u8; SALT_LEN] = rand::random();
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|source| CryptoError::CreateSaltDir {
-            path: parent.to_path_buf(),
-            source,
-        })?;
-    }
     match create_with_mode(path, &salt, OWNER_ONLY_MODE) {
         Ok(()) => {
             tracing::info!(
@@ -333,19 +319,6 @@ pub fn load_or_create_salt(path: &Path) -> Result<[u8; SALT_LEN], CryptoError> {
                 "crypto.salt",
             );
             Ok(salt)
-        }
-        Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
-            let existing = read_salt_file(path)?.ok_or_else(|| CryptoError::SaltVanished {
-                path: path.to_path_buf(),
-            })?;
-            tracing::info!(
-                phase = "create",
-                result = "ok",
-                reason = "concurrent_winner",
-                path = %path.display(),
-                "crypto.salt",
-            );
-            Ok(existing)
         }
         Err(err) => {
             tracing::error!(
