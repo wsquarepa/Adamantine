@@ -6,7 +6,6 @@
 
 use std::fs;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -114,38 +113,31 @@ fn an_enabled_device_with_no_entry_is_stale() {
     );
 }
 
-/// Fails the test on any use, and counts the uses a caller would make.
-#[derive(Debug, Default)]
-struct UntouchableStore {
-    calls: AtomicUsize,
-}
+/// A store whose every call fails the test.
+#[derive(Debug)]
+struct UntouchableStore;
 
 impl CredentialStore for UntouchableStore {
     fn get(&self, _: &str) -> Result<Option<Zeroizing<Vec<u8>>>, CredentialStoreError> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
         panic!("the credential store was read although remembering is disabled");
     }
 
     fn set(&self, _: &str, _: &[u8]) -> Result<(), CredentialStoreError> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
         panic!("the credential store was written although remembering is disabled");
     }
 
     fn delete(&self, _: &str) -> Result<(), CredentialStoreError> {
-        self.calls.fetch_add(1, Ordering::SeqCst);
         panic!("the credential store was modified although remembering is disabled");
     }
 }
 
 #[test]
 fn a_disabled_remembered_device_never_touches_the_store() {
-    let store = Arc::new(UntouchableStore::default());
-    let shared: Arc<dyn CredentialStore> = store.clone();
+    let store: Arc<dyn CredentialStore> = Arc::new(UntouchableStore);
 
-    let sources = key_sources(Some((shared, passing_authenticator())), false, None);
+    let sources = key_sources(Some((store, passing_authenticator())), false, None);
 
     assert!(sources.is_empty());
-    assert_eq!(store.calls.load(Ordering::SeqCst), 0);
 }
 
 fn isolated_config_dir() -> TempDir {
