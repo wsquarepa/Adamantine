@@ -174,6 +174,69 @@ impl TokenCounter {
     }
 }
 
+/// Whether `prompt` counts at most `budget` tokens. Fails as [`TokenCounter::count_authoritative`]
+/// does.
+pub async fn fits_within(counter: &TokenCounter, budget: usize, prompt: String) -> Result<bool> {
+    Ok(counter.count_authoritative(&prompt).await? <= budget)
+}
+
+/// The smallest `k` in `0..=max_drop` for which `fits(k)` holds, or `max_drop` when none does.
+/// `fits` must keep holding once it holds, as dropping more messages never makes a prompt longer.
+///
+/// A `likely_drop` of 0 asks about 0 and then bisects. Any other starts there and widens in
+/// doubling steps until the answer is bracketed, so a right guess takes two questions.
+pub async fn smallest_drop<F, Fut, E>(
+    max_drop: usize,
+    likely_drop: usize,
+    fits: F,
+) -> std::result::Result<usize, E>
+where
+    F: Fn(usize) -> Fut,
+    Fut: Future<Output = std::result::Result<bool, E>>,
+{
+    let start = likely_drop.min(max_drop);
+    // Nothing below `lo` fits, and `hi` either fits or is `max_drop`.
+    let (mut lo, mut hi) = (0, max_drop);
+    let mut step = 1;
+    if start == 0 {
+        if fits(0).await? {
+            return Ok(0);
+        }
+        lo = 1;
+    } else if fits(start).await? {
+        hi = start;
+        while lo < hi {
+            let probe = start.saturating_sub(step);
+            if !fits(probe).await? {
+                lo = probe + 1;
+                break;
+            }
+            hi = probe;
+            step *= 2;
+        }
+    } else {
+        lo = start + 1;
+        while lo < hi {
+            let probe = (start + step).min(hi - 1);
+            if fits(probe).await? {
+                hi = probe;
+                break;
+            }
+            lo = probe + 1;
+            step *= 2;
+        }
+    }
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if fits(mid).await? {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
+    }
+    Ok(hi)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -204,6 +267,33 @@ mod tests {
         assert_eq!(estimate_tokens(&"a".repeat(33), 0), 10);
         // ceil(34 * 10 / 33) + 2 * 0 = ceil(340/33) = 11
         assert_eq!(estimate_tokens(&"a".repeat(34), 0), 11);
+    }
+
+    #[tokio::test]
+    async fn the_drop_search_finds_the_same_answer_from_any_start() {
+        for max_drop in 0..=20 {
+            // A `first_fit` past `max_drop` is a prompt that never fits.
+            for first_fit in 0..=max_drop + 1 {
+                for likely_drop in 0..=max_drop + 2 {
+                    let asked = std::cell::Cell::new(0);
+                    let found = smallest_drop(max_drop, likely_drop, |k| {
+                        assert!(k <= max_drop, "asked about {k} of {max_drop}");
+                        asked.set(asked.get() + 1);
+                        std::future::ready(Ok::<_, std::convert::Infallible>(k >= first_fit))
+                    })
+                    .await
+                    .unwrap();
+
+                    let case =
+                        format!("max {max_drop}, first fit {first_fit}, start {likely_drop}");
+                    assert_eq!(found, first_fit.min(max_drop), "{case}");
+                    assert!(asked.get() <= 10, "{case} asked {}", asked.get());
+                    if likely_drop == first_fit && first_fit <= max_drop {
+                        assert!(asked.get() <= 2, "{case} asked {}", asked.get());
+                    }
+                }
+            }
+        }
     }
 
     #[tokio::test]

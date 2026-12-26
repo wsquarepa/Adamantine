@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use crate::client::ApiClient;
 use crate::error::Result as ApiResult;
+use crate::tokenizer::{TokenCounter, fits_within, smallest_drop};
 use adamantine_core::character::CharacterId;
 use adamantine_core::files::FileSummary;
 use adamantine_core::sampling::SamplingParams;
@@ -89,7 +90,7 @@ impl Summarizer {
         messages: &[&'a Message],
         speakers: &HashMap<CharacterId, String>,
         token_budget: usize,
-        counter: &crate::tokenizer::TokenCounter,
+        counter: &TokenCounter,
         file_summaries: &HashMap<String, FileSummary>,
     ) -> ApiResult<Vec<&'a Message>> {
         if messages.is_empty() {
@@ -104,31 +105,12 @@ impl Summarizer {
             Self::format_prompt(scenario, instruction, &subset, speakers, file_summaries)
         };
 
-        let full = render_at(0);
-        let full_count = counter.count_authoritative(&full).await?;
-        if full_count <= token_budget {
-            return Ok(messages.to_vec());
-        }
-
-        let (mut lo, mut hi) = (1usize, max_drop);
-        let mut best = max_drop;
-        while lo <= hi {
-            let mid = lo + (hi - lo) / 2;
-            let rendered = render_at(mid);
-            let count = counter.count_authoritative(&rendered).await?;
-            if count <= token_budget {
-                best = mid;
-                if mid == 0 {
-                    break;
-                }
-                hi = mid - 1;
-            } else {
-                lo = mid + 1;
-            }
-        }
-
+        let dropped = smallest_drop(max_drop, 0, |k| {
+            fits_within(counter, token_budget, render_at(k))
+        })
+        .await?;
         Ok(adamantine_core::context::drop_oldest_non_summary(
-            messages, best,
+            messages, dropped,
         ))
     }
 
@@ -140,7 +122,7 @@ impl Summarizer {
         messages: &[&Message],
         speakers: &HashMap<CharacterId, String>,
         token_budget: usize,
-        counter: &crate::tokenizer::TokenCounter,
+        counter: &TokenCounter,
         file_summaries: &HashMap<String, FileSummary>,
     ) -> ApiResult<String> {
         tracing::info!(
@@ -285,7 +267,7 @@ mod tests {
 
     #[tokio::test]
     async fn shed_to_fit_trims_until_prompt_under_budget() {
-        use crate::tokenizer::{TokenCounter, TokenizerBackend};
+        use crate::tokenizer::TokenizerBackend;
         let counter = TokenCounter::new_with_backend(TokenizerBackend::Heuristic);
 
         let m1 = Message::new(Role::User, "a".repeat(400));
