@@ -1576,17 +1576,17 @@ async fn library_picture_failure_after_closing_is_a_toast_with_details(cx: &mut 
 #[gpui::test]
 async fn library_details_of_another_card_start_at_the_top(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let db = plaintext_database();
-    for name in ["first", "second"] {
-        let card = adamantine_core::character::CharacterCard {
-            name: name.to_owned(),
-            first_mes: "A paragraph of the greeting.\n\n".repeat(60),
-            ..Default::default()
-        };
-        db.insert_character(&card).expect("the card is stored");
-    }
-    drop(db);
-    let (_window, _view, mut visual) = open_library(cx, acquire_startup(), WIDE_WINDOW);
+    let startup = startup_after(|db| {
+        for name in ["first", "second"] {
+            let card = adamantine_core::character::CharacterCard {
+                name: name.to_owned(),
+                first_mes: "A paragraph of the greeting.\n\n".repeat(60),
+                ..Default::default()
+            };
+            db.insert_character(&card).expect("the card is stored");
+        }
+    });
+    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
     click(&mut visual, character_card("first"));
     let top = rendered(&mut visual, LIBRARY_CHANGE_PICTURE_SELECTOR)
         .expect("the details show")
@@ -1712,23 +1712,23 @@ async fn system_prompt_list_filters_and_delete_relinks_plain_and_group_sessions(
     let shown = capture_feedback(cx);
     let id = Uuid::new_v4();
     let other = Uuid::new_v4();
-    let mut db = plaintext_database();
-    db.insert_system_prompt(id, "Alpha", "**Talk.**").unwrap();
-    db.insert_system_prompt(other, "Zeta", "").unwrap();
-    let ada = import_card(&db, ADA_CARD);
-    let bob = import_card(&db, BOB_CARD);
-    db.insert_session("plain", &Session::default(), None)
-        .unwrap();
-    let group = Session {
-        characters: vec![CharacterAttachment::new(ada), CharacterAttachment::new(bob)],
-        ..Session::default()
-    };
-    db.insert_session("group", &group, None).unwrap();
-    for session in ["plain", "group"] {
-        db.set_session_system_prompt(session, id).unwrap();
-    }
-    drop(db);
-    let (view, mut visual) = open_library_on(cx, acquire_startup(), Kind::SystemPrompt);
+    let startup = startup_after(|db| {
+        db.insert_system_prompt(id, "Alpha", "**Talk.**").unwrap();
+        db.insert_system_prompt(other, "Zeta", "").unwrap();
+        let ada = import_card(db, ADA_CARD);
+        let bob = import_card(db, BOB_CARD);
+        db.insert_session("plain", &Session::default(), None)
+            .unwrap();
+        let group = Session {
+            characters: vec![CharacterAttachment::new(ada), CharacterAttachment::new(bob)],
+            ..Session::default()
+        };
+        db.insert_session("group", &group, None).unwrap();
+        for session in ["plain", "group"] {
+            db.set_session_system_prompt(session, id).unwrap();
+        }
+    });
+    let (view, mut visual) = open_library_on(cx, startup, Kind::SystemPrompt);
     wait_until(&mut visual, |visual| {
         rail_labels(&view, visual)[3] == "System prompts, 4"
     });
@@ -1997,12 +1997,7 @@ async fn renaming_a_macro_onto_another_macros_name_in_any_case_is_refused_at_the
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
     for (name, template) in [("greet", "Hi {{}}"), ("Translate", "Original")] {
-        stored_database()
-            .insert_macro(&adamantine_core::macros::Macro {
-                name: name.to_owned(),
-                template: template.to_owned(),
-            })
-            .unwrap();
+        store_macro(name, template);
     }
     let (_view, mut visual) = open_library_on(cx, startup, Kind::Macro);
     click(&mut visual, macro_row("greet"));
@@ -2046,12 +2041,7 @@ async fn macros_list_filters_marks_invalid_templates_and_offers_keyboard_actions
         ("Alpha", "First\nSecond"),
         ("broken", "{{0}}"),
     ] {
-        stored_database()
-            .insert_macro(&adamantine_core::macros::Macro {
-                name: name.to_owned(),
-                template: template.to_owned(),
-            })
-            .unwrap();
+        store_macro(name, template);
     }
     let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
 
@@ -2088,13 +2078,7 @@ async fn macros_list_filters_marks_invalid_templates_and_offers_keyboard_actions
 async fn macro_duplicate_opens_an_unsaved_copy_under_the_first_free_name(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
-    let db = stored_database();
-    db.insert_macro(&adamantine_core::macros::Macro {
-        name: "greet".to_owned(),
-        template: "Hello {{}}".to_owned(),
-    })
-    .unwrap();
-    drop(db);
+    store_macro("greet", "Hello {{}}");
     let (view, mut visual) = open_library_on(cx, startup, Kind::Macro);
     click(&mut visual, macro_row("greet"));
     press(&mut visual, DUPLICATE_ITEM_KEYS);
@@ -2184,12 +2168,7 @@ async fn macro_editor_refuses_invalid_values_and_previews_sample_arguments(
 async fn macro_detail_opens_only_allowed_links_and_the_preview_none(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
-    stored_database()
-        .insert_macro(&adamantine_core::macros::Macro {
-            name: "edit".to_owned(),
-            template: "[Open](test-app://documentation)".to_owned(),
-        })
-        .unwrap();
+    store_macro("edit", "[Open](test-app://documentation)");
     let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
     let click_link = |visual: &mut VisualTestContext, selector| {
         let origin = bounds_of(visual, selector).origin;
@@ -2217,16 +2196,6 @@ async fn macro_detail_opens_only_allowed_links_and_the_preview_none(cx: &mut Tes
     );
 }
 
-#[expect(clippy::unwrap_used, reason = "test fixture must seed the Macro")]
-fn store_greet_macro() {
-    let db = stored_database();
-    db.insert_macro(&adamantine_core::macros::Macro {
-        name: "Greet".to_owned(),
-        template: "Hi {{1}}\nsecond line".to_owned(),
-    })
-    .unwrap();
-}
-
 fn assert_exported_greet(file: &std::path::Path) {
     let written: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(file).expect("the file is written"))
@@ -2245,7 +2214,7 @@ async fn macro_export_in_the_detail_panel_writes_the_macro_file_and_toasts_the_p
     let revealed = reveals(cx);
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
-    store_greet_macro();
+    store_macro("Greet", "Hi {{1}}\nsecond line");
     let (_view, mut visual) = open_library_on(cx, startup, Kind::Macro);
     click(&mut visual, macro_row("Greet"));
     let out = tempfile::tempdir().expect("a directory to save in");
@@ -2269,7 +2238,7 @@ async fn macro_export_in_the_row_menu_saves_the_macro_and_a_cancelled_dialog_say
     let shown = capture_feedback(cx);
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
-    store_greet_macro();
+    store_macro("Greet", "Hi {{1}}\nsecond line");
     let (_view, mut visual) = open_library_on(cx, startup, Kind::Macro);
     let out = tempfile::tempdir().expect("a directory to save in");
     let file = out.path().join("Greet.json");
