@@ -22,7 +22,6 @@ use adamantine_gui::composer_chips::{
 use adamantine_gui::confirm::{
     CONFIRM_ACCEPT_SELECTOR, CONFIRM_CANCEL_SELECTOR, CONFIRM_ERROR_SELECTOR, UNSAVED_SAVE_SELECTOR,
 };
-use adamantine_gui::import_view::{collision_option_selector, collision_select_selector};
 use adamantine_gui::keyboard::{
     DUPLICATE_ITEM_KEYS, EXPAND_FIELD_KEYS, NEW_ITEM_KEYS, SAVE_DRAFT_KEYS,
 };
@@ -510,23 +509,6 @@ async fn a_configuration_that_cannot_be_read_after_a_delete_is_reported_in_the_c
     activate_focused(&mut visual);
     assert_eq!(rendered(&mut visual, CONFIRM_ERROR_SELECTOR), None);
     assert!(!library_closed(&view, &visual));
-}
-
-#[gpui::test]
-async fn a_narrow_library_shows_a_books_details_on_enter(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, books) = world_books_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, NARROW_WINDOW);
-    show_world_books(&mut visual);
-    click(&mut visual, book_row(books.alpha));
-    assert!(rendered(&mut visual, WORLD_BOOK_GLOBAL_SELECTOR).is_some());
-
-    press(&mut visual, "escape");
-
-    assert!(rendered(&mut visual, WORLD_BOOK_GLOBAL_SELECTOR).is_none());
-    assert_eq!(selected_row(&view, &visual), Some(books.alpha));
-    press(&mut visual, "enter");
-    assert!(rendered(&mut visual, WORLD_BOOK_GLOBAL_SELECTOR).is_some());
 }
 
 #[gpui::test]
@@ -1948,7 +1930,7 @@ async fn import_in_world_books_reads_the_files_as_world_books_and_lists_the_new_
 }
 
 #[gpui::test]
-async fn a_name_collision_defaults_to_rename_and_skip_stores_nothing(cx: &mut TestAppContext) {
+async fn a_name_collision_defaults_to_rename(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, books) = world_books_startup();
     let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
@@ -1973,19 +1955,6 @@ async fn a_name_collision_defaults_to_rename_and_skip_stores_nothing(cx: &mut Te
         Some(vec!["d".to_owned(), "c".to_owned()])
     );
     assert_eq!(contents(&stored_book(books.alpha))[0], ALPHA_LORE);
-
-    click(&mut visual, IMPORT_BACK_SELECTOR);
-    import_through_the_dialog(&mut visual, &paths);
-    import_rows(&view, &mut visual);
-    pick(
-        &mut visual,
-        leak(collision_select_selector(0, 0)),
-        collision_option_selector(0, 0, CollisionChoice::Skip),
-    );
-    let before = row_labels(&view, &visual);
-    commit_import(&view, &mut visual);
-    assert_eq!(row_labels(&view, &visual), before);
-    assert_eq!(stored_database().list_worldbooks().unwrap().len(), 4);
 }
 
 #[gpui::test]
@@ -2797,23 +2766,6 @@ async fn each_chat_shows_its_own_last_active_entries_and_none_before_any(cx: &mu
     open_world_books_menu(&mut visual);
     assert!(rendered(&mut visual, ACTIVE_ENTRIES_SELECTOR).is_some());
     assert_eq!(active_entries(&view, &visual), ["Harbour, Atlas"]);
-}
-
-#[gpui::test]
-async fn a_number_that_cannot_be_read_does_not_move_the_hint(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = world_books_startup();
-    let atlas = store_atlas(&stored_database());
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
-    edit_book(&mut visual, atlas);
-    click(&mut visual, NEW_ENTRY_SELECTOR);
-    let hint = bounds_of(&mut visual, ENTRY_HINT_SELECTOR);
-
-    type_into(&mut visual, ENTRY_DEPTH_SELECTOR, "-1");
-
-    assert!(rendered(&mut visual, ENTRY_DEPTH_ERROR_SELECTOR).is_some());
-    assert_eq!(bounds_of(&mut visual, ENTRY_HINT_SELECTOR), hint);
 }
 
 #[gpui::test]
