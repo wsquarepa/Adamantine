@@ -4,13 +4,13 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use crate::world_books::store_book;
 #[cfg(unix)]
 use adamantine_app::characters::encode_picture;
 use adamantine_core::crypto::DerivedKey;
 use adamantine_core::group_chat::CharacterAttachment;
 use adamantine_core::sampling::DEFAULT_SAMPLING_PRESET_ID;
 use adamantine_core::session::{Session, generate_session_id};
-use adamantine_core::worldinfo::WorldBook;
 use adamantine_gui::app_view::AppView;
 use adamantine_gui::chat_view::START_CHARACTER_SELECTOR;
 use adamantine_gui::composer_chips::{
@@ -247,12 +247,7 @@ async fn an_editor_that_cannot_open_opens_no_library_nor_the_editor_asked_for_be
 ) {
     let _data_dir = isolated_data_dir();
     let (startup, _, creative) = startup_with_preset();
-    let book = stored_database()
-        .insert_worldbook(&WorldBook {
-            name: "Lore".to_owned(),
-            entries: Vec::new(),
-        })
-        .expect("the World book is stored");
+    let book = store_book(&stored_database(), "Lore", Vec::new());
     let shown = capture_feedback(cx);
     let (view, mut visual) = open_visual_app_with(cx, startup);
     click(&mut visual, WORLD_BOOKS_CHIP_SELECTOR);

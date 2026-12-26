@@ -79,7 +79,7 @@ fn entry(content: &str, enabled: bool) -> Entry {
     .expect("the entry is valid")
 }
 
-fn store_book(db: &Database, name: &str, entries: Vec<Entry>) -> Uuid {
+pub(crate) fn store_book(db: &Database, name: &str, entries: Vec<Entry>) -> Uuid {
     db.insert_worldbook(&WorldBook {
         name: name.to_owned(),
         entries,

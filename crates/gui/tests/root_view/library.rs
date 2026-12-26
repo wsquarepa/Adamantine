@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::world_books::store_book;
 use adamantine_core::character::CharacterCard;
 use adamantine_core::config::{Config, ThemeChoice};
 use adamantine_core::group_chat::CharacterAttachment;
@@ -13,7 +14,6 @@ use adamantine_core::regex_rules::Target as RuleTarget;
 use adamantine_core::sampling::DEFAULT_SAMPLING_PRESET_ID;
 use adamantine_core::session::Session;
 use adamantine_core::system_prompt::{ASSISTANT_SYSTEM_PROMPT_ID, ROLEPLAY_SYSTEM_PROMPT_ID};
-use adamantine_core::worldinfo::WorldBook;
 use adamantine_gui::app_view::{
     AppView, FEEDBACK_REVEAL_SELECTOR, FeedbackText, observe_path_reveals,
 };
@@ -1127,12 +1127,7 @@ async fn deleting_the_last_row_shown_from_its_details_in_a_narrow_window_goes_to
     let _data_dir = isolated_data_dir();
     let prompt = Uuid::new_v4();
     let db = plaintext_database();
-    let book = db
-        .insert_worldbook(&WorldBook {
-            name: "Only".to_owned(),
-            entries: Vec::new(),
-        })
-        .expect("the book is stored");
+    let book = store_book(&db, "Only", Vec::new());
     let preset = store_preset(&db, "Only", 0.5);
     db.insert_system_prompt(prompt, "Only", "").unwrap();
     drop(db);

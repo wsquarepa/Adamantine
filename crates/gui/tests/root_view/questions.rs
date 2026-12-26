@@ -3,13 +3,13 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use crate::world_books::store_book;
 use adamantine_app::{preset_store, regex_rules};
 use adamantine_core::config::{Auth, AuthKind, Config};
 use adamantine_core::group_chat::CharacterAttachment;
 use adamantine_core::preset::{InstructPreset, Stored, builtin_instruct_presets};
 use adamantine_core::regex_rules::Target;
 use adamantine_core::session::Session;
-use adamantine_core::worldinfo::WorldBook;
 use adamantine_gui::app_view::{AppView, FeedbackText};
 use adamantine_gui::confirm::{
     self, CONFIRM_ACCEPT_SELECTOR, CONFIRM_BODY_SELECTOR, CONFIRM_CANCEL_SELECTOR,
@@ -233,12 +233,7 @@ async fn every_question_opens_on_cancel_and_takes_the_same_keys(cx: &mut TestApp
         ..chatml.preset
     };
     preset_store::save(&db, chatml.id, &edited).expect("the preset is edited");
-    let book = db
-        .insert_worldbook(&WorldBook {
-            name: "Coastline".to_owned(),
-            entries: Vec::new(),
-        })
-        .expect("the book is stored");
+    let book = store_book(&db, "Coastline", Vec::new());
     let creative = store_preset(&db, "Creative", 1.3);
     let rule = regex_rules::create(&db, &display_rule("a", "b", Target::User))
         .expect("the rule is stored");
