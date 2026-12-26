@@ -6,7 +6,6 @@ use adamantine_app::data_dir::{
     DEV_DEFAULT_DATA_DIR_ENV, SaltLost, data_flag, dev_build_refuses_default_data_dir,
     made_before_4_0_0, made_by_newer_version,
 };
-use adamantine_app::data_dir_migration::migrate_default_data_dir;
 use adamantine_app::data_dir_validation::{
     DataDirContents, require_salt, validate_before_lock, validate_data_dir,
 };
@@ -142,16 +141,6 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
             )?;
             std::process::exit(crate::exit::FAILURE);
         }
-    }
-
-    if args.data.is_none()
-        && let Some(moved) = migrate_default_data_dir()?
-    {
-        eprintln!(
-            "Moved data directory from {} to {}",
-            moved.from.display(),
-            moved.to.display()
-        );
     }
 
     let writes_data = writes_data(&args, crate::interactive::is_interactive());

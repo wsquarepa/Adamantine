@@ -114,4 +114,4 @@ You are running a dev build. Use --data/-d to specify a data directory.
 ./target/debug/admc --data ./dev-data --no-encrypt -m "hello"
 ```
 
-To run it against your default data directory on purpose, set `ADAMANTINE_DEV_DEFAULT_DATA_DIR=1`; the one-time move of the old `libllm` data directory then applies to that build too.
+To run it against your default data directory on purpose, set `ADAMANTINE_DEV_DEFAULT_DATA_DIR=1`.

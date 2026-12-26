@@ -11,8 +11,6 @@ adamantine --data ./project-data
 admc -d ./project-data -m "hello"
 ```
 
-Versions before 4.0 used a directory named `libllm` in the same place. The first run moves it to the new name once, and stops with an error naming both paths if the old one holds data and the new one already exists, even empty. A directory chosen with `--data` is never moved.
-
 | File | Holds |
 |---|---|
 | `config.toml` | Settings |

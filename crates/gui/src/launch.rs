@@ -1,5 +1,5 @@
 //! Everything between process start and the first window: the data directory choice, the
-//! developer-build gate, the 3.x migration, the config, and the writer lock.
+//! developer-build gate, the config, and the writer lock.
 
 use std::path::{Path, PathBuf};
 
@@ -7,7 +7,6 @@ use adamantine_app::build_info;
 use adamantine_app::data_dir::{
     self, DEV_DEFAULT_DATA_DIR_ENV, DataDirError, OpenedDataDir, dev_build_refuses_default_data_dir,
 };
-use adamantine_app::data_dir_migration::migrate_default_data_dir;
 use adamantine_app::data_dir_validation::{validate_before_lock, validate_data_dir};
 use adamantine_app::writer_lock::WriterLockError;
 use adamantine_config::ConfigError;
@@ -203,7 +202,7 @@ fn failed_launch(failure: Failure) -> Launch {
     }
 }
 
-/// Runs the launch order: gate, data directory choice, migration, config, lock.
+/// Runs the launch order: gate, data directory choice, config, lock.
 ///
 /// A `config.toml` that does not load is shown on the error screen with how to fix it, and the
 /// app goes no further: starting on defaults would let it overwrite the user's file. Errors only
@@ -226,18 +225,7 @@ pub fn prepare(
             adamantine_config::set_data_dir(dir.clone())?;
             Target::explicit(dir.clone())
         }
-        None => {
-            match migrate_default_data_dir() {
-                Ok(Some(moved)) => tracing::info!(
-                    from = %moved.from.display(),
-                    to = %moved.to.display(),
-                    "launch.data_dir_moved"
-                ),
-                Ok(None) => {}
-                Err(error) => return Ok(failed_launch(Failure::fatal(error_chain(&error)))),
-            }
-            Target::platform_default(adamantine_config::data_dir())
-        }
+        None => Target::platform_default(adamantine_config::data_dir()),
     };
     adamantine_config::ensure_dirs()?;
     let config = match adamantine_config::load() {

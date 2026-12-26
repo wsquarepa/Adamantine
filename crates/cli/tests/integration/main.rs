@@ -9,8 +9,8 @@ mod characters;
 mod cli;
 mod configuration;
 mod content;
-mod data_dir_migration;
 mod db_subcommand;
+mod default_data_dir;
 #[cfg(unix)]
 mod edit;
 mod file_summary;

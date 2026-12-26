@@ -91,7 +91,6 @@ dependencies = [
  "adamantine-core",
  "adamantine-protocol",
  "adamantine-storage",
- "blake3",
  "block2 0.6.2",
  "chrono",
  "futures-util",

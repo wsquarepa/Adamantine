@@ -69,21 +69,11 @@ pub enum ConfigError {
 /// Directory name appended to the platform data directory when no override is set.
 pub const DATA_DIR_NAME: &str = "adamantine";
 
-/// Directory name used by 3.x releases under the same platform data directory.
-pub const LEGACY_DATA_DIR_NAME: &str = "libllm";
-
-fn platform_data_base() -> PathBuf {
-    dirs::data_dir().unwrap_or_else(|| PathBuf::from("."))
-}
-
 /// The platform default data directory, ignoring any `set_data_dir` override.
 pub fn default_data_dir() -> PathBuf {
-    platform_data_base().join(DATA_DIR_NAME)
-}
-
-/// The 3.x default data directory that is moved to [`default_data_dir`] on first run.
-pub fn legacy_default_data_dir() -> PathBuf {
-    platform_data_base().join(LEGACY_DATA_DIR_NAME)
+    dirs::data_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(DATA_DIR_NAME)
 }
 
 #[cfg(not(feature = "test-support"))]
