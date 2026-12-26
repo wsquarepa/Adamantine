@@ -250,7 +250,7 @@ fn an_argument_that_is_not_valid_exits_with_2_before_the_data_directory_is_made(
     let data = base.path().join("new");
     let log = base.path().join("debug.log");
     let log = log.to_str().expect("a UTF-8 path");
-    let cases: [(&[&str], &[&str]); 6] = [
+    let cases: [(&[&str], &[&str]); 8] = [
         (
             &["import", "--type", "bogus", "file.txt"],
             &["invalid value 'bogus'", "worldbook"],
@@ -271,6 +271,14 @@ fn an_argument_that_is_not_valid_exits_with_2_before_the_data_directory_is_made(
         (
             &["--debug", log, "--log-filter", "a=nolevel", "-m", "hi"],
             &["invalid value 'a=nolevel' for '--log-filter"],
+        ),
+        (
+            &["preset", "default", "--kind", "sampling", "Default"],
+            &["sampling presets have no Settings default"],
+        ),
+        (
+            &["preset", "restore", "--kind", "sampling", "Default"],
+            &["sampling presets have no built-ins to restore"],
         ),
     ];
     for (arguments, expected) in cases {

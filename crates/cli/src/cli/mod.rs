@@ -15,6 +15,7 @@ use adamantine_core::sampling::{REPEAT_WINDOWS, SamplingOverrides, check_repeat_
 use adamantine_core::text::error_chain;
 use adamantine_storage::ObjectKind;
 use anyhow::{Context, anyhow};
+use clap::builder::{EnumValueParser, TypedValueParser};
 use clap::{Parser, Subcommand};
 
 use crate::cli::db::format::Format;
@@ -192,6 +193,11 @@ impl fmt::Display for PresetKindArg {
     }
 }
 
+/// Reads a `--kind` that must be a global one, refusing sampling with `refusal`.
+fn global_kind(refusal: &'static str) -> impl TypedValueParser<Value = PresetKind> {
+    EnumValueParser::<PresetKindArg>::new().try_map(move |kind| kind.global().ok_or(refusal))
+}
+
 /// Every command names its kind with `--kind` and its preset by its exact name, including case.
 #[derive(Subcommand)]
 pub enum PresetCommand {
@@ -245,8 +251,11 @@ pub enum PresetCommand {
     /// Reset an edited built-in preset to its bundled copy, or with --deleted store every deleted
     /// built-in again at its original identity (instruct, context and reasoning only)
     Restore {
-        #[arg(long)]
-        kind: PresetKindArg,
+        #[arg(long, value_parser = global_kind(
+            "sampling presets have no built-ins to restore: restore applies to instruct, context \
+             and reasoning presets"
+        ))]
+        kind: PresetKind,
         /// The built-in's current name
         #[arg(required_unless_present = "deleted")]
         name: Option<String>,
@@ -262,8 +271,11 @@ pub enum PresetCommand {
     },
     /// Make a preset the Settings default of its kind (instruct, context or reasoning)
     Default {
-        #[arg(long)]
-        kind: PresetKindArg,
+        #[arg(long, value_parser = global_kind(
+            "sampling presets have no Settings default: each session links to its own sampling \
+             preset"
+        ))]
+        kind: PresetKind,
         name: String,
     },
 }

@@ -73,17 +73,14 @@ pub(crate) async fn dispatch(command: &PresetCommand, db: &mut Database) -> anyh
         PresetCommand::Delete { kind, name } => delete(library(*kind).as_ref(), db, name)?,
         PresetCommand::Restore { kind, name, .. } => {
             let name = name.as_deref();
-            match kind.global().ok_or(NotGlobal::NoBuiltIns)? {
+            match kind {
                 PresetKind::Instruct => restore::<InstructPreset>(db, name)?,
                 PresetKind::Context => restore::<ContextPreset>(db, name)?,
                 PresetKind::Reasoning => restore::<ReasoningPreset>(db, name)?,
             }
         }
         PresetCommand::Edit { kind, name } => edit(library(*kind).as_ref(), db, name).await?,
-        PresetCommand::Default { kind, name } => {
-            let kind = kind.global().ok_or(NotGlobal::NoSettingsDefault)?;
-            set_default(kind, db, name)?;
-        }
+        PresetCommand::Default { kind, name } => set_default(*kind, db, name)?,
     }
     Ok(())
 }
@@ -127,20 +124,6 @@ trait Library {
     fn duplicate(&self, db: &Database, id: Uuid) -> anyhow::Result<Uuid>;
     /// Deletes preset `id` and returns how many sessions moved to the kind's default.
     fn delete(&self, db: &mut Database, id: Uuid) -> anyhow::Result<usize>;
-}
-
-/// Why a command that only global preset kinds have was refused for sampling presets.
-#[derive(Debug, Error)]
-enum NotGlobal {
-    #[error(
-        "sampling presets have no built-ins to restore: restore applies to instruct, context and \
-         reasoning presets"
-    )]
-    NoBuiltIns,
-    #[error(
-        "sampling presets have no Settings default: each session links to its own sampling preset"
-    )]
-    NoSettingsDefault,
 }
 
 fn library(kind: PresetKindArg) -> Box<dyn Library> {
