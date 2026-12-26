@@ -36,6 +36,7 @@ use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 use gpui::{App, Entity, TestAppContext, VisualTestContext, px};
 
 use crate::fake_servers::*;
+use crate::import::stored_character_names;
 use crate::support::*;
 
 fn ada_card() -> &'static str {
@@ -568,22 +569,6 @@ async fn removing_a_greeting_puts_the_focus_in_the_next_row_else_the_one_before_
     );
 }
 
-fn stored_names() -> Vec<String> {
-    stored_database()
-        .list_characters()
-        .expect("the cards are listed")
-        .into_iter()
-        .map(|(_, name)| name)
-        .collect()
-}
-
-fn stored_named(name: &str) -> Option<CharacterId> {
-    stored_database()
-        .find_character(name)
-        .expect("the cards are read")
-        .map(|(id, _)| id)
-}
-
 #[gpui::test]
 async fn a_character_is_created_and_saved_entirely_by_keyboard(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
@@ -597,7 +582,11 @@ async fn a_character_is_created_and_saved_entirely_by_keyboard(cx: &mut TestAppC
         editor_breadcrumb(&view, &visual).as_deref(),
         Some("Library / Characters / New character")
     );
-    assert_eq!(stored_names(), [ADA, BOB], "nothing is stored yet");
+    assert_eq!(
+        stored_character_names(),
+        [ADA, BOB],
+        "nothing is stored yet"
+    );
     type_text(&mut visual, "Grace Hopper");
     assert_eq!(
         editor_name(&view, &visual),
@@ -609,7 +598,7 @@ async fn a_character_is_created_and_saved_entirely_by_keyboard(cx: &mut TestAppC
     save(&mut visual);
 
     assert!(!editor_open(&view, &visual));
-    let grace = stored_named("Grace Hopper").expect("Save stores the character");
+    let grace = character_id("Grace Hopper");
     let stored = stored_card(&grace);
     assert_eq!(stored.about(), Some("Admiral of the compiler."));
     assert_eq!(stored_picture(&grace), None);
@@ -652,7 +641,7 @@ async fn abandoning_a_new_character_draft_stores_nothing(cx: &mut TestAppContext
         assert!(guard_open(&mut visual), "{route:?}");
         click(&mut visual, UNSAVED_DISCARD_SELECTOR);
         assert!(!editor_open(&view, &visual), "{route:?}");
-        assert_eq!(stored_names(), [ADA, BOB], "{route:?}");
+        assert_eq!(stored_character_names(), [ADA, BOB], "{route:?}");
     }
     assert_eq!(card_labels(&view, &visual).len(), 2);
 }
@@ -668,7 +657,7 @@ async fn new_in_an_empty_characters_list_opens_an_unsaved_draft(cx: &mut TestApp
     save(&mut visual);
 
     assert!(!editor_open(&view, &visual));
-    assert_eq!(stored_names(), ["Grace Hopper"]);
+    assert_eq!(stored_character_names(), ["Grace Hopper"]);
     assert_eq!(
         card_labels(&view, &visual),
         ["Grace Hopper, Used by no sessions"]
@@ -710,20 +699,24 @@ async fn a_duplicate_opens_as_an_unsaved_copy_of_every_field_and_the_picture(
             true,
         )
     );
-    assert_eq!(stored_names(), [ADA, BOB], "nothing is stored yet");
+    assert_eq!(
+        stored_character_names(),
+        [ADA, BOB],
+        "nothing is stored yet"
+    );
     press(&mut visual, "escape");
     assert!(
         !editor_open(&view, &visual),
         "an untouched copy closes at once"
     );
-    assert_eq!(stored_names(), [ADA, BOB]);
+    assert_eq!(stored_character_names(), [ADA, BOB]);
 
     // Ctrl/Cmd+D from the grid, then the cursor's card is copied again under the next free name.
     click(&mut visual, ada_card());
     press(&mut visual, DUPLICATE_ITEM_KEYS);
     save(&mut visual);
     assert!(!editor_open(&view, &visual));
-    let first = stored_named("Ada Lovelace (copy)").expect("the copy is stored");
+    let first = character_id("Ada Lovelace (copy)");
     assert_ne!(first, ada);
     assert_eq!(
         stored_card(&first).description,
@@ -751,7 +744,7 @@ async fn a_duplicate_opens_as_an_unsaved_copy_of_every_field_and_the_picture(
         editor_breadcrumb(&view, &visual),
         copy_breadcrumb("Bob Builder (copy)")
     );
-    assert_eq!(stored_names().len(), 3);
+    assert_eq!(stored_character_names().len(), 3);
 }
 
 #[gpui::test]
@@ -1031,7 +1024,7 @@ async fn a_character_menu_row_has_edit_and_the_menu_ends_in_new_both_reached_by_
     save(&mut visual);
 
     assert!(library_closed(&view, &visual));
-    let grace = stored_named("Grace Hopper").expect("Save stores the character");
+    let grace = character_id("Grace Hopper");
     assert_eq!(stored_card(&grace).name, "Grace Hopper");
     click(&mut visual, CHOOSE_CHARACTER_SELECTOR);
     assert!(rendered(&mut visual, leak(character_option("Grace Hopper"))).is_some());

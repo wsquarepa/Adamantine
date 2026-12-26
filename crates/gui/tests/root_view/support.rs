@@ -2159,12 +2159,15 @@ pub(crate) fn import_persona(db: &Database, name: &str, text: &str) -> PersonaId
 }
 
 /// The id of the live card named `name`, in any case, in the test's data directory.
+#[track_caller]
 pub(crate) fn character_id(name: &str) -> CharacterId {
-    stored_database()
+    let found = stored_database()
         .find_character(name)
-        .expect("the cards are read")
-        .unwrap_or_else(|| panic!("no card is named {name:?}"))
-        .0
+        .expect("the cards are read");
+    match found {
+        Some((id, _)) => id,
+        None => panic!("no card is named {name:?}"),
+    }
 }
 
 /// The id of the persona named `name`, in any case, in the test's data directory.
