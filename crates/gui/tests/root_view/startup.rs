@@ -49,6 +49,19 @@ use tempfile::TempDir;
 
 use crate::support::*;
 
+#[test]
+fn version_names_the_build_as_admc_does() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_adamantine"))
+        .arg("--version")
+        .output()
+        .expect("the app runs");
+
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        format!("{}\n", adamantine_app::build_info::VERSION_LONG)
+    );
+}
+
 #[gpui::test]
 async fn a_plaintext_directory_opens_straight_into_the_layout(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
@@ -630,6 +643,7 @@ fn error_message(view: &Entity<AppView>, visual: &VisualTestContext) -> String {
 
 fn launch_with_data_flag(dir: &std::path::Path) -> launch::Launch {
     let args = Args {
+        version: false,
         data: Some(dir.to_path_buf()),
     };
     launch::prepare(&args, "stable", None)

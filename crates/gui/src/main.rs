@@ -6,6 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use adamantine_app::askpass;
+use adamantine_app::build_info;
 use adamantine_app::chat::system_clock;
 use adamantine_app::os_reauth::{self, AppWindowSlot, PromptOwner};
 use adamantine_app::remembered_device::OsCredentialStore;
@@ -27,7 +28,12 @@ fn main() -> ExitCode {
         return ExitCode::FAILURE;
     }
     panic_hook::install();
-    let launch = match launch::prepare_from_environment(&Args::parse()) {
+    let args = Args::parse();
+    if args.version {
+        println!("{}", build_info::VERSION_LONG);
+        return ExitCode::SUCCESS;
+    }
+    let launch = match launch::prepare_from_environment(&args) {
         Ok(launch) => launch,
         Err(error) => {
             eprintln!("adamantine: {}", error_chain(&error));

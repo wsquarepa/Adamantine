@@ -17,8 +17,16 @@ use clap::Parser;
 use crate::single_instance::{self, FocusRequests};
 
 #[derive(Debug, Parser)]
-#[command(name = "adamantine", version, about = "Adamantine Chat desktop app")]
+#[command(
+    name = "adamantine",
+    about = "Adamantine Chat desktop app",
+    disable_version_flag = true
+)]
 pub struct Args {
+    /// Print version and exit
+    #[arg(short = 'V', long)]
+    pub version: bool,
+
     /// Data directory path (same meaning as `admc --data`)
     #[arg(short = 'd', long)]
     pub data: Option<PathBuf>,
@@ -251,7 +259,11 @@ mod tests {
 
     #[test]
     fn a_developer_build_without_a_data_directory_is_refused_with_the_rule() {
-        let launch = prepare(&Args { data: None }, "unknown", None).unwrap();
+        let args = Args {
+            version: false,
+            data: None,
+        };
+        let launch = prepare(&args, "unknown", None).unwrap();
         let Startup::Failed(failure) = launch.startup else {
             panic!("the gate did not refuse");
         };
@@ -269,9 +281,7 @@ mod tests {
     #[test]
     fn an_explicit_data_directory_passes_the_gate_and_is_opened() {
         let dir = tempfile::tempdir().unwrap();
-        let args = Args {
-            data: Some(dir.path().to_path_buf()),
-        };
+        let args = explicit(&dir);
         let launch = prepare(&args, "unknown", None).unwrap();
         let Startup::Ready(opened) = launch.startup else {
             panic!("the directory was not opened");
@@ -291,6 +301,7 @@ mod tests {
 
     fn explicit(dir: &tempfile::TempDir) -> Args {
         Args {
+            version: false,
             data: Some(dir.path().to_path_buf()),
         }
     }
