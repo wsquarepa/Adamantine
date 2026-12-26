@@ -2,7 +2,7 @@
 
 use adamantine_core::character::CharacterId;
 use adamantine_core::group_chat::{Candidates, Round, speaker_candidates};
-use adamantine_core::persona::PersonaFile;
+use adamantine_core::persona::{PersonaFile, PersonaId};
 use adamantine_core::session::Session;
 use adamantine_storage::DbError;
 use adamantine_storage::db::Database;
@@ -49,13 +49,13 @@ fn candidates(session: &Session) -> Option<Candidates> {
     )
 }
 
-/// The session's persona, including a deleted persona with only its name, or `None` if missing. A persona
+/// The persona `id`, including a deleted persona with only its name, or `None` if missing. A persona
 /// that exists but cannot be read is the error.
-pub fn load_active_persona(
-    session: &Session,
+pub(crate) fn load_active_persona(
+    id: Option<&PersonaId>,
     db: &Database,
 ) -> Result<Option<PersonaFile>, DbError> {
-    match &session.persona {
+    match id {
         Some(id) => {
             optional(db.resolve_persona(id)).map(|resolved| resolved.map(|(persona, _)| persona))
         }

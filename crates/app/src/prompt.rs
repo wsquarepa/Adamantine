@@ -8,7 +8,7 @@ use adamantine_core::character::{CharacterCard, CharacterId};
 use adamantine_core::config::FilesConfig;
 use adamantine_core::context::{drop_oldest_non_summary, droppable_count, summary_aware_path};
 use adamantine_core::files::{rewrite_user_message, snapshot_file};
-use adamantine_core::persona::PersonaFile;
+use adamantine_core::persona::{PersonaFile, PersonaId};
 use adamantine_core::preset::{ContextPreset, InstructPreset, ReasoningPreset};
 use adamantine_core::regex_rules::{self, CompiledRule, RegexRule, Scope};
 use adamantine_core::sample_conversation::{
@@ -82,7 +82,8 @@ impl RoleNames {
             return Ok(None);
         };
         let character = db.load_character_name(&character.id)?;
-        Ok(Some(Self::new(character, persona_name(session, db)?)))
+        let user = persona_name(session.persona.as_ref(), db)?;
+        Ok(Some(Self::new(character, user)))
     }
 
     pub fn fill(&self, text: &str) -> String {
@@ -92,9 +93,9 @@ impl RoleNames {
     }
 }
 
-/// The name of the session's persona, or the unnamed user's when it has none.
-pub(crate) fn persona_name(session: &Session, db: &Database) -> Result<String, DbError> {
-    Ok(user_name(load_active_persona(session, db)?.as_ref()))
+/// The name of the persona `id`, or the unnamed user's for `None` or one that is not stored.
+pub(crate) fn persona_name(id: Option<&PersonaId>, db: &Database) -> Result<String, DbError> {
+    Ok(user_name(load_active_persona(id, db)?.as_ref()))
 }
 
 /// The name of `persona`, or the unnamed user's for none or one without a name.
@@ -344,7 +345,7 @@ impl TurnPrompt {
         presets: &TurnPresets<'_>,
         system: &SystemBlockInputs<'_>,
     ) -> Result<Self, DbError> {
-        let persona = load_active_persona(session, db)?;
+        let persona = load_active_persona(session.persona.as_ref(), db)?;
         let user = user_name(persona.as_ref());
         let applying = crate::worldbooks::applying_ids(global_worldbooks, &session.worldbooks);
         let worldbooks = load_runtime_worldbooks(&applying, db)?;
@@ -755,7 +756,6 @@ mod tests {
     use adamantine_core::config::FilesConfig;
     use adamantine_core::files::build_snapshot_body;
     use adamantine_core::group_chat::CharacterAttachment;
-    use adamantine_core::persona::PersonaId;
     use adamantine_core::preset::builtin_context_presets;
     use adamantine_core::worldinfo::{Entry, parse_worldbook_json};
     use adamantine_storage::DbError;

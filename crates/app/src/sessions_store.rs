@@ -341,11 +341,7 @@ fn listed_card(db: &Database, id: &CharacterId) -> Option<ListedCard> {
 /// The name that fills `{{user}}` under the persona `id`. One that cannot be read is logged and
 /// leaves the macros as stored.
 fn user_name(db: &Database, id: Option<&PersonaId>) -> Option<String> {
-    let session = Session {
-        persona: id.cloned(),
-        ..Session::default()
-    };
-    persona_name(&session, db)
+    persona_name(id, db)
         .inspect_err(|error| {
             tracing::warn!(persona = id.map(tracing::field::display), error = %error_chain(&error), "sessions_store.persona_unreadable");
         })
