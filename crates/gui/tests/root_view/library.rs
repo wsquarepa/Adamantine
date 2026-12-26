@@ -279,10 +279,6 @@ async fn library_rail_shows_each_kinds_count(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_stock_library(cx);
 
-    wait_until(&mut visual, |visual| {
-        let labels = rail_labels(&view, visual);
-        labels[3] == "System prompts, 2"
-    });
     assert_eq!(rail_labels(&view, &visual), SEEDED_RAIL);
     for kind in [
         Kind::Character,
@@ -1610,35 +1606,26 @@ async fn library_details_of_another_card_start_at_the_top(cx: &mut TestAppContex
 #[gpui::test]
 async fn system_prompt_drafts_create_validate_and_rename_in_place(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_stock_library(cx);
+    let (_view, mut visual) = open_stock_library(cx);
 
-    wait_until(&mut visual, |visual| {
-        rail_labels(&view, visual)[3] == "System prompts, 2"
-    });
     click(&mut visual, leak(rail_selector(Kind::SystemPrompt)));
     click(&mut visual, LIBRARY_NEW_SELECTOR);
     let body = bounds_of(&mut visual, "system-prompt-editor-body");
     press(&mut visual, SAVE_DRAFT_KEYS);
-    wait_until(&mut visual, |visual| {
-        rendered(visual, EDITOR_NAME_ERROR_SELECTOR).is_some()
-    });
+    assert!(rendered(&mut visual, EDITOR_NAME_ERROR_SELECTOR).is_some());
     assert_eq!(bounds_of(&mut visual, "system-prompt-editor-body"), body);
 
     click(&mut visual, EDITOR_NAME_SELECTOR);
     type_text(&mut visual, "aSSIsTANT");
     press(&mut visual, SAVE_DRAFT_KEYS);
-    wait_until(&mut visual, |visual| {
-        rendered(visual, EDITOR_NAME_ERROR_SELECTOR).is_some()
-    });
+    assert!(rendered(&mut visual, EDITOR_NAME_ERROR_SELECTOR).is_some());
 
     press(&mut visual, SELECT_ALL_KEYS);
     type_text(&mut visual, "Directions");
     click(&mut visual, "system-prompt-editor-body");
     type_text(&mut visual, "**Speak plainly.**");
     press(&mut visual, SAVE_DRAFT_KEYS);
-    wait_until(&mut visual, |visual| {
-        !editor_shown(visual, Kind::SystemPrompt)
-    });
+    assert!(!editor_shown(&mut visual, Kind::SystemPrompt));
     let created = stored_database()
         .list_system_prompts()
         .unwrap()
@@ -1655,15 +1642,12 @@ async fn system_prompt_drafts_create_validate_and_rename_in_place(cx: &mut TestA
     press_library_button(&mut visual);
     click(&mut visual, leak(rail_selector(Kind::SystemPrompt)));
     let row = system_prompt_row(created.id);
-    wait_until(&mut visual, |visual| rendered(visual, row).is_some());
     click(&mut visual, row);
     press(&mut visual, "f2");
     assert!(rendered(&mut visual, SYSTEM_PROMPT_USAGE_SELECTOR).is_some());
     replace_text(&mut visual, EDITOR_NAME_SELECTOR, "Directions revised");
     press(&mut visual, SAVE_DRAFT_KEYS);
-    wait_until(&mut visual, |visual| {
-        !editor_shown(visual, Kind::SystemPrompt)
-    });
+    assert!(!editor_shown(&mut visual, Kind::SystemPrompt));
     assert_eq!(
         stored_database()
             .load_system_prompt(created.id)
@@ -1690,7 +1674,6 @@ async fn a_built_in_prompts_editor_has_no_name_field_and_says_who_a_save_changes
         .unwrap();
     let (view, mut visual) = open_library_on(cx, startup, Kind::SystemPrompt);
     let row = system_prompt_row(ASSISTANT_SYSTEM_PROMPT_ID);
-    wait_until(&mut visual, |visual| rendered(visual, row).is_some());
     click(&mut visual, row);
 
     press(&mut visual, "f2");
@@ -1729,9 +1712,7 @@ async fn system_prompt_list_filters_and_delete_relinks_plain_and_group_sessions(
         }
     });
     let (view, mut visual) = open_library_on(cx, startup, Kind::SystemPrompt);
-    wait_until(&mut visual, |visual| {
-        rail_labels(&view, visual)[3] == "System prompts, 4"
-    });
+    assert_eq!(rail_labels(&view, &visual)[3], "System prompts, 4");
     let order = [
         ASSISTANT_SYSTEM_PROMPT_ID,
         ROLEPLAY_SYSTEM_PROMPT_ID,
@@ -1765,9 +1746,7 @@ async fn system_prompt_list_filters_and_delete_relinks_plain_and_group_sessions(
 
     click(&mut visual, action(Kind::SystemPrompt, Act::Delete));
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_until(&mut visual, |visual| {
-        rendered(visual, system_prompt_row(id)).is_none()
-    });
+    assert!(rendered(&mut visual, system_prompt_row(id)).is_none());
     let db = stored_database();
     assert!(db.load_system_prompt(id).is_err());
     assert_eq!(
@@ -1787,7 +1766,6 @@ async fn system_prompt_keyboard_drafts_and_expanded_body_preserve_the_unsaved_gu
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_library_on(cx, library_startup().0, Kind::SystemPrompt);
     let assistant = system_prompt_row(ASSISTANT_SYSTEM_PROMPT_ID);
-    wait_until(&mut visual, |visual| rendered(visual, assistant).is_some());
     click(&mut visual, assistant);
     press(&mut visual, "f2");
     assert_eq!(
