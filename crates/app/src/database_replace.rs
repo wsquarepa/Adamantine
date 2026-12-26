@@ -110,8 +110,8 @@ impl DatabaseReplaceError {
     }
 }
 
-/// A table of every version of the app since its first database, which no other program is likely to
-/// have.
+/// A table of every version of the app since its first database, which no other program is likely
+/// to have.
 const OWN_TABLE: &str = "session_worldbooks";
 
 /// The schema version of the database `connection` reads, or `None` when it is another program's:
@@ -193,7 +193,9 @@ fn has_database(live: &Path) -> Result<bool, DatabaseReplaceError> {
 
 /// The checks [`replace_database`] starts with, for a caller that asks before it replaces: that of
 /// the copy ([`check_copy_version`]), then that of the live database, whose file may be missing or
-/// empty. The caller holds the writer lock.
+/// empty. It is refused with [`DatabaseReplaceError::OlderDatabase`] when a version before 4.0.0
+/// made it, and with [`DatabaseReplaceError::ReadDatabase`] when `keys` do not open it or it is
+/// damaged. The caller holds the writer lock.
 pub fn check_replacement(
     data_dir: &Path,
     keys: Option<&KeySet>,
@@ -211,12 +213,10 @@ pub fn check_replacement(
 /// (`None` keeps a plaintext data directory plaintext). The caller holds the writer lock and has
 /// no connection to the database open.
 ///
-/// In order: the copy's schema version is checked ([`check_copy_version`]); the live database is
-/// refused with [`DatabaseReplaceError::OlderDatabase`] when a version before 4.0.0 made it, and
-/// with [`DatabaseReplaceError::ReadDatabase`] when `keys` do not open it or it is damaged; a
-/// backup of it is taken with `backup_config`, whatever its `enabled` says (ADR-0003), which fails
-/// with [`DatabaseReplaceError::IndexUnavailable`] when a journal that matches neither passkey
-/// keeps the backup index from opening; the copy is exported into a new file beside the live database; the
+/// In order: the copy and the live database are checked ([`check_replacement`]); a backup of the
+/// live one is taken with `backup_config`, whatever its `enabled` says (ADR-0003), which fails with
+/// [`DatabaseReplaceError::IndexUnavailable`] when a journal that matches neither passkey keeps the
+/// backup index from opening; the copy is exported into a new file beside the live database; the
 /// live database's WAL and SHM files are removed; and the new file is renamed over the live one. A
 /// live database whose file is missing or empty is neither checked nor backed up. An error at any
 /// step before the rename leaves the live database as it was, the WAL and SHM aside, which hold

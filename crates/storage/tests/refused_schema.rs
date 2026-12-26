@@ -82,9 +82,9 @@ fn killed(dir: &Path, key: Option<&DerivedKey>, stamp: Stamp) -> PathBuf {
     killed
 }
 
-/// Replaces the database at `path`, which has no write-ahead log, with what a writer leaves that was
-/// killed in the middle of a transaction of `stamp`: the change is in the file, and what was there
-/// before is in the rollback journal.
+/// Replaces the database at `path`, which has no write-ahead log, with what a writer leaves that
+/// was killed in the middle of a transaction of `stamp`: the change is in the file, and what was
+/// there before is in the rollback journal.
 fn interrupt(path: &Path, key: Option<&DerivedKey>, stamp: Stamp) {
     let running_dir = tempfile::tempdir().unwrap();
     let running = running_dir.path().join("data.db");

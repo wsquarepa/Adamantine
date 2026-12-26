@@ -50,8 +50,8 @@ pub(super) fn refuse_before_opening(path: &Path, key: Option<&DerivedKey>) -> Re
 }
 
 /// Connects to the existing database at `path` for reading, so that neither reading nor closing
-/// changes a file or leaves one behind. Errors when the file is missing, and when it holds part of a
-/// transaction that its rollback journal is there to undo. Reading fails with a key that does not
+/// changes a file or leaves one behind. Errors when the file is missing, and when it holds part of
+/// a transaction that its rollback journal is there to undo. Reading fails with a key that does not
 /// open the database, and while another connection has pages in the write-ahead log.
 pub fn connect_without_a_trace(path: &Path, key: Option<&DerivedKey>) -> Result<Connection> {
     // SQLite keeps the log beside the file that a symlink points to.
@@ -74,7 +74,7 @@ pub fn connect_without_a_trace(path: &Path, key: Option<&DerivedKey>) -> Result<
     }
 }
 
-/// Whether the database `file` may hold part of a transaction that never ended, which `SQLite` undoes
+/// Whether the database `file` may hold part of a transaction that never ended, which SQLite undoes
 /// on the next open that may write. Its writer clears the start of the journal, or removes it, once
 /// a transaction is over.
 fn rollback_is_pending(file: &Path) -> bool {
