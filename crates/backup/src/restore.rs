@@ -502,7 +502,8 @@ fn remove_database_sidecars(db_path: &Path) -> Result<()> {
 
 const SAFETY_COPY_PREFIX: &str = "pre-restore-";
 
-const SAFETY_COPY_FAILED: &str = "the safety copy of your data could not be made";
+/// What a restore says when it stops because it could not keep the live database.
+pub const SAFETY_COPY_FAILED: &str = "the safety copy of your data could not be made";
 
 /// Copies the database at `db_path`, with any WAL and rollback journal, into `pre_restore_dir`.
 /// Returns every earlier safety file there, a stray `.tmp` from a failed copy included.
@@ -524,9 +525,15 @@ fn make_safety_copy(
     )?;
     let staged_path = staged_db.path().to_path_buf();
     let stage_error = BackupError::io(SAFETY_COPY_FAILED, &staged_path);
-    let mut original = File::open(db_path).map_err(&stage_error)?;
-    io::copy(&mut original, staged_db.as_file_mut()).map_err(&stage_error)?;
-    let permissions = original.metadata().map_err(&stage_error)?.permissions();
+    let permissions = File::open(db_path)
+        .and_then(|mut original| {
+            io::copy(&mut original, staged_db.as_file_mut())?;
+            Ok(original.metadata()?.permissions())
+        })
+        .map_err(|source| BackupError::CopyLiveDatabase {
+            path: db_path.to_owned(),
+            source,
+        })?;
     staged_db
         .as_file()
         .set_permissions(permissions)
@@ -655,16 +662,23 @@ fn stage_safety_logs(db_path: &Path, safety_path: &Path) -> Result<Vec<(PathBuf,
         let log_path = with_suffix(db_path, suffix);
         let safety_log_path = with_suffix(safety_path, suffix);
         let tmp_path = with_suffix(&safety_log_path, ".tmp");
-        let copied = std::fs::copy(&log_path, &tmp_path)
-            .and_then(|_| File::options().write(true).open(&tmp_path)?.sync_all());
-        match copied {
-            Ok(()) => {
-                kill_point::reached("safety log staged");
-                staged.push((tmp_path, safety_log_path));
+        match std::fs::copy(&log_path, &tmp_path) {
+            Ok(_) => {}
+            Err(source) if source.kind() == io::ErrorKind::NotFound => continue,
+            Err(source) => {
+                return Err(BackupError::CopyLiveDatabase {
+                    path: log_path,
+                    source,
+                });
             }
-            Err(source) if source.kind() == io::ErrorKind::NotFound => {}
-            Err(source) => return Err(BackupError::io(SAFETY_COPY_FAILED, &log_path)(source)),
         }
+        File::options()
+            .write(true)
+            .open(&tmp_path)
+            .and_then(|copy| copy.sync_all())
+            .map_err(BackupError::io(SAFETY_COPY_FAILED, &tmp_path))?;
+        kill_point::reached("safety log staged");
+        staged.push((tmp_path, safety_log_path));
     }
     Ok(staged)
 }
@@ -1211,7 +1225,7 @@ mod tests {
         let error = restore_to_point(dir.path(), &index.entries[0].id, None, None).unwrap_err();
 
         match error {
-            BackupError::Io { path, source, .. } => {
+            BackupError::CopyLiveDatabase { path, source } => {
                 assert_eq!(path, wal_path);
                 assert_ne!(source.kind(), std::io::ErrorKind::NotFound);
             }

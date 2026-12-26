@@ -10,6 +10,7 @@ use adamantine_app::backup_points::BackupPoint;
 use adamantine_app::backup_restore::{RestoreError, restore_backup};
 use adamantine_app::data_operation::{DataOperation, DataOperationGuard};
 use adamantine_backup::BackupError;
+use adamantine_backup::restore::SAFETY_COPY_FAILED;
 use adamantine_core::crypto::KeySet;
 use adamantine_core::text::error_chain;
 use gpui::{App, Context, Window};
@@ -48,6 +49,9 @@ fn plain_reason(error: &RestoreError) -> Option<String> {
     match error {
         BackupError::DamagedFile { .. } => Some("a backup file is damaged".to_owned()),
         BackupError::Io { action, source, .. } => Some(format!("{action}: {source}")),
+        BackupError::CopyLiveDatabase { source, .. } => {
+            Some(format!("{SAFETY_COPY_FAILED}: {source}"))
+        }
         BackupError::Write { action, source, .. } => {
             // The write's own error names a path again; what the system said is below it.
             let cause = std::error::Error::source(source)
@@ -236,6 +240,13 @@ mod tests {
                 "a change could not be flushed to disk",
             ),
             (write, "the list of backup points could not be written"),
+            (
+                BackupError::CopyLiveDatabase {
+                    path: "/data".into(),
+                    source: cause(),
+                },
+                "the safety copy of your data could not be made",
+            ),
         ] {
             let RowReport::Failed { reason, .. } = report_of(&error.into()) else {
                 panic!("the restore did not run: {said}");

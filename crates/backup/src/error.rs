@@ -4,9 +4,10 @@ use std::path::{Path, PathBuf};
 
 use adamantine_core::crypto::CryptoError;
 use adamantine_core::redact::JsonError;
-use adamantine_core::text::{MADE_BEFORE_4_0_0, format_size};
+use adamantine_core::text::{MADE_BEFORE_4_0_0, MOVE_DATABASE_OUT, format_size};
 
 use crate::index::SCHEMA_VERSION;
+use crate::restore::SAFETY_COPY_FAILED;
 
 /// Which passkey an archived chain can be under. A passkey change moves the chains of the passkey
 /// before it along, and may have been killed once it had moved them.
@@ -209,6 +210,16 @@ pub enum BackupError {
     )]
     RestoreHashMismatch { expected: String, actual: String },
 
+    /// The live database, or a log file of it, could not be copied as the safety copy.
+    #[error(
+        "{SAFETY_COPY_FAILED}: {path}. If no program can read the database, {MOVE_DATABASE_OUT}"
+    )]
+    CopyLiveDatabase {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+
     /// The new database is in place, but not known to survive a power cut yet.
     #[error(
         "the new database is in place, but could not be flushed to disk, so a power cut may still \
@@ -351,12 +362,15 @@ pub enum BackupError {
     #[error(
         "a passkey change was interrupted, and this passkey does not open {database}; \
          give the one that does, the old or the new. If the database is damaged and neither \
-         does, move it and its -wal file out of the data directory, then try again"
+         does, {MOVE_DATABASE_OUT}"
     )]
     RekeyWrongPasskey { database: PathBuf },
 
     /// Which passkey opens the live database could not be found out.
-    #[error("read the database {path} to see which passkey opens it")]
+    #[error(
+        "the database {path} could not be read to see which passkey opens it. If no program can \
+         read it, {MOVE_DATABASE_OUT}"
+    )]
     ProbeDatabase {
         path: PathBuf,
         #[source]

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use adamantine_backup::crypto::{compute_kek_fingerprint, unwrap_dek};
 use adamantine_backup::index::{BackupIndex, KeyStatus};
 use adamantine_core::crypto::{DerivedKey, KeySet};
+use adamantine_core::text::MOVE_DATABASE_OUT;
 use adamantine_storage::DbError;
 use adamantine_storage::db::migrations::schema_version;
 use adamantine_storage::db::{
@@ -28,11 +29,13 @@ pub enum PasskeyCheckError {
     OpensNoBackup,
     #[error(
         "wrong passkey: it opens neither {database} nor an encrypted backup. If you are sure that \
-         it is right, the database may be damaged: move it and its -wal and -journal files out of \
-         the data directory, but keep the .salt file, then try again"
+         it is right, the database may be damaged: {MOVE_DATABASE_OUT}"
     )]
     OpensNothing { database: PathBuf },
-    #[error("{database} could not be read to see whether the passkey opens it")]
+    #[error(
+        "{database} could not be read to see whether the passkey opens it. If no program can read \
+         it, {MOVE_DATABASE_OUT}"
+    )]
     ReadDatabase {
         database: PathBuf,
         #[source]

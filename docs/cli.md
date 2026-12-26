@@ -132,7 +132,7 @@ admc recover rebuild-index
 
 Without a subcommand, `recover` opens an interactive menu on a terminal. It comes back after each action, but answering no to a question ends the command.
 
-`recover` also works when `data.db` is missing, empty or damaged. When there are backups, the other commands that need the database then create no new one and name the `recover` commands to run. So does the desktop app. The exception is `db import`, which writes its copy where `data.db` is missing or empty.
+`recover` also works when `data.db` is missing, empty or damaged. When there are backups, the other commands that need the database then create no new one and name the `recover` commands to run. So does the desktop app. The exception is `db import`, which writes its copy where `data.db` is missing or empty. When `data.db` cannot be read at all, as on a bad disk, `restore` stops, because it cannot keep a safety copy of it, and says to move it out of the directory first.
 
 `restore`, `rebuild-index` and a `db import` without a `data.db` first check the current passkey, so that a mistyped one does not lock you out of the new database or mark good backups as archived. It must open `data.db` or an encrypted backup of the directory. When `data.db` is missing or empty and no backup is encrypted, any passkey is taken. When all encrypted backups were made under an earlier passkey, give that one as the current passkey. When `data.db` is damaged and no backup opens with the right passkey, `restore` and `rebuild-index` say to move `data.db` out of the directory first.
 

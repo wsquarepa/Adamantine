@@ -11,6 +11,7 @@ use adamantine_backup::index::{BackupIndex, FingerprintField, load_index, save_i
 use adamantine_backup::rekey::settle_rekey;
 use adamantine_backup::snapshot::create_snapshot;
 use adamantine_core::config::BackupConfig;
+use adamantine_core::text::MOVE_DATABASE_OUT;
 use adamantine_storage::db::Database;
 
 use crate::common::{self, client_bin};
@@ -98,7 +99,7 @@ fn follow_the_messages(search: &str, data_dir: &Path, passkey: &str) -> String {
             continue;
         }
         steps.push(step);
-        if stderr.contains("move it and its -wal file out of the data directory") {
+        if stderr.contains(MOVE_DATABASE_OUT) {
             std::fs::remove_file(data_dir.join("data.db")).unwrap();
             continue;
         }
@@ -872,4 +873,55 @@ fn a_restore_that_cannot_make_its_safety_copy_says_so_in_plain_words() {
         !output.status.success() && stderr.contains(&said),
         "{stderr}"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_restore_over_a_database_that_cannot_be_read_names_the_way_on() {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let plaintext = common::temp_dir();
+    drop(Database::open(&plaintext.path().join("data.db"), None).unwrap());
+    create_snapshot(plaintext.path(), None, &BackupConfig::default()).unwrap();
+    for (case, dir, passkey) in [
+        ("not encrypted", plaintext, None),
+        (
+            "the passkey opens a backup",
+            recover_subcommand::encrypted_directory_with_a_backup(true),
+            Some("right"),
+        ),
+        (
+            "the passkey opens no backup",
+            recover_subcommand::encrypted_directory_with_a_backup(false),
+            Some("right"),
+        ),
+        (
+            "a passkey change is pending",
+            directory_with_a_pending_passkey_change(false),
+            Some("old"),
+        ),
+    ] {
+        let point = recover_subcommand::first_point(dir.path());
+        let restore = ["recover", "restore", "--yes", &point];
+        let restore = match passkey {
+            None => [&["--no-encrypt"], &restore[..]].concat(),
+            Some(_) => restore.to_vec(),
+        };
+        let database = dir.path().join("data.db");
+        let unreadable = std::fs::Permissions::from_mode(0o000);
+        std::fs::set_permissions(&database, unreadable).unwrap();
+
+        let refused = admc(dir.path(), passkey, &restore);
+
+        let stderr = String::from_utf8_lossy(&refused.stderr);
+        assert!(
+            !refused.status.success()
+                && stderr.contains(&database.display().to_string())
+                && stderr.contains(MOVE_DATABASE_OUT),
+            "{case}: {stderr}"
+        );
+        Damage::Missing.inflict(dir.path());
+        let restored = admc(dir.path(), passkey, &restore);
+        assert!(restored.status.success(), "{case}: {restored:?}");
+    }
 }

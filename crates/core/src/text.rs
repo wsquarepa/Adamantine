@@ -9,6 +9,10 @@ const MIB: u64 = 1024 * KIB;
 /// What every refusal of a database or backup from before 4.0.0 says of it, after its name.
 pub const MADE_BEFORE_4_0_0: &str = "was made by a version before 4.0.0 and cannot be opened";
 
+/// The way on past a database that nothing opens or reads, after a condition that names it.
+pub const MOVE_DATABASE_OUT: &str = "move it and its -wal and -journal files out of the data \
+                                     directory, but keep the .salt file, then try again";
+
 /// Formats an error and its sources in display order, separated by colons.
 pub fn error_chain(error: &dyn Error) -> String {
     let mut message = error.to_string();
