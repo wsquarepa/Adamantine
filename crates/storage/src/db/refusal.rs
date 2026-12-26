@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use adamantine_core::crypto::{DerivedKey, with_suffix};
 use adamantine_core::text::error_chain;
-use rusqlite::{Connection, OpenFlags, config::DbConfig};
+use rusqlite::{Connection, OpenFlags, config::DbConfig, ffi};
 
 use super::migrations::{BASE_VERSION, CURRENT_VERSION, schema_version};
 use super::{apply_key, file_uri};
@@ -85,6 +85,23 @@ fn rollback_is_pending(file: &Path) -> bool {
     {
         Ok(_) => start.first().is_some_and(|&first| first != 0),
         Err(error) => error.kind() != std::io::ErrorKind::NotFound,
+    }
+}
+
+/// `error` of reading the database at `path` through a read-only connection, which is
+/// [`DbError::InterruptedChange`] when SQLite would first have to undo a transaction.
+pub(super) fn name_interrupted_change(error: DbError, path: &Path) -> DbError {
+    match &error {
+        DbError::Query { source, .. }
+            if source
+                .sqlite_error()
+                .is_some_and(|sqlite| sqlite.extended_code == ffi::SQLITE_READONLY_ROLLBACK) =>
+        {
+            DbError::InterruptedChange {
+                path: path.to_path_buf(),
+            }
+        }
+        _ => error,
     }
 }
 

@@ -296,6 +296,34 @@ fn interrupted(dir: &Path, key: Option<&DerivedKey>) -> PathBuf {
 }
 
 #[test]
+fn a_reader_says_who_can_undo_an_interrupted_change() {
+    let readers = &OPENERS[2..];
+    let key = derive_key("a passkey", &[3; SALT_LEN]).unwrap();
+    for (opener, open) in readers {
+        for key in [None, Some(&key)] {
+            let case = format!("{opener}, encrypted: {}", key.is_some());
+            let dir = tempfile::tempdir().unwrap();
+            let path = interrupted(dir.path(), key);
+            let before = files(dir.path());
+
+            let error = open(&path, key).expect_err(&case);
+
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "a change to the database {} was interrupted, and a read-only command cannot \
+                     undo it; run any writing admc command or open the desktop app once to repair \
+                     it",
+                    path.display()
+                ),
+                "{case}"
+            );
+            assert!(files(dir.path()) == before, "{case}: a file was changed");
+        }
+    }
+}
+
+#[test]
 fn a_database_is_not_judged_past_a_rollback_journal_that_cannot_be_read() {
     for (opener, open) in OPENERS {
         let dir = tempfile::tempdir().unwrap();

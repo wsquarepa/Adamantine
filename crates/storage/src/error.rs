@@ -205,6 +205,14 @@ pub enum DbError {
         current: i64,
     },
 
+    /// The file of the database holds part of a transaction that never ended. SQLite undoes it on
+    /// the next open that may write, and reads nothing before that.
+    #[error(
+        "a change to the database {} was interrupted, and a read-only command cannot undo it; run any writing admc command or open the desktop app once to repair it",
+        path.display()
+    )]
+    InterruptedChange { path: PathBuf },
+
     /// Export database was asked to write its copy where the database it copies, or one of its
     /// WAL files, is: the copy would replace the database itself.
     #[error(

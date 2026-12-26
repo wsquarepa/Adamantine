@@ -45,7 +45,9 @@ pub use refusal::connect_without_a_trace;
 pub use sessions::{CharacterBinding, LastMessage, SessionChanges, SessionListEntry, Under};
 pub use worldbooks::{WorldBookCounts, WorldBookListing};
 
-use refusal::{leave_log_on_close, refuse_before_opening, refuse_unsupported};
+use refusal::{
+    leave_log_on_close, name_interrupted_change, refuse_before_opening, refuse_unsupported,
+};
 
 static CIPHER_LOG_SUPPRESSED: OnceLock<()> = OnceLock::new();
 
@@ -317,8 +319,9 @@ impl Database {
 
     /// Opens an existing database read-only and requires the current schema.
     /// Returns [`DbError::Missing`] for a missing file, [`DbError::SchemaOutdated`] for a schema
-    /// with migrations to apply, and [`DbError::OlderDatabase`] or [`DbError::SchemaNewer`] as
-    /// [`Self::open`] does. Other errors include failed reads and incorrect keys.
+    /// with migrations to apply, [`DbError::InterruptedChange`] for a transaction that only a writer
+    /// can undo, and [`DbError::OlderDatabase`] or [`DbError::SchemaNewer`] as [`Self::open`] does.
+    /// Other errors include failed reads and incorrect keys.
     pub fn open_for_reading(path: &Path, key: Option<&DerivedKey>) -> Result<Self> {
         Self::open_read_only(path, key)
     }
@@ -347,8 +350,7 @@ impl Database {
     /// Opens an existing database through a read-only connection, for a process that holds no
     /// writer lock and must leave the directory as it found it: nothing is created or migrated and
     /// the database file is never written. SQLite may still create the WAL sidecar files beside a
-    /// database that is not refused. Returns the schema errors of [`Self::open_for_reading`], plus
-    /// the errors of reading the database, which include a key that does not open it.
+    /// database that is not refused. Returns the errors of [`Self::open_for_reading`].
     pub fn open_read_only(path: &Path, key: Option<&DerivedKey>) -> Result<Self> {
         let (database, version) = Self::open_read_only_allowing_older(path, key)?;
         require_current_schema(version, path)?;
@@ -384,7 +386,8 @@ impl Database {
                     apply_key(&conn, key)?;
                 }
                 enable_foreign_keys(&conn)?;
-                let version = migrations::schema_version(&conn)?;
+                let version = migrations::schema_version(&conn)
+                    .map_err(|error| name_interrupted_change(error, path))?;
                 refuse_unsupported(version, path)?;
                 Ok((Self::new(conn, path), version))
             }
