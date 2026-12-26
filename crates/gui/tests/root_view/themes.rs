@@ -1015,44 +1015,6 @@ async fn theme_toasts_wait_for_the_main_screen(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-async fn an_invalid_custom_theme_falls_back_to_the_system_built_in_with_one_sticky_toast(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let mut config = Config::default();
-    config.appearance.theme = custom("night");
-    let night = json!({
-        "name": "Night",
-        "mode": "dark",
-        "colors": { "background": "midnight" }
-    });
-    let Opened {
-        mut visual,
-        shown,
-        config_text: written,
-        ..
-    } = open_with_theme_files(cx, config, &[("night.json", theme_file(night))]);
-
-    // The headless platform's windows report a light appearance.
-    assert_eq!(shown_theme(&mut visual), "Light");
-    assert_eq!(
-        toasts(&shown),
-        [r#"The theme "night" could not be loaded, so Light is shown"#]
-    );
-    advance_feedback_clock(&visual, Duration::from_secs(6));
-    assert_eq!(
-        toast_count(&mut visual),
-        1,
-        "the fallback toast stays until dismissed"
-    );
-    assert_eq!(
-        config_text(),
-        written,
-        "a fallback never rewrites the config"
-    );
-}
-
-#[gpui::test]
 async fn choosing_a_missing_theme_raises_the_fallback_toast_and_leaving_it_withdraws_it(
     cx: &mut TestAppContext,
 ) {
@@ -1336,7 +1298,7 @@ async fn invalid_rows_name_the_file_key_and_value_and_prefer_the_files_own_fault
 async fn an_invalid_chosen_theme_falls_back_and_its_toast_opens_themes(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let mut config = Config::default();
-    config.appearance.theme = custom("Paper");
+    config.appearance.theme = custom("paper");
     let Opened {
         mut visual,
         shown,
@@ -1348,18 +1310,28 @@ async fn an_invalid_chosen_theme_falls_back_and_its_toast_opens_themes(cx: &mut 
         &[(
             "paper.json",
             theme_file(json!({
-                "name": "Paper", "mode": "light", "colors": {"foreground": "midnight"}
+                "name": "Paper", "mode": "dark", "colors": {"foreground": "midnight"}
             })),
         )],
     );
 
+    // The headless platform's windows report a light appearance.
     assert_eq!(shown_theme(&mut visual), "Light");
     assert_eq!(
         toasts(&shown),
-        [r#"The theme "Paper" could not be loaded, so Light is shown"#]
+        [r#"The theme "paper" could not be loaded, so Light is shown"#]
     );
-    assert_eq!(config_text(), written);
-    advance_feedback_clock(&visual, Duration::from_secs(1));
+    assert_eq!(
+        config_text(),
+        written,
+        "a fallback never rewrites the config"
+    );
+    advance_feedback_clock(&visual, Duration::from_secs(6));
+    assert_eq!(
+        toast_count(&mut visual),
+        1,
+        "the fallback toast stays until dismissed"
+    );
     click(&mut visual, "theme-fallback-open-themes");
     assert!(rendered(&mut visual, leak(invalid_theme_selector("paper.json"))).is_some());
 }
