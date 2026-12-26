@@ -547,12 +547,9 @@ async fn closing_the_window_while_a_send_waits_stores_its_message(cx: &mut TestA
     let mut waiting = WaitingSend::start(cx);
 
     assert!(
-        !waiting.visual.simulate_close(),
+        close_waits(&mut waiting.visual),
         "the window waits for the backup"
     );
-    wait_until(&mut waiting.visual, |_| {
-        cx.update(|cx| cx.windows().is_empty())
-    });
 
     waiting.assert_stored_and_not_answered();
 }
@@ -637,12 +634,9 @@ async fn closing_the_window_during_condensing_does_not_wait_for_the_model(cx: &m
     wait_for_idle_chat(&chat.view, &mut chat.visual);
 
     assert!(
-        !chat.visual.simulate_close(),
+        close_waits(&mut chat.visual),
         "the window waits for the backup"
     );
-    wait_until(&mut chat.visual, |_| {
-        cx.update(|cx| cx.windows().is_empty())
-    });
 
     assert!(stored_summaries(&chat.id).is_empty());
 }
@@ -661,12 +655,9 @@ async fn closing_the_window_just_after_condensing_ends_stores_the_waiting_messag
     std::thread::sleep(Duration::from_millis(100));
 
     assert!(
-        !waiting.visual.simulate_close(),
+        close_waits(&mut waiting.visual),
         "the window waits for the backup"
     );
-    wait_until(&mut waiting.visual, |_| {
-        cx.update(|cx| cx.windows().is_empty())
-    });
 
     waiting.assert_stored_and_not_answered();
 }

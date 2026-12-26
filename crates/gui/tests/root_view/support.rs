@@ -436,6 +436,15 @@ pub(crate) fn last_question(shown: &RefCell<Vec<FeedbackText>>) -> String {
     }
 }
 
+/// Asks the window to close and waits until it is gone. Returns whether it stayed open when asked,
+/// as it does while it has something to do first.
+#[track_caller]
+pub(crate) fn close_waits(visual: &mut VisualTestContext) -> bool {
+    let closed_at_once = visual.simulate_close();
+    wait_until(visual, |visual| visual.windows().is_empty());
+    !closed_at_once
+}
+
 /// Closes the window, waits until that is answered by a question or the window is gone, and returns
 /// the question.
 pub(crate) fn close_and_wait_for_the_question(

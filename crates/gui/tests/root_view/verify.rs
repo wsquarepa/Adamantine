@@ -520,9 +520,7 @@ async fn closing_while_a_chains_passkey_is_checked_leaves_the_chain_unchecked(
 
     // The window is asked to close before the derived keys can reach the foreground.
     click_without_running_tasks(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    assert!(!visual.simulate_close(), "the window waits for the backup");
-
-    wait_until(&mut visual, |_| cx.update(|cx| cx.windows().is_empty()));
+    assert!(close_waits(&mut visual), "the window waits for the backup");
     assert_eq!(
         question_error(&shown).as_deref(),
         Some("The window is closing, so the backup was not checked.")

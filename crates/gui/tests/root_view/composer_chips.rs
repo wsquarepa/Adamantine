@@ -1746,8 +1746,7 @@ async fn a_note_typed_when_the_window_is_closed_is_stored_before_the_window_goes
     write_note(&mut visual, NOTE_TEXT);
     assert_eq!(stored_note(&id).text, "");
 
-    assert!(!visual.simulate_close(), "the window waits for the backup");
-    wait_until(&mut visual, |_| cx.update(|cx| cx.windows().is_empty()));
+    assert!(close_waits(&mut visual), "the window waits for the backup");
 
     assert_eq!(stored_note(&id).text, NOTE_TEXT);
 }

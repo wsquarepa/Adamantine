@@ -435,8 +435,7 @@ async fn the_unsent_message_of_a_deleted_session_goes_with_it(cx: &mut TestAppCo
         assert_eq!(open_id(&view, &visual).as_ref(), Some(&ids[1]));
         assert_eq!(composer_text(&view, &visual), "");
         assert_eq!(toast_count(&mut visual), 0, "{elsewhere}");
-        assert!(!visual.simulate_close(), "the window waits for the backup");
-        wait_until(&mut visual, |_| cx.update(|cx| cx.windows().is_empty()));
+        assert!(close_waits(&mut visual), "the window waits for the backup");
     }
 }
 

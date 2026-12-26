@@ -661,8 +661,7 @@ async fn closing_the_window_stores_what_arrived_of_the_reply_before_the_close_ba
     press_enter(&mut visual);
     wait_for_draft(&view, &mut visual, "Half a");
 
-    assert!(!visual.simulate_close(), "the window waits for the backup");
-    wait_until(&mut visual, |_| cx.update(|cx| cx.windows().is_empty()));
+    assert!(close_waits(&mut visual), "the window waits for the backup");
 
     let kept = [
         (Role::User, "Hello".to_owned()),

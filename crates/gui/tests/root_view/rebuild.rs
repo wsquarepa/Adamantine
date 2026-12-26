@@ -526,9 +526,7 @@ async fn closing_the_window_while_a_smaller_rebuild_asks_keeps_the_old_index(
         rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
     });
 
-    assert!(!visual.simulate_close(), "the window waits for the backup");
-
-    wait_until(&mut visual, |_| cx.update(|cx| cx.windows().is_empty()));
+    assert!(close_waits(&mut visual), "the window waits for the backup");
     assert_eq!(
         indexed_points_newest_first().len(),
         4,

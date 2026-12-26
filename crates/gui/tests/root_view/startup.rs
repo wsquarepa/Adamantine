@@ -703,8 +703,7 @@ async fn closing_waits_for_the_first_set_up_to_end(cx: &mut TestAppContext) {
         }
         screen.update(&mut visual, |_, cx| cx.emit(choice));
 
-        assert!(!visual.simulate_close(), "the window waits for {choice:?}");
-        wait_until(&mut visual, |_| cx.update(|cx| cx.windows().is_empty()));
+        assert!(close_waits(&mut visual), "the window waits for {choice:?}");
 
         assert_eq!(
             classify(&dir).expect("the directory is classified"),

@@ -918,8 +918,7 @@ async fn while_the_backup_index_cannot_open_the_hourly_and_closing_backups_are_s
     advance_clock(&mut visual, AN_HOUR_AND_A_TICK);
 
     assert_eq!(toast_count(&mut visual), 1);
-    assert!(!visual.simulate_close(), "the close request waits its turn");
-    wait_until(&mut visual, |_| cx.update(|cx| cx.windows().is_empty()));
+    assert!(close_waits(&mut visual), "the close request waits its turn");
     assert_eq!(
         *feedback.borrow(),
         [FeedbackText::Toast(BACKUP_INDEX_UNAVAILABLE_TOAST.into())],
@@ -1279,8 +1278,7 @@ async fn a_window_kept_open_after_its_closing_backup_failed_stays_open(cx: &mut 
     visual.run_until_parked();
 
     assert_eq!(cx.update(|cx| cx.windows().len()), 1);
-    assert!(!visual.simulate_close());
-    wait_until(&mut visual, |_| cx.update(|cx| cx.windows().is_empty()));
+    assert!(close_waits(&mut visual));
 }
 
 /// Opens Data & security of a plaintext directory and takes a first backup point there.
