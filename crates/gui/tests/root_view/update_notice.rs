@@ -60,7 +60,15 @@ fn open_checking_view(
     update_check: UpdateCheck,
 ) -> (WindowHandle<Root>, Entity<AppView>, VisualTestContext) {
     let startup = launch::acquire(&Target::explicit(adamantine_config::data_dir()));
-    let (window, view) = open_app_checking(cx, saved_config(), startup, update_check);
+    let (window, view) = open_app_authenticating(
+        cx,
+        saved_config(),
+        startup,
+        TestInputs {
+            update_check,
+            ..TestInputs::default()
+        },
+    );
     let mut visual = VisualTestContext::from_window(window.into(), cx);
     wait_until(&mut visual, |visual| {
         view.read_with(visual, |view, _| {

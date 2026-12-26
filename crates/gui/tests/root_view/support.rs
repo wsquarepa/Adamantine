@@ -159,67 +159,7 @@ pub(crate) fn open_app_with(
     config: Config,
     startup: Startup,
 ) -> (WindowHandle<Root>, Entity<AppView>) {
-    open_app_configured(
-        cx,
-        config,
-        startup,
-        dev_update_check(),
-        None,
-        Environment::default(),
-        None,
-    )
-}
-
-#[cfg(unix)]
-pub(crate) fn open_app_with_askpass(
-    cx: &mut TestAppContext,
-    config: Config,
-    startup: Startup,
-    askpass: Option<PathBuf>,
-) -> (WindowHandle<Root>, Entity<AppView>) {
-    open_app_configured(
-        cx,
-        config,
-        startup,
-        dev_update_check(),
-        askpass,
-        Environment::default(),
-        None,
-    )
-}
-
-pub(crate) fn open_app_checking(
-    cx: &mut TestAppContext,
-    config: Config,
-    startup: Startup,
-    update_check: UpdateCheck,
-) -> (WindowHandle<Root>, Entity<AppView>) {
-    open_app_configured(
-        cx,
-        config,
-        startup,
-        update_check,
-        None,
-        Environment::default(),
-        None,
-    )
-}
-
-pub(crate) fn open_app_in(
-    cx: &mut TestAppContext,
-    config: Config,
-    startup: Startup,
-    environment: Environment,
-) -> (WindowHandle<Root>, Entity<AppView>) {
-    open_app_configured(
-        cx,
-        config,
-        startup,
-        dev_update_check(),
-        None,
-        environment,
-        None,
-    )
+    open_app_authenticating(cx, config, startup, TestInputs::default())
 }
 
 /// Marks a test context whose GUI is initialised: `init` registers key bindings, so running it
@@ -233,38 +173,33 @@ pub(crate) struct TestClock(pub(crate) Clock);
 
 impl Global for TestClock {}
 
-pub(crate) fn open_app_configured(
-    cx: &mut TestAppContext,
-    config: Config,
-    startup: Startup,
-    update_check: UpdateCheck,
-    askpass: Option<PathBuf>,
-    environment: Environment,
-    store: Option<Arc<dyn CredentialStore>>,
-) -> (WindowHandle<Root>, Entity<AppView>) {
-    let inputs = TestInputs {
-        askpass,
-        environment,
-        store,
-        authenticator: no_os_check(),
-        policy_installer: None,
-    };
-    open_app_authenticating(cx, config, startup, update_check, inputs)
-}
-
 /// An OS authenticator that never prompts: the check is unavailable, as on a platform without
 /// one.
 pub(crate) fn no_os_check() -> Arc<dyn OsAuthenticator> {
     Arc::new(UnsupportedOsAuthenticator)
 }
 
-/// The process inputs a test supplies.
+/// The update check and the process inputs a test supplies.
 pub(crate) struct TestInputs {
+    pub(crate) update_check: UpdateCheck,
     pub(crate) askpass: Option<PathBuf>,
     pub(crate) environment: Environment,
     pub(crate) store: Option<Arc<dyn CredentialStore>>,
     pub(crate) authenticator: Arc<dyn OsAuthenticator>,
     pub(crate) policy_installer: Option<Arc<dyn PolicyInstaller>>,
+}
+
+impl Default for TestInputs {
+    fn default() -> Self {
+        Self {
+            update_check: dev_update_check(),
+            askpass: None,
+            environment: Environment::default(),
+            store: None,
+            authenticator: no_os_check(),
+            policy_installer: None,
+        }
+    }
 }
 
 /// The server of an app whose test names none. Nothing listens there, while a model server the
@@ -275,10 +210,9 @@ pub(crate) fn open_app_authenticating(
     cx: &mut TestAppContext,
     config: Config,
     startup: Startup,
-    update_check: UpdateCheck,
     inputs: TestInputs,
 ) -> (WindowHandle<Root>, Entity<AppView>) {
-    let (window, view) = start_app(cx, config, startup, update_check, inputs);
+    let (window, view) = start_app(cx, config, startup, inputs);
     if view.read_with(cx, |view, _| matches!(view.screen(), Screen::Opening)) {
         let mut visual = VisualTestContext::from_window(window.into(), cx);
         wait_until(&mut visual, |visual| is_idle(&view, visual));
@@ -291,8 +225,8 @@ pub(crate) fn start_app(
     cx: &mut TestAppContext,
     config: Config,
     startup: Startup,
-    update_check: UpdateCheck,
     TestInputs {
+        update_check,
         askpass,
         environment,
         store,
@@ -960,9 +894,11 @@ pub(crate) fn open_pointing_at(
         ..Config::default()
     };
     adamantine_config::save(&config).expect("config is saved");
-    let (window, view) = open_app_in(cx, Config::default(), startup, environment);
-    let visual = VisualTestContext::from_window(window.into(), cx);
-    visual.run_until_parked();
+    let inputs = TestInputs {
+        environment,
+        ..TestInputs::default()
+    };
+    let (_, view, visual) = open_visual_authenticating(cx, Config::default(), startup, inputs);
     (view, visual)
 }
 
@@ -1092,13 +1028,10 @@ pub(crate) fn open_with_config(
     store: &Arc<InMemoryCredentialStore>,
     askpass: Option<PathBuf>,
 ) -> (WindowHandle<Root>, Entity<AppView>, VisualTestContext) {
-    let store: Arc<dyn CredentialStore> = store.clone();
     let inputs = TestInputs {
         askpass,
-        environment: Environment::default(),
-        store: Some(store),
-        authenticator: no_os_check(),
-        policy_installer: None,
+        store: Some(store.clone()),
+        ..TestInputs::default()
     };
     open_visual_authenticating(cx, config, startup, inputs)
 }
@@ -1110,7 +1043,7 @@ pub(crate) fn open_visual_authenticating(
     startup: Startup,
     inputs: TestInputs,
 ) -> (WindowHandle<Root>, Entity<AppView>, VisualTestContext) {
-    let (window, view) = open_app_authenticating(cx, config, startup, dev_update_check(), inputs);
+    let (window, view) = open_app_authenticating(cx, config, startup, inputs);
     let visual = VisualTestContext::from_window(window.into(), cx);
     visual.run_until_parked();
     (window, view, visual)
@@ -1147,13 +1080,12 @@ pub(crate) fn relaunch_with_inputs(
         matches!(startup, Startup::Ready(_)),
         "the app closed before still holds the data directory"
     );
-    let store: Arc<dyn CredentialStore> = store.clone();
     let inputs = TestInputs {
         askpass,
-        environment: Environment::default(),
-        store: Some(store),
+        store: Some(store.clone()),
         authenticator,
         policy_installer,
+        ..TestInputs::default()
     };
     open_visual_authenticating(cx, saved_config(), startup, inputs)
 }

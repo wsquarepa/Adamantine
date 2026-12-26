@@ -9,7 +9,6 @@ use adamantine_app::backup_points::back_up_now;
 use adamantine_app::data_operation::DataOperation;
 use adamantine_app::remembered_device::{CredentialStore, CredentialStoreError};
 use adamantine_app::sessions_store::{self};
-use adamantine_app::settings::Environment;
 use adamantine_app::writer_lock::WriterLock;
 use adamantine_backup::index::BackupType;
 use adamantine_core::config::{BackupConfig, Config};
@@ -126,17 +125,15 @@ async fn a_passkey_changed_in_settings_cannot_be_abandoned_midway_and_returns_to
     let store = Arc::new(HeldDeleteStore {
         release: std::sync::Mutex::new(held),
     });
-    let (window, view) = open_app_configured(
+    let (_window, view, mut visual) = open_visual_authenticating(
         cx,
         remembering_config(),
         encrypted_dir_startup(),
-        dev_update_check(),
-        None,
-        Environment::default(),
-        Some(store),
+        TestInputs {
+            store: Some(store),
+            ..TestInputs::default()
+        },
     );
-    let mut visual = VisualTestContext::from_window(window.into(), cx);
-    visual.run_until_parked();
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     open_settings_at(&mut visual, Section::DataSecurity);
     click(&mut visual, OPEN_PASSKEY_DIALOG_SELECTOR);
@@ -197,16 +194,15 @@ impl CredentialStore for PanickingDeleteStore {
 fn lose_the_database_over_an_unsent_message(
     cx: &mut TestAppContext,
 ) -> (Entity<AppView>, VisualTestContext) {
-    let (window, view) = open_app_configured(
+    let (_window, view, mut visual) = open_visual_authenticating(
         cx,
         remembering_config(),
         encrypted_dir_startup(),
-        dev_update_check(),
-        None,
-        Environment::default(),
-        Some(Arc::new(PanickingDeleteStore)),
+        TestInputs {
+            store: Some(Arc::new(PanickingDeleteStore)),
+            ..TestInputs::default()
+        },
     );
-    let mut visual = VisualTestContext::from_window(window.into(), cx);
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     type_message(&mut visual, "Not sent");
     open_settings_at(&mut visual, Section::DataSecurity);
@@ -742,17 +738,15 @@ async fn keys_the_keyring_takes_after_the_passkey_changed_are_not_remembered(
     let feedback = capture_feedback(cx);
     let _data_dir = isolated_data_dir();
     let (store, unlock_keyring) = LockedStore::new();
-    let (window, view) = open_app_configured(
+    let (_window, view, mut visual) = open_visual_authenticating(
         cx,
         Config::default(),
         encrypted_dir_startup(),
-        dev_update_check(),
-        None,
-        Environment::default(),
-        Some(store.clone()),
+        TestInputs {
+            store: Some(store.clone()),
+            ..TestInputs::default()
+        },
     );
-    let mut visual = VisualTestContext::from_window(window.into(), cx);
-    visual.run_until_parked();
     click(&mut visual, REMEMBER_SELECTOR);
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     wait_until(&mut visual, |_| store.has_asked());
@@ -778,17 +772,15 @@ async fn changing_the_passkey_without_a_remembered_device_never_asks_the_credent
     let feedback = capture_feedback(cx);
     let _data_dir = isolated_data_dir();
     let store = Arc::new(UnreachableStore::default());
-    let (window, view) = open_app_configured(
+    let (_window, view, mut visual) = open_visual_authenticating(
         cx,
         Config::default(),
         encrypted_dir_startup(),
-        dev_update_check(),
-        None,
-        Environment::default(),
-        Some(store.clone()),
+        TestInputs {
+            store: Some(store.clone()),
+            ..TestInputs::default()
+        },
     );
-    let mut visual = VisualTestContext::from_window(window.into(), cx);
-    visual.run_until_parked();
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     assert!(showing_layout(&view, &visual));
 

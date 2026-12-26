@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use adamantine_app::remembered_device::{self, CredentialStore, InMemoryCredentialStore};
-use adamantine_app::settings::{Environment, NumberSetting};
+use adamantine_app::settings::NumberSetting;
 use adamantine_app::writer_lock::WriterLock;
 use adamantine_core::config::Config;
 use adamantine_core::session::Role;
@@ -132,17 +132,15 @@ async fn a_keyring_that_waits_for_the_user_holds_up_neither_the_chats_nor_the_cl
         } else {
             encrypted_dir_startup()
         };
-        let (window, view) = open_app_configured(
+        let (_window, view, mut visual) = open_visual_authenticating(
             cx,
             Config::default(),
             startup,
-            dev_update_check(),
-            None,
-            Environment::default(),
-            Some(store.clone()),
+            TestInputs {
+                store: Some(store.clone()),
+                ..TestInputs::default()
+            },
         );
-        let mut visual = VisualTestContext::from_window(window.into(), cx);
-        visual.run_until_parked();
         click(&mut visual, REMEMBER_SELECTOR);
         if first_run {
             let screen = first_run_screen(&view, &visual);
@@ -331,17 +329,15 @@ async fn a_device_forgotten_while_the_keyring_waits_for_the_user_stays_forgotten
         let feedback = capture_feedback(cx);
         let _data_dir = isolated_data_dir();
         let (store, unlock_keyring) = LockedStore::new();
-        let (window, view) = open_app_configured(
+        let (_window, view, mut visual) = open_visual_authenticating(
             cx,
             Config::default(),
             encrypted_dir_startup(),
-            dev_update_check(),
-            None,
-            Environment::default(),
-            Some(store.clone()),
+            TestInputs {
+                store: Some(store.clone()),
+                ..TestInputs::default()
+            },
         );
-        let mut visual = VisualTestContext::from_window(window.into(), cx);
-        visual.run_until_parked();
         click(&mut visual, REMEMBER_SELECTOR);
         visual.simulate_input(PASSKEY);
         visual.simulate_keystrokes("enter");

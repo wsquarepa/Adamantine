@@ -1244,9 +1244,15 @@ async fn a_url_set_by_the_environment_is_read_only_and_names_the_variable(cx: &m
     let environment = Environment::from_lookup(|name| {
         (name == "ADAMANTINE_API_URL").then(|| "http://from-env.test/v1".to_owned())
     });
-    let (window, view) = open_app_in(cx, Config::default(), plaintext_startup(), environment);
-    let mut visual = VisualTestContext::from_window(window.into(), cx);
-    visual.run_until_parked();
+    let (_window, view, mut visual) = open_visual_authenticating(
+        cx,
+        Config::default(),
+        plaintext_startup(),
+        TestInputs {
+            environment,
+            ..TestInputs::default()
+        },
+    );
     open_settings_at(&mut visual, Section::Connection);
     let settings = settings_modal(&view, &visual);
 
@@ -1498,9 +1504,7 @@ fn open_with_saved_auth(
         ..Config::default()
     })
     .expect("config is saved");
-    let (window, view) = open_app_in(cx, Config::default(), startup, Environment::default());
-    let mut visual = VisualTestContext::from_window(window.into(), cx);
-    visual.run_until_parked();
+    let (view, mut visual) = open_visual_app_with(cx, startup);
     open_settings_at(&mut visual, Section::Connection);
     (view, visual)
 }

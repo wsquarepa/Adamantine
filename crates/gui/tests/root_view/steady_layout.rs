@@ -614,14 +614,7 @@ fn start_before_the_first_listing(
 ) -> (Entity<AppView>, VisualTestContext) {
     let mut config = Config::default();
     (config.window.width, config.window.height) = window;
-    let inputs = TestInputs {
-        askpass: None,
-        environment: Default::default(),
-        store: None,
-        authenticator: no_os_check(),
-        policy_installer: None,
-    };
-    let (handle, view) = start_app(cx, config, startup, dev_update_check(), inputs);
+    let (handle, view) = start_app(cx, config, startup, TestInputs::default());
     let mut visual = VisualTestContext::from_window(handle.into(), cx);
     for _ in 0..WAIT_STEPS {
         if showing_layout(&view, &visual) {

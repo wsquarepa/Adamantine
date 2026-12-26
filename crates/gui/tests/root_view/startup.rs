@@ -246,14 +246,15 @@ fn open_with_askpass_script(
 ) -> (Entity<AppView>, VisualTestContext, TempDir) {
     let tools = tempfile::tempdir().expect("askpass dir");
     let program = askpass_script(tools.path(), body);
-    let (window, view) = open_app_with_askpass(
+    let (_window, view, visual) = open_visual_authenticating(
         cx,
         Config::default(),
         encrypted_dir_startup(),
-        Some(program),
+        TestInputs {
+            askpass: Some(program),
+            ..TestInputs::default()
+        },
     );
-    let visual = VisualTestContext::from_window(window.into(), cx);
-    visual.run_until_parked();
     (view, visual, tools)
 }
 
@@ -817,14 +818,15 @@ async fn an_askpass_that_answers_after_the_user_typed_instead_changes_nothing(
         let startup = encrypted_dir_startup();
         empty_the_database();
         let askpass = HungAskpass::then(late_answer);
-        let (window, view) = open_app_with_askpass(
+        let (window, view, mut visual) = open_visual_authenticating(
             cx,
             Config::default(),
             startup,
-            Some(askpass.program.clone()),
+            TestInputs {
+                askpass: Some(askpass.program.clone()),
+                ..TestInputs::default()
+            },
         );
-        let mut visual = VisualTestContext::from_window(window.into(), cx);
-        visual.run_until_parked();
         assert!(view.read_with(&visual, |view, cx| view.is_busy(cx)));
         let places = |visual: &mut VisualTestContext| {
             [NARROWEST, (1200., 800.)].map(|window| {
@@ -869,14 +871,15 @@ async fn an_askpass_that_answers_after_the_window_closed_leaves_the_directory_to
     let startup = encrypted_dir_startup();
     empty_the_database();
     let askpass = HungAskpass::then(&format!("echo '{PASSKEY}'"));
-    let (window, view) = open_app_with_askpass(
+    let (window, view, visual) = open_visual_authenticating(
         cx,
         Config::default(),
         startup,
-        Some(askpass.program.clone()),
+        TestInputs {
+            askpass: Some(askpass.program.clone()),
+            ..TestInputs::default()
+        },
     );
-    let visual = VisualTestContext::from_window(window.into(), cx);
-    visual.run_until_parked();
     let turns = view.read_with(&visual, |view, _| view.opening_turns());
     close_app(window, view, visual, cx);
 
@@ -905,8 +908,15 @@ async fn an_unlock_given_up_on_as_it_opens_the_database_shows_nothing_and_frees_
         let mut held = hold_the_opening();
         let tools = tempfile::tempdir().expect("askpass dir");
         let program = askpass_script(tools.path(), &format!("echo '{PASSKEY}'"));
-        let (window, view) = open_app_with_askpass(cx, Config::default(), startup, Some(program));
-        let mut visual = VisualTestContext::from_window(window.into(), cx);
+        let (window, view, mut visual) = open_visual_authenticating(
+            cx,
+            Config::default(),
+            startup,
+            TestInputs {
+                askpass: Some(program),
+                ..TestInputs::default()
+            },
+        );
         wait_until(&mut visual, |_| held.has_reader());
         let_others_read_the_config();
         click(&mut visual, TYPE_PASSKEY_SELECTOR);

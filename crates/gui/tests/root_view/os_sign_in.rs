@@ -341,14 +341,11 @@ async fn a_store_that_refuses_turning_it_off_shows_why_inline_and_keeps_it_requi
 ) {
     let _data_dir = isolated_data_dir();
     let store = Arc::new(RefusingWrites::default());
-    let dyn_store: Arc<dyn CredentialStore> = store.clone();
     let passing = Arc::new(ScriptedAuthenticator::passing());
     let inputs = TestInputs {
-        askpass: None,
-        environment: Default::default(),
-        store: Some(dyn_store),
+        store: Some(store.clone()),
         authenticator: shared(&passing),
-        policy_installer: None,
+        ..TestInputs::default()
     };
     let (_window, view, mut visual) =
         open_visual_authenticating(cx, Default::default(), encrypted_dir_startup(), inputs);
@@ -495,13 +492,10 @@ async fn approving_the_prompt_after_a_passkey_change_stores_nothing(cx: &mut Tes
 async fn the_device_cannot_be_forgotten_while_its_entry_is_rewritten(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (store, unlock_keyring) = LockedStore::new();
-    let dyn_store: Arc<dyn CredentialStore> = store.clone();
     let inputs = TestInputs {
-        askpass: None,
-        environment: Default::default(),
-        store: Some(dyn_store),
+        store: Some(store.clone()),
         authenticator: Arc::new(ScriptedAuthenticator::passing()),
-        policy_installer: None,
+        ..TestInputs::default()
     };
     let (_window, view, mut visual) =
         open_visual_authenticating(cx, Default::default(), encrypted_dir_startup(), inputs);
@@ -565,18 +559,15 @@ async fn an_unavailable_os_sign_in_still_shows_its_toast_when_remembering_again_
     let feedback = capture_feedback(cx);
     let _data_dir = isolated_data_dir();
     let store = Arc::new(RefusingWrites::default());
-    let dyn_store: Arc<dyn CredentialStore> = store.clone();
     let passing = Arc::new(ScriptedAuthenticator::passing());
     let (window, view, mut visual) = open_visual_authenticating(
         cx,
         Default::default(),
         encrypted_dir_startup(),
         TestInputs {
-            askpass: None,
-            environment: Default::default(),
-            store: Some(dyn_store.clone()),
+            store: Some(store.clone()),
             authenticator: shared(&passing),
-            policy_installer: None,
+            ..TestInputs::default()
         },
     );
     wait_until(&mut visual, |visual| is_idle(&view, visual));
@@ -599,11 +590,9 @@ async fn an_unavailable_os_sign_in_still_shows_its_toast_when_remembering_again_
         saved_config(),
         startup,
         TestInputs {
-            askpass: None,
-            environment: Default::default(),
-            store: Some(dyn_store),
+            store: Some(store.clone()),
             authenticator: shared(&unavailable()),
-            policy_installer: None,
+            ..TestInputs::default()
         },
     );
     wait_until(&mut visual, |visual| is_idle(&view, visual));
