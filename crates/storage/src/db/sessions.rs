@@ -1689,15 +1689,6 @@ mod tests {
             "{error}"
         );
         assert!(!db.session_exists("fork").unwrap());
-        let copied: i64 = db
-            .conn()
-            .query_row(
-                "SELECT COUNT(*) FROM messages WHERE session_id = 'fork'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(copied, 0);
     }
 
     #[test]

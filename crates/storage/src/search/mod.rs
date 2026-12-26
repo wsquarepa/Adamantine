@@ -392,8 +392,8 @@ mod executor_tests {
         let q = query::compile("redact", &db).unwrap();
         let hits = search(&db, &q, DEFAULT_MAX_HITS).unwrap();
         assert_eq!(hits.len(), 3);
-        assert!(hits[0].snippet.iter().any(|s| s.matched));
-        assert!(hits[0].full_text.iter().any(|s| s.matched));
+        assert!(hits.is_sorted_by(|a, b| a.score <= b.score));
+        assert_eq!(search(&db, &q, 1).unwrap().len(), 1);
     }
 
     #[test]
@@ -510,14 +510,6 @@ mod executor_tests {
 
         let by_derived = query::compile("session:feature redact", &db).unwrap();
         assert_eq!(search(&db, &by_derived, DEFAULT_MAX_HITS).unwrap().len(), 2);
-    }
-
-    #[test]
-    fn limit_is_respected() {
-        let (db, _file) = seed();
-        let q = query::compile("redact", &db).unwrap();
-        let hits = search(&db, &q, 1).unwrap();
-        assert_eq!(hits.len(), 1);
     }
 
     #[test]

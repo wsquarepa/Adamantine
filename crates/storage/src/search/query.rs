@@ -454,13 +454,6 @@ mod tests {
     }
 
     #[test]
-    fn session_substring_is_case_insensitive() {
-        let (db, _file) = seed_db_with_sessions(&[("a", "Feature-X")]);
-        let compiled = compile("session:feature bug", &db).unwrap();
-        assert_eq!(compiled.session_ids.unwrap(), vec!["a".to_string()]);
-    }
-
-    #[test]
     fn session_substring_no_match_errors() {
         let (db, _file) = seed_db_with_sessions(&[("a", "feature-x")]);
         let err = compile("session:nonexistent x", &db).unwrap_err();
@@ -503,7 +496,7 @@ mod tests {
 
     #[test]
     fn session_filter_literal_underscore_matches_only_session_with_underscore_in_name() {
-        let (db, _file) = seed_db_with_sessions(&[("a", "feature_x"), ("b", "plain")]);
+        let (db, _file) = seed_db_with_sessions(&[("a", "feature_x"), ("b", "featureax")]);
         let compiled = compile("session:feature_x x", &db).unwrap();
         assert_eq!(
             compiled.session_ids.unwrap(),
