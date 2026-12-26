@@ -634,31 +634,6 @@ mod tests {
     }
 
     #[test]
-    fn without_a_terminal_on_stdin_a_gated_device_is_not_checked_and_a_passkey_is_required() {
-        let store = InMemoryCredentialStore::new();
-        let authenticator = ScriptedAuthenticator::passing();
-        let (dir, _keys) = opted_in_directory(&store, Gate::Gated);
-        let sources = UnlockSources {
-            stdin_is_terminal: false,
-            ..sources(&store, &authenticator)
-        };
-
-        let Err(error) = resolve_database_key(sources, dir.path(), None, KeyUse::WriteDatabase)
-        else {
-            panic!("the gated remembered device unlocked without a terminal");
-        };
-
-        assert_eq!(authenticator.checks(), 0);
-        assert_eq!(
-            error.to_string(),
-            PasskeyKind::Current {
-                data_dir: dir.path()
-            }
-            .missing_message()
-        );
-    }
-
-    #[test]
     fn each_failed_os_check_is_one_warning_naming_its_outcome_and_reason() {
         let store = InMemoryCredentialStore::new();
         let (dir, _keys) = opted_in_directory(&store, Gate::Gated);

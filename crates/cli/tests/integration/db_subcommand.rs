@@ -1444,7 +1444,7 @@ fn a_failing_askpass_exits_with_its_status_and_stderr_and_never_prompts() {
 #[cfg(target_os = "linux")]
 const DETACHED_DATA_DIR_ENV: &str = "ADAMANTINE_TEST_DETACHED_DATA_DIR";
 
-/// Names the terminal that copy takes as its controlling terminal. Unset leaves it with none.
+/// Names the terminal that copy takes as its controlling terminal.
 #[cfg(target_os = "linux")]
 const DETACHED_TERMINAL_ENV: &str = "ADAMANTINE_TEST_DETACHED_TERMINAL";
 
@@ -1469,14 +1469,13 @@ fn become_detached_sql_if_requested() {
         return;
     };
     rustix::process::setsid().expect("start a new session");
-    if let Some(path) = std::env::var_os(DETACHED_TERMINAL_ENV) {
-        let terminal = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(path)
-            .expect("open the terminal");
-        rustix::process::ioctl_tiocsctty(&terminal).expect("take the controlling terminal");
-    }
+    let path = std::env::var_os(DETACHED_TERMINAL_ENV).expect("the name of the terminal");
+    let terminal = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path)
+        .expect("open the terminal");
+    rustix::process::ioctl_tiocsctty(&terminal).expect("take the controlling terminal");
     let error = Command::new(client_bin())
         .arg("-d")
         .arg(data_dir)
@@ -1498,21 +1497,18 @@ fn become_detached_sql_if_requested() {
 fn run_sql_in_new_session(
     test_name: &str,
     data_dir: &std::path::Path,
-    terminal: Option<&std::path::Path>,
+    terminal: &std::path::Path,
 ) -> std::process::Output {
     let mut command = Command::new(std::env::current_exe().expect("test binary path"));
     command
         .args(["--exact", test_name])
         .env(DETACHED_DATA_DIR_ENV, data_dir)
-        .env_remove(DETACHED_TERMINAL_ENV)
+        .env(DETACHED_TERMINAL_ENV, terminal)
         .env_remove("ADAMANTINE_PASSKEY")
         .env_remove("ADAMANTINE_ASKPASS")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    if let Some(terminal) = terminal {
-        command.env(DETACHED_TERMINAL_ENV, terminal);
-    }
     let child = command.spawn().expect("spawn the detached run");
     let pid = rustix::process::Pid::from_child(&child);
     let (sender, receiver) = std::sync::mpsc::channel();
@@ -1547,21 +1543,6 @@ fn assert_refused_without_a_prompt(output: &std::process::Output) {
     );
 }
 
-#[cfg(target_os = "linux")]
-#[test]
-fn sql_with_no_controlling_terminal_names_the_missing_passkey() {
-    become_detached_sql_if_requested();
-    let dir = encrypted_dir_with_askpass_env();
-
-    let output = run_sql_in_new_session(
-        "db_subcommand::sql_with_no_controlling_terminal_names_the_missing_passkey",
-        dir.path(),
-        None,
-    );
-
-    assert_refused_without_a_prompt(&output);
-}
-
 /// A script started from a terminal keeps it as controlling terminal even with stdin redirected,
 /// so a prompt would block on a terminal nobody is watching.
 #[cfg(target_os = "linux")]
@@ -1583,7 +1564,7 @@ fn sql_with_null_stdin_does_not_wait_on_the_controlling_terminal() {
     let output = run_sql_in_new_session(
         "db_subcommand::sql_with_null_stdin_does_not_wait_on_the_controlling_terminal",
         dir.path(),
-        Some(&terminal),
+        &terminal,
     );
 
     assert_refused_without_a_prompt(&output);

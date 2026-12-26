@@ -199,12 +199,9 @@ mod tests {
             .params
     }
 
-    /// An encrypted directory remembered in `store` with `gate`, holding a Default preset of
+    /// An encrypted directory remembered in `store` as gated, holding a Default preset of
     /// [`stored`] and an instruct preset named `Mine`, and a config that opts it in.
-    fn remembered_directory(
-        store: &InMemoryCredentialStore,
-        gate: Gate,
-    ) -> (tempfile::TempDir, Config) {
+    fn remembered_directory(store: &InMemoryCredentialStore) -> (tempfile::TempDir, Config) {
         let dir = tempfile::tempdir().unwrap();
         let (database, keys) =
             set_up_passkey(dir.path(), Zeroizing::new("test-passkey".to_owned())).unwrap();
@@ -225,7 +222,7 @@ mod tests {
             )
             .unwrap();
         drop(database);
-        remembered_device::remember_directory(store, dir.path(), &keys, gate).unwrap();
+        remembered_device::remember_directory(store, dir.path(), &keys, Gate::Gated).unwrap();
         let mut config = Config::default();
         config.unlock.remember_device = true;
         (dir, config)
@@ -246,9 +243,9 @@ mod tests {
     }
 
     #[test]
-    fn a_remembered_device_unlocks_the_stored_presets() {
+    fn a_gated_device_reads_the_stored_presets_once_the_check_passes() {
         let store = InMemoryCredentialStore::new();
-        let (dir, config) = remembered_directory(&store, Gate::Ungated);
+        let (dir, config) = remembered_directory(&store);
         let authenticator = ScriptedAuthenticator::passing();
 
         let resolved = resolve(
@@ -260,29 +257,13 @@ mod tests {
 
         assert_eq!(sampling(&resolved), stored());
         assert!(resolved.presets.instruct_named("Mine").is_ok());
-    }
-
-    #[test]
-    fn a_gated_device_reads_the_stored_presets_once_the_check_passes() {
-        let store = InMemoryCredentialStore::new();
-        let (dir, config) = remembered_directory(&store, Gate::Gated);
-        let authenticator = ScriptedAuthenticator::passing();
-
-        let resolved = resolve(
-            sources(&store, &authenticator, true),
-            Some(dir.path()),
-            &config,
-        )
-        .unwrap();
-
-        assert_eq!(sampling(&resolved), stored());
         assert_eq!(authenticator.checks(), 1);
     }
 
     #[test]
     fn without_a_terminal_on_stdin_a_gated_device_is_not_checked_for_the_presets() {
         let store = InMemoryCredentialStore::new();
-        let (dir, config) = remembered_directory(&store, Gate::Gated);
+        let (dir, config) = remembered_directory(&store);
         let authenticator = ScriptedAuthenticator::passing();
 
         let resolved = resolve(

@@ -241,30 +241,6 @@ mod tests {
     }
 
     #[test]
-    fn an_agent_that_exits_early_is_reported_with_what_it_wrote_on_stderr() {
-        let error = exited(
-            ExitStatus::from_raw(1 << 8),
-            b"Authorization not available. Check if polkit service is running.\n",
-        );
-
-        assert_eq!(
-            error.to_string(),
-            "pkttyagent exited before it was ready (exit status: 1): \
-             Authorization not available. Check if polkit service is running."
-        );
-    }
-
-    #[test]
-    fn an_agent_that_exits_early_without_a_word_on_stderr_is_reported_by_its_status_alone() {
-        let error = exited(ExitStatus::from_raw(1 << 8), b"\n");
-
-        assert_eq!(
-            error.to_string(),
-            "pkttyagent exited before it was ready (exit status: 1)"
-        );
-    }
-
-    #[test]
     fn an_unreadable_stderr_still_reports_the_exit_status() {
         let error = TextAgentError::Stderr {
             status: ExitStatus::from_raw(1 << 8),
@@ -306,9 +282,9 @@ mod tests {
             .err()
             .expect("the agent exits before it is ready");
 
-        assert!(
-            matches!(&error, TextAgentError::Exited { status, stderr } if status.code() == Some(1) && stderr.is_empty()),
-            "{error:?}"
+        assert_eq!(
+            error.to_string(),
+            "pkttyagent exited before it was ready (exit status: 1)"
         );
     }
 

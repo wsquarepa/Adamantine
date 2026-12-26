@@ -4,6 +4,7 @@ use adamantine_app::sampling_presets;
 use adamantine_app::sessions_store::NewChat;
 use adamantine_cli::cli::{Args, Command};
 use adamantine_core::author_note::AuthorNote;
+use adamantine_core::crypto::KeySet;
 use adamantine_core::group_chat::CharacterAttachment;
 use adamantine_core::preset::InstructPreset;
 use adamantine_core::regex_rules::{RegexRule, Scope, Target};
@@ -1349,8 +1350,8 @@ const LOCKED_PRESET_NOTICE: &str =
     clippy::unwrap_used,
     reason = "a test helper fails the test when its fixture cannot be built or observed"
 )]
-fn encrypted_directory_with_default(dir: &std::path::Path, params: &SamplingParams) {
-    let (opened, _keys) = adamantine_app::data_dir::set_up_passkey(
+fn encrypted_directory_with_default(dir: &std::path::Path, params: &SamplingParams) -> KeySet {
+    let (opened, keys) = adamantine_app::data_dir::set_up_passkey(
         dir,
         zeroize::Zeroizing::new("test-passkey".to_owned()),
     )
@@ -1362,12 +1363,13 @@ fn encrypted_directory_with_default(dir: &std::path::Path, params: &SamplingPara
             params,
         )
         .unwrap();
+    keys
 }
 
 #[tokio::test]
-async fn a_run_without_a_session_on_a_locked_directory_says_it_uses_built_in_sampling() {
+async fn a_run_without_a_session_on_a_locked_directory_uses_built_in_sampling_and_saves_nothing() {
     let data = tempfile::tempdir().unwrap();
-    encrypted_directory_with_default(
+    let keys = encrypted_directory_with_default(
         data.path(),
         &SamplingParams {
             temperature: 0.11,
@@ -1390,6 +1392,16 @@ async fn a_run_without_a_session_on_a_locked_directory_says_it_uses_built_in_sam
         1,
         "stderr: {stderr}"
     );
+    assert!(!stderr.contains("Session: "), "stderr: {stderr}");
+    assert!(
+        stderr.contains(
+            "Warning: the session was not saved because no passkey for the encrypted database \
+             was given."
+        ),
+        "stderr: {stderr}"
+    );
+    let db = Database::open_for_reading(&data.path().join("data.db"), Some(keys.db_key())).unwrap();
+    assert_eq!(db.list_sessions().unwrap().len(), 0);
 }
 
 /// `admc -m` without `--data`, sandboxed so that the platform default data directory is
@@ -2611,34 +2623,4 @@ fn the_tls_warning_comes_before_the_passkey_is_asked_for() {
         .find("askpass")
         .unwrap_or_else(|| panic!("no askpass failure: {stderr}"));
     assert!(warning < failure, "{stderr}");
-}
-
-#[tokio::test]
-async fn a_message_to_a_locked_directory_is_answered_and_not_saved() {
-    let data = tempfile::tempdir().unwrap();
-    let (opened, keys) = adamantine_app::data_dir::set_up_passkey(
-        data.path(),
-        zeroize::Zeroizing::new("test-passkey".to_owned()),
-    )
-    .unwrap();
-    drop(opened);
-
-    let mut command = std::process::Command::new(common::client_bin());
-    command
-        .arg("-d")
-        .arg(data.path())
-        .env_remove("ADAMANTINE_PASSKEY")
-        .env_remove("ADAMANTINE_ASKPASS");
-    let (stderr, _) = send_one_message(command).await;
-
-    assert!(!stderr.contains("Session: "), "stderr: {stderr}");
-    assert!(
-        stderr.contains(
-            "Warning: the session was not saved because no passkey for the encrypted database \
-             was given."
-        ),
-        "stderr: {stderr}"
-    );
-    let db = Database::open_for_reading(&data.path().join("data.db"), Some(keys.db_key())).unwrap();
-    assert_eq!(db.list_sessions().unwrap().len(), 0);
 }
