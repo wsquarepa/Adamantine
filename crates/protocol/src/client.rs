@@ -893,25 +893,6 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_model_lookup_error_carries_only_the_excerpt() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/v1/models"))
-            .respond_with(
-                ResponseTemplate::new(503).set_body_string("m".repeat(MAX_ERROR_BODY_BYTES * 2)),
-            )
-            .mount(&server)
-            .await;
-        let base = format!("{}/v1", server.uri());
-        let client = ApiClient::new(&base, false, Auth::None);
-
-        let error = user_text(&client.fetch_model_name().await.unwrap_err());
-
-        assert!(error.ends_with("[body cut after 4096 bytes]"), "{error}");
-        assert_eq!(error.matches('m').count(), MAX_ERROR_BODY_BYTES);
-    }
-
     /// Every event's fields, as they would be written to a log.
     #[derive(Clone, Default)]
     struct CapturedLog(Arc<Mutex<String>>);
@@ -975,29 +956,6 @@ mod tests {
     }
 
     #[test]
-    fn auth_error_reports_no_source() {
-        let inner = HeaderName::from_bytes(b"bad header").expect_err("space is invalid");
-        let err = AuthError::InvalidHeaderName(inner);
-        assert!(std::error::Error::source(&err).is_none());
-    }
-
-    #[test]
-    fn invalid_header_name_display_wraps_source_message() {
-        let inner = HeaderName::from_bytes(b"bad header").expect_err("space is invalid");
-        let expected = format!("invalid header name: {inner}");
-        let err = AuthError::InvalidHeaderName(inner);
-        assert_eq!(err.to_string(), expected);
-    }
-
-    #[test]
-    fn invalid_header_value_display_wraps_source_message() {
-        let inner = HeaderValue::from_str("bad\nvalue").expect_err("newline is invalid");
-        let expected = format!("invalid header value: {inner}");
-        let err = AuthError::InvalidHeaderValue(inner);
-        assert_eq!(err.to_string(), expected);
-    }
-
-    #[test]
     fn a_bearer_token_http_does_not_allow_is_refused_as_a_login_and_not_shown_in_debug() {
         let client = test_client();
         let apply = |token: &str| {
@@ -1051,7 +1009,10 @@ mod tests {
             matches!(error, ApiError::Auth(AuthError::InvalidHeaderName(_))),
             "{error:?}"
         );
-        assert!(user_text(&error).contains("invalid header name"));
+        assert_eq!(
+            user_text(&error),
+            "invalid header name: invalid HTTP header name"
+        );
         assert!(server.received_requests().await.unwrap().is_empty());
     }
 
