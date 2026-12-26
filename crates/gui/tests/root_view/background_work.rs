@@ -132,6 +132,15 @@ pub(crate) fn show_data_security(visual: &mut VisualTestContext) {
     click_unsettled(visual, section_selector(Section::DataSecurity));
 }
 
+/// Asks in Data & security to restore `point`, the only one listed, up to the button that
+/// confirms, with writes left in flight.
+#[track_caller]
+pub(crate) fn ask_to_restore(view: &Entity<AppView>, visual: &mut VisualTestContext, point: &str) {
+    show_data_security(visual);
+    show_listed_points(view, visual, 1);
+    click_unsettled(visual, leak(restore_selector(point)));
+}
+
 /// What each [`Write`] needs: an open session of four messages, the character Bob, the preset
 /// "Creative", a system prompt and a regex rule.
 fn prepare_database(db: &mut Database) {
@@ -202,16 +211,13 @@ async fn closing_waits_for_a_write_of_every_kind(cx: &mut TestAppContext) {
 async fn a_restore_waits_for_a_reader_to_close_its_connection(cx: &mut TestAppContext) {
     let data_dir = isolated_data_dir();
     let startup = startup_after(prepare_database);
-    take_points(1);
-    let point = indexed_points_newest_first().remove(0);
+    let point = take_a_point();
     store_macro("greet", "Hello {{1}}!");
     let (view, mut visual) = open_visual_app_with(cx, startup);
     paste_into_composer(&mut visual, "/macro greet Ada");
     let reader = view.update(&mut visual, |view, _| view.hold_macro_lookups());
     press_enter(&mut visual);
-    show_data_security(&mut visual);
-    show_listed_points(&view, &mut visual, 1);
-    click_unsettled(&mut visual, leak(restore_selector(&point)));
+    ask_to_restore(&view, &mut visual, &point);
     let stored = || std::fs::read(data_dir.path().join("data.db")).expect("the database reads");
     let before = stored();
 
@@ -239,8 +245,7 @@ async fn a_restore_waits_for_an_attached_file_being_read(cx: &mut TestAppContext
     let data_dir = isolated_data_dir();
     let startup = startup_after(prepare_database);
     adamantine_config::save(&Config::default()).expect("the config is saved");
-    take_points(1);
-    let point = indexed_points_newest_first().remove(0);
+    let point = take_a_point();
     let (view, mut visual) = open_visual_app_with(cx, startup);
     let notes = data_dir.path().join("notes.txt");
     std::fs::write(&notes, "Notes").expect("the file is written");
@@ -250,9 +255,7 @@ async fn a_restore_waits_for_an_attached_file_being_read(cx: &mut TestAppContext
     // A held file can be read once, and what follows reads the config too.
     std::fs::remove_file(adamantine_config::config_path()).expect("the file is taken away");
     adamantine_config::save(&Config::default()).expect("the config is saved");
-    show_data_security(&mut visual);
-    show_listed_points(&view, &mut visual, 1);
-    click_unsettled(&mut visual, leak(restore_selector(&point)));
+    ask_to_restore(&view, &mut visual, &point);
 
     click_unsettled(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     run_while_held(&mut visual);
@@ -270,8 +273,7 @@ async fn a_close_that_waits_for_a_write_waits_for_a_restore_begun_meanwhile(
     let _data_dir = isolated_data_dir();
     let (logged, _guard) = capture_log_messages();
     let startup = startup_after(prepare_database);
-    take_points(1);
-    let point = indexed_points_newest_first().remove(0);
+    let point = take_a_point();
     let (view, mut visual) = open_visual_app_with(cx, startup);
     turn_backups_off_in_the_config_file();
     Write::Fork.prepare(&view, &mut visual);
@@ -281,9 +283,7 @@ async fn a_close_that_waits_for_a_write_waits_for_a_restore_begun_meanwhile(
     Write::Fork.ask(&mut visual);
     wait_for_the_closing_backup_to_end(&view, &mut visual);
 
-    show_data_security(&mut visual);
-    show_listed_points(&view, &mut visual, 1);
-    click_unsettled(&mut visual, leak(restore_selector(&point)));
+    ask_to_restore(&view, &mut visual, &point);
     click_unsettled(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     release_write_lock(held);
     wait_until(&mut visual, |_| cx.update(|cx| cx.windows().is_empty()));
@@ -316,12 +316,9 @@ async fn a_restore_waits_for_a_session_write_asked_for_while_its_dialog_is_open(
 ) {
     let _data_dir = isolated_data_dir();
     let startup = startup_after(prepare_database);
-    take_points(1);
-    let point = indexed_points_newest_first().remove(0);
+    let point = take_a_point();
     let (view, mut visual) = open_visual_app_with(cx, startup);
-    show_data_security(&mut visual);
-    show_listed_points(&view, &mut visual, 1);
-    click_unsettled(&mut visual, leak(restore_selector(&point)));
+    ask_to_restore(&view, &mut visual, &point);
     let held = hold_write_lock();
     ask_for_a_session(&view, &mut visual);
 
@@ -494,17 +491,14 @@ async fn a_macro_looked_up_before_a_restore_is_not_run_in_the_restored_database(
     let _data_dir = isolated_data_dir();
     let startup = startup_after(prepare_database);
     store_macro("greet", "Hello {{1}}!");
-    take_points(1);
-    let point = indexed_points_newest_first().remove(0);
+    let point = take_a_point();
     let (view, mut visual) = open_visual_app_with(cx, startup);
     let invocation = "/macro greet Ada";
     paste_into_composer(&mut visual, invocation);
     let hold = view.update(&mut visual, |view, _| view.hold_macro_lookups());
     press_enter(&mut visual);
 
-    show_data_security(&mut visual);
-    show_listed_points(&view, &mut visual, 1);
-    click_unsettled(&mut visual, leak(restore_selector(&point)));
+    ask_to_restore(&view, &mut visual, &point);
     click_unsettled(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     assert!(input_blocked(&view, &visual), "the restore is under way");
     drop(hold);
@@ -521,8 +515,7 @@ async fn a_read_under_way_when_a_restore_begins_shows_nothing(cx: &mut TestAppCo
     let _data_dir = isolated_data_dir();
     let startup = startup_after(prepare_database);
     store_macro("greet", "Hello {{1}}!");
-    take_points(1);
-    let point = indexed_points_newest_first().remove(0);
+    let point = take_a_point();
     let (view, mut visual) = open_visual_app_with(cx, startup);
     paste_into_composer(&mut visual, "/macro greet Ada");
     stored_database()
@@ -530,9 +523,7 @@ async fn a_read_under_way_when_a_restore_begins_shows_nothing(cx: &mut TestAppCo
         .expect("the macro is deleted");
     let hold = view.update(&mut visual, |view, _| view.hold_macro_lookups());
     press_enter(&mut visual);
-    show_data_security(&mut visual);
-    show_listed_points(&view, &mut visual, 1);
-    click_unsettled(&mut visual, leak(restore_selector(&point)));
+    ask_to_restore(&view, &mut visual, &point);
     click_unsettled(&mut visual, CONFIRM_ACCEPT_SELECTOR);
 
     drop(hold);
@@ -550,16 +541,13 @@ async fn the_drawer_lists_the_macros_of_the_restored_database(cx: &mut TestAppCo
     let _data_dir = isolated_data_dir();
     let startup = startup_after(prepare_database);
     store_macro("greet", "Hello {{1}}!");
-    take_points(1);
-    let point = indexed_points_newest_first().remove(0);
+    let point = take_a_point();
     store_macro("grumble", "Ugh");
     let (view, mut visual) = open_visual_app_with(cx, startup);
     paste_into_composer(&mut visual, "/macro gr");
     assert_eq!(drawer_macros(&view, &visual).len(), 2);
 
-    show_data_security(&mut visual);
-    show_listed_points(&view, &mut visual, 1);
-    click_unsettled(&mut visual, leak(restore_selector(&point)));
+    ask_to_restore(&view, &mut visual, &point);
     click_unsettled(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     wait_until(&mut visual, |visual| {
         !input_blocked(&view, visual) && restore_result(&view, visual).is_some()
@@ -578,16 +566,13 @@ async fn the_end_of_a_loan_closes_its_own_dialog_and_not_one_opened_over_it(
 ) {
     let _data_dir = isolated_data_dir();
     let startup = startup_after(prepare_database);
-    take_points(1);
-    let point = indexed_points_newest_first().remove(0);
+    let point = take_a_point();
     let (view, mut visual) = open_visual_app_with(cx, startup);
     Write::RegexRule.prepare(&view, &mut visual);
     let held = hold_write_lock();
     Write::RegexRule.ask(&mut visual);
     press_unsettled(&mut visual, "escape");
-    show_data_security(&mut visual);
-    show_listed_points(&view, &mut visual, 1);
-    click_unsettled(&mut visual, leak(restore_selector(&point)));
+    ask_to_restore(&view, &mut visual, &point);
     click_unsettled(&mut visual, CONFIRM_ACCEPT_SELECTOR);
 
     open_dialog_on_top(&mut visual);

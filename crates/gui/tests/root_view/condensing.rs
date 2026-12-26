@@ -20,7 +20,6 @@ use adamantine_gui::chat_view::{
 };
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 use adamantine_gui::copy_feedback::COPIED_SELECTOR;
-use adamantine_gui::settings_modal::restore_selector;
 use adamantine_storage::db::{SessionChanges, Under};
 use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
 use serde_json::json;
@@ -29,7 +28,7 @@ use tokio::runtime::Runtime;
 use wiremock::matchers::{body_string_contains, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use crate::background_work::{run_while_held, safety_copy, show_data_security};
+use crate::background_work::{ask_to_restore, run_while_held, safety_copy};
 use crate::fake_servers::*;
 use crate::reply_failures::refuse_replies;
 use crate::support::*;
@@ -513,11 +512,8 @@ async fn closing_the_window_while_a_send_waits_stores_its_message(cx: &mut TestA
 
 /// Takes a backup point and asks to restore it, up to the button that confirms.
 fn ask_for_a_restore(view: &Entity<AppView>, visual: &mut VisualTestContext) {
-    take_points(1);
-    let point = indexed_points_newest_first().remove(0);
-    show_data_security(visual);
-    show_listed_points(view, visual, 1);
-    click_unsettled(visual, leak(restore_selector(&point)));
+    let point = take_a_point();
+    ask_to_restore(view, visual, &point);
 }
 
 #[gpui::test]

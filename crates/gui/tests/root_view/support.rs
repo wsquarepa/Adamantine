@@ -1634,6 +1634,13 @@ pub(crate) fn take_points(count: usize) {
     }
 }
 
+/// Takes a backup point and returns its id.
+#[track_caller]
+pub(crate) fn take_a_point() -> String {
+    take_points(1);
+    indexed_points_newest_first().remove(0)
+}
+
 pub(crate) fn damage_the_newest_point() {
     let backups = adamantine_config::data_dir().join("backups");
     let index = backup_index();
@@ -3611,6 +3618,7 @@ pub(crate) fn settings_error(view: &Entity<AppView>, visual: &VisualTestContext)
 
 /// Waits until the open Settings lists `count` backup points, then scrolls Settings until the
 /// last of them is in view, so a click reaches every row.
+#[track_caller]
 pub(crate) fn show_listed_points(
     view: &Entity<AppView>,
     visual: &mut VisualTestContext,
@@ -3628,6 +3636,17 @@ pub(crate) fn show_listed_points(
         points.last().expect("a point is listed").id.clone()
     });
     scroll_settings_to(visual, leak(backup_point_selector(&last)));
+}
+
+/// Opens Settings at Data & security and shows the `count` backup points it lists.
+#[track_caller]
+pub(crate) fn open_backup_points(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    count: usize,
+) {
+    open_settings_at(visual, Section::DataSecurity);
+    show_listed_points(view, visual, count);
 }
 
 /// Writes a plaintext database copy, as Export database or `admc db dump` writes it, holding

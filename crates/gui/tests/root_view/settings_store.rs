@@ -479,8 +479,7 @@ async fn nothing_is_written_once_a_restore_has_lost_the_database(cx: &mut TestAp
     let diff = indexed_points_newest_first().remove(0);
     let mut held = HeldFile::new(point_file(1));
     let (view, mut visual) = open_visual_app_with(cx, startup);
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 2);
+    open_backup_points(&view, &mut visual, 2);
     click(&mut visual, leak(restore_selector(&diff)));
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     wait_until(&mut visual, |visual| {

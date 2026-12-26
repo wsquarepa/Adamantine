@@ -481,8 +481,7 @@ async fn a_template_that_arrives_during_a_restore_is_matched_after_it(cx: &mut T
     take_points(2);
     let newest = indexed_points_newest_first().remove(0);
     let mut held = HeldFile::new(point_file(1));
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 2);
+    open_backup_points(&view, &mut visual, 2);
     click(&mut visual, leak(restore_selector(&newest)));
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     wait_until(&mut visual, |visual| {

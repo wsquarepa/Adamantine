@@ -571,12 +571,10 @@ async fn no_modal_takes_the_place_of_the_cover_over_a_restore(cx: &mut TestAppCo
     let feedback = capture_feedback(cx);
     let _data_dir = isolated_data_dir();
     let startup = startup_after(store_a_skipped_rule);
-    take_points(1);
-    let point = indexed_points_newest_first().remove(0);
+    let point = take_a_point();
     let (view, mut visual) = open_visual_app_with(cx, startup);
     advance_feedback_clock(&visual, Duration::from_secs(1));
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 1);
+    open_backup_points(&view, &mut visual, 1);
     let held = hold_write_lock();
     ask_for_a_session(&view, &mut visual);
     click_unsettled(&mut visual, leak(restore_selector(&point)));

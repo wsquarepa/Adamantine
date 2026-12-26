@@ -23,9 +23,7 @@ use adamantine_gui::import_view::{
     ATTACH_DROP_OVERLAY_SELECTOR, IMPORT_DROP_OVERLAY_SELECTOR, RowState,
 };
 use adamantine_gui::keyboard::PANE_FOCUS_KEYS;
-use adamantine_gui::settings_modal::{
-    SHOW_THINKING_SELECTOR, Section, prompt_selector, restore_selector,
-};
+use adamantine_gui::settings_modal::{SHOW_THINKING_SELECTOR, prompt_selector, restore_selector};
 use gpui::{
     ClipboardEntry, ClipboardItem, Entity, ExternalPaths, Keystroke, Modifiers, Point,
     TestAppContext, VisualTestContext, point, px,
@@ -1032,8 +1030,7 @@ async fn a_restored_database_asks_for_its_own_summary_while_one_for_the_old_is_u
     let (runtime, server, _data_dir) = counting_fixture(&["Read it."]);
     let (summary_server, held) = held_summaries(&runtime);
     let (view, mut visual, id) = open_chat_over_stored_file(cx, &server, summarizing_at(&held));
-    take_points(1);
-    let point = indexed_points_newest_first().remove(0);
+    let point = take_a_point();
     let summarize = |visual: &mut VisualTestContext| {
         open_stored_viewer(&view, visual);
         wait_for_summarize_offer(&view, visual);
@@ -1044,8 +1041,7 @@ async fn a_restored_database_asks_for_its_own_summary_while_one_for_the_old_is_u
         prompts(&runtime, &summary_server, false).len() == 1
     });
     press(&mut visual, "escape");
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 1);
+    open_backup_points(&view, &mut visual, 1);
     click(&mut visual, leak(restore_selector(&point)));
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     wait_for_restore(&view, &mut visual);

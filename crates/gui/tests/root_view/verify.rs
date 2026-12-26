@@ -109,8 +109,7 @@ async fn check_with_its_passkey_replays_one_archived_chain_and_refuses_a_wrong_p
     let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
     let (view, mut visual, [base, diff, current]) = open_with_an_archived_chain(cx);
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 3);
+    open_backup_points(&view, &mut visual, 3);
     assert!(rendered(&mut visual, leak(check_with_passkey_selector(&base))).is_some());
     assert_eq!(
         rendered(&mut visual, leak(check_with_passkey_selector(&current))),
@@ -410,8 +409,7 @@ async fn a_check_that_cannot_run_after_settings_closed_is_a_failure_toast(cx: &m
     let startup = plaintext_startup();
     take_points(1);
     let (view, mut visual) = open_visual_app_with(cx, startup);
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 1);
+    open_backup_points(&view, &mut visual, 1);
     std::fs::write(backup_index_path(), "not an index").expect("the index is damaged");
 
     verify_after_settings_close(&view, &mut visual, VerifyScope::Files);
@@ -427,8 +425,7 @@ async fn a_full_check_that_ends_after_settings_closed_tells_what_it_did_not_repl
     let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
     let (view, mut visual, _) = open_with_an_archived_chain(cx);
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 3);
+    open_backup_points(&view, &mut visual, 3);
 
     verify_after_settings_close(&view, &mut visual, VerifyScope::Full);
 
@@ -453,8 +450,7 @@ async fn an_accepted_passkey_closes_its_form_and_not_a_dialog_opened_over_it(
 ) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, [_, diff, _]) = open_with_an_archived_chain(cx);
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 3);
+    open_backup_points(&view, &mut visual, 3);
     click(&mut visual, leak(check_with_passkey_selector(&diff)));
     type_text(&mut visual, ARCHIVED_PASSKEY);
 
@@ -474,8 +470,7 @@ async fn closing_while_a_chains_passkey_is_checked_leaves_the_chain_unchecked(
     let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
     let (view, mut visual, [_, diff, _]) = open_with_an_archived_chain(cx);
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 3);
+    open_backup_points(&view, &mut visual, 3);
     click(&mut visual, leak(check_with_passkey_selector(&diff)));
     type_text(&mut visual, ARCHIVED_PASSKEY);
 

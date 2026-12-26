@@ -211,8 +211,7 @@ async fn every_question_opens_on_cancel_and_takes_the_same_keys(cx: &mut TestApp
     let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
     let startup = plaintext_startup();
-    take_points(1);
-    let older = indexed_points_newest_first().remove(0);
+    let older = take_a_point();
 
     let mut db = stored_database();
     let members = [ADA_CARD, BOB_CARD].map(|card| import_card(&db, card));
@@ -379,8 +378,7 @@ async fn every_question_opens_on_cancel_and_takes_the_same_keys(cx: &mut TestApp
 fn show_points(view: &Entity<AppView>) -> impl Fn(&mut VisualTestContext) + 'static {
     let view = view.clone();
     move |visual| {
-        open_settings_at(visual, Section::DataSecurity);
-        show_listed_points(&view, visual, 3);
+        open_backup_points(&view, visual, 3);
     }
 }
 

@@ -109,9 +109,8 @@ fn store_session(name: &str) -> String {
 /// "later", stored after it. Returns the start-up, the point and both session ids.
 fn directory_with_a_session_after_its_backup() -> (Startup, String, String, String) {
     let (startup, ids) = seeded_startup(&[("kept", 1)]);
-    take_points(1);
+    let point = take_a_point();
     let later = store_session("later");
-    let point = indexed_points_newest_first().remove(0);
     (startup, point, ids[0].clone(), later)
 }
 
@@ -139,8 +138,7 @@ async fn up_and_down_pick_a_backup_point_whose_menu_outlasts_a_new_read_of_the_l
     take_points(3);
     let points = indexed_points_newest_first();
     let (view, mut visual) = open_visual_app_with(cx, startup);
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 3);
+    open_backup_points(&view, &mut visual, 3);
     tab_to_backup_points(&view, &mut visual);
 
     let asked = Rc::new(RefCell::new(None));
@@ -185,8 +183,7 @@ async fn the_picked_backup_point_stays_picked_until_it_is_gone(cx: &mut TestAppC
     take_points(3);
     let picked = indexed_points_newest_first().swap_remove(1);
     let (view, mut visual) = open_visual_app_with(cx, startup);
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 3);
+    open_backup_points(&view, &mut visual, 3);
     tab_to_backup_points(&view, &mut visual);
     let asked = Rc::new(RefCell::new(None));
     let seen = asked.clone();
@@ -302,8 +299,7 @@ async fn after_a_restore_that_removes_sessions_none_is_open_and_their_messages_a
     type_message(&mut visual, "Elsewhere");
     click_row(&mut visual, &last);
     type_message(&mut visual, "In the open one");
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 1);
+    open_backup_points(&view, &mut visual, 1);
 
     click(&mut visual, leak(restore_selector(&point)));
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
@@ -338,8 +334,7 @@ async fn the_window_takes_no_input_while_a_restore_runs_and_a_close_waits_for_it
     let mut held = HeldFile::new(point_file(1));
     let (view, mut visual) = open_visual_app_with(cx, startup);
     type_message(&mut visual, "typed before");
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 3);
+    open_backup_points(&view, &mut visual, 3);
 
     click(&mut visual, leak(restore_selector(&diff)));
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
@@ -476,8 +471,7 @@ async fn restoring_an_archived_point_asks_for_its_passkey_and_keeps_the_current_
     let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
     let (view, mut visual, archived) = open_with_an_archived_session_chain(cx);
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 2);
+    open_backup_points(&view, &mut visual, 2);
 
     // The row's context menu offers Restore… last.
     let row =
@@ -559,8 +553,7 @@ async fn a_backup_this_build_does_not_open_is_refused_inline_and_the_database_st
     }
     let points = indexed_points_newest_first();
     let (view, mut visual) = open_visual_app_with(cx, startup);
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 2);
+    open_backup_points(&view, &mut visual, 2);
 
     for (point, reason) in points.iter().zip([
         "update the app to restore it",
@@ -580,11 +573,9 @@ async fn a_backup_this_build_does_not_open_is_refused_inline_and_the_database_st
 async fn restore_is_refused_inline_while_another_data_operation_runs(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let startup = plaintext_startup();
-    take_points(1);
-    let point = indexed_points_newest_first().remove(0);
+    let point = take_a_point();
     let (view, mut visual) = open_visual_app_with(cx, startup);
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 1);
+    open_backup_points(&view, &mut visual, 1);
     let rebuilding = hold_data_operation(&view, &visual, DataOperation::RebuildIndex);
 
     let row = rendered(&mut visual, leak(backup_point_selector(&point))).expect("the row is drawn");
@@ -604,11 +595,9 @@ async fn restore_is_refused_inline_while_another_data_operation_runs(cx: &mut Te
 async fn restore_is_refused_inline_while_a_reply_streams(cx: &mut TestAppContext) {
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Once"])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
-    take_points(1);
-    let point = indexed_points_newest_first().remove(0);
+    let point = take_a_point();
     send_until(&view, &mut visual, "Tell me a story", "Once");
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 1);
+    open_backup_points(&view, &mut visual, 1);
 
     click(&mut visual, leak(restore_selector(&point)));
 
@@ -642,8 +631,7 @@ async fn every_close_during_a_restore_waits_for_it_then_the_closing_backup_close
     let (window, view) = open_app_with(cx, Config::default(), startup);
     let mut visual = VisualTestContext::from_window(window.into(), cx);
     settle_stored_work(&mut visual);
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 3);
+    open_backup_points(&view, &mut visual, 3);
     click(&mut visual, leak(restore_selector(&diff)));
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     wait_until(&mut visual, |visual| input_blocked(&view, visual));
@@ -684,11 +672,9 @@ async fn a_restore_confirmed_after_another_operation_began_is_refused(cx: &mut T
     let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
     let startup = plaintext_startup();
-    take_points(1);
-    let point = indexed_points_newest_first().remove(0);
+    let point = take_a_point();
     let (view, mut visual) = open_visual_app_with(cx, startup);
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 1);
+    open_backup_points(&view, &mut visual, 1);
 
     click(&mut visual, leak(restore_selector(&point)));
     let rebuilding = hold_data_operation(&view, &visual, DataOperation::RebuildIndex);
@@ -713,8 +699,7 @@ async fn a_close_waiting_on_a_restore_that_loses_the_database_closes_without_a_b
     let diff = indexed_points_newest_first().remove(0);
     let mut held = HeldFile::new(point_file(1));
     let (view, mut visual) = open_visual_app_with(cx, startup);
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 2);
+    open_backup_points(&view, &mut visual, 2);
     click(&mut visual, leak(restore_selector(&diff)));
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     wait_until(&mut visual, |visual| {
@@ -746,14 +731,12 @@ async fn an_open_edit_holds_back_a_restore_and_a_database_replace_and_an_unsaved
 ) {
     let (_runtime, server, _data_dir) = streaming_backend_fixture("Half a");
     let (view, mut visual, _) = open_chat(cx, &mock_backend_url(&server), &FOUR_MESSAGES);
-    take_points(1);
-    let point = indexed_points_newest_first().remove(0);
+    let point = take_a_point();
     refuse_replies();
     send_message(&view, &mut visual, "Hello");
     assert_eq!(draft(&view, &visual).as_deref(), Some("Half a"));
     edit_row(&mut visual, 1, ", edited");
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 1);
+    open_backup_points(&view, &mut visual, 1);
 
     click(&mut visual, leak(restore_selector(&point)));
     assert_eq!(rendered(&mut visual, CONFIRM_ACCEPT_SELECTOR), None);
@@ -771,8 +754,7 @@ async fn an_open_edit_holds_back_a_restore_and_a_database_replace_and_an_unsaved
     press(&mut visual, "escape");
     focus_message(&mut visual, 1);
     press(&mut visual, "e escape");
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 1);
+    open_backup_points(&view, &mut visual, 1);
     click(&mut visual, leak(restore_selector(&point)));
     assert!(rendered(&mut visual, CONFIRM_ACCEPT_SELECTOR).is_some());
 }
@@ -850,8 +832,7 @@ async fn an_archived_chains_passkey_never_reaches_the_credential_store(cx: &mut 
             "{step} leaves the entry alone"
         );
     };
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 2);
+    open_backup_points(&view, &mut visual, 2);
 
     click(&mut visual, leak(check_with_passkey_selector(&archived)));
     type_text(&mut visual, ARCHIVED_PASSKEY);
@@ -860,8 +841,7 @@ async fn an_archived_chains_passkey_never_reaches_the_credential_store(cx: &mut 
     unchanged("checking the chain");
 
     press(&mut visual, "escape");
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 2);
+    open_backup_points(&view, &mut visual, 2);
     click_in_settings(&mut visual, leak(restore_selector(&archived)));
     click(&mut visual, CONFIRM_PASSKEY_SELECTOR);
     type_text(&mut visual, ARCHIVED_PASSKEY);
@@ -1208,8 +1188,7 @@ async fn a_restore_from_a_damaged_file_says_so_before_its_path(cx: &mut TestAppC
     let startup = acquire_startup();
     let (view, mut visual) = open_visual_app_with(cx, startup);
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 1);
+    open_backup_points(&view, &mut visual, 1);
 
     click(&mut visual, leak(restore_selector(&point)));
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
@@ -1234,8 +1213,7 @@ async fn a_failed_restore_from_far_down_the_list_is_scrolled_into_view(cx: &mut 
     let file = point_file(0);
     let (view, mut visual) = open_visual_app_with(cx, startup);
     visual.simulate_resize(size(px(MIN_WINDOW_WIDTH), px(MIN_WINDOW_HEIGHT)));
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 6);
+    open_backup_points(&view, &mut visual, 6);
     std::fs::remove_file(file).expect("the backup file is removed");
     scroll_settings_to(&mut visual, leak(restore_selector(&oldest)));
     assert!(
@@ -1287,8 +1265,7 @@ async fn a_failed_backup_leaves_the_database_untouched_and_says_why_inline(
 async fn asking_to_restore_saves_a_retention_number_still_being_typed(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, _ids) = seeded_startup(&[("only", 1)]);
-    take_points(1);
-    let point = indexed_points_newest_first().remove(0);
+    let point = take_a_point();
     let (view, mut visual) = open_visual_app_with(cx, startup);
     open_settings_at(&mut visual, Section::DataSecurity);
     wait_until(&mut visual, |visual| {

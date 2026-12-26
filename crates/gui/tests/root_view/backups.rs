@@ -238,8 +238,7 @@ fn back_up_now_succeeds_then_fails_and_moves_no_row(
 fn what_back_up_now_and_a_restore_say_moves_no_row(cx: &mut TestAppContext, window: Size<Pixels>) {
     let _data_dir = isolated_data_dir();
     let startup = plaintext_startup();
-    take_points(1);
-    let point = indexed_points_newest_first().remove(0);
+    let point = take_a_point();
     let (view, mut visual) = open_visual_app_with(cx, startup);
     visual.simulate_resize(window);
     open_settings_at(&mut visual, Section::DataSecurity);
@@ -294,8 +293,7 @@ async fn what_back_up_now_and_a_restore_say_moves_no_row_at_the_smallest_window(
 async fn a_restore_result_stays_when_the_backup_index_then_cannot_open(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = unlock_with_a_backup_index_that_opens(cx);
-    open_settings_at(&mut visual, Section::DataSecurity);
-    show_listed_points(&view, &mut visual, 1);
+    open_backup_points(&view, &mut visual, 1);
     let (point, _) = listed_points(&view, &visual).remove(0);
     click(&mut visual, leak(restore_selector(&point)));
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
