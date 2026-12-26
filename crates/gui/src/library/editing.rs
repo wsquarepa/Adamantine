@@ -578,10 +578,7 @@ impl Library {
             cx.emit(LibraryEvent::ThemeDraft(ThemeDraftRequest::EndPreview));
         }
         match leave {
-            Leave::ToList => {
-                self.detail_view = false;
-                window.focus(self.items_focus(), cx);
-            }
+            Leave::ToList => self.return_to_list(window, cx),
             Leave::CloseLibrary => cx.emit(LibraryEvent::Close),
             Leave::CloseWindow => {
                 window.focus(self.items_focus(), cx);

@@ -168,7 +168,7 @@ impl Library {
         }
     }
 
-    /// Focuses the cards or rows the last deletion left on show, or the filter when it left none.
+    /// Focuses the cards or rows on show, or the filter when there are none.
     pub(crate) fn return_to_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.has_selection() {
             self.close_detail_view(window, cx);
