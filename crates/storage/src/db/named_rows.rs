@@ -42,7 +42,7 @@ pub(super) fn named_write_error(
 
 /// Stored text as a list shows it: bytes that are not UTF-8 appear as replacement characters, so
 /// that one damaged row does not hide the others. Loading the row itself says what is wrong.
-pub(super) struct ListedText(pub(super) String);
+pub(crate) struct ListedText(pub(crate) String);
 
 impl FromSql for ListedText {
     fn column_result(value: ValueRef<'_>) -> FromSqlResult<Self> {
@@ -53,7 +53,7 @@ impl FromSql for ListedText {
 }
 
 /// Column `index` of a listed row as [`ListedText`] shows it, if it is not null.
-pub(super) fn listed_text(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<String>> {
+pub(crate) fn listed_text(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<String>> {
     let text: Option<ListedText> = row.get(index)?;
     Ok(text.map(|ListedText(text)| text))
 }

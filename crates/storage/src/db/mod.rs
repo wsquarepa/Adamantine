@@ -23,7 +23,7 @@ mod instruct_presets;
 mod library;
 mod macros;
 pub mod migrations;
-mod named_rows;
+pub(crate) mod named_rows;
 mod personas;
 mod pictures;
 mod presets;

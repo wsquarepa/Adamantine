@@ -6,6 +6,7 @@ use rusqlite::types::Value;
 use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, UtcDateTime};
 
+use crate::db::named_rows::{ListedText, listed_text};
 use crate::search::query::CompiledQuery;
 use adamantine_core::character::CharacterId;
 use adamantine_core::session::{ParseRoleError, Role};
@@ -85,7 +86,8 @@ pub enum CorruptColumn {
     },
 }
 
-/// Runs `query` against every stored message and returns at most `limit` hits, best first.
+/// Runs `query` against every stored message and returns at most `limit` hits, best first. A
+/// session name or message text that is not UTF-8 shows replacement characters.
 ///
 /// # Errors
 ///
@@ -207,15 +209,17 @@ fn run(
 
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(rusqlite::params_from_iter(params.iter()), |row| {
+        let ListedText(snippet) = row.get(6)?;
+        let ListedText(full_text) = row.get(7)?;
         Ok(RawHit {
             session_id: row.get(0)?,
-            session_name: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+            session_name: listed_text(row, 1)?.unwrap_or_default(),
             message_id: row.get(2)?,
             role_raw: row.get(3)?,
             timestamp_raw: row.get(4)?,
             speaker: crate::db::read_optional_uuid(row, 5)?.map(CharacterId::from_uuid),
-            snippet: row.get(6)?,
-            full_text: row.get(7)?,
+            snippet,
+            full_text,
             score: row.get(8)?,
         })
     })?;
@@ -386,6 +390,32 @@ mod executor_tests {
         assert_eq!(hits.len(), 3);
         assert!(hits[0].snippet.iter().any(|s| s.matched));
         assert!(hits[0].full_text.iter().any(|s| s.matched));
+    }
+
+    #[test]
+    fn a_hit_with_a_damaged_name_or_text_is_found_with_the_others() {
+        let (db, _file) = seed();
+        db.execute_batch(
+            "UPDATE sessions SET custom_name = CAST(X'FF' AS TEXT) WHERE id = 's2';
+             UPDATE messages SET content = CAST(X'72656461637420FF' AS TEXT)
+                 WHERE session_id = 's2';",
+        )
+        .unwrap();
+        let q = query::compile("redact", &db).unwrap();
+
+        let hits = search(&db, &q, DEFAULT_MAX_HITS).unwrap();
+
+        assert_eq!(hits.len(), 3);
+        let damaged = hits.iter().find(|hit| hit.session_id == "s2").unwrap();
+        assert_eq!(damaged.session_name, "\u{fffd}");
+        let texts = |segments: &[HighlightSegment]| -> String {
+            segments
+                .iter()
+                .map(|segment| segment.text.as_str())
+                .collect()
+        };
+        assert_eq!(texts(&damaged.snippet), "redact \u{fffd}");
+        assert_eq!(texts(&damaged.full_text), "redact \u{fffd}");
     }
 
     #[test]
