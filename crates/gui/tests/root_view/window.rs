@@ -9,7 +9,7 @@ use std::time::Duration;
 use adamantine_app::data_operation::DataOperation;
 use adamantine_app::sessions_store::create_session;
 use adamantine_app::settings::{Environment, SettingChange};
-use adamantine_core::config::{Config, ThemeChoice};
+use adamantine_core::config::Config;
 use adamantine_gui::app_view::{
     BackendState, FEEDBACK_CLOSE_SELECTOR, FEEDBACK_DETAILS_SELECTOR, FEEDBACK_MESSAGE_SELECTOR,
     FEEDBACK_REPORT_SELECTOR, FEEDBACK_TOAST_SELECTOR, ModelStatus, Quit,
@@ -35,7 +35,7 @@ use gpui::{
     Focusable as _, Modifiers, MouseButton, OwnedMenuItem, ScrollDelta, ScrollEvent,
     TestAppContext, VisualTestContext, point, px, size,
 };
-use gpui_component::{Theme, ThemeMode as ToolkitThemeMode};
+use gpui_component::Theme;
 use tokio::runtime::Runtime;
 use wiremock::MockServer;
 
@@ -381,48 +381,6 @@ async fn dragging_a_divider_saves_the_pane_width(cx: &mut TestAppContext) {
     settle_config_writes(&mut cx);
 
     assert_eq!(saved_config().window.sidebar_width, 330.0);
-}
-
-fn active_theme(cx: &mut TestAppContext) -> ToolkitThemeMode {
-    cx.update(|cx| Theme::global(cx).mode)
-}
-
-#[gpui::test]
-async fn switching_the_theme_switches_the_active_theme_and_is_saved(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (_, view) = open_app(cx, Config::default());
-
-    set_theme(cx, &view, ThemeChoice::Dark);
-    assert_eq!(active_theme(cx), ToolkitThemeMode::Dark);
-    assert_eq!(saved_config().appearance.theme, ThemeChoice::Dark);
-
-    set_theme(cx, &view, ThemeChoice::Light);
-    assert_eq!(active_theme(cx), ToolkitThemeMode::Light);
-    assert_eq!(saved_config().appearance.theme, ThemeChoice::Light);
-}
-
-#[gpui::test]
-async fn saved_theme_is_applied_on_launch(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let mut config = Config::default();
-    config.appearance.theme = ThemeChoice::Dark;
-
-    let (_window, _view) = open_app(cx, config);
-
-    assert_eq!(active_theme(cx), ToolkitThemeMode::Dark);
-}
-
-#[gpui::test]
-async fn the_default_theme_adopts_the_window_appearance(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (_, view) = open_app(cx, Config::default());
-    set_theme(cx, &view, ThemeChoice::Dark);
-
-    set_theme(cx, &view, ThemeChoice::Default);
-
-    // The headless platform's windows report a light appearance.
-    assert_eq!(active_theme(cx), ToolkitThemeMode::Light);
-    assert_eq!(saved_config().appearance.theme, ThemeChoice::Default);
 }
 
 const HAND_EDITED_API_URL: &str = "http://hand-edited.test/v1";

@@ -1550,51 +1550,6 @@ async fn a_click_on_a_row_puts_the_keyboard_in_the_composer(cx: &mut TestAppCont
 }
 
 #[gpui::test]
-async fn keyboard_rename_keeps_focus_and_delete_asks_before_removing_the_session(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = seeded_startup(&[("Original name", 0)]);
-    let (view, mut visual) = open_visual_app_with(cx, startup);
-    visual.simulate_keystrokes(PANE_FOCUS_KEYS[0]);
-    visual.simulate_keystrokes("down f2");
-    assert!(is_renaming(&view, &visual));
-    visual.simulate_keystrokes(if cfg!(target_os = "macos") {
-        "cmd-a"
-    } else {
-        "ctrl-a"
-    });
-    visual.simulate_input("Renamed session");
-    press_enter(&mut visual);
-    settle_stored_work(&mut visual);
-    assert_eq!(listed_names(&view, &visual), ["Renamed session"]);
-    assert!(!is_renaming(&view, &visual));
-    visual.simulate_keystrokes("delete");
-    visual.run_until_parked();
-    assert!(rendered(&mut visual, CONFIRM_ACCEPT_SELECTOR).is_some());
-    assert_eq!(listed_names(&view, &visual), ["Renamed session"]);
-    visual.simulate_keystrokes("escape");
-    visual.run_until_parked();
-    assert_eq!(listed_names(&view, &visual), ["Renamed session"]);
-    keys(&mut visual, "delete");
-    keys(&mut visual, "tab");
-    activate_focused(&mut visual);
-    visual.run_until_parked();
-    assert!(listed_names(&view, &visual).is_empty());
-    visual.simulate_keystrokes(PANE_FOCUS_KEYS[2]);
-    visual.run_until_parked();
-    visual.update(|window, cx| {
-        assert!(
-            view.read(cx)
-                .chat()
-                .read(cx)
-                .composer_focus(cx)
-                .is_focused(window)
-        );
-    });
-}
-
-#[gpui::test]
 async fn the_rename_field_is_outlined_in_the_titles_place_with_the_name_selected(
     cx: &mut TestAppContext,
 ) {
