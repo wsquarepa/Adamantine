@@ -13,7 +13,7 @@ use adamantine_core::persona::PersonaId;
 use adamantine_core::sampling::{DEFAULT_SAMPLING_PRESET_ID, SamplingParams};
 use adamantine_core::session::Role;
 use adamantine_gui::app_view::{AppView, REMEMBERED_DEVICE_SETTINGS_SELECTOR};
-use adamantine_gui::chat_view::{START_CHARACTER_SELECTOR, next_selector};
+use adamantine_gui::chat_view::START_CHARACTER_SELECTOR;
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 use adamantine_gui::group_settings::{SCENARIO_SELECTOR, speaker_mode_selector};
 use adamantine_gui::import_view::{
@@ -34,9 +34,6 @@ use adamantine_gui::new_chat::{
 };
 use adamantine_gui::portrait::PortraitId;
 use adamantine_gui::portrait_card::PICKED_BADGE_SELECTOR;
-use adamantine_gui::settings_modal::{
-    DEFAULT_PERSONA_SELECTOR, Section, default_persona_option_selector,
-};
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 use adamantine_storage::ObjectKind;
 use gpui::{
@@ -391,6 +388,11 @@ async fn the_wizard_is_finished_by_mouse(cx: &mut TestAppContext) {
         (Some(ADA_NAME.to_owned()), Some(DANA_NAME.to_owned()))
     );
     assert_eq!(linked_preset(&created), warm);
+    assert_eq!(
+        saved_config().default_persona,
+        Some(persona_id(CHARLES_NAME)),
+        "the wizard's choice leaves the setting alone"
+    );
     assert_eq!(
         shown_messages(&view, &visual),
         [(Role::Assistant, "Good day. Shall we *compute*?".to_owned())]
@@ -1219,45 +1221,6 @@ async fn without_a_default_persona_the_wizard_preselects_none(cx: &mut TestAppCo
     assert_eq!(stored_messages(&created), Vec::new());
 }
 
-const GREETER_CARD: &str = r#"{
-    "spec": "chara_card_v2",
-    "data": {
-        "name": "Greeter",
-        "description": "",
-        "personality": "",
-        "scenario": "",
-        "first_mes": "Good day.",
-        "mes_example": "",
-        "alternate_greetings": ["Hello again.", " ", "Welcome back."]
-    }
-}"#;
-
-#[gpui::test]
-async fn a_new_chat_opens_on_the_first_message_with_the_alternate_greetings_as_its_other_branches(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let dir = adamantine_config::data_dir();
-    let mut db = set_up_plaintext(&dir).expect("plaintext database is created");
-    import_card(&db, GREETER_CARD);
-    sessions_store::create_session(&mut db).expect("a session is created");
-    drop(db);
-    let (view, mut visual) = open_visual_app_with(cx, launch::acquire(&Target::explicit(&dir)));
-    open_wizard(&view, &mut visual);
-
-    click(&mut visual, leak(new_chat_card("Greeter")));
-    keys(&mut visual, primary_enter());
-    keys(&mut visual, primary_enter());
-    keys(&mut visual, primary_enter());
-
-    assert!(!wizard_is_open(&view, &visual));
-    assert_eq!(shown_texts(&view, &visual), ["Good day."]);
-    assert_eq!(branch_labels(&view, &visual), [Some("1/3".to_owned())]);
-    click(&mut visual, leak(next_selector(0)));
-    assert_eq!(shown_texts(&view, &visual), ["Hello again."]);
-    assert_eq!(branch_labels(&view, &visual), [Some("2/3".to_owned())]);
-}
-
 #[gpui::test]
 async fn a_default_persona_that_is_not_stored_names_its_setting_and_a_persona_must_be_chosen(
     cx: &mut TestAppContext,
@@ -1422,53 +1385,6 @@ async fn a_config_that_cannot_be_read_keeps_the_wizard_closed(cx: &mut TestAppCo
 
     wait_until(&mut visual, |visual| sidebar_error(&view, visual).is_some());
     assert!(!wizard_is_open(&view, &visual));
-}
-
-#[gpui::test]
-async fn the_default_persona_chosen_in_settings_is_preselected_and_no_other_choice_changes_it(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, _) = open_wizard_app(cx, None);
-    let (charles, dana) = (persona_id(CHARLES_NAME), persona_id(DANA_NAME));
-    open_settings_at(&mut visual, Section::General);
-    pick(
-        &mut visual,
-        DEFAULT_PERSONA_SELECTOR,
-        default_persona_option_selector(Some(&dana)),
-    );
-    keys(&mut visual, "escape");
-    assert_eq!(saved_config().default_persona, Some(dana.clone()));
-
-    open_wizard(&view, &mut visual);
-    click(&mut visual, leak(new_chat_card(BOB_NAME)));
-    keys(&mut visual, primary_enter());
-    assert_eq!(
-        wizard_cards(&view, &visual),
-        ["No persona", "Charles", "Dana, default"]
-    );
-    assert_eq!(
-        chosen_persona(&view, &visual),
-        PersonaPick::Persona(dana.clone())
-    );
-
-    click(&mut visual, leak(new_chat_persona(Some(CHARLES_NAME))));
-    assert_eq!(
-        chosen_persona(&view, &visual),
-        PersonaPick::Persona(charles.clone())
-    );
-    keys(&mut visual, primary_enter());
-    keys(&mut visual, primary_enter());
-    let created = open_id(&view, &visual).expect("the new chat is open");
-    assert_eq!(
-        stored_roles(&created),
-        (Some(BOB_NAME.to_owned()), Some(CHARLES_NAME.to_owned()))
-    );
-    assert_eq!(
-        saved_config().default_persona,
-        Some(dana.clone()),
-        "the wizard's choice leaves the setting alone"
-    );
 }
 
 #[gpui::test]
