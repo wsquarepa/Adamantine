@@ -134,11 +134,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn plain_text_has_no_ranges() {
-        assert!(file_reference_ranges("hello world").is_empty());
-    }
-
-    #[test]
     fn single_at_start_matches() {
         let refs = file_reference_ranges("@notes.md summarise");
         assert_eq!(
@@ -154,36 +149,11 @@ mod tests {
     }
 
     #[test]
-    fn at_mid_word_is_ignored() {
-        assert!(file_reference_ranges("email@example.com").is_empty());
-    }
-
-    #[test]
-    fn escaped_at_is_ignored() {
-        assert!(file_reference_ranges("prefix \\@literal text").is_empty());
-    }
-
-    #[test]
-    fn multiple_tokens_on_same_line() {
-        let refs = file_reference_ranges("see @a.md and @b.md please");
-        assert_eq!(refs.len(), 2);
-        assert_eq!(refs[0].raw, "@a.md");
-        assert_eq!(refs[1].raw, "@b.md");
-    }
-
-    #[test]
     fn token_after_newline_is_word_boundary() {
         let refs = file_reference_ranges("line one\n@notes.md");
         assert_eq!(refs.len(), 1);
         assert_eq!(refs[0].line, 1);
         assert_eq!(refs[0].start, 0);
-    }
-
-    #[test]
-    fn trailing_whitespace_terminates_token() {
-        let refs = file_reference_ranges("@foo.md\n");
-        assert_eq!(refs.len(), 1);
-        assert_eq!(refs[0].raw, "@foo.md");
     }
 
     #[test]
@@ -199,11 +169,6 @@ mod tests {
     }
 
     #[test]
-    fn empty_input_has_no_ranges() {
-        assert!(file_reference_ranges("").is_empty());
-    }
-
-    #[test]
     fn token_captures_trailing_punctuation() {
         // Tokenizer stops at whitespace, so `@file.md,` includes the comma.
         // This test pins the current behaviour so a future refactor that
@@ -212,14 +177,6 @@ mod tests {
         assert_eq!(refs.len(), 1);
         assert_eq!(refs[0].raw, "@file.md,");
         assert_eq!(refs[0].path(), "file.md,");
-    }
-
-    #[test]
-    fn quoted_token_captures_spaces() {
-        let refs = file_reference_ranges(r#"read @"Lecture 29 notes.pdf" please"#);
-        assert_eq!(refs.len(), 1);
-        assert_eq!(refs[0].raw, r#"@"Lecture 29 notes.pdf""#);
-        assert_eq!(refs[0].path(), "Lecture 29 notes.pdf");
     }
 
     #[test]

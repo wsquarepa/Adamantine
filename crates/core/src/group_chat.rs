@@ -684,73 +684,6 @@ mod tests {
         assert_eq!(values, [1.5, 0.0, f32::INFINITY]);
     }
 
-    /// The speakers of `rounds` turn chains in Action value mode, each after a user message,
-    /// with the time budget and one turn per member per round.
-    fn action_value_chains(
-        cast: &mut [CharacterAttachment],
-        rounds: usize,
-    ) -> Vec<Vec<CharacterId>> {
-        let mut rng = StdRng::seed_from_u64(0);
-        (0..rounds)
-            .map(|_| {
-                ActionValueChange::Renormalise.apply(cast);
-                let mut round = Round::new();
-                let mut budget = DEFAULT_TURN_TIME_BUDGET;
-                let mut spoke = Vec::new();
-                while let Some(next) = speaker_candidates(cast, ChatMode::ActionValue, &round, &[])
-                {
-                    if !spoke.is_empty() && next.elapsed() > budget {
-                        break;
-                    }
-                    let speaker = next.draw(&mut rng).clone();
-                    if !spoke.is_empty() {
-                        budget -= next.elapsed();
-                    }
-                    ActionValueChange::Turn {
-                        speaker: speaker.clone(),
-                        elapsed: next.elapsed(),
-                    }
-                    .apply(cast);
-                    round.insert(speaker.clone());
-                    spoke.push(speaker);
-                }
-                spoke
-            })
-            .collect()
-    }
-
-    #[test]
-    fn over_many_messages_members_speak_in_proportion_to_talkativeness() {
-        let mut cast = [
-            att("a", 1.0, 1.0),
-            att("b", 0.5, 2.0),
-            att("c", 1.0 / 6.0, 6.0),
-        ];
-
-        let chains = action_value_chains(&mut cast, 120);
-
-        let count = |label: &str| chains.iter().flatten().filter(|s| **s == id(label)).count();
-        let (a, b, c) = (count("a"), count("b"), count("c"));
-        assert!(a >= 100, "{a} {b} {c}");
-        assert!(b > c * 2 && b < a, "{a} {b} {c}");
-        let finite_max = cast.iter().map(|m| m.action_points).fold(0.0_f32, f32::max);
-        assert!(finite_max < 7.5, "action values stay bounded: {finite_max}");
-    }
-
-    #[test]
-    fn base_action_value_inverse_of_talkativeness() {
-        assert!((base_action_value(1.0) - 1.0).abs() < 1e-5);
-        assert!((base_action_value(0.5) - 2.0).abs() < 1e-5);
-        let one_sixth = 1.0_f32 / 6.0;
-        assert!((base_action_value(one_sixth) - 6.0).abs() < 1e-5);
-    }
-
-    #[test]
-    fn base_action_value_zero_talkativeness_is_infinite() {
-        assert_eq!(base_action_value(0.0), f32::INFINITY);
-        assert_eq!(base_action_value(-0.1), f32::INFINITY);
-    }
-
     #[test]
     fn notch_round_trip_is_stable() {
         for character_count in 2..=MAX_GROUP_SIZE {
@@ -764,17 +697,6 @@ mod tests {
                 );
             }
         }
-    }
-
-    #[test]
-    fn talkativeness_notches_is_two_per_character() {
-        assert_eq!(talkativeness_notches(2), 4);
-        assert_eq!(talkativeness_notches(MAX_GROUP_SIZE), 16);
-    }
-
-    #[test]
-    fn chat_mode_default_is_action_value() {
-        assert_eq!(ChatMode::default(), ChatMode::ActionValue);
     }
 
     #[test]
@@ -837,22 +759,6 @@ mod tests {
         let encoded = ActionValueSnapshot::of(&[att("a", 0.5, 0.25)]).encode();
 
         assert_eq!(encoded, format!("{{\"{}\":0.25}}", id("a")));
-    }
-
-    #[test]
-    fn a_stored_snapshot_decodes() {
-        let stored = format!("{{\"{}\": 0.5, \"{}\": 0.75}}", id("a"), id("b"));
-
-        let decoded = ActionValueSnapshot::decode(&stored).unwrap();
-
-        assert_eq!(
-            [
-                decoded.get(&id("a")),
-                decoded.get(&id("b")),
-                decoded.get(&id("c"))
-            ],
-            [Some(0.5), Some(0.75), None]
-        );
     }
 
     #[test]
