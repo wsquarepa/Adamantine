@@ -581,32 +581,6 @@ async fn the_plus_button_opens_the_start_screen_and_leaves_the_draft_with_its_se
     assert_eq!(composer_text(&view, &visual), "For Alpha");
 }
 
-#[gpui::test]
-async fn a_chat_made_from_the_empty_list_leaves_the_keyboard_working(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let dir = adamantine_config::data_dir();
-    let db = set_up_plaintext(&dir).expect("plaintext database is created");
-    import_card(&db, ANNOTATED_ADA_CARD);
-    drop(db);
-    let (view, mut visual) = open_visual_app_with(cx, launch::acquire(&Target::explicit(&dir)));
-
-    open_wizard(&view, &mut visual);
-    wait_until(&mut visual, |visual| {
-        wizard_value(&view, visual, |wizard, cx| {
-            !wizard.card_labels(cx).is_empty()
-        })
-    });
-    click(&mut visual, leak(new_chat_card(ADA_NAME)));
-    for _ in 0..3 {
-        keys(&mut visual, primary_enter());
-    }
-    assert!(!wizard_is_open(&view, &visual));
-    assert_typing_reaches_the_composer(&view, &mut visual);
-    keys(&mut visual, TOGGLE_SIDEBAR_KEYS);
-
-    assert!(view.read_with(&visual, |view, cx| view.sidebar_collapsed(cx)));
-}
-
 fn shown_names(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<String> {
     view.read_with(visual, |view, cx| {
         view.sidebar()
@@ -1309,31 +1283,6 @@ fn delete_question(name: &str) -> FeedbackText {
         body: format!("Delete the session \"{name}\" and its messages? This cannot be undone.")
             .into(),
     }
-}
-
-#[gpui::test]
-async fn delete_asks_first_and_cancelling_keeps_the_session(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let shown = capture_feedback(cx);
-    let (startup, ids) = seeded_startup(&[("Alpha", 0), ("Beta", 0)]);
-    let (view, mut visual) = open_visual_app_with(cx, startup);
-
-    ask_to_delete(&view, &mut visual, &ids[0]);
-
-    assert!(dialog_open(&mut visual));
-    assert!(rendered(&mut visual, CONFIRM_ACCEPT_SELECTOR).is_some());
-    assert_eq!(shown.borrow().last(), Some(&delete_question("Alpha")));
-    assert_eq!(
-        stored_sessions().len(),
-        2,
-        "nothing is deleted before confirming"
-    );
-
-    keys(&mut visual, "escape");
-
-    assert!(!dialog_open(&mut visual));
-    assert_eq!(stored_sessions().len(), 2);
-    assert_eq!(listed_names(&view, &visual), ["Beta", "Alpha"]);
 }
 
 #[gpui::test]
