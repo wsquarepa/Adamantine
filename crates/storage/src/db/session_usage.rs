@@ -5,26 +5,21 @@ use std::collections::HashMap;
 
 use adamantine_core::character::CharacterId;
 use adamantine_core::persona::PersonaId;
-use rusqlite::{Connection, ToSql, types::Type};
+use rusqlite::{Connection, ToSql};
 use uuid::Uuid;
 
 use super::{Database, read_rows, read_uuid};
 use crate::error::{Result, query_error};
 
-/// The rows of a `SELECT COUNT(...)` query.
-fn count(conn: &Connection, sql: &str, params: &[&dyn ToSql], context: &str) -> Result<usize> {
-    let count: i64 = conn
-        .query_row(sql, params, |row| row.get(0))
-        .map_err(query_error(context))?;
-    to_count(count, context)
-}
-
-fn to_count(count: i64, context: &str) -> Result<usize> {
-    usize::try_from(count).map_err(|source| {
-        query_error(format_args!("{context}: a count of {count}"))(
-            rusqlite::Error::FromSqlConversionFailure(0, Type::Integer, Box::new(source)),
-        )
-    })
+/// The number a `SELECT COUNT(...)` query gives.
+pub(super) fn count(
+    conn: &Connection,
+    sql: &str,
+    params: &[&dyn ToSql],
+    context: &str,
+) -> Result<usize> {
+    conn.query_row(sql, params, |row| Ok(row.get::<_, u32>(0)? as usize))
+        .map_err(query_error(context))
 }
 
 /// The sessions with the character `id`, alone or in their cast. A free function because
@@ -82,16 +77,15 @@ impl Database {
     /// The number of sessions linking each system prompt, in one query. A prompt no session
     /// links has no entry.
     pub fn count_sessions_by_system_prompt(&self) -> Result<HashMap<Uuid, usize>> {
-        let context = "failed to count the sessions with each system prompt";
-        read_rows(
+        let counts = read_rows(
             &self.conn,
             "SELECT system_prompt_id, COUNT(*) FROM sessions GROUP BY system_prompt_id",
             [],
-            |row| Ok((read_uuid(row, 0)?, row.get::<_, i64>(1)?)),
+            |row| Ok((read_uuid(row, 0)?, row.get::<_, u32>(1)? as usize)),
         )
-        .map_err(query_error(context))?
-        .into_iter()
-        .map(|(id, count)| Ok((id, to_count(count, context)?)))
-        .collect()
+        .map_err(query_error(
+            "failed to count the sessions with each system prompt",
+        ))?;
+        Ok(counts.into_iter().collect())
     }
 }

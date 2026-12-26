@@ -3,7 +3,6 @@
 use adamantine_core::session::now_iso8601;
 use adamantine_core::text::folded_name;
 use adamantine_core::worldinfo::{Entry, WorldBook};
-use rusqlite::types::Type;
 use rusqlite::{OptionalExtension, params};
 use uuid::Uuid;
 
@@ -114,16 +113,7 @@ impl Database {
              ORDER BY w.name_key, w.name",
             [],
             |row| {
-                let count = |column: usize| {
-                    let count: i64 = row.get(column)?;
-                    usize::try_from(count).map_err(|error| {
-                        rusqlite::Error::FromSqlConversionFailure(
-                            column,
-                            Type::Integer,
-                            Box::new(error),
-                        )
-                    })
-                };
+                let count = |column: usize| row.get(column).map(|count: u32| count as usize);
                 let ListedText(name) = row.get(1)?;
                 Ok(WorldBookCounts {
                     id: read_uuid(row, 0)?,

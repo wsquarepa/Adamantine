@@ -2,12 +2,13 @@
 
 use adamantine_core::sampling::{DEFAULT_SAMPLING_PRESET_ID, SamplingParams, SamplingPreset};
 use adamantine_core::text::folded_name;
-use rusqlite::types::{Type, Value};
+use rusqlite::types::Value;
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, ffi, params};
 use uuid::Uuid;
 
 use super::named_rows::require_row;
 use super::presets::{PresetRow, select};
+use super::session_usage::count;
 use super::{Database, is_constraint, read_uuid};
 use crate::error::{DbError, ObjectKind, Result, query_error};
 
@@ -123,20 +124,12 @@ impl Database {
 
     /// How many sessions use the preset `id`, which deleting it moves to Default.
     pub fn count_sessions_using_sampling_preset(&self, id: Uuid) -> Result<usize> {
-        let count: i64 = self.conn.query_row(
+        count(
+            &self.conn,
             "SELECT COUNT(*) FROM sessions WHERE sampling_preset_id = ?1",
-            [id.to_string()],
-            |row| row.get(0),
-        )?;
-        usize::try_from(count).map_err(|source| {
-            query_error(format_args!(
-                "sampling preset {id} has a session count of {count}"
-            ))(rusqlite::Error::FromSqlConversionFailure(
-                0,
-                Type::Integer,
-                Box::new(source),
-            ))
-        })
+            &[&id.to_string()],
+            "failed to count the sessions with a sampling preset",
+        )
     }
 
     /// Moves every session using the preset `id` to Default and deletes the preset in one
