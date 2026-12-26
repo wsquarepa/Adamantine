@@ -28,6 +28,9 @@ pub fn run(data_dir: &Path, keys: Option<&KeySet>, yes: bool, path: &Path) -> Re
         DatabaseReplaceError::Backup(_) | DatabaseReplaceError::ReadDatabase { .. } => {
             head_with_the_way_back(data_dir, error.into())
         }
+        DatabaseReplaceError::BuildReplacement { .. } => {
+            anyhow::Error::from(error).context("the database was not replaced")
+        }
         other => other.into(),
     };
     match database_replace::check_replacement(data_dir, keys, path) {

@@ -262,7 +262,7 @@ fn build_replacement(
 ) -> Result<(), DatabaseReplaceError> {
     let step = |action| move |source| DatabaseReplaceError::BuildReplacement { action, source };
     let connection = Connection::open(replacement).map_err(step("create the new database"))?;
-    // SQLite creates the file with the umask's mode, and its WAL with the mode of the file.
+    // SQLite creates the file with the umask's mode.
     chmod_0600(replacement).map_err(|source| DatabaseReplaceError::Restrict {
         path: replacement.to_path_buf(),
         source,
@@ -272,8 +272,11 @@ fn build_replacement(
             .execute_batch(&key.key_pragma())
             .map_err(step("set the key of the new database"))?;
     }
+    // Closing a database does not report that its write-ahead log could not be moved into its file,
+    // as on a full disk. Without a journal, every page is in the file once the copy succeeds, and a
+    // copy that fails is discarded.
     connection
-        .execute_batch("PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;")
+        .execute_batch("PRAGMA journal_mode = OFF; PRAGMA foreign_keys = ON;")
         .map_err(step("set up the new database"))?;
     let copy_path = copy
         .to_str()
@@ -422,6 +425,29 @@ mod tests {
 
         let live = std::fs::metadata(dir.path().join(DATABASE_FILE)).expect("the live database");
         assert_eq!(live.permissions().mode() & 0o777, 0o600);
+    }
+
+    /// Another connection stands in for the full disk: neither lets SQLite move a write-ahead log
+    /// into the file it belongs to, and closing the database reports neither.
+    #[test]
+    fn a_new_database_that_is_not_whole_in_its_file_is_an_error() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let copy = plaintext_copy(dir.path(), "from-the-copy");
+        let replacement = dir.path().join("replacement.db");
+        let reader = Connection::open(&replacement).expect("the file is created");
+        reader
+            .execute_batch(
+                "PRAGMA journal_mode = WAL; CREATE TABLE t (v); DROP TABLE t;
+                 BEGIN; SELECT count(*) FROM sqlite_schema;",
+            )
+            .expect("a read is under way");
+
+        let built = build_replacement(&replacement, &copy, None);
+
+        let file_alone = dir.path().join("file-alone.db");
+        std::fs::copy(&replacement, &file_alone).expect("the file is copied");
+        let is_whole = check_copy_version(&file_alone).is_ok();
+        assert!(built.is_err() || is_whole, "{built:?}");
     }
 
     #[test]

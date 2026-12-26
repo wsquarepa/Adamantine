@@ -446,6 +446,45 @@ fn import_failure_leaves_original_intact() {
     );
 }
 
+/// A limit on the size of a file stands in for the full disk.
+#[cfg(unix)]
+#[test]
+fn an_import_that_does_not_fit_on_the_disk_says_that_the_database_was_not_replaced() {
+    let dir = common::temp_dir();
+    let data_dir = dir.path().join("data");
+    std::fs::create_dir(&data_dir).unwrap();
+    let live = data_dir.join("data.db");
+    common::seed_persona_db(&live);
+    let copy = dir.path().join("copy.db");
+    common::seed_persona_db(&copy);
+    rusqlite::Connection::open(&copy)
+        .unwrap()
+        .execute_batch("CREATE TABLE pad (v); INSERT INTO pad VALUES (zeroblob(8000000));")
+        .unwrap();
+    let before = std::fs::read(&live).unwrap();
+
+    let output = Command::new("sh")
+        .args([
+            "-c",
+            "trap '' XFSZ; ulimit -f 4096; exec \"$0\" \"$@\"",
+            client_bin().to_str().unwrap(),
+            "-d",
+            data_dir.to_str().unwrap(),
+            "--no-encrypt",
+            "db",
+            "import",
+            "--yes",
+            copy.to_str().unwrap(),
+        ])
+        .output()
+        .expect("spawn client");
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("the database was not replaced"), "{stderr}");
+    assert!(std::fs::read(&live).unwrap() == before);
+}
+
 #[test]
 fn import_creates_backup_first_encrypted() {
     let dir = common::temp_dir();
