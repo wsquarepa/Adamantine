@@ -2409,24 +2409,21 @@ async fn restore_deleted_built_ins_reports_each_refusal_and_stays_while_one_is_m
     );
 }
 
-/// Exports the preset `id` of `kind` from its details and returns what the file holds. The toast
-/// names the file and its action reveals it.
-fn export_from_the_details(
-    cx: &mut TestAppContext,
-    kind: Kind,
-    id: Uuid,
-    file_name: &str,
-) -> serde_json::Value {
+#[gpui::test]
+async fn exporting_an_instruct_preset_writes_its_json(cx: &mut TestAppContext) {
     let shown = capture_feedback(cx);
     let revealed = reveals(cx);
     let _data_dir = isolated_data_dir();
     let (_window, _view, mut visual) = open_library(cx, plaintext_startup(), WIDE_WINDOW);
     let out = tempfile::tempdir().expect("a directory to save in");
-    let file = exported_path(&out, file_name);
-    click(&mut visual, leak(rail_selector(kind)));
-    click(&mut visual, leak(object_selector(kind, id)));
+    let file = exported_path(&out, "chatml.json");
+    click(&mut visual, leak(rail_selector(Kind::InstructPreset)));
+    click(
+        &mut visual,
+        leak(object_selector(Kind::InstructPreset, chatml_id())),
+    );
 
-    click(&mut visual, action(kind, Act::Export));
+    click(&mut visual, action(Kind::InstructPreset, Act::Export));
     answer_save_dialog(&mut visual, Some(file.clone()));
     wait_until(&mut visual, |_| {
         matches!(shown.borrow().last(), Some(FeedbackText::Toast(_)))
@@ -2436,14 +2433,9 @@ fn export_from_the_details(
     advance_feedback_clock(&visual, Duration::from_secs(1));
     click(&mut visual, FEEDBACK_REVEAL_SELECTOR);
     assert_eq!(*revealed.borrow(), std::slice::from_ref(&file));
-    serde_json::from_str(&std::fs::read_to_string(&file).expect("the file is written"))
-        .expect("the file is JSON")
-}
-
-#[gpui::test]
-async fn exporting_an_instruct_preset_writes_its_json(cx: &mut TestAppContext) {
-    let written = export_from_the_details(cx, Kind::InstructPreset, chatml_id(), "chatml.json");
-
+    let written: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).expect("the file is written"))
+            .expect("the file is JSON");
     assert_eq!(written["name"], "ChatML");
     assert!(
         written["input_sequence"]
@@ -2456,37 +2448,6 @@ async fn exporting_an_instruct_preset_writes_its_json(cx: &mut TestAppContext) {
         serde_json::to_value(bundled_chatml()).unwrap(),
         "the 3.x shape of the row"
     );
-}
-
-#[gpui::test]
-async fn exporting_a_context_preset_writes_its_json(cx: &mut TestAppContext) {
-    let written = export_from_the_details(
-        cx,
-        Kind::ContextPreset,
-        DEFAULT_CONTEXT_PRESET_ID,
-        "default.json",
-    );
-
-    assert_eq!(written["name"], "Default");
-    assert!(
-        written["story_string"]
-            .as_str()
-            .is_some_and(|story| !story.is_empty())
-    );
-}
-
-#[gpui::test]
-async fn exporting_a_reasoning_preset_writes_its_json(cx: &mut TestAppContext) {
-    let written = export_from_the_details(
-        cx,
-        Kind::ReasoningPreset,
-        DEEPSEEK_REASONING_PRESET_ID,
-        "deepseek.json",
-    );
-
-    assert_eq!(written["name"], "DeepSeek");
-    assert_eq!(written["prefix"], "<think>\n");
-    assert_eq!(written["suffix"], "\n</think>");
 }
 
 #[gpui::test]

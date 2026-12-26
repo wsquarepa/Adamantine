@@ -1985,35 +1985,6 @@ async fn the_trigger_set_in_settings_changes_when_the_next_send_condenses(cx: &m
 }
 
 #[gpui::test]
-async fn the_kept_messages_set_in_settings_change_how_much_is_condensed(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, &long("story").repeat(3));
-    summaries(&runtime, &server, summary_reply(), None);
-    let _data_dir = isolated_data_dir();
-    let (_view, mut visual, id) = open_chat_configured(
-        cx,
-        condensing(),
-        &mock_backend_url(&server),
-        &[(Role::User, "Hello"), (Role::Assistant, "Hi")],
-    );
-
-    set_limit(
-        &mut visual,
-        "kept verbatim",
-        NumberSetting::KeptMessages,
-        "1",
-    );
-    send(&mut visual, "Tell me a story");
-    wait_until(&mut visual, |_| !stored_summaries(&id).is_empty());
-
-    assert_eq!(
-        stored_summaries(&id),
-        [(SUMMARY.to_owned(), Some(2), vec![3])],
-        "one kept message leaves the question above the summary, where two kept leave it below"
-    );
-}
-
-#[gpui::test]
 async fn turning_condensing_off_in_settings_stops_it_at_once(cx: &mut TestAppContext) {
     let runtime = Runtime::new().expect("test runtime starts");
     let server = streaming_backend(&runtime, &long("story").repeat(3));

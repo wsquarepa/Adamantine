@@ -134,36 +134,6 @@ async fn verify_reports_a_clean_check_in_its_row(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-async fn verify_lists_a_damaged_point_in_its_row(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let startup = plaintext_startup();
-    for _ in 0..2 {
-        back_up_now(
-            &adamantine_config::data_dir(),
-            None,
-            &BackupConfig::default(),
-        )
-        .expect("a point is taken");
-    }
-    let damaged = indexed_points_newest_first()[0].clone();
-    std::fs::write(point_file(1), b"damaged").expect("the file is damaged");
-    let (view, mut visual) = open_visual_app_with(cx, startup);
-    open_settings_at(&mut visual, Section::DataSecurity);
-
-    click(&mut visual, VERIFY_SELECTOR);
-
-    let result = wait_for_verify_result(&view, &mut visual);
-    let mut lines = result.lines();
-    assert_eq!(
-        lines.next(),
-        Some("Checked 2 backup points. Found 1 error.")
-    );
-    let error = lines.next().expect("the error is listed");
-    assert!(error.contains(&damaged), "{result}");
-    assert_eq!(lines.next(), None);
-}
-
-#[gpui::test]
 async fn a_full_check_replays_the_current_chain_and_reports_the_archived_one_without_asking(
     cx: &mut TestAppContext,
 ) {
@@ -623,6 +593,7 @@ async fn a_report_of_several_lines_keeps_the_row_height_and_is_read_under_detail
         )
         .expect("a point is taken");
     }
+    let damaged = indexed_points_newest_first()[0].clone();
     std::fs::write(point_file(1), b"damaged").expect("the file is damaged");
     let (view, mut visual) = open_visual_app_with(cx, startup);
     open_settings_at(&mut visual, Section::DataSecurity);
@@ -636,6 +607,11 @@ async fn a_report_of_several_lines_keeps_the_row_height_and_is_read_under_detail
     let result = wait_for_verify_result(&view, &mut visual);
 
     assert_eq!(result.lines().count(), 2, "{result}");
+    assert_eq!(
+        result.lines().next(),
+        Some("Checked 2 backup points. Found 1 error.")
+    );
+    assert!(result.contains(&damaged), "{result}");
     assert_eq!(operation_row_bounds(&mut visual), idle);
     click(
         &mut visual,

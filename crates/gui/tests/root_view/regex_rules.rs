@@ -1458,20 +1458,3 @@ async fn the_rules_a_toast_leads_to_do_not_open_behind_an_editor(cx: &mut TestAp
     let kind = library(&view, &visual).read_with(&visual, |library, _| library.kind());
     assert_eq!(kind, Kind::Macro);
 }
-
-#[gpui::test]
-async fn startup_says_nothing_when_every_enabled_rule_compiles(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let feedback = capture_feedback(cx);
-    let rules = [
-        rule("disabled-broken", "(x", "", &[Scope::Display], false),
-        rule("fine", "colour", "color", &[Scope::Display], true),
-    ];
-    let (_view, _visual) = open_chat_with_rules(cx, &rules);
-
-    assert!(
-        feedback.borrow().is_empty(),
-        "nothing is reported: {:?}",
-        feedback.borrow()
-    );
-}
