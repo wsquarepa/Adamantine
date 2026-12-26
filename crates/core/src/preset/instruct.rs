@@ -31,17 +31,17 @@ impl PartialEq for StopSequence {
 }
 
 impl StopSequence {
+    /// The sequences that are not empty.
     pub fn as_vec(&self) -> Vec<String> {
-        match self {
-            Self::Single(s) => {
-                if s.is_empty() {
-                    Vec::new()
-                } else {
-                    vec![s.clone()]
-                }
-            }
-            Self::Multiple(v) => v.clone(),
-        }
+        let sequences = match self {
+            Self::Single(sequence) => std::slice::from_ref(sequence),
+            Self::Multiple(sequences) => sequences,
+        };
+        sequences
+            .iter()
+            .filter(|sequence| !sequence.is_empty())
+            .cloned()
+            .collect()
     }
 }
 
@@ -389,6 +389,20 @@ mod tests {
             tokens.iter().any(|t| t == "<|eot_id|>"),
             "Llama 3 should have <|eot_id|> stop token, got: {tokens:?}"
         );
+    }
+
+    #[test]
+    fn an_empty_stop_sequence_counts_for_nothing() {
+        let stops = |texts: &[&str]| {
+            StopSequence::Multiple(texts.iter().map(|text| (*text).to_owned()).collect())
+        };
+        let preset = InstructPreset {
+            stop_sequence: stops(&["", "</s>"]),
+            ..Default::default()
+        };
+
+        assert_eq!(preset.stop_sequence, stops(&["</s>"]));
+        assert_eq!(preset.stop_tokens(), ["</s>"]);
     }
 
     #[test]
