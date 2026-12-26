@@ -16,6 +16,7 @@ use adamantine_storage::ObjectKind;
 use anyhow::{Context, anyhow};
 use clap::{Parser, Subcommand};
 
+use crate::cli::db::format::Format;
 use crate::import::parse_import_kind;
 
 /// Client-side wrapper around `adamantine_core::config::AuthKind` for clap's `ValueEnum` parsing.
@@ -112,7 +113,7 @@ pub enum DbSubcommand {
         write: bool,
         /// Output format
         #[arg(long, default_value = "table")]
-        format: String,
+        format: Format,
         /// SQL statement to execute, with or without its final `;`
         query: String,
     },

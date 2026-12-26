@@ -5,7 +5,7 @@
 use rusqlite::types::Value;
 use serde::{Serialize, Serializer};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
 pub enum Format {
     Table,
     Pipe,
@@ -14,16 +14,6 @@ pub enum Format {
 }
 
 impl Format {
-    pub fn parse(name: &str) -> Option<Self> {
-        match name {
-            "table" => Some(Self::Table),
-            "pipe" => Some(Self::Pipe),
-            "csv" => Some(Self::Csv),
-            "json" => Some(Self::Json),
-            _ => None,
-        }
-    }
-
     /// The rows as text ending in a newline. `show_headers` adds the header line, or makes the
     /// JSON rows objects keyed by column name instead of arrays.
     pub fn render(self, headers: &[String], rows: &[Vec<Value>], show_headers: bool) -> String {
@@ -309,14 +299,5 @@ mod tests {
             Format::Json.render(&headers, &rows, true),
             "[{\"z\":1,\"a\":2,\"a\":3}]\n"
         );
-    }
-
-    #[test]
-    fn parse_format() {
-        assert_eq!(Format::parse("table"), Some(Format::Table));
-        assert_eq!(Format::parse("pipe"), Some(Format::Pipe));
-        assert_eq!(Format::parse("csv"), Some(Format::Csv));
-        assert_eq!(Format::parse("json"), Some(Format::Json));
-        assert_eq!(Format::parse("xml"), None);
     }
 }

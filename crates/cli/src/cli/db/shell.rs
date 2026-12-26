@@ -16,6 +16,7 @@ use std::io::{self, IsTerminal as _, Write};
 use adamantine_core::text::error_chain;
 use adamantine_storage::db::{Database, QueryRows};
 use anyhow::{Context, Result, anyhow};
+use clap::ValueEnum as _;
 use rustyline::DefaultEditor;
 use rustyline::error::ReadlineError;
 
@@ -199,10 +200,8 @@ fn handle_dot_command(state: &mut ShellState, line: &str) -> Result<DotCommandOu
         }
         ".mode" => {
             let value = arg.context(".mode requires a format name")?;
-            let format = Format::parse(value).with_context(|| {
-                format!("unknown mode: {value} (expected: table, pipe, csv, json)")
-            })?;
-            state.format = format;
+            state.format = Format::from_str(value, false)
+                .map_err(|_| anyhow!("unknown mode: {value} (expected: table, pipe, csv, json)"))?;
             Ok(DotCommandOutcome::Continue)
         }
         ".headers" => {

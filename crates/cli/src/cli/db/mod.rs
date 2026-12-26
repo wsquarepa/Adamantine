@@ -46,7 +46,7 @@ pub(crate) fn dispatch(
             query,
         } => {
             let mut ctx = context(passkey, opening_use(*write))?;
-            sql::run(&mut ctx, *write, format, query).map_err(advise)
+            sql::run(&mut ctx, *write, *format, query).map_err(advise)
         }
         DbSubcommand::Shell { write, private } => {
             let mut ctx = context(passkey, opening_use(*write))?;
