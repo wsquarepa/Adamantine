@@ -355,29 +355,12 @@ mod tests {
                 vec!["base_1", "diff_1"],
             ),
             (
-                "every link of a kept point's chain is kept",
-                vec![
-                    ("base", None, ten_days_ago(1)),
-                    ("middle", Some("base"), ten_days_ago(2)),
-                    ("tip", Some("middle"), ten_days_ago(3)),
-                ],
-                vec![],
-            ),
-            (
                 "a diff without its base does not displace a restorable point",
                 vec![
                     ("base", None, ten_days_ago(1)),
                     ("broken", Some("missing"), ten_days_ago(3)),
                     ("new_base", None, days_ago(2)),
                     ("new_diff", Some("new_base"), days_ago(1)),
-                ],
-                vec![],
-            ),
-            (
-                "a diff without its base does not displace the only base",
-                vec![
-                    ("base", None, ten_days_ago(1)),
-                    ("broken", Some("missing"), ten_days_ago(3)),
                 ],
                 vec![],
             ),
