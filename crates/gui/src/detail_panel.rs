@@ -184,7 +184,6 @@ pub(crate) fn section_label(text: &'static str, cx: &App) -> Div {
         .child(text)
 }
 
-/// The name that heads a panel.
 pub(crate) fn heading(name: &str) -> Div {
     div()
         .text_size(HEADING_SIZE)

@@ -67,7 +67,6 @@ pub(crate) fn confirm<V: 'static, K: 'static>(
     cx.notify();
 }
 
-/// Whether a Copy button is confirming a copy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CopyState {
     Idle,
@@ -84,7 +83,6 @@ impl CopyState {
         }
     }
 
-    /// The icon of a Copy button in this state, a check while it confirms a copy.
     pub(crate) fn icon(self) -> IconName {
         match self {
             Self::Idle => IconName::Copy,
