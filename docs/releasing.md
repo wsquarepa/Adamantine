@@ -24,11 +24,7 @@ Every target builds both binaries. Linux and Windows targets build on a runner o
 
 The `admc-<target>` names are load-bearing: `admc update` (`crates/cli/src/update/asset.rs`) and the repository-root `install.sh` download them. Never rename them.
 
-- The Linux tarball holds both binaries, the desktop entry, the icons, the polkit policy file, `LICENSE`, `NotoSans-OFL.txt` (the licence of the bundled Noto Sans font), `README.md` and `install.sh`, a user-level installer (see [install](install.md)). `packaging/linux/make-tarball.sh` assembles it.
-- The AppImage holds the desktop app, the desktop entry, the icons and `usr/share/licenses/adamantine-chat/NotoSans-OFL.txt`. `packaging/appimage/make-appdir.sh` assembles it, and the job downloads `appimagetool` from its `continuous` GitHub release to pack it.
-- The dmg holds `Adamantine Chat.app`, with `NotoSans-OFL.txt` in its `Contents/Resources`, and `admc`, assembled by `packaging/macos/make-dmg.sh`.
-- The Windows zip holds `adamantine.exe`, `admc.exe`, `LICENSE`, `NotoSans-OFL.txt` and `README.md`.
-- Nothing is signed or notarized.
+`packaging/linux/make-tarball.sh`, `packaging/appimage/make-appdir.sh`, `packaging/macos/make-dmg.sh` and the zip step of `release.yml` assemble the packages, and [install](install.md) says what each holds.
 
 The icon sources are in `packaging/icons/`. The 256 and 512 pixel PNGs are committed renditions of the SVG; regenerate them only when the SVG changes: `rsvg-convert -w 256 -h 256 dev.wsquarepa.Adamantine.svg -o dev.wsquarepa.Adamantine-256.png` (and 512).
 

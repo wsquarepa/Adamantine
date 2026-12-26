@@ -55,7 +55,7 @@ cd adamantine-<version>-<target>
 
 `admc` and `adamantine` go to `~/.local/bin`; the desktop entry, the icons and the font licence (`licenses/adamantine-chat/NotoSans-OFL.txt`) go to `$XDG_DATA_HOME` (default `~/.local/share`), so the app appears in the launcher. Add `~/.local/bin` to your `PATH` to run `admc` from a terminal. The installer records each file it writes in `$XDG_DATA_HOME/adamantine-chat/install-manifest`. Run `./install.sh --uninstall` from the same directory, with the same `XDG_DATA_HOME`, to remove the files listed there and nothing else, so an `admc` that only the install script above put in `~/.local/bin` stays. If this installer has since written over that copy, uninstalling removes it.
 
-**AppImage** (`Adamantine_Chat-<version>-<arch>.AppImage`): `chmod +x` it and run it. It needs FUSE 2 (`libfuse2`); without it, run `./Adamantine_Chat-<version>-<arch>.AppImage --appimage-extract-and-run`. It contains the desktop app only, not `admc`, and uses the system libraries listed above; none are bundled.
+**AppImage** (`Adamantine_Chat-<version>-<arch>.AppImage`): `chmod +x` it and run it. It needs FUSE 2 (`libfuse2`); without it, run `./Adamantine_Chat-<version>-<arch>.AppImage --appimage-extract-and-run`. It contains the desktop app and the licence of the bundled Noto Sans font, not `admc`, and uses the system libraries listed above; none are bundled.
 
 **Arch Linux** (AUR `adamantine-chat`): builds both binaries from the release source and installs them with the desktop entry and icons.
 
@@ -67,7 +67,7 @@ makepkg -si
 
 ### macOS
 
-Open `Adamantine_Chat-<version>-<target>.dmg` and drag `Adamantine Chat.app` to Applications. `admc` sits beside the app in the disk image; copy it to a directory on your `PATH`.
+Open `Adamantine_Chat-<version>-<target>.dmg` and drag `Adamantine Chat.app` to Applications. `admc` sits beside the app in the disk image; copy it to a directory on your `PATH`. The licence of the bundled Noto Sans font is in the app's `Contents/Resources`.
 
 Because the app is not signed, macOS blocks the first launch. Right-click the app and choose Open, or open System Settings, Privacy & Security and choose Open Anyway. If `admc` is blocked, run `xattr -d com.apple.quarantine admc` on the copy.
 
