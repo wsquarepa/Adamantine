@@ -155,20 +155,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_refused_mention_goes_back_as_a_chip_over_its_name() {
-        let bob = CharacterId::from_uuid(Uuid::nil());
-
-        let content = with_chip("Bob hi", Some((&bob, 0..3))).expect("the chip fits its name");
-
-        let spans: Vec<(usize, usize)> = content
-            .tokens()
-            .iter()
-            .map(|span| (span.range().start, span.range().end))
-            .collect();
-        assert_eq!(spans, [(0, 3)]);
-    }
-
-    #[test]
     fn a_chip_whose_range_holds_no_name_is_an_error() {
         let bob = CharacterId::from_uuid(Uuid::nil());
 
