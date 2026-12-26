@@ -214,7 +214,7 @@ mod tests {
 
     use super::{CleanupFailure, PasskeyChangeError, change_passkey, verify_current_passkey};
     use crate::backup_points::list_backup_points;
-    use crate::backup_restore::{NewerDataLoss, restore_backup};
+    use crate::backup_restore::restore_backup;
     use crate::data_dir::{self, UnlockError, set_up_passkey, set_up_plaintext};
     use crate::remembered_device::{self, CredentialStore, Gate, InMemoryCredentialStore};
     use adamantine_storage::db::Database;
@@ -437,7 +437,7 @@ mod tests {
         let verified = verify_chain(dir, Some(&keys), None, true).unwrap();
         assert_eq!(verified.errors, Vec::<String>::new(), "{state}");
         for point in &points {
-            restore_backup(dir, &point.id, Some(&keys), None, NewerDataLoss::Accept)
+            restore_backup(dir, &point.id, Some(&keys), None)
                 .unwrap_or_else(|error| panic!("{state}: {error:?}"));
             assert!(
                 data_dir::unlock_with_keys(dir, keys.clone()).is_ok(),
@@ -454,7 +454,7 @@ mod tests {
             create_snapshot(dir, Some(keys), &BACKUP)
                 .unwrap_or_else(|error| panic!("{state}: no backup: {error:?}"));
             let newest = &list_backup_points(dir, Some(keys)).unwrap()[0];
-            restore_backup(dir, &newest.id, Some(keys), None, NewerDataLoss::Accept)
+            restore_backup(dir, &newest.id, Some(keys), None)
                 .unwrap_or_else(|error| panic!("{state}: no restore: {error:?}"));
         };
         back_up_and_restore(keys);

@@ -412,7 +412,7 @@ fn sync(dir: &Path) -> Result<()> {
 
 /// [`replay_point`] followed at once by [`ReplayedPoint::restore`], so a test restores a point in
 /// one call. Test support only: an application restores through `adamantine_app::backup_restore`,
-/// which guards what an older backup would discard.
+/// which refuses a backup this build does not open.
 #[cfg(any(test, feature = "test-support"))]
 pub fn restore_to_point(
     data_dir: &Path,

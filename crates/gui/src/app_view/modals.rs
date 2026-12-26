@@ -203,7 +203,6 @@ impl AppView {
         }
         self.work.forget_read(&Read::OpensNext);
         self.keep_old_index(window, cx);
-        self.pending_discard = None;
     }
 
     /// Whether what is on screen must not be dismissed: the cover over a database that is lent, or

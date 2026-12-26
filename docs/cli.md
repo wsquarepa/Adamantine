@@ -121,7 +121,6 @@ admc recover
 admc recover list
 admc recover restore <id>
 admc recover restore --yes <id>
-admc recover restore --discard-newer-data <id>
 admc recover verify
 admc recover verify --full
 admc recover rebuild-index
@@ -148,9 +147,7 @@ When there are backup files but the index is missing, unreadable or empty, `list
 
 #### What `restore` Refuses And Keeps
 
-A backup made before a table of your content (presets, regex rules or macros) was added to the database holds none of its rows. `restore` refuses such a backup when the live table holds items you made or built-ins you changed, and names each table with how many of its rows would be lost. It also refuses an old backup when the live database cannot be read to tell. `--discard-newer-data` restores it anyway. The interactive menu cannot discard data, so it prints the command to run.
-
-A backup made by a newer version of the app is refused before anything is replaced, with or without `--discard-newer-data`, because this version could not open the result. Update first.
+A backup made by a version before 4.0.0 or by a newer version of the app is refused before anything is replaced, because this version could not open the result. For a newer one, update first.
 
 Each restore keeps one safety copy of the database it replaced, `pre_restore/pre-restore-<timestamp>.db` in the data directory (with a `-wal` file beside it when the database had one). The previous safety copy is removed only after the new one is written. Backup retention never touches it.
 

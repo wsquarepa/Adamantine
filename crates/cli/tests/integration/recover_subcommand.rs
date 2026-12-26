@@ -1395,19 +1395,6 @@ fn recover_verify_asks_askpass_for_the_current_and_the_archived_passkey() {
     );
 }
 
-#[expect(
-    clippy::expect_used,
-    reason = "a test helper fails the test when the binary cannot be run"
-)]
-fn restore(data_dir: &Path, arguments: &[&str]) -> Output {
-    Command::new(client_bin())
-        .args(["-d", data_dir.to_str().expect("utf-8 path"), "--no-encrypt"])
-        .args(["recover", "restore"])
-        .args(arguments)
-        .output()
-        .expect("spawn client")
-}
-
 #[test]
 fn a_backup_made_before_4_0_0_is_refused_and_leaves_the_directory_as_it_was() {
     let dir = common::temp_dir();
@@ -1422,34 +1409,19 @@ fn a_backup_made_before_4_0_0_is_refused_and_leaves_the_directory_as_it_was() {
     let id = index.entries[0].id.as_str();
     let before = common::files_below(data_dir);
 
-    for arguments in [
-        [id, "--yes"].as_slice(),
-        &[id, "--yes", "--discard-newer-data"],
-    ] {
-        let output = restore(data_dir, arguments);
-
-        assert_eq!(
-            String::from_utf8_lossy(&output.stderr),
-            "this backup was made by a version before 4.0.0 and cannot be opened\n",
-            "{arguments:?}"
-        );
-        assert_eq!(output.status.code(), Some(3), "{arguments:?}");
-        let after = common::files_below(data_dir);
-        assert!(after == before, "{arguments:?}: {:?}", after.keys());
-    }
-}
-
-#[test]
-fn restore_help_names_discard_newer_data_and_hides_its_old_name() {
     let output = Command::new(client_bin())
-        .args(["recover", "restore", "--help"])
+        .args(["-d", data_dir.to_str().unwrap(), "--no-encrypt"])
+        .args(["recover", "restore", id, "--yes"])
         .output()
         .unwrap();
 
-    let stdout = String::from_utf8_lossy(&output.stdout);
-    assert!(output.status.success(), "stdout: {stdout}");
-    assert!(stdout.contains("--discard-newer-data"), "stdout: {stdout}");
-    assert!(!stdout.contains("--discard-presets"), "stdout: {stdout}");
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "this backup was made by a version before 4.0.0 and cannot be opened\n"
+    );
+    assert_eq!(output.status.code(), Some(3));
+    let after = common::files_below(data_dir);
+    assert!(after == before, "{:?}", after.keys());
 }
 
 #[test]

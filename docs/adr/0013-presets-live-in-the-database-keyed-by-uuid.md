@@ -1,6 +1,6 @@
 # Presets live in the database, keyed by UUID
 
-Supersedes v4-cleanup decision D-1 (sampling stays global). Name uniqueness is refined by ADR-0018 (case-insensitive across every authored kind), and the restore flag `--discard-presets` is generalized by ADR-0024 to `--discard-newer-data`.
+Supersedes v4-cleanup decision D-1 (sampling stays global). Name uniqueness is refined by ADR-0018 (case-insensitive across every authored kind).
 
 Every preset kind (sampling, instruct, context, reasoning) is stored in the encrypted database, one table per kind, and identified only by a UUID primary key. A preset's name is free text (spaces allowed) and unique within its kind; renaming changes the name and nothing else. Every stored reference is a UUID: the `config.toml` defaults for new sessions and every session link. Names are resolved to UUIDs only at input boundaries, such as `admc -t <name>`. The `presets/` directory stops being a storage location, and with it go the file-stem lookup, case-insensitive name matching, `backward_compat_alias`, `ensure_default_presets`, `regenerate_builtins`, and the `*_presets_dir()` helpers.
 
@@ -22,7 +22,6 @@ After the migrations commit, `config.toml` is rewritten atomically: preset names
 ## Consequences
 
 - Backups snapshot only `data.db`, so presets are covered by backups for the first time.
-- A backup older than a preset table holds none of those presets. Sampling presets reached the database in an earlier migration than the other kinds, and neither the `[sampling]` section nor the preset files they were first made from outlive their migration. Restoring a backup that lacks any preset table the live database has is therefore refused unless the user accepts the loss (`admc recover restore --discard-presets`).
 - Server-template matching returns preset UUIDs instead of names. `dismissed_template_prompts` is keyed by the server template's hash and is unaffected.
 - Sharing goes through Library export and import: an exported preset is a file, and importing one always assigns a new UUID.
 - Files keyed by name were rejected because a rename would have to rewrite every reference, and because loose files would sit outside encryption and backups.

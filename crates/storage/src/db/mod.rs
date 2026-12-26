@@ -36,8 +36,8 @@ mod worldbooks;
 pub use characters::ResolvedCharacter;
 pub use library::LibraryEntry;
 pub use migrations::{
-    BASE_VERSION, CONTENT_TABLES, CURRENT_VERSION, ContentTable, LegacyMacro, MACRO_IMPORT_VERSION,
-    MigrationInputs, PRESET_IMPORT_VERSION, legacy_macros,
+    BASE_VERSION, CURRENT_VERSION, LegacyMacro, MACRO_IMPORT_VERSION, MigrationInputs,
+    PRESET_IMPORT_VERSION, legacy_macros,
 };
 pub use pictures::StoredPicture;
 pub use presets::PresetRow;

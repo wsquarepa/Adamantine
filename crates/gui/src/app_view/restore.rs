@@ -3,12 +3,11 @@
 //! The confirmation names the backup point and asks, for an archived chain, for the passkey it
 //! was made with, which is checked off the foreground before anything changes. The restore then
 //! runs as the restore data operation with the database lent to its worker (see
-//! [`AppView::lend_database`]). When the lost data guard refuses, a second confirmation names
-//! what would be discarded, and accepting it restores again. The archived keys are held only
-//! until that question is answered; they are never stored, remembered or written to config.
+//! [`AppView::lend_database`]). The archived keys are never stored, remembered or written to
+//! config.
 
 use adamantine_app::backup_points::BackupPoint;
-use adamantine_app::backup_restore::{NewerDataLoss, PredatedRows, RestoreError, restore_backup};
+use adamantine_app::backup_restore::{RestoreError, restore_backup};
 use adamantine_app::data_operation::{DataOperation, DataOperationGuard};
 use adamantine_backup::BackupError;
 use adamantine_core::crypto::KeySet;
@@ -27,24 +26,10 @@ const STREAMING_NOTE: &str = "Wait for the reply to finish before restoring a ba
 const RESTORED: &str = "The backup point is restored. The replaced data is kept as a safety copy.";
 const RESTORED_WITH_WARNING: &str = "The backup was restored with a warning";
 const NOT_RUN: &str = "The restore did not run";
-const DISCARD_TITLE: &str = "Discard newer data";
-const DISCARD_VERB: &str = "Restore and discard";
-const SAFETY_COPY_NOTE: &str = "Your current data is kept as a safety copy until the next restore.";
 const RESTORE_TITLE: &str = "Restore backup point";
 const RESTORE_VERB: &str = "Restore";
 const PASSKEY_NOTE: &str = "Enter the passkey this backup was made with. It is used for this \
                             restore only and is not kept.";
-
-/// A restore the lost data guard refused, while the question about discarding is open.
-pub(super) struct PendingDiscard {
-    point_id: String,
-    /// The keys of an archived chain, dropped once the question is answered.
-    archived: Option<KeySet>,
-}
-
-/// What a restore's worker hands back: the point, the archived keys it was given, and how the
-/// restore went.
-type Restored = (String, Option<KeySet>, Result<(), RestoreError>);
 
 /// What the question says about restoring the point `taken` then.
 fn consequence(taken: &str) -> String {
@@ -98,29 +83,6 @@ fn report_of(error: &RestoreError) -> RowReport {
             reason,
         }
     }
-}
-
-/// The second confirmation's text for the tables the guard counted rows in.
-fn discarded_rows(predated: &[PredatedRows]) -> String {
-    let counted: Vec<String> = predated
-        .iter()
-        .filter(|rows| rows.count > 0)
-        .map(|rows| format!("{}: {}", rows.label, rows.count))
-        .collect();
-    format!(
-        "This backup point predates data you have now, and restoring it discards that data \
-         ({}). {SAFETY_COPY_NOTE}",
-        counted.join(", ")
-    )
-}
-
-/// The second confirmation's text when the live database could not be read to count rows.
-fn unreadable_rows(labels: &[&str], reason: &str) -> String {
-    format!(
-        "This backup point predates the {} in your data, and the current database could not be \
-         read to count them ({reason}). Restoring it discards them. {SAFETY_COPY_NOTE}",
-        labels.join(", ")
-    )
 }
 
 impl AppView {
@@ -189,10 +151,9 @@ impl AppView {
             }
         };
         let point_id = point.id.clone();
-        let refuse = NewerDataLoss::Refuse;
         if !point.key_status.is_archived() {
             question.finish(window, cx);
-            self.start_restore(operation, point_id, None, refuse, window, cx);
+            self.start_restore(operation, point_id, None, window, cx);
             return;
         }
         self.check_passkey(
@@ -201,7 +162,7 @@ impl AppView {
             operation,
             move |view, operation, archived, window, cx| {
                 question.finish(window, cx);
-                view.start_restore(operation, point_id, Some(archived), refuse, window, cx);
+                view.start_restore(operation, point_id, Some(archived), window, cx);
             },
             window,
             cx,
@@ -213,7 +174,6 @@ impl AppView {
         operation: DataOperationGuard,
         point_id: String,
         archived: Option<KeySet>,
-        newer_data_loss: NewerDataLoss,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -222,9 +182,8 @@ impl AppView {
             operation,
             RESTORE_PROGRESS,
             move |path, keys| {
-                let outcome =
-                    restore_backup(path, &point_id, keys, archived.as_ref(), newer_data_loss);
-                (point_id, archived, outcome)
+                let outcome = restore_backup(path, &point_id, keys, archived.as_ref());
+                (point_id, outcome)
             },
             Self::finish_restore,
             window,
@@ -232,78 +191,24 @@ impl AppView {
         );
     }
 
-    /// Says how the restore went, or asks whether to discard what the guard counted.
+    /// Says how the restore went.
     fn finish_restore(
         &mut self,
-        (point_id, archived, outcome): Restored,
+        (point_id, outcome): (String, Result<(), RestoreError>),
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let question = match outcome {
+        let report = match outcome {
             Ok(()) => {
                 tracing::info!(point_id = %point_id, result = "restored", "app_view.restore");
-                let report = RowReport::Said(RESTORED.to_owned());
-                self.finish_row_operation(Row::BackupPoints, report, window, cx);
-                return;
-            }
-            Err(RestoreError::WouldDiscardNewerData { predated }) => discarded_rows(&predated),
-            Err(RestoreError::LiveDataUnreadable { labels, source }) => {
-                unreadable_rows(&labels, &error_chain(&source))
+                RowReport::Said(RESTORED.to_owned())
             }
             Err(error) => {
                 tracing::error!(point_id = %point_id, error = %error_chain(&error), "app_view.restore");
-                let report = report_of(&error);
-                self.finish_row_operation(Row::BackupPoints, report, window, cx);
-                return;
+                report_of(&error)
             }
         };
-        tracing::info!(point_id = %point_id, result = "would_discard", "app_view.restore");
-        if self.is_backing_up_to_close() {
-            // The window is closing; the archived keys drop with the outcome.
-            return;
-        }
-        self.pending_discard = Some(PendingDiscard { point_id, archived });
-        let accepted = cx.weak_entity();
-        let cancelled = accepted.clone();
-        confirm::destructive_or_cancelled(
-            DISCARD_TITLE,
-            question,
-            DISCARD_VERB,
-            window,
-            cx,
-            move |window, cx| {
-                accepted
-                    .update(cx, |view, cx| view.restore_discarding(window, cx))
-                    .ok();
-            },
-            move |_, cx| {
-                cancelled
-                    .update(cx, |view, _| view.pending_discard = None)
-                    .ok();
-            },
-        );
-    }
-
-    /// Restores the point the guard refused, discarding the newer data it counted.
-    fn restore_discarding(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(PendingDiscard { point_id, archived }) = self.pending_discard.take() else {
-            return;
-        };
-        let operation = match self.begin_loan(DataOperation::Restore, STREAMING_NOTE, cx) {
-            Ok(operation) => operation,
-            Err(note) => {
-                self.report_not_run(note, window, cx);
-                return;
-            }
-        };
-        self.start_restore(
-            operation,
-            point_id,
-            archived,
-            NewerDataLoss::Accept,
-            window,
-            cx,
-        );
+        self.finish_row_operation(Row::BackupPoints, report, window, cx);
     }
 }
 

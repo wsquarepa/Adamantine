@@ -89,9 +89,6 @@ pub enum RecoverCommand {
         /// Skip confirmation prompt
         #[arg(long, short = 'y')]
         yes: bool,
-        /// Restore even a backup older than some of your data, and lose that data
-        #[arg(long, alias = "discard-presets")]
-        discard_newer_data: bool,
         #[arg(
             long = "archived-passkey",
             env = "ADAMANTINE_ARCHIVED_PASSKEY",

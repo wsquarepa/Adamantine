@@ -5,7 +5,8 @@
 //! reads the current schema version, runs every missing step in order, and
 //! stamps each one as it finishes. A new migration is its constant, or its file and
 //! `mod vN;` declaration, with an entry in the `MIGRATIONS` table below and a bump of
-//! `CURRENT_VERSION`.
+//! `CURRENT_VERSION`. One that adds a table of the user's content comes with a guard on restoring
+//! an older backup (ADR-0024).
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod rewind;
@@ -53,67 +54,12 @@ pub const BASE_VERSION: i64 = 30;
 /// another references.
 const FOREIGN_KEYS_OFF_IN: [i64; 3] = [v14::VERSION, v19::VERSION, v26::VERSION];
 
-/// The migration that creates the sampling preset table.
-pub const SAMPLING_PRESET_VERSION: i64 = v14::VERSION;
-
 /// The migration that imports the preset files: [`MigrationInputs::preset_files`] only reaches a
 /// database whose schema is older than this.
 pub const PRESET_IMPORT_VERSION: i64 = v16::VERSION;
 
 /// The migration that creates the macro table and imports [`MigrationInputs::macros`] into it.
 pub const MACRO_IMPORT_VERSION: i64 = v25::VERSION;
-
-/// A table of the user's content, with the migration that created it and the name the user knows
-/// its rows by.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ContentTable {
-    /// The schema version whose migration created the table.
-    pub added_in: i64,
-    pub table: &'static str,
-    /// Plural, lowercase, as it reads inside a sentence: "sampling presets".
-    pub label: &'static str,
-}
-
-/// Every content table a backup can predate. Restoring such a backup discards the table's rows,
-/// so the migration that creates a content table adds its row here.
-///
-/// The restore guard counts a live row as the user's when no row of a freshly created database
-/// equals it, column for column. A migration that seeds rows into a content table must therefore
-/// seed them identically every time, with fixed ids and timestamps and no random or clock-derived
-/// values: a seeded row that differs between two databases is counted as the user's, and the
-/// guard refuses a restore that would discard nothing.
-pub const CONTENT_TABLES: &[ContentTable] = &[
-    ContentTable {
-        added_in: SAMPLING_PRESET_VERSION,
-        table: "sampling_presets",
-        label: "sampling presets",
-    },
-    ContentTable {
-        added_in: PRESET_IMPORT_VERSION,
-        table: "instruct_presets",
-        label: "instruct presets",
-    },
-    ContentTable {
-        added_in: PRESET_IMPORT_VERSION,
-        table: "context_presets",
-        label: "context presets",
-    },
-    ContentTable {
-        added_in: PRESET_IMPORT_VERSION,
-        table: "reasoning_presets",
-        label: "reasoning presets",
-    },
-    ContentTable {
-        added_in: v20::VERSION,
-        table: "regex_rules",
-        label: "regex rules",
-    },
-    ContentTable {
-        added_in: MACRO_IMPORT_VERSION,
-        table: "macros",
-        label: "macros",
-    },
-];
 
 /// What the migrations take from outside the database. Every migration is handed all of it.
 #[derive(Debug, Default, Clone)]

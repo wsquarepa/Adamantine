@@ -5,7 +5,7 @@ use std::path::Path;
 
 use adamantine_app::backup_points::{BackupPoint, backup_points};
 use adamantine_app::backup_rebuild::{Rebuild, RebuiltIndex, rebuild_backup_index};
-use adamantine_app::backup_restore::{NewerDataLoss, RestoreError, restore_backup};
+use adamantine_app::backup_restore::restore_backup;
 use adamantine_app::data_dir::cli_command;
 use adamantine_app::operation_progress::OperationProgress;
 use adamantine_backup::crypto::compute_kek_fingerprint;
@@ -60,17 +60,7 @@ pub fn run(
             }
             recovery.verify(&index, archived_passkey, *full)
         }
-        Some(RecoverCommand::Restore {
-            id,
-            yes,
-            discard_newer_data,
-            ..
-        }) => {
-            let newer_data_loss = if *discard_newer_data {
-                NewerDataLoss::Accept
-            } else {
-                NewerDataLoss::Refuse
-            };
+        Some(RecoverCommand::Restore { id, yes, .. }) => {
             let point = recovery
                 .points()?
                 .into_iter()
@@ -87,7 +77,7 @@ pub fn run(
                 );
                 return Ok(());
             }
-            recovery.restore(&point, archived_passkey, newer_data_loss)
+            recovery.restore(&point, archived_passkey)
         }
         Some(RecoverCommand::RebuildIndex) => recovery.rebuild_index(),
         None if interactive => recovery.menu(),
@@ -184,7 +174,7 @@ impl Recovery<'_> {
             println!("Cancelled.");
             return Ok(());
         };
-        self.restore(&point, None, NewerDataLoss::Refuse)
+        self.restore(&point, None)
     }
 
     /// Restores `point`, which the user has agreed to, with `archived_passkey` or the one asked
@@ -193,7 +183,6 @@ impl Recovery<'_> {
         &self,
         point: &BackupPoint,
         archived_passkey: Option<Zeroizing<String>>,
-        newer_data_loss: NewerDataLoss,
     ) -> Result<()> {
         let archived_keys = if point.key_status.is_archived() {
             self.archived_keys(archived_passkey)?
@@ -214,9 +203,8 @@ impl Recovery<'_> {
                     &point.id,
                     self.keys,
                     archived_keys.as_ref(),
-                    newer_data_loss,
                 )
-                .map_err(|error| restore_failure(error, self.data_dir, &point.id))
+                .map_err(anyhow::Error::from)
             }
         )?;
         println!("Restore to '{}' completed successfully.", point.id);
@@ -433,20 +421,6 @@ impl Recovery<'_> {
     }
 }
 
-/// What the user is told when the restore of the backup `id` to `data_dir` fails. A refusal to
-/// discard newer data names the command that gets past it.
-fn restore_failure(error: RestoreError, data_dir: &Path, id: &str) -> anyhow::Error {
-    match error {
-        refused @ (RestoreError::WouldDiscardNewerData { .. }
-        | RestoreError::LiveDataUnreadable { .. }) => anyhow::anyhow!(
-            "{}; to restore it anyway, run `{} recover restore {id} --discard-newer-data`",
-            error_chain(&refused),
-            cli_command(data_dir)
-        ),
-        failure => failure.into(),
-    }
-}
-
 /// `opened`, the index of `data_dir`, or a refusal that names `rebuild-index` when the index is
 /// missing, unreadable or empty while there are backup files it should list. When the index is empty
 /// because a rebuild could use none of the files, that is said on stderr instead. An index of an
@@ -615,14 +589,7 @@ fn plain_size(point: &BackupPoint) -> String {
 
 #[cfg(test)]
 mod tests {
-    use adamantine_app::backup_restore::PredatedRows;
-    use adamantine_storage::DbError;
-
     use super::*;
-
-    fn unreadable() -> DbError {
-        DbError::SystemTimeBeforeEpoch
-    }
 
     #[test]
     fn a_menu_row_names_the_passkey_of_a_point_only_in_an_encrypted_directory() {
@@ -647,49 +614,5 @@ mod tests {
             words(true),
             "3h ago Changes 2.0 KB Earlier passkey (1a2b3c4d)"
         );
-    }
-
-    #[test]
-    fn a_refusal_to_discard_newer_data_names_the_command_that_accepts_the_loss() {
-        for refusal in [
-            RestoreError::WouldDiscardNewerData {
-                predated: vec![PredatedRows {
-                    label: "sampling presets",
-                    count: 3,
-                }],
-            },
-            RestoreError::LiveDataUnreadable {
-                labels: vec!["sampling presets"],
-                source: unreadable(),
-            },
-        ] {
-            let directory = Path::new("chats");
-
-            let message = restore_failure(refusal, directory, "the-id").to_string();
-
-            let hint = format!(
-                "to restore it anyway, run `{} recover restore the-id --discard-newer-data`",
-                cli_command(directory)
-            );
-            assert!(message.ends_with(&hint), "{message}");
-        }
-    }
-
-    #[test]
-    fn a_failure_that_is_not_about_discarding_newer_data_does_not_offer_to_discard_it() {
-        let io_error = || std::io::Error::other("disk full");
-        for failure in [
-            RestoreError::NewerBackup { found: 99 },
-            RestoreError::BackupVersion(unreadable()),
-            RestoreError::FindLiveDatabase(io_error()),
-            RestoreError::StageFreshDatabase(io_error()),
-            RestoreError::FreshDatabase(unreadable()),
-        ] {
-            let expected = failure.to_string();
-
-            let message = restore_failure(failure, Path::new("chats"), "the-id").to_string();
-
-            assert_eq!(message, expected);
-        }
     }
 }

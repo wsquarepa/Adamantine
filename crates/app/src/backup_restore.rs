@@ -1,53 +1,14 @@
-//! Restoring a backup over the live database. A backup older than a content table holds none of
-//! its rows, and the sources some of them were first made from are gone, so restoring one over a
-//! database holding rows of that table a new database would not have happens only when the
-//! caller accepts losing them.
+//! Restoring a backup over the live database.
 
-use std::fmt;
-use std::io;
 use std::path::Path;
 
 use adamantine_backup::BackupError;
 use adamantine_backup::restore::{ReplayedPoint, replay_point};
-use adamantine_core::crypto::{DerivedKey, KeySet};
+use adamantine_core::crypto::KeySet;
 use adamantine_core::text::MADE_BEFORE_4_0_0;
 use adamantine_storage::DbError;
-use adamantine_storage::db::{
-    BASE_VERSION, CONTENT_TABLES, CURRENT_VERSION, ContentTable, Database, QueryRows, migrations,
-};
+use adamantine_storage::db::{BASE_VERSION, CURRENT_VERSION, migrations};
 use thiserror::Error;
-
-/// Whether a restore may discard the rows of content tables the backup predates.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum NewerDataLoss {
-    Refuse,
-    /// Restore without looking at the live database.
-    Accept,
-}
-
-/// A content table the backup predates, and how many of its live rows a new database would not
-/// have, which a restore discards.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PredatedRows {
-    /// The table's [`ContentTable::label`].
-    pub label: &'static str,
-    pub count: usize,
-}
-
-/// `label: count` for each of `predated`, comma separated.
-struct Counts<'a>(&'a [PredatedRows]);
-
-impl fmt::Display for Counts<'_> {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (index, rows) in self.0.iter().enumerate() {
-            if index > 0 {
-                formatter.write_str(", ")?;
-            }
-            write!(formatter, "{}: {}", rows.label, rows.count)?;
-        }
-        Ok(())
-    }
-}
 
 #[derive(Debug, Error)]
 pub enum RestoreError {
@@ -59,32 +20,8 @@ pub enum RestoreError {
     NewerBackup { found: i64 },
     #[error("this backup {MADE_BEFORE_4_0_0}")]
     OlderBackup,
-    /// `predated` holds every content table the live database has and the backup predates, in
-    /// [`CONTENT_TABLES`] order, and at least one of them counts a row.
-    #[error(
-        "this backup predates data in the database that restoring it would discard ({})",
-        Counts(.predated)
-    )]
-    WouldDiscardNewerData { predated: Vec<PredatedRows> },
-    /// `labels` are those of the content tables the backup predates.
-    #[error(
-        "this backup predates {} in the database, and the live database cannot be read to see \
-         what restoring it would discard",
-        .labels.join(", ")
-    )]
-    LiveDataUnreadable {
-        labels: Vec<&'static str>,
-        #[source]
-        source: DbError,
-    },
     #[error("failed to read the schema version of the backup")]
     BackupVersion(#[source] DbError),
-    #[error("failed to look for the live database")]
-    FindLiveDatabase(#[source] io::Error),
-    #[error("failed to stage a new database to compare the live database with")]
-    StageFreshDatabase(#[source] io::Error),
-    #[error("failed to create a new database to compare the live database with")]
-    FreshDatabase(#[source] DbError),
     #[error(transparent)]
     Backup(#[from] BackupError),
 }
@@ -103,19 +40,11 @@ impl RestoreError {
 ///
 /// Errors with [`RestoreError::NewerBackup`] or [`RestoreError::OlderBackup`], before anything on
 /// disk is replaced, when a newer build or a version before 4.0.0 made the backup.
-///
-/// With [`NewerDataLoss::Refuse`], errors with [`RestoreError::WouldDiscardNewerData`] when a
-/// content table the backup predates holds a live row a new database would not have, and with
-/// [`RestoreError::LiveDataUnreadable`] when the backup predates a content table and the live
-/// database cannot be read to tell. Nothing on disk has been replaced when it errors for either
-/// reason. A caller that has shown the user what would be discarded restores again with
-/// [`NewerDataLoss::Accept`].
 pub fn restore_backup(
     data_dir: &Path,
     target_id: &str,
     keys: Option<&KeySet>,
     archived_keys: Option<&KeySet>,
-    newer_data_loss: NewerDataLoss,
 ) -> Result<(), RestoreError> {
     let point = replay_point(data_dir, target_id, keys, archived_keys)?;
     let backup_version = backup_schema_version(&point)?.unwrap_or(0);
@@ -127,58 +56,7 @@ pub fn restore_backup(
     if backup_version < BASE_VERSION {
         return Err(RestoreError::OlderBackup);
     }
-    if newer_data_loss == NewerDataLoss::Refuse {
-        refuse_newer_data_loss(
-            backup_version,
-            &data_dir.join("data.db"),
-            keys.map(KeySet::db_key),
-        )?;
-    }
     Ok(point.restore(keys)?)
-}
-
-fn refuse_newer_data_loss(
-    backup_version: i64,
-    live: &Path,
-    key: Option<&DerivedKey>,
-) -> Result<(), RestoreError> {
-    let newer: Vec<&ContentTable> = CONTENT_TABLES
-        .iter()
-        .filter(|table| backup_version < table.added_in)
-        .collect();
-    if newer.is_empty() || !live.try_exists().map_err(RestoreError::FindLiveDatabase)? {
-        return Ok(());
-    }
-    let unreadable = |source| RestoreError::LiveDataUnreadable {
-        labels: newer.iter().map(|table| table.label).collect(),
-        source,
-    };
-    let (live, live_version) =
-        Database::open_read_only_allowing_older(live, key).map_err(unreadable)?;
-    let predated: Vec<&ContentTable> = newer
-        .iter()
-        .copied()
-        .filter(|table| table.added_in <= live_version.unwrap_or(0))
-        .collect();
-    if predated.is_empty() {
-        return Ok(());
-    }
-    let fresh_dir = tempfile::tempdir().map_err(RestoreError::StageFreshDatabase)?;
-    let fresh = Database::open(&fresh_dir.path().join("data.db"), None)
-        .map_err(RestoreError::FreshDatabase)?;
-    let mut counts = Vec::with_capacity(predated.len());
-    for table in predated {
-        let fresh_rows = all_rows(&fresh, table).map_err(RestoreError::FreshDatabase)?;
-        let live_rows = all_rows(&live, table).map_err(unreadable)?;
-        counts.push(PredatedRows {
-            label: table.label,
-            count: rows_absent_from(&live_rows, &fresh_rows),
-        });
-    }
-    if counts.iter().any(|rows| rows.count > 0) {
-        return Err(RestoreError::WouldDiscardNewerData { predated: counts });
-    }
-    Ok(())
 }
 
 fn backup_schema_version(point: &ReplayedPoint) -> Result<Option<i64>, RestoreError> {
@@ -188,43 +66,13 @@ fn backup_schema_version(point: &ReplayedPoint) -> Result<Option<i64>, RestoreEr
     migrations::schema_version(&backup).map_err(RestoreError::BackupVersion)
 }
 
-fn all_rows(database: &Database, table: &ContentTable) -> Result<QueryRows, DbError> {
-    database.execute_query(&format!("SELECT * FROM \"{}\"", table.table))
-}
-
-/// How many rows of `live` no row of `fresh` equals. Only the columns both have are compared, so
-/// a live database older than `fresh` is compared on the columns it has, and a seeded built-in
-/// left as seeded, which a new database holds as it is, is never counted.
-fn rows_absent_from(live: &QueryRows, fresh: &QueryRows) -> usize {
-    let shared: Vec<(usize, usize)> = live
-        .headers
-        .iter()
-        .enumerate()
-        .filter_map(|(live_column, name)| {
-            let fresh_column = fresh.headers.iter().position(|fresh| fresh == name)?;
-            Some((live_column, fresh_column))
-        })
-        .collect();
-    let fresh_rows: Vec<Vec<_>> = fresh
-        .rows
-        .iter()
-        .map(|row| shared.iter().map(|&(_, column)| &row[column]).collect())
-        .collect();
-    live.rows
-        .iter()
-        .filter(|row| {
-            let projected: Vec<_> = shared.iter().map(|&(column, _)| &row[column]).collect();
-            !fresh_rows.contains(&projected)
-        })
-        .count()
-}
-
 #[cfg(test)]
 mod tests {
     use adamantine_backup::index::load_index;
     use adamantine_backup::snapshot::create_snapshot;
     use adamantine_core::config::BackupConfig;
     use adamantine_core::sampling::SamplingParams;
+    use adamantine_storage::db::Database;
     use adamantine_storage::db::migrations::rewind::{stamp_newer_schema, stamp_older_schema};
     use rusqlite::Connection;
     use tempfile::TempDir;
@@ -240,10 +88,6 @@ mod tests {
             .entries[0]
             .id
             .clone()
-    }
-
-    fn restore_refusing(data_dir: &Path, id: &str) -> Result<(), RestoreError> {
-        restore_backup(data_dir, id, None, None, NewerDataLoss::Refuse)
     }
 
     #[test]
@@ -270,14 +114,12 @@ mod tests {
             drop(Database::open(&path, None).unwrap());
             let live = std::fs::read(&path).unwrap();
 
-            for newer_data_loss in [NewerDataLoss::Refuse, NewerDataLoss::Accept] {
-                let error = restore_backup(dir.path(), &id, None, None, newer_data_loss)
-                    .expect_err("the backup is refused");
+            let error =
+                restore_backup(dir.path(), &id, None, None).expect_err("the backup is refused");
 
-                assert_eq!(error.to_string(), refusal, "{newer_data_loss:?}");
-                assert!(std::fs::read(&path).unwrap() == live, "{newer_data_loss:?}");
-                assert!(!dir.path().join("pre_restore").exists());
-            }
+            assert_eq!(error.to_string(), refusal);
+            assert!(std::fs::read(&path).unwrap() == live, "{refusal}");
+            assert!(!dir.path().join("pre_restore").exists());
         }
     }
 
@@ -320,7 +162,7 @@ mod tests {
     #[test]
     fn a_restore_keeps_one_safety_copy_of_the_database_it_replaced() {
         let (dir, id) = current_directory_with_a_backup();
-        restore_refusing(dir.path(), &id).unwrap();
+        restore_backup(dir.path(), &id, None, None).unwrap();
         let pre_restore = dir.path().join("pre_restore");
         let (first, bytes) = safety_copy_files(dir.path()).remove(0);
         std::fs::rename(
@@ -339,7 +181,7 @@ mod tests {
             .unwrap();
         drop(live);
 
-        restore_refusing(dir.path(), &id).unwrap();
+        restore_backup(dir.path(), &id, None, None).unwrap();
 
         let presets = sampling_presets_in_the_safety_copy(dir.path());
         assert!(presets.contains(&"Replaced".to_owned()), "{presets:?}");
@@ -348,13 +190,13 @@ mod tests {
     #[test]
     fn back_to_back_restores_keep_one_safety_copy_of_the_database_replaced_last() {
         let (dir, id) = current_directory_with_a_backup();
-        restore_refusing(dir.path(), &id).unwrap();
+        restore_backup(dir.path(), &id, None, None).unwrap();
         let live = Database::open(&dir.path().join("data.db"), None).unwrap();
         live.insert_sampling_preset(Uuid::new_v4(), "Second", &SamplingParams::default())
             .unwrap();
         drop(live);
 
-        restore_refusing(dir.path(), &id).unwrap();
+        restore_backup(dir.path(), &id, None, None).unwrap();
 
         let presets = sampling_presets_in_the_safety_copy(dir.path());
         assert!(presets.contains(&"Second".to_owned()), "{presets:?}");
@@ -363,13 +205,13 @@ mod tests {
     #[test]
     fn a_failure_while_writing_the_safety_copy_leaves_the_previous_one() {
         let (dir, id) = current_directory_with_a_backup();
-        restore_refusing(dir.path(), &id).unwrap();
+        restore_backup(dir.path(), &id, None, None).unwrap();
         let previous = safety_copy_files(dir.path());
         let database = dir.path().join("data.db");
         std::fs::remove_file(&database).unwrap();
         std::fs::create_dir(&database).unwrap();
 
-        let error = restore_refusing(dir.path(), &id).unwrap_err();
+        let error = restore_backup(dir.path(), &id, None, None).unwrap_err();
 
         assert!(
             error
@@ -378,27 +220,5 @@ mod tests {
             "{error:?}"
         );
         assert_eq!(safety_copy_files(dir.path()), previous);
-    }
-
-    #[test]
-    fn the_refusal_names_each_label_and_its_count() {
-        let error = RestoreError::WouldDiscardNewerData {
-            predated: vec![
-                PredatedRows {
-                    label: "sampling presets",
-                    count: 1,
-                },
-                PredatedRows {
-                    label: "instruct presets",
-                    count: 0,
-                },
-            ],
-        };
-
-        assert_eq!(
-            error.to_string(),
-            "this backup predates data in the database that restoring it would discard \
-             (sampling presets: 1, instruct presets: 0)"
-        );
     }
 }

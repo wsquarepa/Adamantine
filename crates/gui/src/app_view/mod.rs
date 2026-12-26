@@ -93,7 +93,6 @@ use self::modals::OpenModal;
 pub use self::os_sign_in::POLKIT_NOT_RELOADED;
 use self::presets::StoredLibrary;
 use self::rebuild_index::PendingRebuild;
-use self::restore::PendingDiscard;
 use self::row_operation::RunningRowOperation;
 use self::server_template::ServerTemplate;
 use self::sessions::{OpenSession, Opening};
@@ -302,8 +301,6 @@ pub struct AppView {
     row_operation: Option<RunningRowOperation>,
     /// A rebuilt index with fewer points than the index lists, while its confirmation is open.
     pending_rebuild: Option<PendingRebuild>,
-    /// A restore the lost data guard refused, while the question about discarding is open.
-    pending_discard: Option<PendingDiscard>,
     /// What covers the window while the database is lent to a worker and it takes no input.
     loan_progress: Option<DialogId>,
     /// The files dragged from the platform, while they are over the window.
@@ -476,7 +473,6 @@ impl AppView {
             hourly_backup: None,
             row_operation: None,
             pending_rebuild: None,
-            pending_discard: None,
             loan_progress: None,
             file_drag: None,
             _subscriptions: subscriptions,
