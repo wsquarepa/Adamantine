@@ -19,6 +19,7 @@ use adamantine_gui::sidebar::SETTINGS_SPINNER_SELECTOR;
 use adamantine_storage::db::Database;
 use adamantine_storage::db::export::hold::ExportHold;
 use gpui::{Entity, TestAppContext, VisualTestContext};
+use tempfile::TempDir;
 
 use crate::support::*;
 
@@ -321,13 +322,13 @@ async fn an_export_that_ends_with_settings_open_offers_show_in_folder_beside_its
 }
 
 /// Starts an export that stays held, and leaves it ending after `away` moved Settings off the
-/// Export row, with Settings still open.
+/// Export row, with Settings still open. The copy lasts as long as the folder returned with it.
 fn export_that_ends_out_of_sight(
     cx: &mut TestAppContext,
     away: impl FnOnce(&mut VisualTestContext),
-) -> (Entity<AppView>, VisualTestContext, PathBuf) {
+) -> (Entity<AppView>, VisualTestContext, TempDir, PathBuf) {
     let out = tempfile::tempdir().expect("a folder to save in");
-    let destination = out.keep().join("copy.sqlite");
+    let destination = out.path().join("copy.sqlite");
     let hold = ExportHold::new(&destination);
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
     open_data_security(&view, &mut visual);
@@ -337,7 +338,7 @@ fn export_that_ends_out_of_sight(
     away(&mut visual);
     hold.release();
     wait_until(&mut visual, |visual| toast_count(visual) > 0);
-    (view, visual, destination)
+    (view, visual, out, destination)
 }
 
 #[gpui::test]
@@ -347,7 +348,7 @@ async fn an_export_that_ends_on_another_page_is_also_a_toast_and_waits_in_its_ro
     let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
 
-    let (view, mut visual, destination) = export_that_ends_out_of_sight(cx, |visual| {
+    let (view, mut visual, _out, destination) = export_that_ends_out_of_sight(cx, |visual| {
         click(visual, section_selector(Section::General));
     });
 
@@ -364,7 +365,7 @@ async fn an_export_that_ends_while_a_search_hides_its_row_is_also_a_toast(cx: &m
     let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
 
-    let (_view, _visual, destination) = export_that_ends_out_of_sight(cx, |visual| {
+    let (_view, _visual, _out, destination) = export_that_ends_out_of_sight(cx, |visual| {
         click(visual, SEARCH_SELECTOR);
         type_text(visual, "VERI");
     });
