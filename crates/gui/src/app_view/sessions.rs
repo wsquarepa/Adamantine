@@ -738,7 +738,7 @@ impl AppView {
         }
         // A search replaces the hits under the pointer and why one did not open, which no message
         // stored in a turn may do. The listing after the turn searches for what it stored.
-        let searches_again = !in_a_turn || self.sidebar.read(cx).lists_otherwise(&sessions);
+        let searches_again = !in_a_turn || self.sidebar.read(cx).outdates_hits(&sessions);
         self.show_in_sidebar(sessions, pictures, cx);
         if searches_again {
             self.search_messages_again(cx);

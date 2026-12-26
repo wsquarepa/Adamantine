@@ -1728,6 +1728,73 @@ async fn a_search_and_the_deletion_of_a_hits_session_show_during_a_round(cx: &mu
     wait_for_idle_chat(&view, &mut visual);
 }
 
+/// Renames the session `id` to `name` in its row, without opening it.
+fn rename_in_sidebar(view: &Entity<AppView>, visual: &mut VisualTestContext, id: &str, name: &str) {
+    let sidebar = view.read_with(visual, |view, _| view.sidebar().clone());
+    sidebar.update_in(visual, |sidebar, window, cx| {
+        sidebar.begin_rename(id, window, cx);
+    });
+    type_anew(visual, name);
+    press(visual, "enter");
+}
+
+#[gpui::test]
+async fn during_a_round_only_a_change_to_a_session_among_the_hits_searches_again(
+    cx: &mut TestAppContext,
+) {
+    let runtime = Runtime::new().expect("test runtime starts");
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual, replies) = open_group_mid_round(cx, &runtime);
+    let stored = [
+        ("Lighthouse 1", "Nothing to see here"),
+        ("Lighthouse 2", "Nothing here either"),
+        ("Lighthouse 3", "A lighthouse on the coast"),
+    ];
+    let [renamed, deleted, found] = stored.map(|(name, text)| {
+        let mut session = Session::default();
+        let message = Message::new(Role::User, text.to_owned());
+        session.tree.push(None, message);
+        let id = generate_session_id();
+        let mut db = other_connection();
+        db.insert_session(&id, &session, None)
+            .expect("session is stored");
+        sessions_store::rename_session(&db, &id, name).expect("session is renamed");
+        id
+    });
+    replies.release();
+    wait_for_draft(&view, &mut visual, "B1");
+    settle_stored_work(&mut visual);
+    search(&mut visual, "lighthouse");
+    let off_branch = hit_rows(&view, &visual)
+        .iter()
+        .position(|row| row.label.contains("Follow the lighthouse"))
+        .expect("the reply on the other Branch is found");
+    click(&mut visual, leak(hit_row_selector(off_branch)));
+    let line = Some("Wait for the reply to finish");
+    assert_eq!(unopened_hit_line(&view, &visual), line);
+
+    rename_in_sidebar(&view, &mut visual, &renamed, "Quiet");
+
+    assert_eq!(unopened_hit_line(&view, &visual), line, "after a rename");
+
+    ask_to_delete(&view, &mut visual, &deleted);
+    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
+    settle_stored_work(&mut visual);
+
+    assert_eq!(unopened_hit_line(&view, &visual), line, "after a deletion");
+
+    rename_in_sidebar(&view, &mut visual, &found, "Coast");
+
+    assert!(is_generating(&view, &visual));
+    let sessions: Vec<String> = hit_rows(&view, &visual)
+        .into_iter()
+        .map(|row| row.session)
+        .collect();
+    assert!(sessions.contains(&"Coast".to_owned()), "{sessions:?}");
+    replies.release();
+    wait_for_idle_chat(&view, &mut visual);
+}
+
 /// A session whose question has two replies that both name the harbour, with the first, "Go
 /// west", the one stored as shown.
 fn harbour_crossroads() -> Session {
