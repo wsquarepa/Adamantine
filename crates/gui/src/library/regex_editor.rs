@@ -2,12 +2,13 @@
 //! rule applies to, whether it is on, and a preview of the pattern and replacement on a sample
 //! text that is never saved.
 
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 
 use adamantine_core::regex_rules::{RegexRule, RuleError, Scope, StoredRegexRule, Target};
 use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, Pixels, SharedString, Subscription,
-    Window, div, prelude::*, px,
+    Window, prelude::*, px,
 };
 use gpui_component::checkbox::Checkbox;
 use gpui_component::input::{InputEvent, Textarea, TextareaState};
@@ -106,13 +107,6 @@ impl From<StoredRegexRule> for RegexDraft {
     }
 }
 
-/// What the draft's pattern and replacement make of the sample text.
-enum Preview {
-    Result(String),
-    /// Why the pattern does not compile.
-    Invalid(SharedString),
-}
-
 pub struct RegexEditor {
     /// The draft as it started or was last stored, which the form is compared with to tell whether
     /// it changed.
@@ -125,7 +119,9 @@ pub struct RegexEditor {
     scopes: BTreeSet<Scope>,
     targets: BTreeSet<Target>,
     enabled: bool,
-    preview: Preview,
+    /// What the draft's pattern and replacement make of the sample text, or why the pattern does
+    /// not compile.
+    preview: Result<String, SharedString>,
     /// The preview's result as the result box shows it: nothing without a sample or while the
     /// pattern does not compile.
     result: Entity<TextareaState>,
@@ -192,7 +188,7 @@ impl RegexEditor {
             pattern,
             replacement,
             sample,
-            preview: Preview::Result(String::new()),
+            preview: Ok(String::new()),
             result,
             _subscriptions: subscriptions,
         };
@@ -221,19 +217,13 @@ impl RegexEditor {
 
     /// Why the pattern does not compile.
     pub fn pattern_error(&self) -> Option<&str> {
-        match &self.preview {
-            Preview::Invalid(error) => Some(error),
-            Preview::Result(_) => None,
-        }
+        self.preview.as_ref().err().map(SharedString::as_ref)
     }
 
     /// What the pattern and replacement make of the sample text, unless the pattern does not
     /// compile.
     pub fn preview(&self) -> Option<&str> {
-        match &self.preview {
-            Preview::Result(text) => Some(text),
-            Preview::Invalid(_) => None,
-        }
+        self.preview.as_deref().ok()
     }
 
     /// The rule the form spells, with the name trimmed.
@@ -258,11 +248,11 @@ impl RegexEditor {
         })
     }
 
-    fn preview_of(&self, cx: &App) -> Preview {
-        match self.rule(cx).preview(&self.sample(cx)) {
-            Ok(text) => Preview::Result(text.into_owned()),
-            Err(error) => Preview::Invalid(error.to_string().into()),
-        }
+    fn preview_of(&self, cx: &App) -> Result<String, SharedString> {
+        self.rule(cx)
+            .preview(&self.sample(cx))
+            .map(Cow::into_owned)
+            .map_err(|error| error.to_string().into())
     }
 
     /// Works out the pattern's compile error and the preview again, as the pattern, replacement
@@ -279,13 +269,6 @@ impl RegexEditor {
         cx.notify();
     }
 
-    /// Applies a checkbox's `change` to the form, which a refused save's message no longer
-    /// describes.
-    fn change_option(&mut self, change: impl FnOnce(&mut Self), cx: &mut Context<Self>) {
-        change(self);
-        self.changed(cx);
-    }
-
     fn field(
         label: &'static str,
         selector: &'static str,
@@ -294,7 +277,7 @@ impl RegexEditor {
         v_flex()
             .gap_1()
             .child(field_label(label))
-            .child(div().debug_selector(|| selector.to_owned()).child(input))
+            .child(marked(selector, input))
     }
 
     fn pattern_field(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
@@ -323,19 +306,16 @@ impl RegexEditor {
         v_flex()
             .gap_1()
             .child(beside(field_label("Pattern"), error))
-            .child(
-                div()
-                    .debug_selector(|| REGEX_EDITOR_PATTERN_SELECTOR.to_owned())
-                    .child(
-                        // As high as a single-line field while it holds one line.
-                        Textarea::new(&self.pattern)
-                            .small()
-                            .min_h_8()
-                            .p(px(2.))
-                            .aria_label("Pattern")
-                            .font_family(mono),
-                    ),
-            )
+            .child(marked(
+                REGEX_EDITOR_PATTERN_SELECTOR,
+                // As high as a single-line field while it holds one line.
+                Textarea::new(&self.pattern)
+                    .small()
+                    .min_h_8()
+                    .p(px(2.))
+                    .aria_label("Pattern")
+                    .font_family(mono),
+            ))
             .child(kept_line(Some(help)))
     }
 
@@ -349,7 +329,8 @@ impl RegexEditor {
                     scope_tooltip(scope),
                     self.scopes.contains(&scope),
                     cx.listener(move |editor, &on: &bool, _, cx| {
-                        editor.change_option(|editor| toggle(&mut editor.scopes, scope, on), cx);
+                        toggle(&mut editor.scopes, scope, on);
+                        editor.changed(cx);
                     }),
                 )
             }),
@@ -366,7 +347,8 @@ impl RegexEditor {
                     None,
                     self.targets.contains(&target),
                     cx.listener(move |editor, &on: &bool, _, cx| {
-                        editor.change_option(|editor| toggle(&mut editor.targets, target, on), cx);
+                        toggle(&mut editor.targets, target, on);
+                        editor.changed(cx);
                     }),
                 )
             }),
@@ -497,7 +479,8 @@ impl Render for RegexEditor {
                         .label("Enabled")
                         .checked(self.enabled)
                         .on_click(cx.listener(|editor, &on: &bool, _, cx| {
-                            editor.change_option(|editor| editor.enabled = on, cx);
+                            editor.enabled = on;
+                            editor.changed(cx);
                         })),
                 )),
             )
