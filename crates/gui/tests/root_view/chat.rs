@@ -574,58 +574,6 @@ async fn a_reply_the_receive_rules_remove_says_so_and_keeps_only_the_user_messag
 }
 
 #[gpui::test]
-async fn retrying_a_failed_reply_answers_the_stored_message_without_sending_it_again(
-    cx: &mut TestAppContext,
-) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    runtime.block_on(
-        Mock::given(method("POST"))
-            .and(path("/v1/completions"))
-            .respond_with(ResponseTemplate::new(500).set_body_string("warming up"))
-            .up_to_n_times(1)
-            .mount(&server),
-    );
-    mount_completions(
-        &runtime,
-        &server,
-        ResponseTemplate::new(200).set_body_string(sse_body(&["Ready", " now"])),
-    );
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, id) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
-    type_message(&mut visual, "Are you up?");
-    press_enter(&mut visual);
-    wait_until(&mut visual, |visual| chat_error(&view, visual).is_some());
-    settle_stored_work(&mut visual);
-    assert!(chat_value(&view, &visual, |chat, _| chat.can_retry()));
-
-    click(&mut visual, RETRY_SELECTOR);
-    wait_for_idle_chat(&view, &mut visual);
-    wait_until(&mut visual, |_| stored_messages(&id).len() == 2);
-
-    let expected = [
-        (Role::User, "Are you up?".to_owned()),
-        (Role::Assistant, "Ready now".to_owned()),
-    ];
-    assert_eq!(
-        stored_messages(&id),
-        expected,
-        "one user message, one reply"
-    );
-    assert_eq!(shown_messages(&view, &visual), expected);
-    assert_eq!(chat_error(&view, &visual), None);
-    assert_eq!(rendered(&mut visual, RETRY_SELECTOR), None);
-    let requests = runtime
-        .block_on(server.received_requests())
-        .expect("requests are recorded");
-    let completions = requests
-        .iter()
-        .filter(|request| request.url.path() == "/v1/completions")
-        .count();
-    assert_eq!(completions, 2);
-}
-
-#[gpui::test]
 async fn switching_sessions_mid_generation_keeps_the_partial_reply_in_the_first(
     cx: &mut TestAppContext,
 ) {

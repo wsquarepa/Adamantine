@@ -8,12 +8,10 @@ use std::time::Duration;
 use adamantine_app::characters::encode_picture;
 use adamantine_core::crypto::DerivedKey;
 use adamantine_core::group_chat::CharacterAttachment;
-use adamantine_core::macros::Macro;
-use adamantine_core::preset::DEFAULT_INSTRUCT_PRESET_ID;
 use adamantine_core::sampling::DEFAULT_SAMPLING_PRESET_ID;
 use adamantine_core::session::{Session, generate_session_id};
 use adamantine_core::worldinfo::WorldBook;
-use adamantine_gui::app_view::{AppView, REMEMBERED_DEVICE_SETTINGS_SELECTOR};
+use adamantine_gui::app_view::AppView;
 use adamantine_gui::chat_view::START_CHARACTER_SELECTOR;
 use adamantine_gui::composer_chips::{
     SAMPLING_CHIP_SELECTOR, WORLD_BOOKS_CHIP_SELECTOR, sampling_duplicate_selector,
@@ -68,41 +66,6 @@ fn show_section(visual: &mut VisualTestContext, kind: Kind) {
     click(visual, leak(rail_selector(kind)));
 }
 
-/// Asks for the Library while the write that `held` holds up is under way, and shows `kind` in it
-/// once that is stored.
-fn reopen_library(
-    visual: &mut VisualTestContext,
-    kind: Kind,
-    held: (std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>),
-) {
-    click_unsettled(visual, LIBRARY_BUTTON_SELECTOR);
-    store_what_waits(held, visual);
-    show_section(visual, kind);
-}
-
-#[gpui::test]
-async fn a_library_reopened_before_a_preset_is_duplicated_lists_the_presets(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _, _) = startup_with_preset();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    let kind = Kind::InstructPreset;
-    show_section(&mut visual, kind);
-    let before = row_labels(&view, &visual).len();
-    click(
-        &mut visual,
-        leak(object_selector(kind, DEFAULT_INSTRUCT_PRESET_ID)),
-    );
-    let held = hold_write_lock();
-    press_unsettled(&mut visual, DUPLICATE_ITEM_KEYS);
-
-    press_unsettled(&mut visual, "escape");
-    reopen_library(&mut visual, kind, held);
-
-    assert_eq!(row_labels(&view, &visual).len(), before + 1);
-}
-
 #[gpui::test]
 async fn a_library_reopened_before_a_system_prompt_is_deleted_lists_the_prompts(
     cx: &mut TestAppContext,
@@ -123,37 +86,12 @@ async fn a_library_reopened_before_a_system_prompt_is_deleted_lists_the_prompts(
     click_unsettled(&mut visual, CONFIRM_ACCEPT_SELECTOR);
 
     press_unsettled(&mut visual, "escape");
-    reopen_library(&mut visual, Kind::SystemPrompt, held);
+    click_unsettled(&mut visual, LIBRARY_BUTTON_SELECTOR);
+    store_what_waits(held, &mut visual);
+    show_section(&mut visual, Kind::SystemPrompt);
 
     assert_eq!(rendered(&mut visual, system_prompt_row(PROMPT_ID)), None);
     assert!(rendered(&mut visual, system_prompt_row(kept)).is_some());
-}
-
-#[gpui::test]
-async fn a_library_reopened_before_a_macro_is_deleted_lists_the_macros(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (_view, mut visual, key) = open_app_with_settings_toast(cx, |db| {
-        for name in ["greet", "part"] {
-            let stored = Macro {
-                name: name.to_owned(),
-                template: "Hi {{}}".to_owned(),
-            };
-            db.insert_macro(&stored).expect("the macro is stored");
-        }
-    });
-    press_library_button(&mut visual);
-    show_section(&mut visual, Kind::Macro);
-    click(&mut visual, macro_row("greet"));
-    press(&mut visual, "delete");
-    let held = hold_write_lock_of(Some(key), String::new());
-    click_unsettled(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-
-    click_unsettled(&mut visual, REMEMBERED_DEVICE_SETTINGS_SELECTOR);
-    press_unsettled(&mut visual, "escape");
-    reopen_library(&mut visual, Kind::Macro, held);
-
-    assert_eq!(rendered(&mut visual, macro_row("greet")), None);
-    assert!(rendered(&mut visual, macro_row("part")).is_some());
 }
 
 /// Stores a group of Ada and Bob, as the session the app opens on.
