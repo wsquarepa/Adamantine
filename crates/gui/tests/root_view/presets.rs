@@ -1767,25 +1767,6 @@ async fn an_instruct_editors_preview_follows_its_draft(cx: &mut TestAppContext) 
 }
 
 #[gpui::test]
-async fn a_reasoning_presets_details_preview_the_sample_conversation(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_library_on(cx, Kind::ReasoningPreset);
-    click(
-        &mut visual,
-        leak(object_selector(
-            Kind::ReasoningPreset,
-            DEEPSEEK_REASONING_PRESET_ID,
-        )),
-    );
-    let preview =
-        library(&view, &visual).read_with(&visual, |library, _| library.detail_preview().clone());
-
-    wait_for_turn_prompt_preview(&mut visual, &preview, |source, text| {
-        source == Some(PreviewSourceKind::Sample) && text.ends_with("<think>\n")
-    });
-}
-
-#[gpui::test]
 async fn moving_the_cursor_to_another_preset_renders_it_at_once_and_hides_the_last_one(
     cx: &mut TestAppContext,
 ) {
@@ -1802,7 +1783,9 @@ async fn moving_the_cursor_to_another_preset_renders_it_at_once_and_hides_the_la
     click(&mut visual, deepseek);
     let preview =
         library(&view, &visual).read_with(&visual, |library, _| library.detail_preview().clone());
-    wait_for_turn_prompt_preview(&mut visual, &preview, |_, text| text.ends_with("<think>\n"));
+    wait_for_turn_prompt_preview(&mut visual, &preview, |source, text| {
+        source == Some(PreviewSourceKind::Sample) && text.ends_with("<think>\n")
+    });
 
     click(&mut visual, off);
 
