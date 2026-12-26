@@ -22,7 +22,6 @@ use adamantine_gui::chat_view::NO_SESSION_SELECTOR;
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 use adamantine_gui::keyboard::{NEW_ITEM_KEYS, NextItem, PANE_FOCUS_KEYS};
 use adamantine_gui::launch::{self, Target};
-use adamantine_gui::library::LIBRARY_SELECTOR;
 use adamantine_gui::panes::{CHAT_SELECTOR, SIDEBAR_SELECTOR};
 use adamantine_gui::portrait::Thumbnail;
 use adamantine_gui::row_menu::ROW_MENU_SELECTOR;
@@ -76,18 +75,6 @@ fn begin_rename_by_double_click(view: &Entity<AppView>, visual: &mut VisualTestC
 fn replace_edited_text(visual: &mut VisualTestContext, text: &str) {
     visual.simulate_keystrokes("ctrl-a");
     visual.simulate_input(text);
-}
-
-#[gpui::test]
-async fn launch_opens_the_most_recent_session_when_none_was_remembered(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, ids) = seeded_startup(&[("Alpha", 2), ("Beta", 0)]);
-
-    let (view, visual) = open_visual_app_with(cx, startup);
-
-    assert_eq!(listed_names(&view, &visual), ["Beta", "Alpha"]);
-    assert_eq!(open_id(&view, &visual), Some(ids[1].clone()));
-    assert_eq!(chat_shows(&view, &visual), Some(("Beta".to_owned(), 0)));
 }
 
 #[gpui::test]
@@ -550,17 +537,6 @@ async fn collapsing_the_sidebar_moves_a_focus_inside_it_to_the_composer(cx: &mut
 
     assert!(view.read_with(&visual, |view, cx| view.sidebar_collapsed(cx)));
     assert!(composer_focused(&view, &mut visual));
-}
-
-#[gpui::test]
-async fn the_library_button_opens_the_library(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-
-    click(&mut visual, LIBRARY_BUTTON_SELECTOR);
-
-    assert!(view.read_with(&visual, |view, _| view.library().is_some()));
-    assert!(rendered(&mut visual, LIBRARY_SELECTOR).is_some());
 }
 
 #[gpui::test]

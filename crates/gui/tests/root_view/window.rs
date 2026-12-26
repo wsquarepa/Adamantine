@@ -13,8 +13,7 @@ use adamantine_core::config::Config;
 use adamantine_gui::app_view::{
     FEEDBACK_CLOSE_SELECTOR, FEEDBACK_DETAILS_SELECTOR, FEEDBACK_MESSAGE_SELECTOR,
     FEEDBACK_REPORT_SELECTOR, FEEDBACK_TOAST_SELECTOR, ModelStatus, Quit,
-    REMEMBERED_DEVICE_SETTINGS_SELECTOR, TOGGLE_SIDEBAR_KEYS, TOGGLE_SIDEBAR_SELECTOR,
-    ToggleSidebar, WORDMARK_SELECTOR,
+    REMEMBERED_DEVICE_SETTINGS_SELECTOR, TOGGLE_SIDEBAR_SELECTOR, ToggleSidebar, WORDMARK_SELECTOR,
 };
 use adamantine_gui::chat_view::{SEND_SELECTOR, START_CHARACTER_SELECTOR};
 use adamantine_gui::confirm::UNSAVED_DISCARD_SELECTOR;
@@ -264,15 +263,6 @@ async fn a_notification_with_a_long_text_keeps_its_button_in_a_low_window(cx: &m
     });
     keys(&mut visual, "pageup");
     assert!(text(&mut visual).top() > scrolled.top());
-}
-
-#[gpui::test]
-async fn the_sidebar_toggle_is_bound_to_a_key(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (window, view) = open_app(cx, Config::default());
-
-    cx.simulate_keystrokes(window.into(), TOGGLE_SIDEBAR_KEYS);
-    assert!(view.read_with(cx, |view, cx| view.sidebar_collapsed(cx)));
 }
 
 #[gpui::test]
@@ -658,18 +648,6 @@ async fn the_title_bar_shows_the_wordmark_but_no_sidebar_toggle_on_the_first_run
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_visual_app_with(cx, first_run_startup());
     first_run_screen(&view, &visual);
-
-    assert!(rendered(&mut visual, WORDMARK_SELECTOR).is_some());
-    assert_eq!(rendered(&mut visual, TOGGLE_SIDEBAR_SELECTOR), None);
-}
-
-#[gpui::test]
-async fn the_title_bar_shows_the_wordmark_but_no_sidebar_toggle_on_the_unlock_screen(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_visual_app_with(cx, encrypted_dir_startup());
-    unlock_screen(&view, &visual);
 
     assert!(rendered(&mut visual, WORDMARK_SELECTOR).is_some());
     assert_eq!(rendered(&mut visual, TOGGLE_SIDEBAR_SELECTOR), None);

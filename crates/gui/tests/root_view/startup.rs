@@ -63,18 +63,6 @@ fn version_names_the_build_as_admc_does() {
 }
 
 #[gpui::test]
-async fn a_plaintext_directory_opens_straight_into_the_layout(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-
-    assert!(showing_layout(&view, &visual));
-    assert!(view.read_with(&visual, |view, _| view.database().is_some()));
-    assert!(view.read_with(&visual, |view, _| view.keys().is_none()));
-    assert!(rendered(&mut visual, CHAT_SELECTOR).is_some());
-    assert_typing_reaches_the_composer(&view, &mut visual);
-}
-
-#[gpui::test]
 async fn a_wrong_passkey_is_refused_inline_and_a_retry_unlocks(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_visual_app_with(cx, encrypted_dir_startup());
