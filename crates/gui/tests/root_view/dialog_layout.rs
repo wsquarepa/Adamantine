@@ -8,7 +8,7 @@ use adamantine_app::sampling_parameters::Parameter;
 use adamantine_app::settings::{NumberSetting, PromptKind};
 use adamantine_core::files::{FileSummary, build_snapshot_body, content_hash_hex};
 use adamantine_core::group_chat::{CharacterAttachment, ChatMode};
-use adamantine_core::preset::{ContextPreset, ReasoningPreset, builtin_instruct_presets};
+use adamantine_core::preset::{ContextPreset, ReasoningPreset};
 use adamantine_core::regex_rules::Target as RuleTarget;
 use adamantine_core::session::{MessageTree, Role, Session, generate_session_id};
 use adamantine_core::worldinfo::{Entry, WorldBook};
@@ -257,10 +257,7 @@ fn store_one_of_everything(db: &mut Database) -> anyhow::Result<()> {
         &summary,
     )?;
     store_preset(db, stored_name(Kind::SamplingPreset), 1.3);
-    let mut chatml = builtin_instruct_presets()
-        .into_iter()
-        .find(|stored| stored.preset.name == stored_name(Kind::InstructPreset))
-        .expect("ChatML is built in");
+    let mut chatml = builtin_instruct(stored_name(Kind::InstructPreset));
     chatml.preset.separator_sequence = "<edited>".to_owned();
     preset_store::save(db, chatml.id, &chatml.preset)?;
     let context = ContextPreset {

@@ -386,13 +386,7 @@ async fn new_preset_in_the_wizard_opens_the_editor_over_it_and_chooses_the_saved
     type_text(&mut visual, "Terse");
     press(&mut visual, SAVE_DRAFT_KEYS);
     wait_until(&mut visual, |visual| library_closed(&view, visual));
-    let terse = stored_database()
-        .list_sampling_presets()
-        .expect("presets are listed")
-        .into_iter()
-        .find(|preset| preset.name == "Terse")
-        .expect("the new preset is stored")
-        .id;
+    let terse = stored_preset_named("Terse").id;
     assert!(wizard_is_open(&view, &visual));
     assert_eq!(chosen_preset(&view, &visual), terse);
     click(&mut visual, WIZARD_NEXT_SELECTOR);

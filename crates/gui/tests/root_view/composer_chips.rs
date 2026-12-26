@@ -666,13 +666,7 @@ async fn a_preset_created_in_the_library_can_be_chosen_from_the_chip(cx: &mut Te
     assert_eq!(row_labels(&view, &visual), ["Creative", "Default", "Warm"]);
     press(&mut visual, "escape");
 
-    let stored = stored_database()
-        .list_sampling_presets()
-        .expect("presets are listed");
-    let warm = stored
-        .iter()
-        .find(|preset| preset.name == "Warm")
-        .expect("the preset is stored");
+    let warm = stored_preset_named("Warm");
     assert_eq!(warm.params.temperature, 1.7);
     assert!(view.read_with(&visual, |view, _| view.library().is_none()));
     pick(
@@ -742,15 +736,6 @@ fn linked_prompt(session_id: &str) -> adamantine_core::system_prompt::SystemProm
 
 pub(crate) fn prompt_option(id: Uuid) -> String {
     prompt_option_selector(id)
-}
-
-fn stored_prompt_named(name: &str) -> adamantine_core::system_prompt::SystemPrompt {
-    stored_database()
-        .list_system_prompts()
-        .expect("the prompts are listed")
-        .into_iter()
-        .find(|prompt| prompt.name == name)
-        .unwrap_or_else(|| panic!("no prompt is named {name}"))
 }
 
 /// Opens the system prompt editor by `action` in the Prompt menu.

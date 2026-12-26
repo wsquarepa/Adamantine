@@ -43,10 +43,13 @@ use adamantine_core::files::{FileSummary, content_hash_hex};
 use adamantine_core::group_chat::{CharacterAttachment, ChatMode};
 use adamantine_core::macros::Macro;
 use adamantine_core::persona::PersonaId;
-use adamantine_core::preset::DEEPSEEK_REASONING_PRESET_ID;
+use adamantine_core::preset::{
+    DEEPSEEK_REASONING_PRESET_ID, InstructPreset, Stored, builtin_instruct_presets,
+};
 use adamantine_core::regex_rules::{RegexRule, Scope, Target as RuleTarget};
-use adamantine_core::sampling::{DEFAULT_SAMPLING_PRESET_ID, SamplingParams};
+use adamantine_core::sampling::{DEFAULT_SAMPLING_PRESET_ID, SamplingParams, SamplingPreset};
 use adamantine_core::session::{Message, MessageTree, NodeId, Role, Session, generate_session_id};
+use adamantine_core::system_prompt::SystemPrompt;
 use adamantine_gui::app_view::{
     AppView, BackendState, FEEDBACK_DETAILS_SELECTOR, FeedbackText, OPEN_COMMAND_DRAWER_KEYS,
     OPEN_SETTINGS_KEYS, Screen, observe_feedback_text, observe_path_reveals,
@@ -3206,10 +3209,47 @@ pub(crate) fn guard_open(visual: &mut VisualTestContext) -> bool {
     rendered(visual, UNSAVED_CANCEL_SELECTOR).is_some()
 }
 
-pub(crate) fn stored_preset(id: Uuid) -> adamantine_core::sampling::SamplingPreset {
+pub(crate) fn stored_preset(id: Uuid) -> SamplingPreset {
     stored_database()
         .get_sampling_preset(id)
         .expect("the preset is stored")
+}
+
+#[track_caller]
+pub(crate) fn stored_preset_named(name: &str) -> SamplingPreset {
+    let presets = stored_database()
+        .list_sampling_presets()
+        .expect("presets are listed");
+    let Some(preset) = presets.into_iter().find(|preset| preset.name == name) else {
+        panic!("no preset is named {name}");
+    };
+    preset
+}
+
+#[track_caller]
+pub(crate) fn stored_prompt_named(name: &str) -> SystemPrompt {
+    let prompts = stored_database()
+        .list_system_prompts()
+        .expect("the prompts are listed");
+    let Some(prompt) = prompts.into_iter().find(|prompt| prompt.name == name) else {
+        panic!("no prompt is named {name}");
+    };
+    prompt
+}
+
+/// The built-in instruct preset named `name`.
+#[track_caller]
+pub(crate) fn builtin_instruct(name: &str) -> Stored<InstructPreset> {
+    let mut builtins = builtin_instruct_presets().into_iter();
+    let Some(builtin) = builtins.find(|stored| stored.preset.name == name) else {
+        panic!("{name} is not built in");
+    };
+    builtin
+}
+
+#[track_caller]
+pub(crate) fn chatml_id() -> Uuid {
+    builtin_instruct("ChatML").id
 }
 
 pub(crate) fn stored_preset_names() -> Vec<String> {

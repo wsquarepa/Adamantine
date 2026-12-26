@@ -1159,12 +1159,7 @@ async fn the_wizard_offers_what_an_import_stored_while_it_was_being_read(cx: &mu
     click(&mut visual, WIZARD_NEXT_SELECTOR);
     click(&mut visual, WIZARD_NEXT_SELECTOR);
     click(&mut visual, WIZARD_PRESET_SELECTOR);
-    let imported = stored_database()
-        .list_sampling_presets()
-        .expect("the presets are read")
-        .into_iter()
-        .find(|preset| preset.name == "Fixture Creative")
-        .expect("the preset is imported");
+    let imported = stored_preset_named("Fixture Creative");
     let option = leak(new_chat_preset_selector(imported.id));
     assert!(rendered(&mut visual, option).is_some());
 }
@@ -2256,12 +2251,7 @@ async fn a_dropped_master_export_shows_a_row_per_preset_and_stores_each_one(
             .collect(),
         "Master Think"
     ));
-    let prompt = db
-        .list_system_prompts()
-        .unwrap()
-        .into_iter()
-        .find(|prompt| prompt.name == "Master Prompt")
-        .expect("the system prompt is stored");
+    let prompt = stored_prompt_named("Master Prompt");
     assert_eq!(prompt.content, "You are a careful assistant.");
 }
 
@@ -2286,18 +2276,8 @@ async fn the_open_chat_uses_the_presets_and_prompts_of_an_import_that_ends_after
     wait_for_commit_end(&import, &mut visual);
 
     let db = stored_database();
-    let sampling = db
-        .list_sampling_presets()
-        .expect("the sampling presets are listed")
-        .into_iter()
-        .find(|stored| stored.name == "Fixture Creative")
-        .expect("the sampling preset is stored");
-    let prompt = db
-        .list_system_prompts()
-        .expect("the system prompts are listed")
-        .into_iter()
-        .find(|prompt| prompt.name == "Master Prompt")
-        .expect("the system prompt is stored");
+    let sampling = stored_preset_named("Fixture Creative");
+    let prompt = stored_prompt_named("Master Prompt");
     let instruct = db
         .list_presets::<InstructPreset>()
         .expect("the instruct presets are listed")

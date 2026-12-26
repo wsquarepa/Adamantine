@@ -1348,14 +1348,6 @@ fn stored_instruct(id: Uuid) -> InstructPreset {
         .preset
 }
 
-fn chatml_id() -> Uuid {
-    builtin_instruct_presets()
-        .into_iter()
-        .find(|stored| stored.preset.name == "ChatML")
-        .expect("ChatML is built in")
-        .id
-}
-
 /// Scrolls the instruct editor's fields until `selector` is above its footer, then clicks it.
 fn click_in_instruct_editor(visual: &mut VisualTestContext, selector: &'static str) {
     for _ in 0..20 {
@@ -1968,11 +1960,7 @@ async fn a_reasoning_preset_with_only_a_prefix_warns_that_no_thinking_block_is_r
 const CHATML_TAKEN: &str = "A preset named ChatML already exists; rename it first.";
 
 fn bundled_chatml() -> InstructPreset {
-    builtin_instruct_presets()
-        .into_iter()
-        .find(|stored| stored.id == chatml_id())
-        .expect("ChatML is built in")
-        .preset
+    builtin_instruct("ChatML").preset
 }
 
 /// ChatML with another separator, so that it differs from the bundled copy in content alone.
@@ -2087,13 +2075,8 @@ async fn a_preset_rows_menu_holds_export_and_restore_built_in_on_an_edited_built
         confirmation_from_the_row_menu(&mut visual, &shown, chatml_id(), 5),
         "Restore built-in preset"
     );
-    let alpaca = builtin_instruct_presets()
-        .into_iter()
-        .find(|stored| stored.preset.name == "Alpaca")
-        .expect("Alpaca is built in")
-        .id;
     assert_eq!(
-        confirmation_from_the_row_menu(&mut visual, &shown, alpaca, 5),
+        confirmation_from_the_row_menu(&mut visual, &shown, alpaca_id(), 5),
         "Delete preset",
         "an unedited built-in has no Restore built-in"
     );
@@ -2486,11 +2469,7 @@ async fn a_restore_refused_once_the_list_is_off_the_screen_says_so_in_a_toast(
 }
 
 fn alpaca_id() -> Uuid {
-    builtin_instruct_presets()
-        .into_iter()
-        .find(|stored| stored.preset.name == "Alpaca")
-        .expect("Alpaca is built in")
-        .id
+    builtin_instruct("Alpaca").id
 }
 
 #[gpui::test]

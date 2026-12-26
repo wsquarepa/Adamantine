@@ -426,13 +426,7 @@ async fn a_closed_banner_returns_when_the_problem_changes_inside_the_chat(cx: &m
     let (view, mut visual, first, _second) = open_chat_with_unreadable_persona(cx);
     click(&mut visual, BANNER_DISMISS_SELECTOR);
 
-    let precise = stored_database()
-        .list_sampling_presets()
-        .expect("presets are listed")
-        .into_iter()
-        .find(|preset| preset.name == PRECISE_PRESET)
-        .expect("the preset is stored")
-        .id;
+    let precise = stored_preset_named(PRECISE_PRESET).id;
 
     // Choosing a sampling preset reads the session again.
     pick(

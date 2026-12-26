@@ -80,13 +80,7 @@ impl Write {
             }
             Self::Preset => {
                 show_library(visual, Kind::SamplingPreset);
-                let creative = stored_database()
-                    .list_sampling_presets()
-                    .expect("the presets are listed")
-                    .into_iter()
-                    .find(|preset| preset.name == "Creative")
-                    .expect("Creative is stored")
-                    .id;
+                let creative = stored_preset_named("Creative").id;
                 click(visual, preset_row(creative));
             }
         }

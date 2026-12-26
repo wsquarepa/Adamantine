@@ -723,11 +723,7 @@ async fn the_default_preset_selects_list_names_save_identities_and_shape_the_nex
 ) {
     let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, _id) = open_chat(cx, &mock_backend_url(&server), &[]);
-    let chatml = builtin_instruct_presets()
-        .into_iter()
-        .find(|stored| stored.preset.name == "ChatML")
-        .expect("ChatML is built in")
-        .id;
+    let chatml = chatml_id();
     open_settings_at(&mut visual, Section::Generation);
     let settings = settings_modal(&view, &visual);
     assert_eq!(
@@ -804,11 +800,7 @@ async fn an_instruct_preset_chosen_in_the_saved_config_shapes_the_next_turn_with
     let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, _id) = open_chat(cx, &mock_backend_url(&server), &[]);
     send_message(&view, &mut visual, "first");
-    let chatml = builtin_instruct_presets()
-        .into_iter()
-        .find(|stored| stored.preset.name == "ChatML")
-        .expect("ChatML is built in")
-        .id;
+    let chatml = chatml_id();
 
     adamantine_config::save(&Config {
         instruct_preset: Some(chatml.to_string()),
@@ -2214,11 +2206,7 @@ async fn edit_beside_the_instruct_default_opens_its_editor_and_closing_it_return
 ) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    let chatml = builtin_instruct_presets()
-        .into_iter()
-        .find(|stored| stored.preset.name == "ChatML")
-        .expect("ChatML is built in")
-        .id;
+    let chatml = chatml_id();
     open_settings_at(&mut visual, Section::Generation);
     pick(
         &mut visual,

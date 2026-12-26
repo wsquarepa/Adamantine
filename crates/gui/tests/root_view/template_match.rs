@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use adamantine_core::config::{Config, ServerTemplateMatch};
 use adamantine_core::group_chat::ChatMode;
+use adamantine_core::preset::DEFAULT_INSTRUCT_PRESET_ID;
 use adamantine_core::preset::PresetKind;
-use adamantine_core::preset::{DEFAULT_INSTRUCT_PRESET_ID, builtin_instruct_presets};
 use adamantine_core::session::Role;
 use adamantine_gui::app_view::{AppView, ModelStatus};
 use adamantine_gui::chat_view::{
@@ -30,7 +30,6 @@ use gpui_component::ActiveTheme as _;
 use serde_json::json;
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
-use uuid::Uuid;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -46,18 +45,6 @@ const NEAR_CHATML_TEMPLATE: &str = "{% for message in messages %}<|im_start|>{{ 
     {% if add_generation_prompt %}<|im_start|>the_assistant\n{% endif %}";
 const UNLIKE_ANY_TEMPLATE: &str = "{% for message in messages %}@@{{ message['content'] }}@@\
     {% endfor %}";
-
-fn builtin_instruct(name: &str) -> Uuid {
-    builtin_instruct_presets()
-        .into_iter()
-        .find(|stored| stored.preset.name == name)
-        .expect("the preset is built in")
-        .id
-}
-
-fn chatml() -> Uuid {
-    builtin_instruct("ChatML")
-}
 
 /// [`server_fixture`] with a server whose loaded model has `template` as its chat template.
 #[track_caller]
@@ -160,7 +147,7 @@ async fn a_confident_match_is_offered_and_switch_makes_it_the_instruct_default(
 
     click(&mut visual, TEMPLATE_SWITCH_SELECTOR);
 
-    assert_eq!(instruct_default(), Some(chatml().to_string()));
+    assert_eq!(instruct_default(), Some(chatml_id().to_string()));
     assert_eq!(banner_text(&view, &visual), None);
     assert!(rendered(&mut visual, DOCKED_BANNER_SELECTOR).is_none());
 }
@@ -442,7 +429,7 @@ async fn under_always_a_confident_match_is_switched_to_and_announced(cx: &mut Te
 
     wait_until(&mut visual, |_| !shown.borrow().is_empty());
 
-    assert_eq!(instruct_default(), Some(chatml().to_string()));
+    assert_eq!(instruct_default(), Some(chatml_id().to_string()));
     assert_toast_text(
         &shown,
         "Switched instruct preset to ChatML to match the loaded model.",
@@ -533,7 +520,7 @@ async fn under_always_forget_leaves_an_instruct_preset_chosen_after_the_switch(
     let (_runtime, server, _data_dir) = template_fixture(CHATML_TEMPLATE);
     let (view, mut visual) = open_chat_against(cx, &server, matching(ServerTemplateMatch::Always));
     wait_until(&mut visual, |_| !shown.borrow().is_empty());
-    let llama = builtin_instruct("Llama 3 Instruct");
+    let llama = builtin_instruct("Llama 3 Instruct").id;
     stored_database()
         .record_template_dismissal("another model's template")
         .expect("dismissed");
@@ -572,7 +559,7 @@ fn choose_match_mode(visual: &mut VisualTestContext, mode: ServerTemplateMatch) 
 async fn moving_off_the_matching_preset_raises_the_banner(cx: &mut TestAppContext) {
     let (runtime, server, _data_dir) = template_fixture(CHATML_TEMPLATE);
     let config = Config {
-        instruct_preset: Some(chatml().to_string()),
+        instruct_preset: Some(chatml_id().to_string()),
         ..matching(ServerTemplateMatch::Ask)
     };
     let (view, mut visual) = open_chat_against(cx, &server, config);
@@ -598,7 +585,7 @@ async fn moving_off_the_matching_preset_raises_the_banner(cx: &mut TestAppContex
         pick(
             &mut visual,
             preset_select_selector(PresetKind::Instruct),
-            preset_option_selector(builtin_instruct(preset)),
+            preset_option_selector(builtin_instruct(preset).id),
         );
 
         wait_until(&mut visual, |visual| {
@@ -709,7 +696,7 @@ async fn choosing_always_switches_to_the_match_on_screen(cx: &mut TestAppContext
     choose_match_mode(&mut visual, ServerTemplateMatch::Always);
 
     wait_until(&mut visual, |_| instruct_default().is_some());
-    assert_eq!(instruct_default(), Some(chatml().to_string()));
+    assert_eq!(instruct_default(), Some(chatml_id().to_string()));
     wait_until(&mut visual, |visual| banner_text(&view, visual).is_none());
 }
 

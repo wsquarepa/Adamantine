@@ -6,7 +6,7 @@ use std::rc::Rc;
 use adamantine_app::{preset_store, regex_rules};
 use adamantine_core::config::{Auth, AuthKind, Config};
 use adamantine_core::group_chat::CharacterAttachment;
-use adamantine_core::preset::{InstructPreset, Stored, builtin_instruct_presets};
+use adamantine_core::preset::InstructPreset;
 use adamantine_core::regex_rules::Target;
 use adamantine_core::session::Session;
 use adamantine_gui::app_view::{AppView, FeedbackText};
@@ -227,7 +227,7 @@ async fn every_question_opens_on_cancel_and_takes_the_same_keys(cx: &mut TestApp
     let prompt = Uuid::new_v4();
     db.insert_system_prompt(prompt, "Alpha", "Talk.")
         .expect("the prompt is stored");
-    let chatml = chatml();
+    let chatml = builtin_instruct("ChatML");
     let edited = InstructPreset {
         separator_sequence: "<sep>".to_owned(),
         ..chatml.preset
@@ -382,13 +382,6 @@ fn show_points(view: &Entity<AppView>) -> impl Fn(&mut VisualTestContext) + 'sta
         open_settings_at(visual, Section::DataSecurity);
         show_listed_points(&view, visual, 3);
     }
-}
-
-fn chatml() -> Stored<InstructPreset> {
-    builtin_instruct_presets()
-        .into_iter()
-        .find(|stored| stored.preset.name == "ChatML")
-        .expect("ChatML is built in")
 }
 
 #[gpui::test]
