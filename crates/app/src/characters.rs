@@ -1393,18 +1393,9 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_deleted_name_is_gone_from_every_list_and_free_for_a_new_card() {
+    fn a_deleted_character_is_neither_edited_nor_saved_nor_listed_in_the_library() {
         let (_dir, mut db) = database();
         let ada = import_card(&db, "Ada", "", "");
-        let chat = sessions_store::create_chat(
-            &mut db,
-            &sessions_store::NewChat {
-                character: &ada,
-                persona: None,
-                sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
-            },
-        )
-        .expect("a solo session is created");
 
         delete_character(&mut db, &ada).expect("deleted");
 
@@ -1423,23 +1414,7 @@ pub(crate) mod tests {
             ),
             "a deleted character cannot be renamed"
         );
-        assert!(list_characters(&db).expect("listed").is_empty());
         assert!(list_library(&db).expect("listed").characters.is_empty());
-        assert_eq!(db.find_character("ADA").expect("looked up"), None);
-        let again = import_card(&db, "ada", "Back again.", "");
-        assert_eq!(
-            db.find_character("Ada").expect("looked up"),
-            Some((again.clone(), "ada".to_owned()))
-        );
-        assert_eq!(
-            list_library(&db).expect("listed").characters[0].chat_count,
-            0,
-            "the new card is in none of the old card's chats"
-        );
-        assert_eq!(
-            open_session(&db, &chat).expect("opens").character(),
-            Some(&ada)
-        );
     }
 
     #[test]

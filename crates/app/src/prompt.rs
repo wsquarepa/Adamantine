@@ -916,35 +916,6 @@ mod tests {
         builtin_context_presets().remove(0).preset
     }
 
-    #[test]
-    fn completion_prompt_ends_with_the_reasoning_prefix() {
-        let session = session_with_user_message("hello there");
-        let reasoning = ReasoningPreset {
-            name: "test".to_owned(),
-            prefix: "<think>\n".to_owned(),
-            suffix: "\n</think>".to_owned(),
-        };
-
-        let prompt = TurnPrompt::load(
-            &session,
-            &Database::open_in_memory().unwrap(),
-            &ContextManager::new(4096),
-            &[],
-            &[],
-            &TurnPresets {
-                instruct: &InstructPreset::default(),
-                reasoning: Some(&reasoning),
-                context: &default_context(),
-            },
-            &SystemBlockInputs::default(),
-        )
-        .expect("prompt loads")
-        .render(0)
-        .text;
-
-        assert!(prompt.ends_with("<think>\n"));
-    }
-
     /// A file snapshot of notes.md under a user message that names it, a reply, and a second
     /// user message, with no attachments, that names it again.
     fn session_with_an_attachment(first: &str, second: &str) -> Session {

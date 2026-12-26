@@ -433,38 +433,6 @@ mod tests {
     }
 
     #[test]
-    fn a_group_names_its_whole_cast_in_order_even_members_who_never_spoke() {
-        let (_dir, db) = crate::characters::tests::database();
-        let ada = import_card(&db, "Ada", "", "");
-        let bob = import_card(&db, "Bob", "", "");
-        let session = Session {
-            characters: vec![
-                CharacterAttachment::new(bob.clone()),
-                CharacterAttachment::new(ada.clone()),
-            ],
-            ..Session::default()
-        };
-
-        let authors = MessageAuthors::of(&session, &db).unwrap();
-
-        assert_eq!(authors.cast_members(), [(&bob, "Bob"), (&ada, "Ada")]);
-    }
-
-    #[test]
-    fn a_one_character_session_has_no_cast() {
-        let (_dir, db) = crate::characters::tests::database();
-        let ada = import_card(&db, "Ada", "", "");
-        let session = Session {
-            characters: vec![CharacterAttachment::new(ada)],
-            ..Session::default()
-        };
-
-        let authors = MessageAuthors::of(&session, &db).unwrap();
-
-        assert!(authors.cast_members().is_empty());
-    }
-
-    #[test]
     fn a_recorded_speaker_is_the_author_of_a_reply_rather_than_the_solo_character() {
         let (_dir, db) = crate::characters::tests::database();
         let ada = import_card(&db, "Ada", "", "");

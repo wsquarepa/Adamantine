@@ -627,13 +627,15 @@ mod tests {
             "I am {{char}}. Welcome, {{user}}!",
         );
         let persona = import_persona(&db, "Charles", "A friend.");
+        let preset = sampling_presets::create(&db, "Warm", &SamplingParams::default())
+            .expect("the preset is stored");
 
         let id = create_chat(
             &mut db,
             &NewChat {
                 character: &slug,
                 persona: Some(&persona),
-                sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
+                sampling_preset: preset,
             },
         )
         .expect("session is created");
@@ -657,6 +659,10 @@ mod tests {
         assert_eq!(
             db.session_system_prompt(&id).expect("the link is read").id,
             ROLEPLAY_SYSTEM_PROMPT_ID
+        );
+        assert_eq!(
+            db.session_sampling_preset(&id).expect("the link reads").id,
+            preset
         );
         let listed = list_sessions(&db, &plain()).expect("listing works");
         assert_eq!(listed[0].name, "Ada Lovelace");
@@ -905,35 +911,6 @@ mod tests {
             list_sessions(&db, &plain())
                 .expect("listing works")
                 .is_empty()
-        );
-    }
-
-    #[test]
-    fn a_new_chat_is_linked_to_its_character_persona_and_sampling_preset() {
-        let (_dir, mut db) = database();
-        let slug = import_card(&db, "Ada", "", "Hello, {{user}}.");
-        let persona = import_persona(&db, "Charles", "A friend.");
-        let preset = sampling_presets::create(&db, "Warm", &SamplingParams::default())
-            .expect("the preset is stored");
-
-        let chat = NewChat {
-            character: &slug,
-            persona: Some(&persona),
-            sampling_preset: preset,
-        };
-        let id = create_chat(&mut db, &chat).expect("the chat is created");
-
-        let stored = open_session(&db, &id).expect("session opens");
-        assert_eq!(stored.character(), Some(&slug));
-        assert_eq!(stored.persona, Some(persona));
-        assert_eq!(stored.tree.node_count(), 1);
-        assert_eq!(
-            db.session_sampling_preset(&id).expect("the link reads").id,
-            preset
-        );
-        assert_eq!(
-            list_sessions(&db, &plain()).expect("listing works")[0].name,
-            "Ada"
         );
     }
 

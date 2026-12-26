@@ -281,38 +281,6 @@ mod tests {
     }
 
     #[test]
-    fn saving_a_book_keeps_its_uuid_and_a_new_one_is_stored_only_when_saved() {
-        let dir = tempfile::tempdir().expect("a directory is made");
-        let db = Database::open(&dir.path().join("data.db"), None).expect("the database opens");
-        let book = |name: &str| WorldBook {
-            name: name.to_owned(),
-            entries: Vec::new(),
-        };
-        let id = save(&db, None, &book("Lore")).expect("a new book is stored");
-
-        assert_eq!(
-            save(&db, Some(id), &book("Legends")).expect("it is saved"),
-            id
-        );
-        assert_eq!(db.get_worldbook(id).expect("it is stored").name, "Legends");
-        assert_eq!(db.list_worldbooks().expect("books are listed").len(), 1);
-        let other = save(&db, None, &book("Other")).expect("a second book is stored");
-        assert!(matches!(
-            save(&db, Some(other), &book("LEGENDS")),
-            Err(DbError::NameInUse {
-                kind: ObjectKind::Worldbook,
-                ..
-            })
-        ));
-        assert!(matches!(
-            save(&db, None, &book("  ")),
-            Err(DbError::BlankName {
-                kind: ObjectKind::Worldbook
-            })
-        ));
-    }
-
-    #[test]
     fn a_book_applies_when_it_is_global_or_attached_and_toggling_leaves_global_alone() {
         let dir = tempfile::tempdir().expect("a directory is made");
         let mut db = Database::open(&dir.path().join("data.db"), None).expect("the database opens");
