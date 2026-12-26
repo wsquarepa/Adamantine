@@ -183,6 +183,7 @@ fn snapshot(
         created_at: Utc::now(),
         wrapped_dek,
         kek_fingerprint,
+        found_damaged: None,
     };
 
     index.entries.push(entry);
@@ -680,6 +681,7 @@ impl Rebuild<'_> {
             created_at: file.taken_at,
             wrapped_dek: None,
             kek_fingerprint: None,
+            found_damaged: None,
         }
     }
 }
@@ -937,6 +939,113 @@ mod tests {
         );
     }
 
+    /// Dates the points of `index` to one day after the other in a month old enough to keep one point.
+    fn date_to_one_old_month(index: &mut BackupIndex) {
+        let first_day = (Utc::now() - chrono::Duration::days(200))
+            .date_naive()
+            .with_day(1)
+            .unwrap()
+            .and_hms_opt(0, 0, 0)
+            .unwrap()
+            .and_utc();
+        for (entry, day) in index.entries.iter_mut().zip(0..) {
+            entry.created_at = first_day + chrono::Duration::days(day);
+        }
+    }
+
+    /// Backs up to a new full backup, for which no earlier file is read, and returns the index.
+    fn back_up_in_full(dir: &Path) -> BackupIndex {
+        let config = BackupConfig {
+            rebase_hard_ceiling: 0,
+            ..BackupConfig::default()
+        };
+        create_snapshot(dir, None, &config).unwrap();
+        load_test_index(dir)
+    }
+
+    /// Changes one byte of the file, and on Unix puts back the time it was written, as a copy that
+    /// keeps its times does. A second call undoes the first.
+    fn flip_a_byte(file: &Path) {
+        #[cfg(unix)]
+        let modified = std::fs::metadata(file).unwrap().modified().unwrap();
+        let mut bytes = std::fs::read(file).unwrap();
+        *bytes.last_mut().unwrap() ^= 1;
+        std::fs::write(file, bytes).unwrap();
+        #[cfg(unix)]
+        std::fs::File::options()
+            .write(true)
+            .open(file)
+            .unwrap()
+            .set_modified(modified)
+            .unwrap();
+    }
+
+    #[test]
+    fn a_point_found_damaged_is_not_read_again_until_its_file_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        setup_test_db(dir.path());
+        let backups_dir = dir.path().join("backups");
+        let save = |index: &BackupIndex| {
+            index::save_index(&backups_dir.join("index.json"), index).unwrap();
+        };
+        back_up_in_full(dir.path());
+        let mut index = back_up_in_full(dir.path());
+        date_to_one_old_month(&mut index);
+        save(&index);
+        let recorded = index.entries.clone();
+        let damaged_file = backups_dir.join(&recorded[0].filename);
+        flip_a_byte(&damaged_file);
+        let mut index = back_up_in_full(dir.path());
+
+        // From here on, a read would find the damaged file whole and prune it, or the good one damaged.
+        index.entries[0].file_hash = crate::hash::hash_file(&damaged_file).unwrap();
+        index.entries[1].file_hash = "of other bytes".to_owned();
+        save(&index);
+        let mut index = back_up_in_full(dir.path());
+        assert_eq!(index.entries[0].id, recorded[0].id, "it was read again");
+        assert_eq!(index.entries[1].found_damaged, None, "it was read again");
+
+        for (entry, recorded) in index.entries.iter_mut().zip(&recorded) {
+            entry.file_hash.clone_from(&recorded.file_hash);
+        }
+        save(&index);
+        // Longer than the clock of a file system may stand still.
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        flip_a_byte(&damaged_file);
+        let index = back_up_in_full(dir.path());
+        assert!(!damaged_file.exists(), "whole again, it is pruned");
+        assert_eq!(index.entries[0].id, recorded[1].id);
+    }
+
+    #[test]
+    fn a_point_that_was_good_and_broke_unseen_takes_no_place_from_a_good_one() {
+        let dir = tempfile::tempdir().unwrap();
+        setup_test_db(dir.path());
+        let index_path = dir.path().join("backups/index.json");
+        for _ in 0..2 {
+            back_up_in_full(dir.path());
+        }
+        let mut index = back_up_in_full(dir.path());
+        date_to_one_old_month(&mut index);
+        let first = index.entries.remove(0);
+        index::save_index(&index_path, &index).unwrap();
+        let mut index = back_up_in_full(dir.path());
+        let [checked, _] = &mut index.entries[..] else {
+            panic!("the older of the two was pruned: {index:?}");
+        };
+        // Stands for bytes that went bad on the disk, which changes nothing a file system shows.
+        checked.file_hash = "of the bytes it had".to_owned();
+        let broken = checked.id.clone();
+        index.entries.insert(0, first.clone());
+        index::save_index(&index_path, &index).unwrap();
+
+        let index = back_up_in_full(dir.path());
+
+        for kept in [&first.id, &broken] {
+            assert!(index.find_entry(kept).is_some(), "{kept}");
+        }
+    }
+
     #[test]
     fn retention_never_prunes_a_good_point_for_a_damaged_one() {
         let dir = tempfile::TempDir::new().unwrap();
@@ -959,16 +1068,7 @@ mod tests {
             index.entries[3].base_id.as_ref(),
             Some(&index.entries[2].id)
         );
-        let old_month = (Utc::now() - chrono::Duration::days(200))
-            .date_naive()
-            .with_day(1)
-            .unwrap()
-            .and_hms_opt(0, 0, 0)
-            .unwrap()
-            .and_utc();
-        for (entry, day) in index.entries.iter_mut().zip(0..) {
-            entry.created_at = old_month + chrono::Duration::days(day);
-        }
+        date_to_one_old_month(&mut index);
         index::save_index(&backups_dir.join("index.json"), &index).unwrap();
         std::fs::write(backups_dir.join(&index.entries[2].filename), b"damaged").unwrap();
 

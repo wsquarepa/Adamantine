@@ -3,6 +3,7 @@
 use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::fmt;
+use std::fs::Metadata;
 use std::path::Path;
 
 use adamantine_core::crypto::{KeySet, write_atomic};
@@ -92,6 +93,38 @@ pub struct WrappedDek {
     pub blob: Vec<u8>,
 }
 
+/// What tells, without reading a backup file, that it may have changed: its size with the time the
+/// file system last changed anything about it (Unix), or with the times it was written and created
+/// (Windows). Only compared with another one of the same file. A file moved to another disk differs
+/// too, which costs one more read.
+///
+/// It cannot see bytes that go bad on the disk. Nor can it see a copy written over the file with the
+/// same size and write time, on Windows and on a file system that keeps no change time of its own.
+/// So it may stand for damage, where being wrong only keeps a point too many until the file changes,
+/// and never for a good file, where being wrong could cost one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileState(String);
+
+impl FileState {
+    /// Errors as [`std::fs::metadata`] does.
+    pub(crate) fn of(path: &Path) -> std::io::Result<Self> {
+        let file = std::fs::metadata(path)?;
+        Ok(Self(format!("{} {}", file.len(), change_times(&file))))
+    }
+}
+
+#[cfg(unix)]
+fn change_times(file: &Metadata) -> String {
+    use std::os::unix::fs::MetadataExt as _;
+    format!("{}.{:09}", file.ctime(), file.ctime_nsec())
+}
+
+#[cfg(windows)]
+fn change_times(file: &Metadata) -> String {
+    use std::os::windows::fs::MetadataExt as _;
+    format!("{} {}", file.last_write_time(), file.creation_time())
+}
+
 /// Metadata for a single backup file: type, hashes, sizes, and timestamps.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BackupEntry {
@@ -113,6 +146,10 @@ pub struct BackupEntry {
     pub wrapped_dek: Option<WrappedDek>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kek_fingerprint: Option<FingerprintField>,
+    /// The state the file had when retention last read it and it did not hash to `file_hash`. Only
+    /// retention looks at it: a check or a restore reads the file whatever this says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found_damaged: Option<FileState>,
 }
 
 /// The content hash a replay of `entry`, in the chain whose base is `root`, must match, or
@@ -571,6 +608,7 @@ mod tests {
             created_at: Utc::now(),
             wrapped_dek: None,
             kek_fingerprint: None,
+            found_damaged: None,
         }
     }
 
@@ -593,6 +631,7 @@ mod tests {
             created_at: Utc::now(),
             wrapped_dek: None,
             kek_fingerprint: None,
+            found_damaged: None,
         }
     }
 

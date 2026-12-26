@@ -328,6 +328,7 @@ mod tests {
             created_at: at(created_at),
             wrapped_dek: None,
             kek_fingerprint: fingerprint,
+            found_damaged: None,
         }
     }
 

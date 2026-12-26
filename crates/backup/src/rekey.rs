@@ -260,6 +260,7 @@ fn adopt_headers(backups_dir: &Path, kek: &[u8; 32], current: &str) -> Result<()
         if entry.file_hash != file_hash && decrypt_payload(payload, &dek).is_ok() {
             entry.file_hash = file_hash;
             entry.stored_size = bytes.len() as u64;
+            entry.found_damaged = None;
             adopted = true;
         }
         if under_another {
@@ -364,7 +365,7 @@ fn remove(path: &Path, change: &'static str) -> Result<()> {
 mod tests {
     use super::*;
     use crate::crypto::encrypt_payload;
-    use crate::index::{BackupIndex, SCHEMA_VERSION, backup_filename};
+    use crate::index::{BackupIndex, FileState, SCHEMA_VERSION, backup_filename};
     use crate::test_support::key_set;
     use chrono::Utc;
     use tempfile::TempDir;
@@ -414,6 +415,7 @@ mod tests {
             created_at: Utc::now(),
             wrapped_dek: Some(base_wrapped),
             kek_fingerprint: Some(FingerprintField::Known(compute_kek_fingerprint(&kek))),
+            found_damaged: None,
         };
         let diff_entry = BackupEntry {
             id: diff_id.clone(),
@@ -428,6 +430,7 @@ mod tests {
             created_at: Utc::now(),
             wrapped_dek: None,
             kek_fingerprint: None,
+            found_damaged: None,
         };
         let index = BackupIndex {
             version: SCHEMA_VERSION,
@@ -552,6 +555,31 @@ mod tests {
         );
         assert!(!journal_path(&backups_dir).exists());
         assert_eq!(header(&backups_dir, &index, &base_id), in_header);
+    }
+
+    #[test]
+    fn a_base_whose_hash_is_taken_from_its_file_is_no_longer_found_damaged() {
+        let tmp = TempDir::new().unwrap();
+        make_populated_with_diff(tmp.path(), "old-pw");
+        let old_keys = key_set(tmp.path(), "old-pw");
+        let backups_dir = tmp.path().join("backups");
+        let index_path = backups_dir.join("index.json");
+        let mut index = load_index(&index_path).unwrap();
+        let base = &mut index.entries[0];
+        let hash = std::mem::replace(&mut base.file_hash, "of another header".to_owned());
+        base.found_damaged = Some(FileState::of(&backups_dir.join(&base.filename)).unwrap());
+        save_index(&index_path, &index).unwrap();
+        let journal = RekeyJournal {
+            old_fp: compute_kek_fingerprint(old_keys.backup_key()),
+            new_fp: "0".to_owned(),
+        };
+        write_journal(&backups_dir, &journal).unwrap();
+
+        settle_rekey(tmp.path(), Some(&old_keys)).unwrap();
+
+        let base = &load_index(&index_path).unwrap().entries[0];
+        assert_eq!(base.file_hash, hash);
+        assert_eq!(base.found_damaged, None);
     }
 
     #[test]

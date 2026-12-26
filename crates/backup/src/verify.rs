@@ -428,6 +428,7 @@ mod key_tests {
             created_at: Utc::now(),
             wrapped_dek: Some(wrap_dek(&dek, kek).unwrap()),
             kek_fingerprint: Some(fingerprint),
+            found_damaged: None,
         }
     }
 

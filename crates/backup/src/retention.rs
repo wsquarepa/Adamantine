@@ -9,8 +9,8 @@ use adamantine_core::text::error_chain;
 use chrono::{DateTime, Datelike, Duration, IsoWeek, Utc};
 
 use crate::error::Result;
-use crate::index::{BackupEntry, BackupIndex, Point, save_index};
-use crate::verify::check_point_file;
+use crate::index::{BackupEntry, BackupIndex, FileState, Point, save_index};
+use crate::verify::{VerifyError, check_point_file};
 
 /// Returns IDs of entries that should be pruned based on the thinning schedule.
 ///
@@ -26,10 +26,13 @@ use crate::verify::check_point_file;
 ///
 /// Any other entry is kept, since a good copy of its file or of its base may be put back, but it
 /// never takes a period from a point that can be restored. `is_usable` may read whole files, so it
-/// is asked only about points that share their period: any other is kept either way.
+/// is asked only about points `is_known_lost` does not name, in a period that would lose one if all
+/// of them were usable: a point found lost only ever adds to what is kept, so no other period can
+/// lose any.
 fn compute_prunable_entries(
     index: &BackupIndex,
     config: &BackupConfig,
+    is_known_lost: impl Fn(Point<'_>) -> bool,
     mut is_usable: impl FnMut(Point<'_>) -> bool,
 ) -> Vec<String> {
     let now = Utc::now();
@@ -68,35 +71,36 @@ fn compute_prunable_entries(
         .collect();
     newest_first.sort_by_key(|(entry, _)| Reverse(entry.created_at));
 
-    let mut points_in_period: HashMap<PeriodKey, usize> = HashMap::new();
-    for (entry, _) in newest_first.iter().filter(|(_, point)| point.is_some()) {
-        if let Some(period) = thinned_period(entry.created_at) {
-            *points_in_period.entry(period).or_default() += 1;
-        }
-    }
-
-    let mut covered_periods: HashSet<PeriodKey> = HashSet::new();
-    let mut kept: HashSet<&str> = HashSet::new();
-    for (entry, point) in newest_first {
-        let Some(point) = point else {
-            kept.insert(&entry.id);
-            continue;
-        };
-        let chosen = match thinned_period(entry.created_at) {
-            Some(period) if points_in_period[&period] > 1 => {
-                !is_usable(point) || covered_periods.insert(period)
+    let prunable = |is_lost: &mut dyn FnMut(Point<'_>) -> bool| -> Vec<&BackupEntry> {
+        let mut covered_periods: HashSet<PeriodKey> = HashSet::new();
+        let mut kept: HashSet<&str> = HashSet::new();
+        for &(entry, point) in &newest_first {
+            let Some(point) = point else {
+                kept.insert(&entry.id);
+                continue;
+            };
+            let chosen = thinned_period(entry.created_at)
+                .is_none_or(|period| is_lost(point) || covered_periods.insert(period));
+            if chosen {
+                kept.extend(point.entries().map(|needed| needed.id.as_str()));
             }
-            _ => true,
-        };
-        if chosen {
-            kept.extend(point.entries().map(|needed| needed.id.as_str()));
         }
-    }
+        index
+            .entries
+            .iter()
+            .filter(|entry| !kept.contains(entry.id.as_str()))
+            .collect()
+    };
 
-    index
-        .entries
-        .iter()
-        .filter(|entry| !kept.contains(entry.id.as_str()))
+    let at_stake: HashSet<PeriodKey> = prunable(&mut |point| is_known_lost(point))
+        .into_iter()
+        .filter_map(|entry| thinned_period(entry.created_at))
+        .collect();
+    let is_at_stake = |point: Point<'_>| {
+        thinned_period(point.entry().created_at).is_some_and(|period| at_stake.contains(&period))
+    };
+    prunable(&mut |point| is_known_lost(point) || (is_at_stake(point) && !is_usable(point)))
+        .into_iter()
         .map(|entry| entry.id.clone())
         .collect()
 }
@@ -159,35 +163,69 @@ fn delete_backup_file(path: &Path) -> bool {
 }
 
 /// Prunes `index` as [`compute_prunable_entries`] says and saves it in `backups_dir`. A point is
-/// usable when the files it is restored from hash to what the index recorded. They are read only
-/// when something would be pruned if every point were usable. Ceiling: a damaged point is kept, so
-/// while others share its period their files are read again at each new point; keeping in the index
-/// what was found of a point would end that.
+/// usable when the files it is restored from hash to what the index recorded.
+///
+/// A file found damaged is remembered in its entry, and is not read again while [`FileState`] sees no
+/// change of it. A good one is not remembered: it is read each time a point would be pruned for it,
+/// since one that broke without a visible change must not take the place of a good one. Nor is one
+/// that could not be read, because the cause may pass without a change of the file.
 pub(crate) fn run_retention(
-    index: BackupIndex,
+    mut index: BackupIndex,
     config: &BackupConfig,
     backups_dir: &Path,
 ) -> Result<()> {
-    let mut prunable = compute_prunable_entries(&index, config, |_| true);
-    if !prunable.is_empty() {
-        let mut intact: HashMap<String, bool> = HashMap::new();
-        prunable = compute_prunable_entries(&index, config, |point| {
+    let lost: HashSet<String> = index
+        .entries
+        .iter()
+        .filter(|entry| is_known_lost(backups_dir, entry))
+        .map(|entry| entry.id.clone())
+        .collect();
+    let mut checked: HashMap<String, std::result::Result<(), Option<FileState>>> = HashMap::new();
+    let prunable = compute_prunable_entries(
+        &index,
+        config,
+        |point| point.entries().any(|entry| lost.contains(&entry.id)),
+        |point| {
             point.entries().all(|entry| {
-                *intact
+                checked
                     .entry(entry.id.clone())
-                    .or_insert_with(|| is_intact(backups_dir, entry))
+                    .or_insert_with(|| check(backups_dir, entry))
+                    .is_ok()
             })
-        });
+        },
+    );
+    for entry in &mut index.entries {
+        if let Some(found) = checked.remove(&entry.id) {
+            entry.found_damaged = found.err().flatten();
+        }
     }
     apply_prune(index, &prunable, &backups_dir.join("index.json"))
 }
 
-fn is_intact(backups_dir: &Path, entry: &BackupEntry) -> bool {
-    check_point_file(backups_dir, entry)
-        .inspect_err(|error| {
-            tracing::warn!(id = %entry.id, error = %error_chain(error), "backup.retention.point_unusable");
-        })
-        .is_ok()
+/// Whether the file of `entry` is missing, or has not changed since it was found damaged.
+fn is_known_lost(backups_dir: &Path, entry: &BackupEntry) -> bool {
+    match FileState::of(&backups_dir.join(&entry.filename)) {
+        Ok(state) => entry.found_damaged == Some(state),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            tracing::warn!(id = %entry.id, "backup.retention.file_missing");
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// Reads the file of `entry`. Errors when it is not what the index recorded, with the state it has if
+/// it could be read and is damaged.
+fn check(backups_dir: &Path, entry: &BackupEntry) -> std::result::Result<(), Option<FileState>> {
+    // Taken before the file is read, so that a change while it is read is seen the next time.
+    let state = FileState::of(&backups_dir.join(&entry.filename));
+    check_point_file(backups_dir, entry).map_err(|error| {
+        tracing::warn!(id = %entry.id, error = %error_chain(&error), "backup.retention.point_unusable");
+        match error {
+            VerifyError::FileHashMismatch { .. } => state.ok(),
+            _ => None,
+        }
+    })
 }
 
 #[cfg(test)]
@@ -218,6 +256,7 @@ mod tests {
             created_at,
             wrapped_dek: None,
             kek_fingerprint: None,
+            found_damaged: None,
         }
     }
 
@@ -263,7 +302,7 @@ mod tests {
                 keep_weekly_days,
                 ..default_config()
             };
-            let found = compute_prunable_entries(&index, &config, |_| true);
+            let found = compute_prunable_entries(&index, &config, |_| false, |_| true);
             assert_eq!(found, prunable, "{tiers:?}");
         }
     }
@@ -369,8 +408,12 @@ mod tests {
         let wrong: Vec<_> = cases
             .iter()
             .map(|(rule, points, expected)| {
-                let prunable =
-                    compute_prunable_entries(&index_of(points), &default_config(), |_| true);
+                let prunable = compute_prunable_entries(
+                    &index_of(points),
+                    &default_config(),
+                    |_| false,
+                    |_| true,
+                );
                 (rule, prunable, expected)
             })
             .filter(|(_, prunable, expected)| prunable != *expected)
@@ -389,31 +432,43 @@ mod tests {
             ("damaged", Some("base"), at_hour(4)),
         ]);
 
-        let prunable = compute_prunable_entries(&index, &default_config(), |point| {
-            point.entry().id != "damaged"
-        });
+        let prunable = compute_prunable_entries(
+            &index,
+            &default_config(),
+            |_| false,
+            |point| point.entry().id != "damaged",
+        );
 
         assert_eq!(prunable, ["oldest"]);
     }
 
     #[test]
-    fn only_points_that_share_a_period_are_checked() {
+    fn only_points_of_a_period_that_would_lose_one_are_checked() {
         let day = |ago| {
             let date = (Utc::now() - Duration::days(ago)).date_naive();
             date.and_hms_opt(12, 0, 0).unwrap().and_utc()
         };
         let index = index_of(&[
+            ("damaged", None, day(14)),
+            ("beside_it", None, day(14) + Duration::hours(1)),
             ("alone", None, day(12)),
+            ("base", None, day(11)),
+            ("its_diff", Some("base"), day(11) + Duration::hours(1)),
             ("earlier", None, day(10)),
             ("later", None, day(10) + Duration::hours(1)),
             ("recent", None, day(1)),
         ]);
         let mut checked = Vec::new();
 
-        let prunable = compute_prunable_entries(&index, &default_config(), |point| {
-            checked.push(point.entry().id.clone());
-            true
-        });
+        let prunable = compute_prunable_entries(
+            &index,
+            &default_config(),
+            |point| point.entry().id == "damaged",
+            |point| {
+                checked.push(point.entry().id.clone());
+                true
+            },
+        );
 
         assert_eq!(prunable, ["earlier"]);
         assert_eq!(checked, ["later", "earlier"]);
@@ -454,7 +509,7 @@ mod tests {
 
         for seed in 0..200 {
             let before = random_index(&mut StdRng::seed_from_u64(seed));
-            let prunable = compute_prunable_entries(&before, &config, |_| true);
+            let prunable = compute_prunable_entries(&before, &config, |_| false, |_| true);
             let mut after = BackupIndex::new();
             let survives = |entry: &&BackupEntry| !prunable.contains(&entry.id);
             after
@@ -482,6 +537,32 @@ mod tests {
                     kept.id
                 );
             }
+        }
+    }
+
+    #[test]
+    fn checking_fewer_points_prunes_what_knowing_every_damaged_one_would() {
+        for seed in 0..200 {
+            let mut rng = StdRng::seed_from_u64(seed);
+            let index = random_index(&mut rng);
+            let damaged: HashSet<&str> = index
+                .entries
+                .iter()
+                .filter(|_| rng.random_bool(0.3))
+                .map(|entry| entry.id.as_str())
+                .collect();
+            let is_lost = |point: Point<'_>| {
+                point
+                    .entries()
+                    .any(|entry| damaged.contains(entry.id.as_str()))
+            };
+            let prunable = |is_known_lost: &dyn Fn(Point<'_>) -> bool| {
+                compute_prunable_entries(&index, &default_config(), is_known_lost, |point| {
+                    !is_lost(point)
+                })
+            };
+
+            assert_eq!(prunable(&|_| false), prunable(&is_lost), "seed {seed}");
         }
     }
 

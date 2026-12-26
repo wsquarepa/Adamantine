@@ -1358,6 +1358,7 @@ mod archived_tests {
                     created_at: Utc::now(),
                     wrapped_dek: Some(wrapped.clone()),
                     kek_fingerprint: Some(made_with),
+                    found_damaged: None,
                 }],
             };
             save_index(&backups_dir.join("index.json"), &index).unwrap();
