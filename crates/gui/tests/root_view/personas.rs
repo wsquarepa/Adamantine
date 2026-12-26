@@ -2,11 +2,9 @@
 
 use adamantine_core::persona::{PersonaFile, PersonaId};
 use adamantine_gui::app_view::AppView;
-use adamantine_gui::confirm::UNSAVED_DISCARD_SELECTOR;
 use adamantine_gui::keyboard::EXPAND_FIELD_KEYS;
 use adamantine_gui::library::Kind;
 use adamantine_gui::library::actions::Act;
-use adamantine_gui::library::editor::{EDITOR_CANCEL_SELECTOR, EDITOR_PICTURE_SELECTOR};
 use adamantine_gui::library::persona_editor::PersonaEditor;
 use adamantine_gui::row_menu::ROW_MENU_SELECTOR;
 use gpui::{App, Entity, TestAppContext, VisualTestContext};
@@ -191,41 +189,4 @@ async fn a_duplicate_opens_as_an_unsaved_copy_with_the_picture(cx: &mut TestAppC
         !editor_open(&view, &visual),
         "an untouched copy closes at once"
     );
-}
-
-#[gpui::test]
-async fn a_picture_chosen_for_a_closed_draft_reaches_no_other_draft(cx: &mut TestAppContext) {
-    let data_dir = isolated_data_dir();
-    let (view, mut visual) = open_personas(cx);
-    let picture = data_dir.path().join("charles.png");
-    std::fs::write(&picture, ADA_PICTURE).expect("the picture file is written");
-
-    edit_charles(&mut visual);
-    click(&mut visual, EDITOR_PICTURE_SELECTOR);
-    assert!(visual.did_prompt_for_paths(), "the file dialog opens");
-    click(&mut visual, EDITOR_CANCEL_SELECTOR);
-    click(&mut visual, UNSAVED_DISCARD_SELECTOR);
-    assert!(!editor_open(&view, &visual));
-    click(&mut visual, leak(library_card(Kind::Persona, DANA_NAME)));
-    click(&mut visual, action(Kind::Persona, Act::Edit));
-    assert!(editor_open(&view, &visual));
-
-    visual.simulate_path_prompt_response(move |_| Some(vec![picture]));
-    // A dropped picture leaves nothing to wait for, so this gives the read of the small fixture
-    // far longer than it takes, as the other picture tests measure it.
-    for _ in 0..STALE_PICTURE_POLLS {
-        visual.run_until_parked();
-        assert_eq!(editor_name(&view, &visual), DANA_NAME);
-        assert_eq!(
-            in_editor(&view, &visual, |editor, _| (
-                editor.picture().is_some(),
-                editor.picture_error().is_some(),
-            )),
-            (false, false),
-            "Charles's picture stays out of Dana's draft"
-        );
-        std::thread::sleep(WAIT_STEP);
-    }
-    press(&mut visual, "escape");
-    assert!(!editor_open(&view, &visual), "Dana's draft is unchanged");
 }

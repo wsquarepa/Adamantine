@@ -2,8 +2,6 @@
 //! way, whatever kind of object it holds.
 
 use std::path::PathBuf;
-#[cfg(unix)]
-use std::sync::Arc;
 
 use adamantine_gui::app_view::AppView;
 #[cfg(unix)]
@@ -13,17 +11,14 @@ use adamantine_gui::confirm::{
 };
 use adamantine_gui::keyboard::{DUPLICATE_ITEM_KEYS, NEW_ITEM_KEYS, SAVE_DRAFT_KEYS};
 use adamantine_gui::library::actions::Act;
-#[cfg(unix)]
-use adamantine_gui::library::character_editor::CharacterEditor;
 use adamantine_gui::library::character_editor::{
-    CHARACTER_EDITOR_DEPTH_SELECTOR, CHARACTER_EDITOR_FIELDS_SELECTOR,
+    CHARACTER_EDITOR_DEPTH_SELECTOR, CHARACTER_EDITOR_FIELDS_SELECTOR, CharacterEditor,
 };
 use adamantine_gui::library::editor::{
     EDITOR_CANCEL_SELECTOR, EDITOR_ERROR_SELECTOR, EDITOR_NAME_ERROR_SELECTOR,
     EDITOR_PICTURE_SELECTOR, EDITOR_SAVE_SELECTOR,
 };
 use adamantine_gui::library::importing::IMPORT_BACK_SELECTOR;
-#[cfg(unix)]
 use adamantine_gui::library::persona_editor::PersonaEditor;
 use adamantine_gui::library::turn_prompt_preview::{
     TURN_PROMPT_PREVIEW_SELECTOR, TURN_PROMPT_PREVIEW_TOKENS_SELECTOR,
@@ -31,8 +26,6 @@ use adamantine_gui::library::turn_prompt_preview::{
 use adamantine_gui::library::{
     CLOSE_SELECTOR, Kind, LIBRARY_SELECTOR, NEW_SELECTOR, STATUS_SELECTOR, rail_selector,
 };
-#[cfg(unix)]
-use gpui::Image;
 use gpui::{
     ClipboardItem, Entity, EntityInputHandler as _, FileDropEvent, Pixels, TestAppContext,
     VisualTestContext, px,
@@ -169,24 +162,24 @@ async fn what_reaches_a_form_while_its_save_runs_stays_as_an_unsaved_change_of_t
     );
 }
 
-/// The picture the open editor of `kind` shows.
-#[cfg(unix)]
+/// Whether the open character or persona editor of `kind` shows a picture, and whether it says
+/// why it cannot.
 fn draft_picture(
     view: &Entity<AppView>,
     visual: &VisualTestContext,
     kind: Kind,
-) -> Option<Arc<Image>> {
-    library(view, visual).read_with(visual, |library, cx| match kind {
-        Kind::Persona => library
-            .editor::<PersonaEditor>()?
-            .read(cx)
-            .picture()
-            .cloned(),
-        _ => library
-            .editor::<CharacterEditor>()?
-            .read(cx)
-            .picture()
-            .cloned(),
+) -> Option<(bool, bool)> {
+    library(view, visual).read_with(visual, |library, cx| {
+        Some(match kind {
+            Kind::Persona => {
+                let editor = library.editor::<PersonaEditor>()?.read(cx);
+                (editor.picture().is_some(), editor.picture_error().is_some())
+            }
+            _ => {
+                let editor = library.editor::<CharacterEditor>()?.read(cx);
+                (editor.picture().is_some(), editor.picture_error().is_some())
+            }
+        })
     })
 }
 
@@ -226,8 +219,9 @@ async fn a_picture_that_arrives_around_a_save_stays_in_the_draft(cx: &mut TestAp
             });
             allow_new_objects();
             let held = hold_write_lock();
-            let has_picture =
-                |visual: &mut VisualTestContext| draft_picture(&view, visual, kind).is_some();
+            let has_picture = |visual: &mut VisualTestContext| {
+                draft_picture(&view, visual, kind).is_some_and(|(picture, _)| picture)
+            };
 
             if arrives_first {
                 press_unsettled(&mut visual, SAVE_DRAFT_KEYS);
@@ -260,6 +254,52 @@ async fn a_picture_that_arrives_around_a_save_stays_in_the_draft(cx: &mut TestAp
                 .execute_batch(&format!("DELETE FROM {table} WHERE name = 'Kept';"))
                 .expect("the object is deleted");
         }
+    }
+}
+
+#[gpui::test]
+async fn a_picture_chosen_for_a_closed_draft_reaches_no_other_draft(cx: &mut TestAppContext) {
+    let data_dir = isolated_data_dir();
+    let (startup, _) = library_startup();
+    import_persona(&stored_database(), "Dana", "A reader.");
+    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let picture = data_dir.path().join("ada.png");
+    std::fs::write(&picture, ADA_PICTURE).expect("the picture file is written");
+
+    for (kind, left, shown) in [
+        (Kind::Character, ADA, BOB),
+        (Kind::Persona, CHARLES, "Dana"),
+    ] {
+        show_section(&mut visual, kind);
+        click(&mut visual, leak(library_card(kind, left)));
+        click(&mut visual, action(kind, Act::Edit));
+        click(&mut visual, EDITOR_PICTURE_SELECTOR);
+        assert!(
+            visual.did_prompt_for_paths(),
+            "{kind:?}: the file dialog opens"
+        );
+        click(&mut visual, EDITOR_CANCEL_SELECTOR);
+        click(&mut visual, UNSAVED_DISCARD_SELECTOR);
+        assert!(!editor_open(&view, &visual), "{kind:?}");
+        click(&mut visual, leak(library_card(kind, shown)));
+        click(&mut visual, action(kind, Act::Edit));
+        assert!(editor_open(&view, &visual), "{kind:?}");
+
+        visual.simulate_path_prompt_response(|_| Some(vec![picture.clone()]));
+        // A dropped picture leaves nothing to wait for, so this gives the read of the small
+        // fixture far longer than it takes, as the other picture tests measure it.
+        for _ in 0..STALE_PICTURE_POLLS {
+            visual.run_until_parked();
+            assert_eq!(editor_name(&view, &visual), shown);
+            assert_eq!(
+                draft_picture(&view, &visual, kind),
+                Some((false, false)),
+                "{left}'s picture stays out of {shown}'s draft"
+            );
+            std::thread::sleep(WAIT_STEP);
+        }
+        press(&mut visual, "escape");
+        assert!(!editor_open(&view, &visual), "{shown}'s draft is unchanged");
     }
 }
 
