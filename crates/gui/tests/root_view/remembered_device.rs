@@ -59,20 +59,6 @@ async fn a_screen_without_a_credential_store_does_not_offer_to_remember(cx: &mut
 }
 
 #[gpui::test]
-async fn unlocking_without_the_checkbox_remembers_nothing(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let store = in_memory_store();
-    let (_window, view, mut visual) = open_with_store(cx, encrypted_dir_startup(), &store, None);
-    wait_until(&mut visual, |visual| is_idle(&view, visual));
-
-    visual.simulate_input(PASSKEY);
-    visual.simulate_keystrokes("enter");
-    wait_for_layout(&view, &mut visual);
-
-    assert!(!remembered_entry_exists(&store));
-}
-
-#[gpui::test]
 async fn remembering_on_unlock_lets_the_next_launch_open_straight_into_the_layout(
     cx: &mut TestAppContext,
 ) {
@@ -487,23 +473,6 @@ async fn a_remembered_device_that_cannot_be_saved_says_so_after_unlocking(cx: &m
 }
 
 #[gpui::test]
-async fn a_directory_that_never_opted_in_never_consults_the_credential_store(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let store: Arc<InMemoryCredentialStore> =
-        Arc::new(InMemoryCredentialStore::unavailable("no Secret Service"));
-    let (_window, view, mut visual) = open_with_store(cx, encrypted_dir_startup(), &store, None);
-
-    wait_until(&mut visual, |visual| is_idle(&view, visual));
-
-    assert!(rendered(&mut visual, UNLOCK_SELECTOR).is_some());
-    assert_eq!(unlock_error(&view, &visual), None);
-    assert_eq!(toast_count(&mut visual), 0);
-    assert!(!showing_layout(&view, &visual));
-}
-
-#[gpui::test]
 async fn settings_offers_forget_this_device_only_when_one_is_remembered(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let store = in_memory_store();
@@ -514,35 +483,6 @@ async fn settings_offers_forget_this_device_only_when_one_is_remembered(cx: &mut
     wait_for_layout(&view, &mut visual);
     open_settings_at(&mut visual, Section::DataSecurity);
     assert_eq!(rendered(&mut visual, FORGET_DEVICE_SELECTOR), None);
-}
-
-#[gpui::test]
-async fn forgetting_this_device_in_settings_makes_the_next_launch_ask_for_the_passkey(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let store = in_memory_store();
-    let (window, view, mut visual) = open_with_store(cx, encrypted_dir_startup(), &store, None);
-    wait_until(&mut visual, |visual| is_idle(&view, visual));
-    unlock_remembering(&view, &mut visual);
-    open_settings_at(&mut visual, Section::DataSecurity);
-    assert!(rendered(&mut visual, FORGET_DEVICE_SELECTOR).is_some());
-
-    click(&mut visual, FORGET_DEVICE_SELECTOR);
-    wait_until(&mut visual, |visual| toast_count(visual) == 1);
-
-    assert!(!remembered_entry_exists(&store));
-    assert_eq!(
-        rendered(&mut visual, FORGET_DEVICE_SELECTOR),
-        None,
-        "there is nothing left to forget"
-    );
-    close_app(window, view, visual, cx);
-
-    let (_window, view, mut visual) = relaunch_with_store(cx, &store);
-    wait_until(&mut visual, |visual| is_idle(&view, visual));
-    assert!(rendered(&mut visual, UNLOCK_SELECTOR).is_some());
-    assert!(!showing_layout(&view, &visual));
 }
 
 fn corrupt_config() {

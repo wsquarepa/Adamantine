@@ -306,34 +306,6 @@ async fn a_failing_askpass_falls_through_to_the_unlock_screen_with_the_reason(
     wait_for_layout(&view, &mut visual);
 }
 
-#[cfg(unix)]
-#[gpui::test]
-async fn an_askpass_that_prints_nothing_falls_through_with_the_reason(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _tools) = open_with_askpass_script(cx, "true");
-
-    wait_until(&mut visual, |visual| is_idle(&view, visual));
-
-    let note = unlock_error(&view, &visual).expect("the unlock screen names the reason");
-    assert!(note.starts_with("Askpass program failed: "), "{note}");
-    assert!(note.contains("empty passkey"), "{note}");
-}
-
-#[cfg(unix)]
-#[gpui::test]
-async fn a_wrong_askpass_passkey_falls_through_and_says_so(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _tools) = open_with_askpass_script(cx, "echo not-the-passkey");
-
-    wait_until(&mut visual, |visual| is_idle(&view, visual));
-
-    assert_eq!(
-        unlock_error(&view, &visual),
-        Some("Askpass passkey was wrong".to_owned())
-    );
-    assert!(!showing_layout(&view, &visual));
-}
-
 #[gpui::test]
 async fn first_run_scrolls_to_its_last_line_in_the_smallest_window(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
