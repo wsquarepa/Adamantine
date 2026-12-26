@@ -2,10 +2,8 @@
 //! the card's own note shown beside them. Nothing is a draft: the text is stored when its
 //! field loses focus or the menu closes, and the depth when it changes.
 
-use adamantine_app::session_prompt::{
-    CardNote, InvalidNoteDepth, MAX_NOTE_DEPTH, parse_note_depth,
-};
-use adamantine_core::author_note::AuthorNote;
+use adamantine_app::session_prompt::{CardNote, InvalidNoteDepth, parse_note_depth};
+use adamantine_core::author_note::{AuthorNote, MAX_NOTE_DEPTH};
 use adamantine_core::character::CharacterId;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,

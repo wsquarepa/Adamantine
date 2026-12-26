@@ -192,7 +192,7 @@ Themes are imported only in the [desktop app](usage.md#importing-files).
 
 A `.txt` file always needs `--type`, and names the persona or system prompt by its file name without the extension. Each item of a file is reported on its own line, and what of it was left out, such as `2 disabled entries left out`, on a line of its own. An item whose name is already stored is reported as an error and never overwritten.
 
-A card's `depth_prompt` becomes its author's note, at the same depth. A depth of 0, which SillyTavern puts after the last message, becomes 1, just before it.
+A card's `depth_prompt` becomes its author's note, at the same depth. A depth of 0, which SillyTavern puts after the last message, becomes 1, just before it. A depth above 999 becomes 999.
 
 ### `search`
 

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
+use crate::author_note::{AuthorNote, DEFAULT_DEPTH, MAX_NOTE_DEPTH};
 use crate::redact::JsonError;
 
 /// Errors from character card parsing and PNG extraction.
@@ -95,7 +96,7 @@ pub struct CharacterCard {
     #[serde(default)]
     pub alternate_greetings: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub author_note: Option<crate::author_note::AuthorNote>,
+    pub author_note: Option<AuthorNote>,
 }
 
 impl CharacterCard {
@@ -316,12 +317,11 @@ pub fn parse_card(json_str: &str) -> Result<ParsedCard, CharacterError> {
             .and_then(|d| d.extensions)
             .and_then(|e| e.depth_prompt)
             .and_then(|dp| {
-                crate::author_note::AuthorNote::from_row_parts(
+                AuthorNote::from_row_parts(
                     dp.prompt,
                     // SillyTavern's depth 0 is below the last message, where no author's note
                     // goes: 1 is the nearest place, as a note's own 0 is above the whole chat.
-                    dp.depth
-                        .map_or(crate::author_note::DEFAULT_DEPTH, |depth| depth.max(1)),
+                    dp.depth.unwrap_or(DEFAULT_DEPTH).clamp(1, MAX_NOTE_DEPTH),
                 )
             }),
     };
@@ -544,13 +544,15 @@ mod tests {
     }
 
     #[test]
-    fn a_depth_prompt_at_depth_0_becomes_the_note_nearest_to_the_end() {
-        let card = parse_card(
-            r#"{"data":{"name":"Ada","extensions":{"depth_prompt":{"prompt":"p","depth":0}}}}"#,
-        )
-        .unwrap()
-        .card;
-        assert_eq!(card.author_note.map(|note| note.depth), Some(1));
+    fn a_depth_prompt_out_of_range_becomes_the_note_at_the_nearest_depth_there_is() {
+        for (depth, expected) in [(0, 1), (999, 999), (1000, 999)] {
+            let card = parse_card(&format!(
+                r#"{{"data":{{"name":"Ada","extensions":{{"depth_prompt":{{"prompt":"p","depth":{depth}}}}}}}}}"#,
+            ))
+            .unwrap()
+            .card;
+            assert_eq!(card.author_note.map(|note| note.depth), Some(expected));
+        }
     }
 
     #[test]

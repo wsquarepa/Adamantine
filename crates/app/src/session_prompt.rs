@@ -1,7 +1,7 @@
 //! The system prompt a session links and the author's note it carries, as the Prompt chip offers
 //! and changes them.
 
-use adamantine_core::author_note::AuthorNote;
+use adamantine_core::author_note::{AuthorNote, MAX_NOTE_DEPTH};
 use adamantine_core::character::{CharacterCard, CharacterId};
 use adamantine_core::system_block::SystemSlot;
 use adamantine_core::system_prompt::{SystemPrompt, built_in_for};
@@ -29,9 +29,6 @@ pub enum CardSlot {
     /// The one character's card exists but cannot be read, so what it does is unknown.
     Unreadable,
 }
-
-/// The largest depth an author's note can be inserted at.
-pub const MAX_NOTE_DEPTH: u32 = 999;
 
 /// The author's note of the session's character card, as the chip shows it beside the session's
 /// own note.

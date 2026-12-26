@@ -1,6 +1,6 @@
 //! Author's notes: per-session and per-character-card instruction blocks
 //! injected into the prompt at a configurable depth. Owns the `AuthorNote`
-//! type, the `DEFAULT_DEPTH` constant, and the `inject_author_notes` function
+//! type, the depths a note can have, and the `inject_author_notes` function
 //! that inserts both notes into a message vec before the API call.
 
 use std::cmp::Reverse;
@@ -9,6 +9,9 @@ use crate::session::{Message, Role};
 use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_DEPTH: u32 = 4;
+
+/// The largest depth an author's note can be inserted at.
+pub const MAX_NOTE_DEPTH: u32 = 999;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AuthorNote {
