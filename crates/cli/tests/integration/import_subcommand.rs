@@ -5,49 +5,6 @@ use std::process::Command;
 use adamantine_storage::db::Database;
 use common::client_bin;
 
-#[test]
-fn import_worldbook_from_json() {
-    let dir = common::temp_dir();
-    let data_dir = dir.path().join("data");
-    // File stem "TestBook" becomes the fallback worldbook name when no "name" field is
-    // present. The "entries" field is the World book signature.
-    let json_path = dir.path().join("TestBook.json");
-    std::fs::write(
-        &json_path,
-        r#"{
-  "entries": {
-    "0": {
-      "key": ["lore"],
-      "content": "Some lore entry.",
-      "disable": false
-    }
-  }
-}"#,
-    )
-    .expect("write json");
-
-    let output = Command::new(client_bin())
-        .args([
-            "-d",
-            data_dir.to_str().unwrap(),
-            "--no-encrypt",
-            "import",
-            json_path.to_str().unwrap(),
-        ])
-        .output()
-        .expect("spawn client");
-    assert!(
-        output.status.success(),
-        "stderr: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-
-    let db = Database::open(&data_dir.join("data.db"), None).expect("open db");
-    let worldbooks = db.list_worldbooks().expect("list worldbooks");
-    assert_eq!(worldbooks.len(), 1);
-    assert_eq!(worldbooks[0].name, "TestBook");
-}
-
 /// Every stored system prompt as `(name, content)`, in list order.
 #[expect(clippy::expect_used, reason = "the imported database must be listable")]
 fn prompt_contents(db: &Database) -> Vec<(String, String)> {
@@ -297,7 +254,7 @@ fn import_says_what_it_leaves_out_of_a_file() {
     let files = [
         (
             "lore.json",
-            r#"{"name": "Lore", "entries": {
+            r#"{"entries": {
                 "0": {"key": ["a"], "content": "kept"},
                 "1": {"key": ["b"], "content": "off", "disable": true},
                 "2": {"key": ["c"], "content": "off", "disable": true}}}"#,
@@ -330,6 +287,10 @@ fn import_says_what_it_leaves_out_of_a_file() {
         );
         assert_eq!(lines.next(), note, "{name}: {stderr}");
     }
+    let db = Database::open(&data_dir.join("data.db"), None).expect("open db");
+    let books = db.list_worldbooks().expect("list worldbooks");
+    let names: Vec<&str> = books.iter().map(|book| book.name.as_str()).collect();
+    assert_eq!(names, ["lore"], "a book without a name takes the file stem");
 }
 
 #[test]
