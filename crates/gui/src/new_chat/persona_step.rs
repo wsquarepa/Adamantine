@@ -89,6 +89,14 @@ impl PersonaStep {
         }
     }
 
+    /// Picks the default persona once what kept it from being preselected is put right, or says what
+    /// keeps it from it now.
+    pub(super) fn retry_default(&mut self, cx: &mut Context<NewChatWizard>) {
+        if self.problem.is_some() {
+            self.preselect(cx);
+        }
+    }
+
     /// Picks the default persona of those listed.
     pub(super) fn preselect(&mut self, cx: &mut Context<NewChatWizard>) {
         let card = self.default.clone().map(PortraitId::Persona);
@@ -139,6 +147,7 @@ impl PersonaStep {
         if picked_is_gone {
             self.show_pick(PersonaPick::Undecided, cx);
         }
+        self.retry_default(cx);
     }
 
     /// The name of the chosen persona, or `None` without one.

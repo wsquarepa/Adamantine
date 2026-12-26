@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use adamantine_app::data_dir::set_up_plaintext;
 use adamantine_app::data_operation::DataOperation;
+use adamantine_app::import::ImportKind;
 use adamantine_app::sampling_presets;
 use adamantine_app::sessions_store::{self};
 use adamantine_core::config::Config;
@@ -15,7 +16,9 @@ use adamantine_gui::app_view::{AppView, REMEMBERED_DEVICE_SETTINGS_SELECTOR};
 use adamantine_gui::chat_view::{START_CHARACTER_SELECTOR, next_selector};
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 use adamantine_gui::group_settings::{SCENARIO_SELECTOR, speaker_mode_selector};
-use adamantine_gui::import_view::IMPORT_COMMIT_SELECTOR;
+use adamantine_gui::import_view::{
+    IMPORT_COMMIT_SELECTOR, kind_option_selector, kind_select_selector,
+};
 use adamantine_gui::keyboard::{NEXT_STEP_KEYS, SAVE_DRAFT_KEYS};
 use adamantine_gui::launch::{self, Startup, Target};
 use adamantine_gui::library::editing::EDITOR_BACK_SELECTOR;
@@ -35,6 +38,7 @@ use adamantine_gui::settings_modal::{
     DEFAULT_PERSONA_SELECTOR, Section, default_persona_option_selector,
 };
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
+use adamantine_storage::ObjectKind;
 use gpui::{
     Bounds, Entity, Focusable as _, Modifiers, Pixels, ScaledPixels, TestAppContext,
     VisualTestContext, point, px, size,
@@ -875,7 +879,7 @@ async fn the_persona_step_shows_cards_with_a_search_and_a_description(cx: &mut T
     assert_eq!(summary.left() - back.right(), px(8.));
     assert!(summary.right() < next.left());
 
-    type_text(&mut visual, "dAn");
+    type_text(&mut visual, "dAn ");
     assert_eq!(wizard_cards(&view, &visual), ["Dana"]);
     assert_eq!(
         chosen_persona(&view, &visual),
@@ -886,7 +890,7 @@ async fn the_persona_step_shows_cards_with_a_search_and_a_description(cx: &mut T
     assert_eq!(wizard_about(&view, &visual).as_deref(), Some("A reader."));
 
     keys(&mut visual, filter_shortcut());
-    keys(&mut visual, "backspace backspace backspace");
+    keys(&mut visual, "backspace backspace backspace backspace");
     assert_eq!(
         wizard_cards(&view, &visual),
         ["No persona", "Charles, default", "Dana"]
@@ -1889,6 +1893,55 @@ async fn an_unreadable_card_that_an_import_replaced_can_be_chosen(cx: &mut TestA
         chosen_character(&view, &visual).as_deref(),
         Some(BOB_NAME),
         "Ada was dropped"
+    );
+}
+
+#[gpui::test]
+async fn an_unreadable_default_persona_that_an_import_replaced_is_preselected(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
+    let startup = startup_after(|db| {
+        import_persona(db, DANA_NAME, "A reader.");
+    });
+    let dana = persona_id(DANA_NAME);
+    corrupt_stored_persona(DANA_NAME);
+    adamantine_config::save(&Config {
+        default_persona: Some(dana.clone()),
+        ..Config::default()
+    })
+    .expect("config is saved");
+    let (view, mut visual) = open_visual_app_with(cx, startup);
+    open_wizard(&view, &mut visual);
+    let persona = ImportKind::Object(ObjectKind::Persona);
+    let (_files, paths) = files_to_import(&[
+        ("grace.json", r#"{"name": "Grace", "description": "d"}"#),
+        ("Dana.txt", "A good reader."),
+    ]);
+
+    click(&mut visual, WIZARD_IMPORT_SELECTOR);
+    visual.simulate_path_prompt_response(|_| Some(paths));
+    settle_stored_work(&mut visual);
+    import_rows(&view, &mut visual);
+    pick(
+        &mut visual,
+        leak(kind_select_selector(1)),
+        kind_option_selector(1, persona),
+    );
+    import_rows(&view, &mut visual);
+    choose_replace(&mut visual, 1, 0);
+    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
+    commit_import(&view, &mut visual);
+    keys(&mut visual, "escape");
+    click(&mut visual, leak(new_chat_card("Grace")));
+    click(&mut visual, WIZARD_NEXT_SELECTOR);
+
+    assert_eq!(announced(&view, &visual), "Step 2 of 3");
+    assert_eq!(wizard_error(&view, &visual), None);
+    assert_eq!(chosen_persona(&view, &visual), PersonaPick::Persona(dana));
+    assert_eq!(
+        wizard_about(&view, &visual).as_deref(),
+        Some("A good reader.")
     );
 }
 

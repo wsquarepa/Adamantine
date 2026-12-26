@@ -279,6 +279,7 @@ impl NewChatWizard {
         for picker in [&self.character.picker, &self.persona.picker] {
             picker.update(cx, |picker, cx| picker.refuse_cards(unreadable.clone(), cx));
         }
+        self.persona.retry_default(cx);
     }
 
     /// Shows `picture` as the one stored as `stored` now, which the Library changed.
