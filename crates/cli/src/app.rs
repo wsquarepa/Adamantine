@@ -362,6 +362,8 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
             | OneShotError::GroupSettingLocked { .. }
             | OneShotError::DeletedPersonaLocked { .. }
             | OneShotError::CharacterNotFound { .. }
+            | OneShotError::PersonaNotFound { .. }
+            | OneShotError::Preset(_)
             | OneShotError::SettingOutsideGroup { .. }
             | OneShotError::SpeakerOutsideGroup { .. }
             | OneShotError::SpeakerNotInCast { .. }),

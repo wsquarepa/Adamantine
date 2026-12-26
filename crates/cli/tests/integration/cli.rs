@@ -1717,6 +1717,22 @@ async fn the_template_flag_names_a_stored_preset() {
 }
 
 #[test]
+fn an_unknown_persona_name_exits_with_2() {
+    let data = directory_with_my_template();
+
+    let output = plaintext_run(data.path())
+        .args(["-p", "ghost", "--api-url", "http://127.0.0.1:9/v1"])
+        .args(["-m", "hello"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("spawn client");
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "stderr: {stderr}");
+    assert_eq!(stderr, "error: persona not found: ghost\n");
+}
+
+#[test]
 fn the_template_flag_refuses_a_name_in_another_case() {
     let data = directory_with_my_template();
 
@@ -1728,7 +1744,7 @@ fn the_template_flag_refuses_a_name_in_another_case() {
         .expect("spawn client");
 
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(1), "stderr: {stderr}");
+    assert_eq!(output.status.code(), Some(2), "stderr: {stderr}");
     assert!(
         stderr.contains("unknown instruct preset \"my template\"; valid names: ")
             && stderr.contains("My Template"),
@@ -1748,7 +1764,7 @@ fn an_unknown_template_name_fails_and_lists_the_valid_names() {
         .expect("spawn client");
 
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(1), "stderr: {stderr}");
+    assert_eq!(output.status.code(), Some(2), "stderr: {stderr}");
     assert!(
         stderr.contains(
             "unknown instruct preset \"llama2\"; valid names: Alpaca, ChatML, Llama 3 Instruct, \
