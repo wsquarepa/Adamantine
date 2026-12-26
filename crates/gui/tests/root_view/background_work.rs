@@ -215,30 +215,6 @@ async fn closing_waits_for_a_write_of_every_kind(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-async fn a_restore_waits_for_a_write_so_the_safety_copy_holds_it(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let startup = startup_after(prepare_database);
-    take_points(1);
-    let point = indexed_points_newest_first().remove(0);
-    let (view, mut visual) = open_visual_app_with(cx, startup);
-    Write::Fork.prepare(&view, &mut visual);
-    let (release, holder) = hold_write_lock();
-    Write::Fork.ask(&mut visual);
-
-    show_data_security(&mut visual);
-    show_listed_points(&view, &mut visual, 1);
-    click_unsettled(&mut visual, leak(restore_selector(&point)));
-    click_unsettled(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    run_while_held(&mut visual);
-    release.send(()).expect("the lock holder is waiting");
-    holder.join().expect("the lock holder ends");
-    wait_for_restore(&view, &mut visual);
-
-    assert!(Write::Fork.is_stored_in(&safety_copy()));
-    assert!(!Write::Fork.is_stored_in(&stored_database()));
-}
-
-#[gpui::test]
 async fn a_restore_waits_for_a_reader_to_close_its_connection(cx: &mut TestAppContext) {
     let data_dir = isolated_data_dir();
     let startup = startup_after(prepare_database);

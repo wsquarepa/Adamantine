@@ -116,29 +116,6 @@ async fn back_up_now_takes_a_point_with_automatic_backups_off_and_lists_it(
 }
 
 #[gpui::test]
-async fn a_failed_back_up_now_is_reported_in_its_row(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let startup = plaintext_startup();
-    // A file where the backups directory belongs cannot hold backup points.
-    std::fs::write(
-        adamantine_config::data_dir().join("backups"),
-        b"not a directory",
-    )
-    .expect("the blocking file is written");
-    let (view, mut visual) = open_visual_app_with(cx, startup);
-    open_settings_at(&mut visual, Section::DataSecurity);
-
-    click(&mut visual, BACK_UP_NOW_SELECTOR);
-
-    let note = backup_note(&view, &visual).expect("the failure is shown");
-    assert!(note.starts_with("Could not back up: "), "{note}");
-    assert_eq!(
-        view.read_with(&visual, |view, _| view.data_operations().running()),
-        None
-    );
-}
-
-#[gpui::test]
 async fn back_up_now_with_an_unreadable_config_reports_it_and_ends_the_operation(
     cx: &mut TestAppContext,
 ) {

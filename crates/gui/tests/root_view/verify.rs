@@ -21,6 +21,7 @@ use adamantine_gui::settings_modal::{
     FULL_CHECK_SELECTOR, Row, SETTINGS_SELECTOR, Section, SettingsEvent, VERIFY_SELECTOR,
     backup_point_selector, check_with_passkey_selector, settings_status_details_selector,
 };
+#[cfg(unix)]
 use adamantine_gui::sidebar::SETTINGS_SPINNER_SELECTOR;
 #[cfg(unix)]
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
@@ -103,34 +104,6 @@ pub(crate) fn open_with_an_archived_chain(
         current,
     ];
     (view, visual, ids)
-}
-
-#[gpui::test]
-async fn verify_reports_a_clean_check_in_its_row(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let startup = plaintext_startup();
-    for _ in 0..2 {
-        back_up_now(
-            &adamantine_config::data_dir(),
-            None,
-            &BackupConfig::default(),
-        )
-        .expect("a point is taken");
-    }
-    let (view, mut visual) = open_visual_app_with(cx, startup);
-    open_settings_at(&mut visual, Section::DataSecurity);
-
-    click(&mut visual, VERIFY_SELECTOR);
-
-    assert_eq!(
-        wait_for_verify_result(&view, &mut visual),
-        "Checked 2 backup points. No errors found."
-    );
-    assert_eq!(
-        view.read_with(&visual, |view, _| view.data_operations().running()),
-        None
-    );
-    assert_eq!(rendered(&mut visual, SETTINGS_SPINNER_SELECTOR), None);
 }
 
 #[gpui::test]

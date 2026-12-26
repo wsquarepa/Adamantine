@@ -371,29 +371,6 @@ async fn an_export_that_ends_while_a_search_hides_its_row_is_also_a_toast(cx: &m
 }
 
 #[gpui::test]
-async fn the_live_database_is_refused_as_the_destination_with_the_reason_in_the_row(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    let live = adamantine_config::data_dir().join("data.db");
-    let before = std::fs::read(&live).expect("the database reads");
-    open_data_security(&view, &mut visual);
-
-    click(&mut visual, EXPORT_DATABASE_SELECTOR);
-    answer_save_dialog(&mut visual, &live);
-
-    let result = wait_for_export_result(&view, &mut visual);
-    assert!(
-        result.starts_with("Could not export the database: ")
-            && result.contains("is the database being exported"),
-        "{result}"
-    );
-    assert_eq!(std::fs::read(&live).expect("the database reads"), before);
-    assert_eq!(toast_count(&mut visual), 0);
-}
-
-#[gpui::test]
 async fn an_encrypted_directory_refuses_the_live_database_before_asking_to_confirm(
     cx: &mut TestAppContext,
 ) {
@@ -496,6 +473,7 @@ async fn a_failed_export_keeps_the_row_height_and_gives_the_whole_reason_under_d
     let shown = capture_feedback(cx);
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
     let live = adamantine_config::data_dir().join("data.db");
+    let before = std::fs::read(&live).expect("the database reads");
     open_data_security(&view, &mut visual);
     let idle = operation_row_bounds(&mut visual);
 
@@ -503,6 +481,13 @@ async fn a_failed_export_keeps_the_row_height_and_gives_the_whole_reason_under_d
     answer_save_dialog(&mut visual, &live);
     let result = wait_for_export_result(&view, &mut visual);
 
+    assert!(
+        result.starts_with("Could not export the database: ")
+            && result.contains("is the database being exported"),
+        "{result}"
+    );
+    assert_eq!(std::fs::read(&live).expect("the database reads"), before);
+    assert_eq!(toast_count(&mut visual), 0);
     draw_next_frame(&mut visual);
     assert_eq!(operation_row_bounds(&mut visual), idle);
     click(
