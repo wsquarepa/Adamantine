@@ -10,7 +10,6 @@ mod drop;
 mod rows;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use adamantine_app::data_operation::{DataOperation, DataOperations};
 use adamantine_app::import::{
@@ -347,7 +346,7 @@ pub struct ImportView {
     /// One per item of each file in order, or one for a file that was not read, grouped by file.
     rows: Vec<Row>,
     /// The stored names, or why they could not be read; `None` until they arrive.
-    stored: Option<Result<Arc<StoredNames>, String>>,
+    stored: Option<Result<StoredNames, String>>,
     phase: Phase,
     /// Why the last "Import N" stored nothing: it did not start, or stopped before any row.
     refusal: Option<SharedString>,
@@ -603,7 +602,7 @@ impl ImportView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.stored = Some(stored.map(Arc::new).map_err(|error| format!("{error:#}")));
+        self.stored = Some(stored.map_err(|error| format!("{error:#}")));
         self.resolve(window, cx);
         cx.notify();
     }

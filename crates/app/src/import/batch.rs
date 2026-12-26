@@ -6,7 +6,6 @@
 //! store compare under, so a name is taken exactly when a stored item would be found by it.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 
 use adamantine_core::text::first_free_name;
 use adamantine_storage::db::Database;
@@ -87,13 +86,13 @@ impl Resolution {
 
 /// The comparison keys of the items stored for every import kind, and of the built-in items of
 /// the kinds that have them.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Default)]
 pub struct StoredNames {
     stored: HashMap<ImportKind, HashSet<String>>,
     built_in: HashMap<ImportKind, HashSet<String>>,
     /// Why the stored names of a kind could not be read. Only a batch holding an item of that
     /// kind needs them.
-    unreadable: HashMap<ImportKind, Arc<ImportError>>,
+    unreadable: HashMap<ImportKind, ImportError>,
 }
 
 /// The comparison keys the earlier entries of a batch take, per kind, and what each was taken
@@ -123,7 +122,7 @@ impl StoredNames {
                 names.stored.insert(ImportKind::Theme, keys);
             }
             Err(error) => {
-                let error = Arc::new(ImportError::ThemeNames(error));
+                let error = ImportError::ThemeNames(error);
                 names.unreadable.insert(ImportKind::Theme, error);
             }
         }
@@ -133,7 +132,7 @@ impl StoredNames {
     /// Why the stored names of `kind` could not be read, when they could not. A batch that holds
     /// an item of `kind` cannot be resolved without them, so it cannot be committed.
     pub fn unreadable(&self, kind: ImportKind) -> Option<&ImportError> {
-        self.unreadable.get(&kind).map(Arc::as_ref)
+        self.unreadable.get(&kind)
     }
 
     /// What takes the comparison key `key` of a `kind` among the stored and built-in items.
