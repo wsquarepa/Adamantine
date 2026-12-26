@@ -163,11 +163,14 @@ pub fn check_copy_version(copy: &Path) -> Result<(), DatabaseReplaceError> {
 /// app restores the backup that would be taken of it. Errors as well when `key` does not open it or
 /// it is damaged, because the backup would then fail only after it changed the file. Any other
 /// database that cannot be opened here, such as one of a newer build, is left to the backup.
+///
+/// The caller holds the writer lock: this opens the database as a writer does, because only a
+/// writer can undo a transaction that never ended, which may hide the version.
 fn refuse_older_database(
     live: &Path,
     key: Option<&DerivedKey>,
 ) -> Result<(), DatabaseReplaceError> {
-    match Database::open_read_only_allowing_older(live, key) {
+    match Database::open_current(live, key) {
         Err(DbError::OlderDatabase(older)) => Err(older.into()),
         Err(source) if source.is_unreadable_database() => Err(DatabaseReplaceError::ReadDatabase {
             path: live.to_path_buf(),
@@ -450,6 +453,26 @@ mod tests {
             "{error:?}"
         );
         assert!(std::fs::read(&live).expect("the database") == damaged);
+    }
+
+    #[test]
+    fn an_older_database_with_a_transaction_to_undo_is_not_replaced() {
+        let source = tempfile::tempdir().expect("temp dir");
+        let copy = plaintext_copy(source.path(), "from-the-copy");
+        let dir = killed_older_database(
+            "DELETE",
+            "-journal",
+            "BEGIN; UPDATE schema_version SET version = version + 1;",
+        );
+
+        let error = replace_database(dir.path(), None, &copy, &BackupConfig::default())
+            .expect_err("the database is older");
+
+        assert!(
+            matches!(error, DatabaseReplaceError::OlderDatabase(_)),
+            "{error:?}"
+        );
+        assert!(!dir.path().join("backups").exists());
     }
 
     #[test]
