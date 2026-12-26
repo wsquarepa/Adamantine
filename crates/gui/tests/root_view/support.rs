@@ -2760,6 +2760,12 @@ pub(crate) fn hover(visual: &mut VisualTestContext, selector: &'static str) {
     visual.simulate_mouse_move(bounds.center(), None, Modifiers::none());
 }
 
+/// Whether the corner of `menu` is at `at`, where a row menu opens: the corner of its row when
+/// opened by key, the pointer when opened by right-click.
+pub(crate) fn opens_at(menu: Bounds<Pixels>, at: Point<Pixels>) -> bool {
+    (menu.top() - at.y).abs() < px(2.) && (menu.left() - at.x).abs() < px(2.)
+}
+
 pub(crate) fn menu_is_open(visual: &mut VisualTestContext) -> bool {
     rendered(visual, ROW_MENU_SELECTOR).is_some()
 }

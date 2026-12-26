@@ -1073,7 +1073,7 @@ async fn a_menu_opened_by_key_sits_at_its_row_under_the_not_sent_line(cx: &mut T
         let row = rendered(&mut visual, leak(message_selector(index))).expect("the row is drawn");
         let menu = rendered(&mut visual, ROW_MENU_SELECTOR).expect("the menu is open");
         assert!(
-            (menu.top() - row.top()).abs() < px(2.) && (menu.left() - row.left()).abs() < px(2.),
+            opens_at(menu, row.origin),
             "row {index}: menu {menu:?}, row {row:?}"
         );
         press(&mut visual, "escape");
@@ -1101,7 +1101,7 @@ async fn the_menu_opens_where_it_was_asked_for(cx: &mut TestAppContext) {
     let row = rendered(&mut visual, leak(message_selector(25))).expect("the row is drawn");
     let menu = rendered(&mut visual, ROW_MENU_SELECTOR).expect("the menu is open");
     assert!(
-        (menu.top() - row.top()).abs() < px(2.) && (menu.left() - row.left()).abs() < px(2.),
+        opens_at(menu, row.origin),
         "a menu opened by key sits at its row in a scrolled list: menu {menu:?}, row {row:?}"
     );
     press(&mut visual, "escape");
@@ -1114,7 +1114,7 @@ async fn the_menu_opens_where_it_was_asked_for(cx: &mut TestAppContext) {
     right_click_at(&mut visual, position);
     let menu = rendered(&mut visual, ROW_MENU_SELECTOR).expect("right-click opens the menu");
     assert!(
-        (menu.top() - position.y).abs() < px(2.) && (menu.left() - position.x).abs() < px(2.),
+        opens_at(menu, position),
         "a menu opened by right-click sits at the pointer: menu {menu:?}, pointer {position:?}"
     );
     // The menu hangs to the right of the pointer, so the next message can still be

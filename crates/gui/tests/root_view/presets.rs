@@ -860,10 +860,7 @@ async fn a_preset_menu_opened_by_key_sits_at_its_row_and_closes_when_the_focus_l
 
     let row = rendered(&mut visual, preset_row(creative)).expect("the row is drawn");
     let menu = rendered(&mut visual, ROW_MENU_SELECTOR).expect("the shared row menu is open");
-    assert!(
-        (menu.top() - row.top()).abs() < px(2.) && (menu.left() - row.left()).abs() < px(2.),
-        "menu {menu:?}, row {row:?}"
-    );
+    assert!(opens_at(menu, row.origin), "menu {menu:?}, row {row:?}");
 
     press(&mut visual, filter_shortcut());
 

@@ -934,10 +934,7 @@ async fn shift_f10_and_the_menu_key_open_the_focused_rows_menu_at_the_row(cx: &m
         );
         let row = bounds_of(&mut visual, leak(row_selector(&ids[1])));
         let menu = bounds_of(&mut visual, ROW_MENU_SELECTOR);
-        assert!(
-            (menu.top() - row.top()).abs() < px(2.) && (menu.left() - row.left()).abs() < px(2.),
-            "menu {menu:?}, row {row:?}"
-        );
+        assert!(opens_at(menu, row.origin), "menu {menu:?}, row {row:?}");
 
         press(&mut visual, "escape");
         assert!(!menu_is_open(&mut visual));
@@ -1042,7 +1039,7 @@ async fn right_click_opens_that_rows_menu_at_the_pointer_and_its_entries_click(
     );
     let menu = bounds_of(&mut visual, ROW_MENU_SELECTOR);
     assert!(
-        (menu.top() - position.y).abs() < px(2.) && (menu.left() - position.x).abs() < px(2.),
+        opens_at(menu, position),
         "menu {menu:?}, pointer {position:?}"
     );
 
