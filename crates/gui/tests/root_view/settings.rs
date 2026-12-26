@@ -13,7 +13,7 @@ use adamantine_core::config::{
 use adamantine_core::preset::PresetKind;
 use adamantine_core::preset::{
     DEEPSEEK_REASONING_PRESET_ID, DEFAULT_CONTEXT_PRESET_ID, DEFAULT_INSTRUCT_PRESET_ID,
-    InstructPreset, OFF_REASONING_PRESET_ID, builtin_instruct_presets,
+    InstructPreset, OFF_REASONING_PRESET_ID,
 };
 use adamantine_core::session::Role;
 use adamantine_gui::app_view::{
@@ -23,13 +23,11 @@ use adamantine_gui::app_view::{
 use adamantine_gui::chat_view::{ATTACH_SELECTOR, DOCK_SELECTOR};
 use adamantine_gui::confirm::{CONFIRM_ACCEPT_SELECTOR, CONFIRM_CANCEL_SELECTOR};
 use adamantine_gui::keyboard::PANE_FOCUS_KEYS;
-use adamantine_gui::library::context_editor::ContextEditor;
 use adamantine_gui::library::editor::{
     EDITOR_CANCEL_SELECTOR, EDITOR_NAME_SELECTOR, EDITOR_SAVE_SELECTOR,
 };
 use adamantine_gui::library::instruct_editor::InstructEditor;
 use adamantine_gui::library::persona_editor::PersonaEditor;
-use adamantine_gui::library::reasoning_editor::ReasoningEditor;
 use adamantine_gui::panes::CHAT_SELECTOR;
 use adamantine_gui::settings_modal::{
     BACK_UP_NOW_SELECTOR, BACKUPS_ENABLED_SELECTOR, BREADCRUMB_SELECTOR, CHAT_WIDTH_SELECTOR,
@@ -48,7 +46,7 @@ use adamantine_gui::settings_modal::{
 use adamantine_gui::sidebar::{SEARCH_FIELD_SELECTOR, SETTINGS_BUTTON_SELECTOR};
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 use adamantine_protocol::client::ApiClient;
-use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, point, px, size};
+use gpui::{Entity, TestAppContext, VisualTestContext, point, px, size};
 use serde_json::{Value, json};
 use wiremock::matchers::{basic_auth, header, method, path, query_param};
 use wiremock::{Match, Mock, ResponseTemplate};
@@ -227,12 +225,6 @@ async fn narrow_settings_keep_the_persona_label_and_both_controls_readable(
     );
 }
 
-/// Resizes the window to the smallest it can be.
-fn resize_to_minimum(visual: &mut VisualTestContext) {
-    visual.simulate_resize(size(px(MIN_WINDOW_WIDTH), px(MIN_WINDOW_HEIGHT)));
-    visual.run_until_parked();
-}
-
 #[gpui::test]
 async fn edit_buttons_stand_left_of_their_select_while_it_ends_the_row(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
@@ -255,7 +247,7 @@ async fn edit_buttons_stand_left_of_their_select_while_it_ends_the_row(cx: &mut 
     assert_eq!(without_edit.right(), row.right());
     assert_eq!(select.left() - edit.right(), px(8.));
 
-    resize_to_minimum(&mut visual);
+    resize(&mut visual, NARROWEST);
     let row = bounds_of(
         &mut visual,
         leak(settings_row_selector(Row::DefaultPreset(
@@ -351,7 +343,7 @@ async fn a_prompt_box_runs_under_its_buttons_over_the_whole_row(cx: &mut TestApp
 
     for minimum in [false, true] {
         if minimum {
-            resize_to_minimum(&mut visual);
+            resize(&mut visual, NARROWEST);
         }
         let row = bounds_of(
             &mut visual,
@@ -393,7 +385,7 @@ async fn a_wrapped_control_stands_clear_of_its_text_and_a_result_starts_where_th
     let startup = plaintext_startup();
     take_points(1);
     let (view, mut visual) = open_visual_app_with(cx, startup);
-    resize_to_minimum(&mut visual);
+    resize(&mut visual, NARROWEST);
     open_settings_at(&mut visual, Section::DataSecurity);
     let description = bounds_of(
         &mut visual,
@@ -472,7 +464,7 @@ async fn a_wrapped_control_under_a_title_stands_clear_of_the_room_for_a_reason(
 ) {
     let _data_dir = isolated_data_dir();
     let (_, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    resize_to_minimum(&mut visual);
+    resize(&mut visual, NARROWEST);
     open_settings_at(&mut visual, Section::Generation);
     let per_file = number_selector(NumberSetting::PerFileBytes);
     scroll_settings_to(&mut visual, per_file);
@@ -2189,38 +2181,66 @@ async fn edit_beside_the_default_persona_opens_its_editor_and_finishing_returns_
 }
 
 #[gpui::test]
-async fn edit_beside_the_instruct_default_opens_its_editor_and_closing_it_returns_to_settings(
+async fn edit_beside_a_default_preset_opens_its_editor_and_closing_it_returns_to_settings(
     cx: &mut TestAppContext,
 ) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    let chatml = chatml_id();
-    open_settings_at(&mut visual, Section::Generation);
-    pick(
-        &mut visual,
-        preset_select_selector(PresetKind::Instruct),
-        preset_option_selector(chatml),
-    );
+    for (kind, picked, crumb) in [
+        (
+            PresetKind::Instruct,
+            Some(chatml_id()),
+            "Library / Instruct presets / ChatML",
+        ),
+        (
+            PresetKind::Context,
+            None,
+            "Library / Context presets / Default",
+        ),
+        (
+            PresetKind::Reasoning,
+            Some(DEEPSEEK_REASONING_PRESET_ID),
+            "Library / Reasoning presets / DeepSeek",
+        ),
+    ] {
+        let _data_dir = isolated_data_dir();
+        let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
+        open_settings_at(&mut visual, Section::Generation);
+        if let Some(id) = picked {
+            pick(
+                &mut visual,
+                preset_select_selector(kind),
+                preset_option_selector(id),
+            );
+        }
 
-    click_in_settings(
-        &mut visual,
-        leak(preset_edit_selector(PresetKind::Instruct)),
-    );
-    wait_until(&mut visual, |visual| {
-        view.read_with(visual, |view, cx| {
-            view.library()
-                .is_some_and(|library| library.read(cx).editor::<InstructEditor>().is_some())
-        })
-    });
+        click_in_settings(&mut visual, leak(preset_edit_selector(kind)));
+        wait_until(&mut visual, |visual| {
+            editor_breadcrumb(&view, visual).is_some()
+        });
 
-    assert!(view.read_with(&visual, |view, _| view.settings_modal().is_none()));
-    assert_eq!(
-        editor_breadcrumb(&view, &visual).as_deref(),
-        Some("Library / Instruct presets / ChatML")
-    );
-    click(&mut visual, EDITOR_CANCEL_SELECTOR);
-    assert!(library_closed(&view, &visual));
-    assert_eq!(breadcrumb(&view, &visual), "Settings / Generation");
+        assert!(
+            view.read_with(&visual, |view, _| view.settings_modal().is_none()),
+            "{crumb}: Settings leaves"
+        );
+        assert_eq!(editor_breadcrumb(&view, &visual).as_deref(), Some(crumb));
+        let library = view.read_with(&visual, |view, _| view.library().cloned().unwrap());
+        let listed = library.read_with(&visual, |library, _| library.rail_labels());
+        for section in ["Instruct presets", "Context presets", "Reasoning presets"] {
+            assert!(
+                listed
+                    .iter()
+                    .any(|label| label.starts_with(&format!("{section}, "))
+                        && *label != format!("{section}, 0")),
+                "{crumb}: {listed:?}"
+            );
+        }
+        click(&mut visual, EDITOR_CANCEL_SELECTOR);
+        assert!(library_closed(&view, &visual), "{crumb}: Cancel closes it");
+        assert_eq!(
+            breadcrumb(&view, &visual),
+            "Settings / Generation",
+            "{crumb}"
+        );
+    }
 }
 
 #[gpui::test]
@@ -2258,20 +2278,11 @@ async fn choices_made_before_the_first_is_written_are_all_saved_in_order(cx: &mu
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
     open_settings_at(&mut visual, Section::Generation);
     let choose_without_waiting = |visual: &mut VisualTestContext, kind, id: uuid::Uuid| {
-        for selector in [
-            preset_select_selector(kind),
-            leak(preset_option_selector(id)),
-        ] {
-            let bounds = rendered(visual, selector).expect("the select is drawn");
-            visual.simulate_click(bounds.center(), Modifiers::none());
-        }
+        click_unsettled(visual, preset_select_selector(kind));
+        click_unsettled(visual, leak(preset_option_selector(id)));
     };
 
-    let instruct = builtin_instruct_presets()
-        .into_iter()
-        .find(|preset| preset.id != DEFAULT_INSTRUCT_PRESET_ID)
-        .expect("there is another built-in")
-        .id;
+    let instruct = chatml_id();
     let held = HeldConfigWrite::new();
 
     choose_without_waiting(
@@ -2353,75 +2364,6 @@ async fn a_default_preset_that_is_not_stored_warns_naming_the_one_used_until_ano
         None
     );
     assert_eq!(bounds_of(&mut visual, below), warned);
-}
-
-#[gpui::test]
-async fn edit_beside_the_context_default_opens_its_editor_and_closing_it_returns_to_settings(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    open_settings_at(&mut visual, Section::Generation);
-
-    click_in_settings(&mut visual, leak(preset_edit_selector(PresetKind::Context)));
-    wait_until(&mut visual, |visual| {
-        view.read_with(visual, |view, cx| {
-            view.library()
-                .is_some_and(|library| library.read(cx).editor::<ContextEditor>().is_some())
-        })
-    });
-
-    assert!(view.read_with(&visual, |view, _| view.settings_modal().is_none()));
-    assert_eq!(
-        editor_breadcrumb(&view, &visual).as_deref(),
-        Some("Library / Context presets / Default")
-    );
-    click(&mut visual, EDITOR_CANCEL_SELECTOR);
-    assert!(library_closed(&view, &visual));
-    assert_eq!(breadcrumb(&view, &visual), "Settings / Generation");
-}
-
-#[gpui::test]
-async fn edit_beside_the_reasoning_default_opens_its_editor_once_every_kind_is_listed(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    open_settings_at(&mut visual, Section::Generation);
-    pick(
-        &mut visual,
-        preset_select_selector(PresetKind::Reasoning),
-        preset_option_selector(DEEPSEEK_REASONING_PRESET_ID),
-    );
-
-    click_in_settings(
-        &mut visual,
-        leak(preset_edit_selector(PresetKind::Reasoning)),
-    );
-    wait_until(&mut visual, |visual| {
-        view.read_with(visual, |view, cx| {
-            view.library()
-                .is_some_and(|library| library.read(cx).editor::<ReasoningEditor>().is_some())
-        })
-    });
-
-    assert_eq!(
-        editor_breadcrumb(&view, &visual).as_deref(),
-        Some("Library / Reasoning presets / DeepSeek")
-    );
-    let library = view.read_with(&visual, |view, _| view.library().cloned().unwrap());
-    let listed = library.read_with(&visual, |library, _| library.rail_labels());
-    for kind in ["Instruct presets", "Context presets", "Reasoning presets"] {
-        assert!(
-            listed
-                .iter()
-                .any(|label| label.starts_with(&format!("{kind}, "))
-                    && *label != format!("{kind}, 0")),
-            "{listed:?}"
-        );
-    }
-    click(&mut visual, EDITOR_CANCEL_SELECTOR);
-    assert_eq!(breadcrumb(&view, &visual), "Settings / Generation");
 }
 
 #[gpui::test]
@@ -3105,9 +3047,7 @@ async fn closing_over_a_setting_that_cannot_be_saved_asks_once_and_cancel_keeps_
         if damaged {
             // The backup reads its settings from the damaged file.
             click(&mut visual, CLOSE_WITHOUT_BACKUP_SELECTOR);
-            wait_until(&mut visual, |visual| {
-                visual.windows().is_empty() || rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
-            });
+            wait_for_the_question(&mut visual, &shown);
         }
         assert!(
             visual.windows().is_empty(),
@@ -3141,9 +3081,7 @@ async fn a_refused_setting_changed_after_discard_is_asked_about_again(cx: &mut T
     assert_eq!(wait_for_the_question(&mut visual, &shown), question);
 
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_until(&mut visual, |visual| {
-        visual.windows().is_empty() || rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
-    });
+    wait_for_the_question(&mut visual, &shown);
     assert!(
         visual.windows().is_empty(),
         "the same values are not asked about again"

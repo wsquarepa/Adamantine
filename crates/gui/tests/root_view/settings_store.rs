@@ -8,9 +8,7 @@ use std::time::{Duration, Instant};
 
 use adamantine_app::sessions_store;
 use adamantine_core::config::{AuthKind, Config, ThemeChoice};
-use adamantine_core::preset::{
-    DEFAULT_INSTRUCT_PRESET_ID, OFF_REASONING_PRESET_ID, PresetKind, builtin_instruct_presets,
-};
+use adamantine_core::preset::{OFF_REASONING_PRESET_ID, PresetKind};
 use adamantine_core::session::{Role, Session};
 #[cfg(unix)]
 use adamantine_gui::app_view::{AppView, Screen};
@@ -103,11 +101,7 @@ async fn the_library_marks_the_default_chosen_just_before_it_opened(cx: &mut Tes
     let _data_dir = isolated_data_dir();
     let startup = startup_after(|db| store_session(db, "first", "First"));
     let (_view, mut visual) = open_visual_app_with(cx, startup);
-    let chosen = builtin_instruct_presets()
-        .into_iter()
-        .find(|preset| preset.id != DEFAULT_INSTRUCT_PRESET_ID)
-        .expect("there is another built-in")
-        .id;
+    let chosen = chatml_id();
     let held = HeldConfigWrite::new();
 
     choose_default_and_close(&mut visual, PresetKind::Instruct, chosen);
@@ -212,10 +206,7 @@ async fn settings_stops_listing_a_preset_whose_delete_was_under_way_as_it_opened
 ) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    let deleted = builtin_instruct_presets()
-        .into_iter()
-        .find(|preset| preset.id != DEFAULT_INSTRUCT_PRESET_ID)
-        .expect("there is another built-in");
+    let deleted = builtin_instruct("ChatML");
     press_library_button(&mut visual);
     click(&mut visual, leak(rail_selector(Kind::InstructPreset)));
     click(
