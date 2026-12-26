@@ -130,7 +130,9 @@ admc recover rebuild-index
 
 Without a subcommand, `recover` opens an interactive menu on a terminal. It comes back after each action, but answering no to a question ends the command.
 
-`recover` also works when `data.db` is missing, empty or damaged. In an encrypted directory, the other commands that need the database then name the `recover` commands to run. The exception is `db import`, which writes its copy where `data.db` is missing or empty. Its passkey must then open a backup of the directory, if any is encrypted, so that a mistyped one does not lock you out of the new database.
+`recover` also works when `data.db` is missing, empty or damaged. In an encrypted directory, the other commands that need the database then name the `recover` commands to run. The exception is `db import`, which writes its copy where `data.db` is missing or empty.
+
+`restore`, `rebuild-index` and a `db import` without a `data.db` first check the current passkey, so that a mistyped one does not lock you out of the new database or mark good backups as archived. It must open `data.db` or an encrypted backup of the directory. When `data.db` is missing or empty and no backup is encrypted, any passkey is taken. When all encrypted backups were made under an earlier passkey, give that one as the current passkey. When `data.db` is damaged and no backup opens with the right passkey, `restore` and `rebuild-index` say to move `data.db` out of the directory first.
 
 No encrypted backup opens without the directory's `.salt` file, whatever the passkey. When it is missing, the commands that need a key say so and create no new one, and `rebuild-index` does not offer to replace the index: put the file back from a copy of the data directory. When `data.db` is missing or empty too, the desktop app and the commands that open the database refuse the directory in the same way. Backups that are not encrypted still open: `recover list` and `recover restore`, with `--no-encrypt`, bring one back. Without a copy of the file you can start fresh in another, empty data directory, or after moving the `backups` folder out of this one.
 

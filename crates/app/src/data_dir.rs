@@ -134,7 +134,7 @@ fn exists(path: &Path) -> Result<bool, InspectError> {
 }
 
 /// Whether `data.db` in the directory `path` holds a database (see [`holds_database`]).
-fn has_database(path: &Path) -> Result<bool, InspectError> {
+pub(crate) fn has_database(path: &Path) -> Result<bool, InspectError> {
     let database = path.join(DATABASE_FILE);
     holds_database(&database).map_err(|source| InspectError::File {
         path: database,

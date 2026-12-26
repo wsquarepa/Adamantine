@@ -8,6 +8,7 @@ use adamantine_app::backup_rebuild::{Rebuild, RebuiltIndex, rebuild_backup_index
 use adamantine_app::backup_restore::restore_backup;
 use adamantine_app::data_dir::cli_command;
 use adamantine_app::operation_progress::OperationProgress;
+use adamantine_app::passkey_check::require_right_passkey;
 use adamantine_backup::crypto::compute_kek_fingerprint;
 use adamantine_backup::error::BackupError;
 use adamantine_backup::index::{BackupIndex, KeyStatus, backup_file_ids, load_index, open_index};
@@ -61,7 +62,7 @@ pub fn run(
         }
         Some(RecoverCommand::Restore { id, yes, .. }) => {
             let point = recovery
-                .points()?
+                .points_to_restore()?
                 .into_iter()
                 .find(|point| point.id == *id)
                 .ok_or_else(|| ExitError::refused(format!("backup id not found: {id}")))?;
@@ -153,7 +154,7 @@ impl Recovery<'_> {
     }
 
     fn restore_from_menu(&self) -> Result<()> {
-        let mut points = self.points()?;
+        let mut points = self.points_to_restore()?;
         if points.is_empty() {
             println!("No backup points found.");
             return Ok(());
@@ -181,8 +182,8 @@ impl Recovery<'_> {
         self.restore(&point, None)
     }
 
-    /// Restores `point`, which the user has agreed to, with `archived_passkey` or the one asked
-    /// for when its chain is archived.
+    /// Restores `point`, one of [`Self::points_to_restore`] that the user has agreed to, with
+    /// `archived_passkey` or the one asked for when its chain is archived.
     fn restore(
         &self,
         point: &BackupPoint,
@@ -361,9 +362,15 @@ impl Recovery<'_> {
         })
     }
 
-    /// The backup points, newest first, once a pending passkey change is settled.
-    fn points(&self) -> Result<Vec<BackupPoint>> {
-        Ok(self.newest_first(&self.open_for_writing()?))
+    /// The backup points a restore can choose from, newest first, once a pending passkey change is
+    /// settled. Errors as [`require_right_passkey`] does, since a restore writes the database under
+    /// the current keys.
+    fn points_to_restore(&self) -> Result<Vec<BackupPoint>> {
+        let index = self.open_for_writing()?;
+        if let Some(keys) = self.keys {
+            require_right_passkey(self.data_dir, keys, &index)?;
+        }
+        Ok(self.newest_first(&index))
     }
 
     fn newest_first(&self, index: &BackupIndex) -> Vec<BackupPoint> {

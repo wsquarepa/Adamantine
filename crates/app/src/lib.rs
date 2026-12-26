@@ -32,6 +32,7 @@ pub mod message_search;
 pub mod operation_progress;
 pub mod os_reauth;
 pub mod passkey_change;
+pub mod passkey_check;
 pub mod passkey_sources;
 mod pictures;
 pub mod preset_store;

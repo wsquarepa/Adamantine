@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 
 use adamantine_app::data_dir::cli_command;
-use adamantine_backup::index::{BackupIndex, load_index, save_index};
+use adamantine_backup::index::{BackupIndex, FingerprintField, load_index, save_index};
 use adamantine_backup::rekey::settle_rekey;
 use adamantine_backup::snapshot::create_snapshot;
 use adamantine_core::config::BackupConfig;
@@ -307,14 +307,16 @@ fn a_database_import_over_a_lost_one_takes_only_a_passkey_that_opens_a_backup() 
     let copy = copy.path().join("copy.db");
     drop(Database::open(&copy, None).unwrap());
     let import = ["db", "import", "--yes", copy.to_str().unwrap()];
-    // A rebuild with a mistyped passkey leaves an index that does not know which one is right.
-    for rebuilt_with_a_typo in [false, true] {
+    // A rebuild does not know the passkey of a backup that the current one does not open.
+    for passkey_is_known in [true, false] {
         let dir = directory_with_a_pending_passkey_change(false);
         finish_the_passkey_change(dir.path(), "old");
         Damage::Missing.inflict(dir.path());
-        if rebuilt_with_a_typo {
-            let rebuilt = admc(dir.path(), Some("typo"), &["recover", "rebuild-index"]);
-            assert!(rebuilt.status.success(), "{rebuilt:?}");
+        if !passkey_is_known {
+            let path = dir.path().join("backups/index.json");
+            let mut index = load_index(&path).unwrap();
+            index.entries[0].kek_fingerprint = Some(FingerprintField::Unknown);
+            save_index(&path, &index).unwrap();
         }
 
         let mistyped = admc(dir.path(), Some("typo"), &import);
@@ -323,8 +325,9 @@ fn a_database_import_over_a_lost_one_takes_only_a_passkey_that_opens_a_backup() 
         let stderr = String::from_utf8_lossy(&mistyped.stderr);
         assert!(
             stderr.contains(
-                "wrong passkey: it opens no backup of this directory. If you no longer have the \
-                 passkey, import the copy into an empty directory instead"
+                "wrong passkey: it opens no backup of this directory. If the backups were made \
+                 under an earlier passkey, give that one as the current passkey. If you no longer \
+                 have the passkey, import the copy into an empty directory instead"
             ),
             "{stderr}"
         );
@@ -336,6 +339,29 @@ fn a_database_import_over_a_lost_one_takes_only_a_passkey_that_opens_a_backup() 
         let read = admc(dir.path(), Some("old"), &["db", "sql", "SELECT 1;"]);
         assert!(read.status.success(), "{read:?}");
     }
+}
+
+#[test]
+fn the_right_passkey_restores_over_a_damaged_database_once_it_is_moved_out() {
+    let dir = recover_subcommand::encrypted_directory_with_a_backup(false);
+    let point = recover_subcommand::first_point(dir.path());
+    Damage::FirstPage.inflict(dir.path());
+    let restore = ["recover", "restore", "--yes", &point];
+
+    let refused = admc(dir.path(), Some("right"), &restore);
+
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(
+        !refused.status.success()
+            && stderr.contains(
+                "move it and its -wal and -journal files out of the data directory, but keep the \
+                 .salt file, then try again"
+            ),
+        "{stderr}"
+    );
+    Damage::Missing.inflict(dir.path());
+    let restored = admc(dir.path(), Some("right"), &restore);
+    assert!(restored.status.success(), "{restored:?}");
 }
 
 #[test]

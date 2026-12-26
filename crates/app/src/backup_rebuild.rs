@@ -20,6 +20,7 @@ use thiserror::Error;
 
 use crate::data_dir::SALT_FILE;
 use crate::operation_progress::OperationProgress;
+use crate::passkey_check::{PasskeyCheckError, require_right_passkey};
 
 /// Why a rebuild could not run.
 #[derive(Debug, Error)]
@@ -37,6 +38,8 @@ pub enum RebuildError {
          data directory, then try again"
     )]
     SaltMissing { salt: PathBuf, backups: PathBuf },
+    #[error(transparent)]
+    Passkey(#[from] PasskeyCheckError),
     #[error(transparent)]
     Backup(#[from] BackupError),
 }
@@ -245,8 +248,9 @@ pub enum Rebuild {
 ///
 /// An old index that cannot be parsed, the case a rebuild is for, is still copied aside when
 /// the rebuild saves; its points are then not counted. Errors with [`RebuildError`] when the old
-/// index cannot be read, the backup files cannot be listed, or the rebuild would need confirming
-/// while encrypted backups are out of reach for want of the `.salt`.
+/// index cannot be read, the backup files cannot be listed, `keys` are not those of the directory
+/// (see [`require_right_passkey`]), or the rebuild would need confirming while encrypted backups are
+/// out of reach for want of the `.salt`.
 pub fn rebuild_backup_index(
     data_dir: &Path,
     keys: Option<&KeySet>,
@@ -283,6 +287,9 @@ pub fn rebuild_backup_index(
             }));
         }
     };
+    if let Some(keys) = keys {
+        require_right_passkey(data_dir, keys, &index)?;
+    }
     let rebuilt = RebuiltIndex {
         index,
         index_path,

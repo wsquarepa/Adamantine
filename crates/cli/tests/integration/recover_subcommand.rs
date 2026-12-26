@@ -543,6 +543,60 @@ fn a_pending_passkey_change_refuses_the_passkey_that_does_not_open_the_database(
     }
 }
 
+/// An encrypted directory with the passkey "right" and one backup, which is not `encrypted` when it
+/// was taken before the directory was.
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test fixture that cannot be built fails the test"
+)]
+pub(crate) fn encrypted_directory_with_a_backup(encrypted: bool) -> tempfile::TempDir {
+    let dir = common::temp_dir();
+    let database = dir.path().join("data.db");
+    if !encrypted {
+        drop(Database::open(&database, None).unwrap());
+        create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
+        std::fs::remove_file(&database).unwrap();
+    }
+    let keys = common::key_set(dir.path(), "right");
+    drop(Database::open(&database, Some(keys.db_key())).unwrap());
+    if encrypted {
+        create_snapshot(dir.path(), Some(&keys), &BackupConfig::default()).unwrap();
+    }
+    dir
+}
+
+/// A database under a mistyped passkey would lock out the right one, and the next restore would
+/// remove the only copy of what no backup holds.
+#[test]
+fn a_mistyped_current_passkey_restores_and_rebuilds_nothing() {
+    for (encrypted, lost) in [(true, false), (true, true), (false, false)] {
+        let case = format!("encrypted backup {encrypted}, lost database {lost}");
+        let dir = encrypted_directory_with_a_backup(encrypted);
+        if lost {
+            std::fs::remove_file(dir.path().join("data.db")).unwrap();
+        }
+        let point = first_point(dir.path());
+        let restore = ["restore", &point, "--yes", "--archived-passkey", "right"];
+        let before = data_files(dir.path());
+
+        for arguments in [&restore[..], &restore[..3], &["rebuild-index"]] {
+            let output = recover(dir.path(), &["--passkey", "rihgt"], arguments);
+
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.code(), Some(1), "{case}: {stderr}");
+            assert!(
+                stderr.starts_with("Error: wrong passkey: it opens "),
+                "{case}: {stderr}"
+            );
+            let after = data_files(dir.path());
+            assert!(after == before, "{case} {arguments:?}: {:?}", after.keys());
+        }
+        for arguments in [&["rebuild-index"][..], &restore] {
+            assert_success(&recover(dir.path(), &["--passkey", "right"], arguments));
+        }
+    }
+}
+
 /// The id of the oldest backup point of `data_dir`.
 #[track_caller]
 #[expect(clippy::unwrap_used, reason = "the fixture's backup index must load")]
@@ -994,7 +1048,6 @@ fn directory_changed_since_its_backup() -> (tempfile::TempDir, String) {
 }
 
 /// Every file of `data_dir` but the lock files.
-#[cfg(target_os = "linux")]
 fn data_files(data_dir: &Path) -> BTreeMap<std::path::PathBuf, (std::fs::Permissions, Vec<u8>)> {
     let mut files = common::files_below(data_dir);
     files.retain(|path, _| !path.ends_with(".lock") && !path.ends_with(".lock.pid"));

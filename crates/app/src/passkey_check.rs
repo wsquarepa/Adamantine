@@ -1,0 +1,115 @@
+//! Whether the keys of a passkey belong to a data directory whose database may be lost or damaged.
+//! `admc recover restore`, Rebuild index and `admc db import` ask before they write under keys that no
+//! open of the database has proved: a mistyped passkey would lock out the right one.
+
+use std::path::{Path, PathBuf};
+
+use adamantine_backup::crypto::{compute_kek_fingerprint, unwrap_dek};
+use adamantine_backup::index::{BackupIndex, KeyStatus};
+use adamantine_core::crypto::{DerivedKey, KeySet};
+use adamantine_storage::DbError;
+use adamantine_storage::db::migrations::schema_version;
+use adamantine_storage::db::{
+    Database, connect_to_file_alone, connect_without_a_trace, suppress_sqlcipher_log,
+};
+use rusqlite::ErrorCode;
+use thiserror::Error;
+
+use crate::backup_points::backup_points;
+use crate::data_dir::{DATABASE_FILE, InspectError, has_database};
+
+#[derive(Debug, Error)]
+pub enum PasskeyCheckError {
+    /// There is no database, and the keys open none of its encrypted backups.
+    #[error(
+        "wrong passkey: it opens no backup of this directory. If the backups were made under an \
+         earlier passkey, give that one as the current passkey"
+    )]
+    OpensNoBackup,
+    #[error(
+        "wrong passkey: it opens neither {database} nor an encrypted backup. If you are sure that \
+         it is right, the database may be damaged: move it and its -wal and -journal files out of \
+         the data directory, but keep the .salt file, then try again"
+    )]
+    OpensNothing { database: PathBuf },
+    #[error("{database} could not be read to see whether the passkey opens it")]
+    ReadDatabase {
+        database: PathBuf,
+        #[source]
+        source: Box<DbError>,
+    },
+    #[error(transparent)]
+    Inspect(#[from] InspectError),
+}
+
+/// Refuses `keys` unless they open an encrypted backup of `index` or the database of `data_dir`.
+/// Without a database, unencrypted backups and those whose base is missing cannot tell, so with only
+/// such backups any keys pass. A database whose first page is damaged looks as if it had another key.
+///
+/// Writes nothing. The caller holds the writer lock.
+pub fn require_right_passkey(
+    data_dir: &Path,
+    keys: &KeySet,
+    index: &BackupIndex,
+) -> Result<(), PasskeyCheckError> {
+    let points = backup_points(index, Some(&compute_kek_fingerprint(keys.backup_key())));
+    // One whose key the index does not know, as a rebuild under another passkey leaves it, is tried.
+    let opens_a_backup = points
+        .iter()
+        .any(|point| point.key_status == KeyStatus::Current)
+        || index
+            .entries
+            .iter()
+            .filter_map(|entry| entry.wrapped_dek.as_ref())
+            .any(|wrapped| unwrap_dek(wrapped, keys.backup_key()).is_ok());
+    if opens_a_backup {
+        return Ok(());
+    }
+    if !has_database(data_dir)? {
+        return if points.iter().any(|point| point.key_status.is_archived()) {
+            Err(PasskeyCheckError::OpensNoBackup)
+        } else {
+            Ok(())
+        };
+    }
+    let database = data_dir.join(DATABASE_FILE);
+    match read_version(&database, keys.db_key()) {
+        // The right keys, as they read the version.
+        Ok(()) | Err(DbError::OlderDatabase(_) | DbError::SchemaNewer { .. }) => Ok(()),
+        Err(error) => match error.sqlite_error_code() {
+            Some(ErrorCode::DatabaseCorrupt) => Ok(()),
+            Some(ErrorCode::NotADatabase) => Err(PasskeyCheckError::OpensNothing { database }),
+            _ => Err(PasskeyCheckError::ReadDatabase {
+                database,
+                source: Box::new(error),
+            }),
+        },
+    }
+}
+
+/// Reads the schema version of the database at `path`, which only the right `key` does. The ordinary
+/// open leaves the files of a write-ahead log behind, so it is used only when another program has the
+/// database open, and to say better why it cannot be read. It says nothing of the key while an
+/// interrupted change waits to be undone, so the file is then read as it is. `SQLite` may find it
+/// malformed in that state, which still takes the right key.
+pub fn read_version(path: &Path, key: &DerivedKey) -> Result<(), DbError> {
+    suppress_sqlcipher_log();
+    let version_in = |connection| schema_version(&connection).map(drop);
+    connect_without_a_trace(path, Some(key))
+        .and_then(version_in)
+        .or_else(
+            |_| match Database::open_read_only_allowing_older(path, Some(key)) {
+                Err(DbError::InterruptedChange { .. }) => {
+                    match connect_to_file_alone(path, Some(key)).and_then(version_in) {
+                        Err(error)
+                            if error.sqlite_error_code() == Some(ErrorCode::DatabaseCorrupt) =>
+                        {
+                            Ok(())
+                        }
+                        read => read,
+                    }
+                }
+                opened => opened.map(drop),
+            },
+        )
+}
