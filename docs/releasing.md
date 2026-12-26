@@ -4,7 +4,7 @@ Releases are built by `.github/workflows/release.yml`. A push to `master` publis
 
 ## Cutting a stable release
 
-1. Run `cargo xtask release X.Y.Z` to bump the workspace version in `Cargo.toml` and `Cargo.lock`, commit both, and merge the bump into `master` (`chore(release): bump workspace version to X.Y.Z`). The nextgen prerelease has a tag of the same name, and git prefers the tag when a command says only `nextgen`, so write `refs/heads/nextgen` in merge and push commands.
+1. Run `cargo xtask release X.Y.Z` to bump the workspace version in `Cargo.toml` and `Cargo.lock`, commit both, and merge the bump into `master` (`chore(release): bump workspace version to X.Y.Z`). The nextgen prerelease has a tag of the same name. With only `nextgen`, `git merge` takes the tag and `git push` refuses the name as ambiguous, so write `refs/heads/nextgen` in both.
 2. If the upgrade needs explaining, commit `docs/release-notes/X.Y.Z.md`. The workflow puts it above the generated list of commits and turns its `../` links to the guides into links to the guides at the tag.
 3. Push a matching tag from a commit on `master`: `git tag vX.Y.Z && git push origin vX.Y.Z`. The workflow refuses a tag that does not match the workspace version or is not on `master`.
 4. When the workflow finishes, update the AUR package (below) and walk through the smoke checklist.
