@@ -3530,9 +3530,7 @@ pub(crate) fn open_counting_chat(
     messages: &[(Role, &str)],
 ) -> (Entity<AppView>, VisualTestContext, String) {
     let (view, mut visual, id) = open_chat(cx, &mock_backend_url(server), messages);
-    wait_for_strip(&view, &mut visual, |strip| {
-        strip == format!("{BASE_TOKENS} / 8,192 tokens")
-    });
+    wait_for_strip_reading(&view, &mut visual, &format!("{BASE_TOKENS} / 8,192 tokens"));
     (view, visual, id)
 }
 

@@ -36,8 +36,6 @@ const FENCED_INDENTED_AND_MATH: &str =
     "```sh\nls -la\n```\n\nIndented:\n\n    indented line\n\nMath:\n\n$$\nx^2\n$$";
 /// How long the check stays on a Copy button.
 const FEEDBACK: Duration = Duration::from_secs(2);
-/// More Tab presses than the Library has stops before its detail panel's text.
-const LIBRARY_TAB_STOPS: usize = 12;
 
 /// Opens a chat whose reply is `reply`, in a data directory that lasts as long as the
 /// returned guard.
@@ -384,15 +382,8 @@ async fn a_detail_panel_blocks_copy_shows_on_focus_or_hover_and_copies_exactly_i
         "Copy is hidden until its block is hovered or focused"
     );
 
-    let mut tabs = 0;
-    while !code_copy_shown(&mut visual) {
-        assert!(
-            tabs < LIBRARY_TAB_STOPS,
-            "Tab never reached the block's Copy"
-        );
-        press(&mut visual, "tab");
-        tabs += 1;
-    }
+    press_until_focused(&mut visual, "tab", "Copy sh code");
+    assert!(code_copy_shown(&mut visual));
     activate_focused(&mut visual);
     assert_eq!(clipboard_text(&mut visual).as_deref(), Some("ls -la"));
     let panel = rendered(&mut visual, LIBRARY_DETAIL_SELECTOR).expect("the detail panel shows");

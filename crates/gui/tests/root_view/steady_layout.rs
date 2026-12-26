@@ -594,12 +594,9 @@ async fn app_shortcuts_work_before_the_first_listing(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = start_before_the_first_listing(cx, plaintext_startup(), WIDE);
     assert_eq!(rendered(&mut visual, COMPOSER_CARD_SELECTOR), None);
-    let collapsed =
-        |visual: &VisualTestContext| view.read_with(visual, |view, cx| view.sidebar_collapsed(cx));
-
     press_without_running_tasks(&mut visual, TOGGLE_SIDEBAR_KEYS);
 
-    assert!(collapsed(&visual));
+    assert!(view.read_with(&visual, |view, cx| view.sidebar_collapsed(cx)));
     settle_stored_work(&mut visual);
     draw_again(&mut visual);
     assert!(composer_focused(&view, &mut visual));

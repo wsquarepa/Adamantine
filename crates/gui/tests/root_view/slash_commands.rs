@@ -27,9 +27,7 @@ async fn macro_commands_send_and_store_the_expansion(cx: &mut TestAppContext) {
             ..display_rule("colour", "color", RuleTarget::User)
         }],
     );
-    wait_for_strip(&view, &mut visual, |strip| {
-        strip == format!("{BASE_TOKENS} / 8,192 tokens")
-    });
+    wait_for_strip_reading(&view, &mut visual, &format!("{BASE_TOKENS} / 8,192 tokens"));
     store_macro("Greet", "colour {{char}} [{{}}] @draft.txt");
     let (_files, paths) = files_on_disk(&[("notes.md", "MACRO ATTACHMENT TEXT")]);
     attach(&mut visual, &paths);

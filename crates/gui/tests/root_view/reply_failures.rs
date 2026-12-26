@@ -480,12 +480,7 @@ async fn open_settings_is_an_icon_where_its_label_would_leave_the_reason_no_room
 #[gpui::test]
 async fn a_failure_no_setting_sets_right_offers_only_retry(cx: &mut TestAppContext) {
     let (runtime, server, _data_dir) = server_fixture(start_mock_backend);
-    runtime.block_on(
-        Mock::given(method("POST"))
-            .and(path("/v1/completions"))
-            .respond_with(ResponseTemplate::new(503))
-            .mount(&server),
-    );
+    mount_completions(&runtime, &server, ResponseTemplate::new(503));
     let (view, mut visual, _) = open_chat(cx, &mock_backend_url(&server), &[]);
 
     send_message(&view, &mut visual, "Anyone home?");
