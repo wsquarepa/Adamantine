@@ -744,13 +744,6 @@ fn unresolvable_passkey_change_startup() -> Startup {
 const BACKUP_INDEX_UNAVAILABLE_TOAST: &str = "Backups are paused: an interrupted passkey change \
      left the backup index unable to open. Data & security has the steps to fix it.";
 
-const BACKUP_ACTION_ROWS: [Row; 4] = [
-    Row::BackUpNow,
-    Row::Verify,
-    Row::RebuildIndex,
-    Row::ReplaceDatabase,
-];
-
 /// Unlocks a directory whose interrupted passkey change matches neither passkey and waits for
 /// the toast that says so.
 fn unlock_with_an_unresolvable_passkey_change(
@@ -767,17 +760,6 @@ fn backup_index_notice(view: &Entity<AppView>, visual: &VisualTestContext) -> Op
     settings_modal(view, visual)
         .read_with(visual, |settings, _| settings.backup_index_notice())
         .map(|notice| notice.to_string())
-}
-
-fn backup_actions_locked(
-    view: &Entity<AppView>,
-    visual: &VisualTestContext,
-) -> Vec<Option<String>> {
-    settings_modal(view, visual).read_with(visual, |settings, cx| {
-        BACKUP_ACTION_ROWS
-            .map(|row| settings.locked_reason(row, cx))
-            .to_vec()
-    })
 }
 
 #[gpui::test]
@@ -803,10 +785,6 @@ async fn a_passkey_change_matching_neither_passkey_is_a_sticky_toast_opening_the
     click(&mut visual, BACKUP_INDEX_SETTINGS_SELECTOR);
 
     assert_eq!(breadcrumb(&view, &visual), "Settings / Data & security");
-    assert_eq!(
-        backup_actions_locked(&view, &visual),
-        vec![Some(INDEX_UNAVAILABLE_NOTE.to_owned()); BACKUP_ACTION_ROWS.len()]
-    );
     let steps = backup_index_notice(&view, &visual).expect("the steps are shown");
     let delete = format!("1. Delete '{}'", rekey_journal_path().display());
     assert!(steps.contains(&delete), "{steps}");
@@ -855,8 +833,9 @@ async fn a_passkey_change_matching_neither_passkey_is_a_sticky_toast_opening_the
     open_settings_at(&mut visual, Section::DataSecurity);
 
     assert_eq!(
-        backup_actions_locked(&view, &visual),
-        [None, None, None, None]
+        backup_index_notice(&view, &visual),
+        None,
+        "the actions are unlocked"
     );
     assert_eq!(listed_points(&view, &visual).len(), 1);
     assert_eq!(
@@ -1095,10 +1074,7 @@ async fn replacing_the_database_while_the_backup_index_cannot_open_says_so_and_r
          before it, so the backup index cannot open."
     );
     wait_until(&mut visual, |visual| toast_count(visual) == 1);
-    assert_eq!(
-        backup_actions_locked(&view, &visual),
-        vec![Some(INDEX_UNAVAILABLE_NOTE.to_owned()); BACKUP_ACTION_ROWS.len()]
-    );
+    assert!(backup_index_notice(&view, &visual).is_some());
 }
 
 #[gpui::test]

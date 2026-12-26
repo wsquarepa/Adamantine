@@ -980,24 +980,8 @@ impl SettingsModal {
 
     /// Why the control of `row` cannot be used, such as "Set by ADAMANTINE_API_URL".
     pub fn locked_reason(&self, row: Row, cx: &App) -> Option<String> {
-        match row {
-            Row::Passkey
-            | Row::BackUpNow
-            | Row::Verify
-            | Row::RebuildIndex
-            | Row::ReplaceDatabase => {
-                return self.backups.index_unavailable_note();
-            }
-            Row::OsSignIn => {
-                return self
-                    .os_sign_in
-                    .lock
-                    .as_ref()
-                    .map(|lock| lock.reason.clone());
-            }
-            _ => {}
-        }
         let field = match row {
+            Row::Passkey => return self.backups.index_unavailable_note(),
             Row::ApiUrl => Field::ApiUrl,
             Row::AuthField(field) => field,
             _ => return None,

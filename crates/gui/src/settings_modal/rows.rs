@@ -19,7 +19,7 @@ use gpui_component::{
 
 use std::path::Path;
 
-use super::catalog::{AUTHENTICATION_HEADING, BACKUPS_HEADING, SendKey};
+use super::catalog::{AUTHENTICATION_HEADING, SendKey};
 use super::navigation::NAV_WIDTH;
 use super::text::TextSetting;
 use super::{
@@ -340,13 +340,7 @@ impl SettingsModal {
         let description = (!description.is_empty() || reserves_status).then_some(description);
         let locked = self.locked_reason(row, cx);
         let disabled = locked.is_some();
-        // Under "Backups" the heading already says why, with the steps that fix it.
-        let said_by_heading = row.heading() == Some(BACKUPS_HEADING)
-            && self.backups.index_unavailable_note().is_some();
-        let locked_note = locked
-            .clone()
-            .filter(|_| !said_by_heading)
-            .map(|reason| note(reason, cx));
+        let locked_note = locked.clone().map(|reason| note(reason, cx));
         let (extra, control) = match row {
             Row::SendWithEnter => (
                 None,
@@ -578,7 +572,7 @@ impl SettingsModal {
                 ),
             ),
             Row::BackUpNow => (
-                locked_note,
+                None,
                 self.operation_button(
                     row,
                     BACK_UP_NOW_SELECTOR,
@@ -588,9 +582,9 @@ impl SettingsModal {
                     cx,
                 ),
             ),
-            Row::Verify => (locked_note, self.verify_control(cx)),
+            Row::Verify => (None, self.verify_control(cx)),
             Row::RebuildIndex => (
-                locked_note,
+                None,
                 self.operation_button(
                     row,
                     REBUILD_INDEX_SELECTOR,
@@ -601,7 +595,7 @@ impl SettingsModal {
                 ),
             ),
             Row::ReplaceDatabase => (
-                locked_note,
+                None,
                 self.operation_button(
                     row,
                     REPLACE_DATABASE_SELECTOR,
