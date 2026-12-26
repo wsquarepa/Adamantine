@@ -10,12 +10,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use adamantine_app::backup_points::back_up_now;
-use adamantine_app::chat::system_clock;
 use adamantine_app::data_dir::{DataDirState, classify, cli_command, set_up_passkey};
-use adamantine_app::os_reauth::AppWindowSlot;
 #[cfg(unix)]
 use adamantine_app::remembered_device::CredentialStore;
-use adamantine_app::settings::{Environment, SettingChange};
+use adamantine_app::settings::SettingChange;
 use adamantine_app::writer_lock::{WriterLock, WriterLockError};
 use adamantine_core::config::{BackupConfig, Config};
 use adamantine_core::crypto::DerivedKey;
@@ -35,9 +33,7 @@ use adamantine_gui::screens::{
 };
 #[cfg(unix)]
 use adamantine_gui::settings_modal::SETTINGS_SELECTOR;
-use adamantine_gui::startup::{
-    MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, ProcessInputs, init, open_main_window,
-};
+use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 use adamantine_storage::db::migrations::stamp::{stamp_newer_schema, stamp_older_schema};
 use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
 use gpui_component::WindowExt as _;
@@ -381,8 +377,6 @@ async fn first_run_passkey_setup_creates_an_encrypted_directory_and_opens_the_la
     assert!(view.read_with(&visual, |view, _| view.keys().is_some()));
     assert!(rendered(&mut visual, CHAT_SELECTOR).is_some());
     assert_typing_reaches_the_composer(&view, &mut visual);
-    drop(visual);
-    drop(view);
     assert_eq!(
         adamantine_app::data_dir::classify(&dir).expect("directory is consistent"),
         DataDirState::Encrypted
@@ -604,9 +598,7 @@ async fn a_foreign_non_empty_data_directory_is_refused_and_left_untouched(cx: &m
     let before = snapshot(foreign.path());
 
     let launched = launch_with_data_flag(foreign.path());
-    let (window, view) = open_app_with(cx, launched.config, launched.startup);
-    let mut visual = VisualTestContext::from_window(window.into(), cx);
-    visual.run_until_parked();
+    let (view, mut visual) = open_visual_app_with_config(cx, launched.config, launched.startup);
     visual.simulate_resize(size(px(1000.), px(700.)));
     visual.executor().advance_clock(Duration::from_secs(1));
     visual.run_until_parked();
@@ -627,24 +619,14 @@ async fn an_abandoned_first_run_leaves_only_housekeeping_files_and_can_be_relaun
 ) {
     let dir = tempfile::tempdir().expect("temp dir");
     let launched = launch_with_data_flag(dir.path());
-    let (window, view) = open_app_with(cx, launched.config, launched.startup);
-    let mut visual = VisualTestContext::from_window(window.into(), cx);
-    visual.run_until_parked();
+    let (view, mut visual) = open_visual_app_with_config(cx, launched.config, launched.startup);
     assert!(rendered(&mut visual, FIRST_RUN_SELECTOR).is_some());
 
     visual.simulate_resize(size(px(1000.), px(700.)));
     visual.executor().advance_clock(Duration::from_secs(1));
     visual.run_until_parked();
     assert!(visual.simulate_close());
-    window
-        .update(&mut visual, |_, window, _| window.remove_window())
-        .expect("window is open");
-    visual.run_until_parked();
-    drop(visual);
-    drop(view);
-    // A dropped entity is only released, and its writer lock with it, when the app flushes
-    // effects, which an update does.
-    cx.update(|_| ());
+    close_app(view, visual, cx);
 
     let names: Vec<String> = std::fs::read_dir(dir.path())
         .expect("directory is readable")
@@ -1234,38 +1216,10 @@ async fn an_unlock_event_that_arrives_while_an_attempt_runs_is_ignored(cx: &mut 
 async fn plaintext_startup_shows_busy_until_the_database_opens(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let startup = plaintext_startup();
-    cx.executor().allow_parking();
-    let opening = cx.update(|cx| {
-        init(cx).expect("GUI initialises");
-        open_main_window(
-            cx,
-            Config::default(),
-            startup,
-            dev_update_check(),
-            ProcessInputs {
-                environment: Environment::default()
-                    .with_fallback_api_url(CLOSED_API_URL.to_owned()),
-                askpass: None,
-                credential_store: None,
-                authenticator: no_os_check(),
-                prompt_owner: AppWindowSlot::default(),
-                policy_installer: None,
-                clock: system_clock(),
-            },
-        )
-    });
-    let window = opening.await.expect("main window opens");
-    let view = cx.update(|cx| {
-        let view = window
-            .read(cx)
-            .expect("window is open")
-            .view()
-            .clone()
-            .downcast::<AppView>()
-            .expect("root hosts the app view");
-        assert!(view.read(cx).is_busy(cx));
-        assert!(view.read(cx).database().is_none());
-        view
+    let (window, view) = start_app(cx, Config::default(), startup, TestInputs::default());
+    view.read_with(cx, |view, cx| {
+        assert!(view.is_busy(cx));
+        assert!(view.database().is_none());
     });
 
     let mut visual = VisualTestContext::from_window(window.into(), cx);

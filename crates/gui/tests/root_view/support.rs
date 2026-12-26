@@ -1048,7 +1048,9 @@ pub(crate) fn bounds_of(visual: &mut VisualTestContext, selector: &'static str) 
     bounds
 }
 
-/// Closes the window and drops the view, which releases the data directory's writer lock.
+/// Closes the window and drops the view, which releases the data directory's writer lock. A
+/// dropped entity is only released, and its lock with it, when the app flushes effects, which the
+/// update at the end does.
 pub(crate) fn close_app(
     view: Entity<AppView>,
     mut visual: VisualTestContext,

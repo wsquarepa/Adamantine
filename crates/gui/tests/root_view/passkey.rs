@@ -626,9 +626,6 @@ async fn the_chat_keeps_working_with_the_new_keys_after_the_passkey_changes(
         ]
     );
     let id = open_id(&view, &visual).expect("a session is open");
-    drop(visual);
-    drop(view);
-    cx.update(|_| ());
     let (db, _keys) =
         adamantine_app::data_dir::unlock(&adamantine_config::data_dir(), passkey(NEW_PASSKEY))
             .expect("the new passkey unlocks");
@@ -691,9 +688,6 @@ async fn a_wrong_current_passkey_or_mismatched_confirmation_is_refused_in_the_di
         view.read_with(&visual, |view, cx| view.passkey_dialog(cx).is_none()),
         "the new passkey and its confirmation were kept"
     );
-    drop(visual);
-    drop(view);
-    cx.update(|_| ());
     assert!(
         adamantine_app::data_dir::unlock(&adamantine_config::data_dir(), passkey(NEW_PASSKEY))
             .is_ok(),
