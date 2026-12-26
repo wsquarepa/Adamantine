@@ -256,9 +256,6 @@ fn validate_placeholders(items: &[ScanItem<'_>]) -> Result<(), MacroError> {
     }
 
     let (highest_index, highest_placeholder) = highest;
-    if highest_index == 0 {
-        return Ok(());
-    }
     if highest_index > MAX_MACRO_PLACEHOLDER_RANGE {
         return Err(MacroError::IndexLimit {
             placeholder: highest_placeholder.to_owned(),
