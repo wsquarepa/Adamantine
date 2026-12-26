@@ -120,7 +120,10 @@ pub enum InspectError {
          backup opens without it",
         .path.display()
     )]
-    DatabaseLost { path: PathBuf, index: BackupError },
+    DatabaseLost {
+        path: PathBuf,
+        index: Box<BackupError>,
+    },
 }
 
 fn exists(path: &Path) -> Result<bool, InspectError> {
@@ -163,7 +166,7 @@ impl DatabaseLost {
         refuse_other_version(&path.join(BACKUP_INDEX_FILE)).map_err(|index| {
             InspectError::DatabaseLost {
                 path: path.to_path_buf(),
-                index,
+                index: Box::new(index),
             }
         })?;
         Ok(way_back(path)?.map(|way_back| Self {
@@ -395,9 +398,8 @@ fn as_backup_error<'a>(error: &'a (dyn std::error::Error + 'static)) -> Option<&
         _ => error.downcast_ref(),
     };
     match inspection {
-        Some(InspectError::Backups(error) | InspectError::DatabaseLost { index: error, .. }) => {
-            Some(error)
-        }
+        Some(InspectError::Backups(error)) => Some(error),
+        Some(InspectError::DatabaseLost { index, .. }) => Some(index),
         _ => error.downcast_ref(),
     }
 }
