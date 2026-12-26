@@ -1,61 +1,83 @@
-//! Application configuration types: [`Config`], authentication, section defaults, theme color
-//! overrides, and CLI flag overrides that shadow config fields.
-
+mod appearance;
 mod auth;
+mod composer;
+mod messages;
 mod overrides;
 mod sections;
-mod theme;
+mod server_template_match;
+mod unlock;
+mod window;
 
-pub use auth::{Auth, AuthKind, AuthOverrides, resolve_auth};
-pub use overrides::CliOverrides;
-pub use sections::{
-    BackupConfig, FileSummarizeMode, FilesConfig, GroupChatConfig, MAX_SUMMARIZATION_CONTEXT_SIZE,
-    SummarizationConfig,
+pub use appearance::{
+    AppearanceConfig, ChatWidth, CustomThemeName, RESERVED_THEME_NAMES, ThemeChoice,
+    ThemeChoiceError,
 };
-pub use theme::{ColorLabel, ThemeColorOverrides};
-
-use std::collections::HashMap;
+pub use auth::{Auth, AuthKind};
+pub use composer::ComposerConfig;
+pub use messages::MessagesConfig;
+pub use overrides::CliOverrides;
+pub use sections::{BackupConfig, FilesConfig, GroupChatConfig, SummarizationConfig};
+pub use server_template_match::ServerTemplateMatch;
+pub use unlock::UnlockConfig;
+pub use window::WindowConfig;
 
 use serde::{Deserialize, Serialize};
 
-use crate::sampling::SamplingOverrides;
+use crate::persona::PersonaId;
 
 /// Top-level application configuration, serialized as `config.toml` in the data directory.
-#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+/// It has no `Debug`, since its URLs can hold a password.
+#[derive(Default, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Config {
     pub api_url: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none", default)]
+    /// The UUID of the context preset for new sessions; unset means Default.
     pub template_preset: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none", default)]
+    /// The UUID of the instruct preset; unset means Mistral V3-Tekken.
     pub instruct_preset: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none", default)]
+    /// The UUID of the reasoning preset; unset means Off.
     pub reasoning_preset: Option<String>,
-    #[serde(default)]
-    pub sampling: SamplingOverrides,
-    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    #[serde(skip_serializing_if = "is_default")]
+    pub server_template_match: ServerTemplateMatch,
+    /// The UUIDs of the global World books, which apply to every session.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub worldbooks: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub regex: Vec<crate::regex_rules::RegexRule>,
-    #[serde(default)]
     pub tls_skip_verify: bool,
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub default_persona: Option<String>,
-    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
-    pub macros: HashMap<String, String>,
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub theme: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub theme_colors: Option<ThemeColorOverrides>,
-    #[serde(default)]
+    /// The persona new sessions start with; unset means none.
+    #[serde(deserialize_with = "persona_reference")]
+    pub default_persona: Option<PersonaId>,
     pub backup: BackupConfig,
-    #[serde(default)]
     pub summarization: SummarizationConfig,
-    #[serde(default)]
     pub auth: Auth,
-    #[serde(default)]
     pub files: FilesConfig,
-    #[serde(default)]
     pub group_chat: GroupChatConfig,
+    pub appearance: AppearanceConfig,
+    pub window: WindowConfig,
+    #[serde(skip_serializing_if = "is_default")]
+    pub unlock: UnlockConfig,
+    #[serde(skip_serializing_if = "is_default")]
+    pub composer: ComposerConfig,
+    #[serde(skip_serializing_if = "is_default")]
+    pub messages: MessagesConfig,
+}
+
+fn is_default<T: Default + PartialEq>(value: &T) -> bool {
+    *value == T::default()
+}
+
+/// Reads the UUID of a persona. Any other string reads as `None` with a warning in the log, so it
+/// does not make the whole file unreadable.
+fn persona_reference<'de, D>(deserializer: D) -> Result<Option<PersonaId>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let stored = Option::<String>::deserialize(deserializer)?;
+    Ok(stored.and_then(|stored| {
+        uuid::Uuid::parse_str(&stored)
+            .inspect_err(|_| tracing::warn!(value = stored, "config.unresolved_default_persona"))
+            .ok()
+            .map(PersonaId::from_uuid)
+    }))
 }
 
 const DEFAULT_API_URL: &str = "http://localhost:5001/v1";
@@ -71,17 +93,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn api_url_defaults_when_empty() {
-        let cfg = Config::default();
-        assert_eq!(cfg.api_url(), "http://localhost:5001/v1");
-    }
-
-    #[test]
-    fn api_url_returns_custom_when_set() {
-        let cfg = Config {
-            api_url: Some("http://example.com/v1".to_string()),
-            ..Config::default()
+    fn a_default_persona_that_is_not_a_uuid_reads_as_none() {
+        let read = |value: &str| {
+            toml::from_str::<Config>(&format!("default_persona = {value:?}"))
+                .unwrap()
+                .default_persona
+                .map(|id| id.to_string())
         };
-        assert_eq!(cfg.api_url(), "http://example.com/v1");
+        let id = "9b5f2a8e-0f40-4b4e-9e57-1f1d2a3c4b5d";
+
+        assert_eq!(read(id).as_deref(), Some(id));
+        assert_eq!(read("charles"), None);
     }
 }

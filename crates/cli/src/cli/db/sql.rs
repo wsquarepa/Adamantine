@@ -1,46 +1,14 @@
-//! `libllm db sql <query>` — one-shot SQL runner.
-
-use std::io::{self, Write};
+//! `admc db sql <query>`: one-shot SQL runner.
 
 use anyhow::{Context, Result};
-use libllm_storage::db::Database;
 
-use super::DbContext;
 use super::format::Format;
-use super::parser::{is_single_statement, touches_query_only_pragma};
+use super::parser::single_statement;
+use super::{DbContext, print_result};
 
-pub fn run(ctx: &DbContext, write: bool, format: &str, query: &str) -> Result<()> {
-    if !is_single_statement(query) {
-        anyhow::bail!(
-            "db sql accepts a single statement; use db shell or .read for multi-statement scripts"
-        );
-    }
-    if !write && touches_query_only_pragma(query) {
-        anyhow::bail!(
-            "PRAGMA query_only cannot be modified in read-only mode; \
-             use --write to enable writes"
-        );
-    }
+pub fn run(ctx: &mut DbContext, write: bool, format: Format, query: &str) -> Result<()> {
+    single_statement(query)?;
 
-    let format = Format::parse(format)
-        .with_context(|| format!("unknown format: {format} (expected: table, pipe, csv, json)"))?;
-
-    let db = Database::open(&ctx.db_path, ctx.key.as_ref())?;
-    if !write {
-        db.execute_batch("PRAGMA query_only = ON;")
-            .context("failed to engage query_only mode")?;
-    }
-
-    let rows = db.execute_query(query)?;
-    if rows.headers.is_empty() {
-        let affected = db.changes();
-        eprintln!("{affected} row(s) affected");
-    } else {
-        let formatter = format.formatter();
-        let output = formatter.format(&rows.headers, &rows.rows, true);
-        io::stdout()
-            .write_all(output.as_bytes())
-            .context("failed to write output")?;
-    }
-    Ok(())
+    let rows = ctx.open_database(write)?.execute_query(query)?;
+    print_result(&rows, format, true).context("failed to write output")
 }

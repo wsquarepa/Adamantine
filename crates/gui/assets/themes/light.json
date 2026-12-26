@@ -1,0 +1,33 @@
+{
+  "name": "Adamantine Chat",
+  "themes": [
+    {
+      "name": "Light",
+      "mode": "light",
+      "font.family": "Noto Sans",
+      "font.size": 14,
+      "radius": 6,
+      "radius.lg": 8,
+      "colors": {
+        "muted.foreground": "#666666",
+        "danger.background": "#e01313",
+        "drag.border": "#171717a6",
+        "button.danger.foreground": "#930d0d",
+        "warning.background": "#947105"
+      },
+      "highlight": {
+        "syntax": {
+          "attribute": {
+            "color": "#876d2c"
+          },
+          "comment": {
+            "color": "#006edd"
+          },
+          "link_uri": {
+            "color": "#686f90"
+          }
+        }
+      }
+    }
+  ]
+}

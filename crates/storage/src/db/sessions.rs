@@ -1,39 +1,148 @@
 //! Session persistence: insert, load, list, delete, and incremental message updates.
 
 use std::collections::HashMap;
+use std::fmt::Display;
 
-use rusqlite::{Connection, params};
+use rusqlite::types::Type;
+use rusqlite::{Connection, OptionalExtension as _, Row, Transaction, TransactionBehavior, params};
+use uuid::Uuid;
 
-use crate::error::{DbError, Result};
-use libllm_core::session::{Message, MessageTree, Node, NodeId, Role, Session, now_iso8601};
-
-type SessionRow = (
-    Option<String>, // model
-    Option<String>, // template
-    Option<String>, // system_prompt
-    Option<String>, // character
-    Option<String>, // persona
-    Option<i64>,    // head_id
-    Option<String>, // chat_mode
-    Option<String>, // scenario
-    Option<String>, // author_note
-    i64,            // author_note_depth
-    i64,            // author_note_at_top
-);
+use super::named_rows::{ListedText, listed_text};
+use super::{
+    Database, author_note_columns, listed_uuid, read_optional_uuid, read_rows, read_uuid,
+    sampling_presets,
+};
+use crate::error::{DbError, ObjectKind, Result, query_error};
+use adamantine_core::author_note::{AuthorNote, DEFAULT_DEPTH};
+use adamantine_core::character::CharacterId;
+use adamantine_core::group_chat::{
+    ActionValueChange, CharacterAttachment, ChatMode, DEFAULT_TALKATIVENESS,
+};
+use adamantine_core::persona::PersonaId;
+use adamantine_core::session::{Message, MessageTree, Node, NodeId, Role, Session, now_iso8601};
+use adamantine_core::system_prompt::built_in_for;
+use adamantine_core::text::{contains_ignoring_case, error_chain};
 
 pub struct SessionListEntry {
     pub id: String,
-    pub display_name: String,
-    pub message_count: usize,
+    /// The name the user chose, else the one derived from the session's characters.
+    pub name: String,
+    /// The session's characters, in order: none, its one character or a group's cast.
+    pub characters: Vec<CharacterId>,
+    /// The session's persona, if it has one.
+    pub persona: Option<PersonaId>,
     pub updated_at: String,
+    /// The message at the session's head, which ends the branch a chat shows. `None` for a
+    /// session with no message there.
+    pub last_message: Option<LastMessage>,
 }
 
-fn display_name_for_session(session: &Session) -> String {
-    if session.characters.len() <= 1 {
-        return compute_legacy_mirror(session).unwrap_or_else(|| "Assistant".to_owned());
+/// A session's last message as a listing carries it, with its content as stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LastMessage {
+    pub role: Role,
+    pub content: String,
+    pub timestamp: String,
+    /// The group member who wrote a group reply, `None` for any other message.
+    pub speaker: Option<CharacterId>,
+}
+
+const BLANK_SESSION_NAME: &str = "Assistant";
+
+/// The name `session` is listed under until the user names it: its one character's name, its
+/// cast's names joined, or the blank session's name. A deleted character keeps its name, so
+/// every stored character has one. Errors with [`DbError::NotFound`] for a character that is
+/// not stored.
+fn derived_name(conn: &Connection, session: &Session) -> Result<String> {
+    if session.characters.is_empty() {
+        return Ok(BLANK_SESSION_NAME.to_owned());
     }
-    let names: Vec<&str> = session.characters.iter().map(|c| c.slug.as_str()).collect();
-    join_truncated_names(&names)
+    let names = session
+        .characters
+        .iter()
+        .map(|c| super::characters::load_character_name(conn, &c.id))
+        .collect::<Result<Vec<_>>>()?;
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    Ok(join_truncated_names(&names))
+}
+
+/// Gives every session whose character or cast holds the card `id` the name [`derived_name`]
+/// would derive now, so that a renamed card's sessions are listed under its new name. A name the
+/// user chose stays in front of it, and the activity time is kept.
+pub(super) fn rename_sessions_of_character(conn: &Connection, id: &CharacterId) -> Result<()> {
+    let sessions: Vec<String> = read_rows(
+        conn,
+        "SELECT session_id FROM session_characters WHERE character_id = ?1",
+        [id.to_string()],
+        |row| row.get(0),
+    )
+    .map_err(query_error(format_args!(
+        "failed to list the names of the sessions of character {id}"
+    )))?;
+    for session_id in sessions {
+        store_derived_name(conn, &session_id)?;
+    }
+    Ok(())
+}
+
+/// Lists the session `session_id` under the name [`derived_name`] derives from its character
+/// or cast now. A name the user chose stays in front of it, and the activity time is kept.
+fn store_derived_name(conn: &Connection, session_id: &str) -> Result<()> {
+    let name = derived_name(conn, &load_session_cast(conn, session_id)?)?;
+    conn.execute(
+        "UPDATE sessions SET display_name = ?1 WHERE id = ?2",
+        params![name, session_id],
+    )
+    .map_err(query_error(format_args!(
+        "failed to store the derived name of session {session_id}"
+    )))?;
+    Ok(())
+}
+
+/// Takes the character `id`, which is being deleted, out of every group cast that holds it, so
+/// a group goes on with its live members and its messages keep naming the deleted one as their
+/// speaker. A group left with one member becomes that member's one-character session, whose
+/// member row is reset to what a new one-character session stores (first, with the default
+/// talkativeness and no action points), so no group tuning outlives the group. A
+/// one-character session keeps its link to `id`. Each group that changed is listed under its
+/// remaining cast. Returns how many sessions link `id` as their character or cast member.
+///
+/// It writes more than once, so a caller runs it inside the transaction that deletes `id`.
+pub(super) fn release_deleted_character(conn: &Connection, id: &CharacterId) -> Result<usize> {
+    let linked = super::session_usage::with_character(conn, id)?;
+    let failed = |context: &str| {
+        query_error(format!(
+            "failed to {context} character {id} leaving the group casts"
+        ))
+    };
+    let groups: Vec<String> = read_rows(
+        conn,
+        "SELECT session_id FROM session_characters
+         WHERE character_id = ?1
+           AND session_id IN (
+               SELECT session_id FROM session_characters
+               GROUP BY session_id HAVING COUNT(*) > 1
+           )",
+        [id.to_string()],
+        |row| row.get(0),
+    )
+    .map_err(failed("list the groups of"))?;
+    for session_id in groups {
+        conn.execute(
+            "DELETE FROM session_characters WHERE session_id = ?1 AND character_id = ?2",
+            params![session_id, id.to_string()],
+        )
+        .map_err(failed("take out"))?;
+        conn.execute(
+            "UPDATE session_characters SET attach_index = 0, talkativeness = ?2, action_points = 0
+             WHERE session_id = ?1
+               AND (SELECT COUNT(*) FROM session_characters WHERE session_id = ?1) = 1",
+            params![session_id, f64::from(DEFAULT_TALKATIVENESS)],
+        )
+        .map_err(failed("reset the remaining member of a group without"))?;
+        store_derived_name(conn, &session_id)?;
+    }
+    Ok(linked)
 }
 
 fn join_truncated_names(names: &[&str]) -> String {
@@ -50,54 +159,21 @@ fn join_truncated_names(names: &[&str]) -> String {
     }
 }
 
-/// Slug to write into `sessions.character` for back-compat: solo sessions
-/// (`characters.len() <= 1`) mirror their attachment slug; group sessions return None.
-///
-/// The `or_else(session.character.clone())` branch is a back-compat bridge for
-/// sessions whose `characters` Vec was never populated (e.g. legacy in-memory state
-/// before group-chat code wires `characters`). `load_session` synthesizes a single
-/// attachment from `sessions.character` on the next read, so the round-trip is preserved.
-fn compute_legacy_mirror(session: &Session) -> Option<String> {
-    if session.characters.len() <= 1 {
-        session
-            .characters
-            .first()
-            .map(|a| a.slug.clone())
-            .or_else(|| session.character.clone())
-    } else {
-        None
-    }
-}
-
-fn author_note_columns(session: &Session) -> (Option<&str>, i64, i64) {
-    match session.author_note.as_ref() {
-        Some(note) => (
-            Some(note.text.as_str()),
-            note.depth as i64,
-            note.at_top as i64,
-        ),
-        None => (None, libllm_core::author_note::DEFAULT_DEPTH as i64, 0),
-    }
-}
-
 fn insert_session_row(conn: &Connection, id: &str, session: &Session) -> Result<()> {
     let now = now_iso8601();
-    let legacy_mirror = compute_legacy_mirror(session);
-    let display_name = display_name_for_session(session);
+    let name = derived_name(conn, session)?;
     let head_id = session.tree.head().map(|h| h as i64);
-    let (note_text, note_depth, note_at_top) = author_note_columns(session);
+    let (note_text, note_depth) = author_note_columns(session.author_note.as_ref());
 
     conn.execute(
-        "INSERT INTO sessions (id, display_name, model, template, system_prompt, character, persona, head_id, chat_mode, scenario, created_at, updated_at, author_note, author_note_depth, author_note_at_top)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+        "INSERT INTO sessions (id, display_name, system_prompt_id, persona_id, head_id, chat_mode, scenario, created_at, updated_at, author_note, author_note_depth)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             id,
-            display_name,
-            session.model,
-            session.template,
-            session.system_prompt,
-            legacy_mirror,
-            session.persona,
+            name,
+            // A new session links its type's built-in (ADR-0028).
+            built_in_for(session.character_presence()).to_string(),
+            session.persona.as_ref().map(PersonaId::to_string),
             head_id,
             session.chat_mode.as_db_str(),
             session.scenario,
@@ -105,251 +181,161 @@ fn insert_session_row(conn: &Connection, id: &str, session: &Session) -> Result<
             now,
             note_text,
             note_depth,
-            note_at_top,
         ],
     )
-    .map_err(|source| DbError::Query {
-        context: "failed to insert session row".to_owned(),
-        source,
-    })?;
+    .map_err(query_error("failed to insert session row"))?;
     Ok(())
 }
 
-/// Upsert the `sessions` row without deleting it.
-/// Preserves the existing row id so `ON DELETE CASCADE` dependants
-/// (messages, session_worldbooks, file_summaries) are not wiped.
-fn upsert_session_row(conn: &Connection, id: &str, session: &Session) -> Result<()> {
-    let now = now_iso8601();
-    let legacy_mirror = compute_legacy_mirror(session);
-    let display_name = display_name_for_session(session);
-    let head_id = session.tree.head().map(|h| h as i64);
-    let (note_text, note_depth, note_at_top) = author_note_columns(session);
-
-    conn.execute(
-        "INSERT INTO sessions (id, display_name, model, template, system_prompt, character, persona, head_id, chat_mode, scenario, created_at, updated_at, author_note, author_note_depth, author_note_at_top)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?11, ?12, ?13, ?14)
-         ON CONFLICT(id) DO UPDATE SET
-            display_name = excluded.display_name,
-            model = excluded.model,
-            template = excluded.template,
-            system_prompt = excluded.system_prompt,
-            character = excluded.character,
-            persona = excluded.persona,
-            head_id = excluded.head_id,
-            chat_mode = excluded.chat_mode,
-            scenario = excluded.scenario,
-            updated_at = excluded.updated_at,
-            author_note = excluded.author_note,
-            author_note_depth = excluded.author_note_depth,
-            author_note_at_top = excluded.author_note_at_top",
-        params![
-            id,
-            display_name,
-            session.model,
-            session.template,
-            session.system_prompt,
-            legacy_mirror,
-            session.persona,
-            head_id,
-            session.chat_mode.as_db_str(),
-            session.scenario,
-            now,
-            note_text,
-            note_depth,
-            note_at_top,
-        ],
-    )
-    .map_err(|source| DbError::Query {
-        context: "failed to upsert session row".to_owned(),
-        source,
-    })?;
-    Ok(())
-}
-
-fn write_messages_and_worldbooks(conn: &Connection, id: &str, session: &Session) -> Result<()> {
-    for node in session.tree.nodes() {
-        let preferred_child_id = session
-            .tree
-            .preferred_child_map()
-            .get(&node.id)
-            .map(|&c| c as i64);
-        conn.execute(
-            "INSERT INTO messages (id, session_id, parent_id, preferred_child_id, role, content, timestamp, thought_seconds, speaker_slug, pre_turn_action_points)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            params![
-                node.id as i64,
-                id,
-                node.parent.map(|p| p as i64),
-                preferred_child_id,
-                node.message.role.to_string(),
-                node.message.content,
-                node.message.timestamp,
-                node.message.thought_seconds.map(i64::from),
-                node.message.speaker,
-                node.message.pre_turn_action_points,
-            ],
-        )
-        .map_err(|source| DbError::Query {
-            context: "failed to insert message row".to_owned(),
-            source,
-        })?;
+fn insert_messages(conn: &Connection, id: &str, tree: &MessageTree) -> Result<()> {
+    for node in tree.nodes() {
+        let preferred_child = tree.preferred_child_map().get(&node.id).copied();
+        insert_message(conn, id, node, preferred_child)?;
     }
-
-    for worldbook_slug in &session.worldbooks {
-        conn.execute(
-            "INSERT INTO session_worldbooks (session_id, worldbook_slug) VALUES (?1, ?2)",
-            params![id, worldbook_slug],
-        )
-        .map_err(|source| DbError::Query {
-            context: "failed to insert session_worldbooks row".to_owned(),
-            source,
-        })?;
-    }
-
     Ok(())
 }
 
-fn write_session_characters(conn: &Connection, id: &str, session: &Session) -> Result<()> {
-    // Wipe-and-rewrite: callers do not pre-delete (unlike messages/session_worldbooks
-    // which are cleared in save_session before the corresponding writer is called).
-    conn.execute(
-        "DELETE FROM session_characters WHERE session_id = ?1",
-        params![id],
-    )
-    .map_err(|source| DbError::Query {
-        context: "failed to clear session_characters".to_owned(),
-        source,
-    })?;
-
-    for (idx, attachment) in session.characters.iter().enumerate() {
+fn insert_session_worldbooks(conn: &Connection, id: &str, worldbooks: &[Uuid]) -> Result<()> {
+    for worldbook_id in worldbooks {
         conn.execute(
-            "INSERT INTO session_characters (session_id, slug, attach_index, talkativeness, action_points)
+            "INSERT INTO session_worldbooks (session_id, worldbook_id) VALUES (?1, ?2)",
+            params![id, worldbook_id.to_string()],
+        )
+        .map_err(query_error("failed to insert session_worldbooks row"))?;
+    }
+    Ok(())
+}
+
+fn insert_session_characters(
+    conn: &Connection,
+    id: &str,
+    characters: &[CharacterAttachment],
+) -> Result<()> {
+    for (idx, attachment) in characters.iter().enumerate() {
+        conn.execute(
+            "INSERT INTO session_characters (session_id, character_id, attach_index, talkativeness, action_points)
              VALUES (?1, ?2, ?3, ?4, ?5)",
             params![
                 id,
-                attachment.slug,
+                attachment.id.to_string(),
                 idx as i64,
                 attachment.talkativeness as f64,
                 attachment.action_points as f64,
             ],
         )
-        .map_err(|source| DbError::Query {
-            context: "failed to insert session_characters row".to_owned(),
-            source,
-        })?;
+        .map_err(query_error("failed to insert session_characters row"))?;
     }
     Ok(())
 }
 
-pub fn insert_session(conn: &mut Connection, id: &str, session: &Session) -> Result<()> {
-    let node_count = session.tree.node_count();
-    let worldbook_count = session.worldbooks.len();
-    libllm_core::timed_result!(
-        tracing::Level::INFO,
-        "db.session.insert",
-        session_id = id,
-        node_count = node_count,
-        worldbook_count = worldbook_count
-        ; {
-            let sp = conn.savepoint().map_err(|source| DbError::Query {
-                context: "failed to begin savepoint".to_owned(),
-                source,
-            })?;
-            insert_session_row(&sp, id, session)?;
-            write_messages_and_worldbooks(&sp, id, session)?;
-            write_session_characters(&sp, id, session)?;
-            sp.commit().map_err(|source| DbError::Query {
-                context: "failed to commit session insert".to_owned(),
-                source,
-            })?;
-            Ok(())
-        }
-    )
+/// Opens a transaction that holds the write lock from its first statement.
+///
+/// A deferred transaction whose first statement reads (connecting the `messages_fts` virtual
+/// table on a fresh connection does) and then writes fails at once with "database is locked"
+/// while another connection writes: SQLite does not run the busy handler to upgrade a read
+/// transaction to a write. Taking the lock up front makes the write wait for the busy timeout.
+/// Errors with [`DbError::Query`] when the lock is still held elsewhere once that timeout ends.
+fn begin_write(conn: &mut Connection) -> Result<Transaction<'_>> {
+    conn.transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(query_error("failed to begin write transaction"))
 }
 
-pub fn save_session(conn: &mut Connection, id: &str, session: &Session) -> Result<()> {
-    let node_count = session.tree.node_count();
-    let worldbook_count = session.worldbooks.len();
-    libllm_core::timed_result!(
-        tracing::Level::INFO,
-        "db.session.save",
-        session_id = id,
-        node_count = node_count,
-        worldbook_count = worldbook_count
-        ; {
-            let sp = conn.savepoint().map_err(|source| DbError::Query {
-                context: "failed to begin savepoint".to_owned(),
-                source,
-            })?;
-            upsert_session_row(&sp, id, session)?;
-            sp.execute("DELETE FROM messages WHERE session_id = ?1", params![id])
-                .map_err(|source| DbError::Query {
-                    context: "failed to clear messages".to_owned(),
-                    source,
-                })?;
-            sp.execute(
-                "DELETE FROM session_worldbooks WHERE session_id = ?1",
-                params![id],
-            )
-            .map_err(|source| DbError::Query {
-                context: "failed to clear session_worldbooks".to_owned(),
-                source,
-            })?;
-            write_messages_and_worldbooks(&sp, id, session)?;
-            write_session_characters(&sp, id, session)?;
-            sp.commit().map_err(|source| DbError::Query {
-                context: "failed to commit session save".to_owned(),
-                source,
-            })?;
-            Ok(())
-        }
+/// The ids of the branch path that ends in `leaf`, first message first, or nothing when the
+/// session has no such message.
+fn path_to(conn: &Connection, session_id: &str, leaf: NodeId) -> Result<Vec<i64>> {
+    read_rows(
+        conn,
+        "WITH RECURSIVE path(id, parent_id, steps) AS (
+             SELECT id, parent_id, 0 FROM messages WHERE session_id = ?1 AND id = ?2
+             UNION ALL
+             SELECT m.id, m.parent_id, path.steps + 1
+             FROM messages m JOIN path ON m.id = path.parent_id
+             WHERE m.session_id = ?1
+               AND path.steps + 1 < (SELECT COUNT(*) FROM messages WHERE session_id = ?1)
+         )
+         SELECT id FROM path ORDER BY steps DESC",
+        params![session_id, leaf as i64],
+        |row| row.get(0),
     )
+    .map_err(query_error(format_args!(
+        "failed to read the path to message {leaf} of session {session_id}"
+    )))
 }
 
-pub fn ids_matching_display_name(conn: &Connection, substring: &str) -> Result<Vec<String>> {
-    let escaped = substring
-        .replace('\\', "\\\\")
-        .replace('%', "\\%")
-        .replace('_', "\\_");
-    let mut stmt = conn
+/// Copies the messages of `path` into the session `fork_id` as one branch, numbered from zero
+/// because the message tree is loaded by position.
+fn copy_path(conn: &Connection, source_id: &str, fork_id: &str, path: &[i64]) -> Result<()> {
+    let failed = |source| {
+        query_error(format_args!(
+            "failed to copy messages of session {source_id}"
+        ))(source)
+    };
+    let mut statement = conn
         .prepare(
-            "SELECT id FROM sessions \
-             WHERE display_name IS NOT NULL \
-               AND display_name LIKE '%' || ?1 || '%' ESCAPE '\\' COLLATE NOCASE \
-             ORDER BY id",
+            "INSERT INTO messages (id, session_id, parent_id, preferred_child_id, role, content, timestamp, thought_seconds, speaker_id, pre_turn_action_points)
+             SELECT ?1, ?2, ?3, ?4, role, content, timestamp, thought_seconds, speaker_id, pre_turn_action_points
+             FROM messages WHERE session_id = ?5 AND id = ?6",
         )
-        .map_err(|source| DbError::Query {
-            context: "failed to prepare session lookup".to_owned(),
-            source,
-        })?;
-    let rows = stmt
-        .query_map(params![escaped], |row| row.get::<_, String>(0))
-        .map_err(|source| DbError::Query {
-            context: "failed to execute session lookup".to_owned(),
-            source,
-        })?;
-    rows.collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(DbError::Sqlite)
+        .map_err(failed)?;
+    for (position, &source_node) in path.iter().enumerate() {
+        let id = position as i64;
+        let parent = (position > 0).then(|| id - 1);
+        let child = (position + 1 < path.len()).then(|| id + 1);
+        statement
+            .execute(params![id, fork_id, parent, child, source_id, source_node])
+            .map_err(failed)?;
+    }
+    Ok(())
 }
 
-pub fn session_exists(conn: &Connection, id: &str) -> Result<bool> {
-    let count: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM sessions WHERE id = ?1",
-            params![id],
-            |row| row.get(0),
-        )
-        .map_err(|source| DbError::Query {
-            context: "failed to check session existence".to_owned(),
-            source,
-        })?;
-    tracing::debug!(
-        session_id = id,
-        result = "ok",
-        found = count > 0,
-        "db.session.exists"
-    );
-    Ok(count > 0)
+/// The name the session shows: the one the user chose, else the one derived from its
+/// characters. Errors with [`DbError::SessionNotFound`] when no such session exists.
+fn session_name(conn: &Connection, id: &str) -> Result<String> {
+    conn.query_row(
+        "SELECT COALESCE(custom_name, display_name, '') FROM sessions WHERE id = ?1",
+        params![id],
+        |row| row.get(0),
+    )
+    .optional()
+    .map_err(query_error(format_args!(
+        "failed to read the name of session {id}"
+    )))?
+    .ok_or_else(|| DbError::SessionNotFound { id: id.to_owned() })
+}
+
+/// Errors with [`DbError::SessionNotFound`] when a write to the session `id` `changed` nothing.
+pub(super) fn require_session(changed: usize, id: &str) -> Result<()> {
+    match changed {
+        0 => Err(DbError::SessionNotFound { id: id.to_owned() }),
+        _ => Ok(()),
+    }
+}
+
+/// The message in `row`, without its children, and the child its branch follows.
+fn read_message(row: &Row<'_>) -> rusqlite::Result<(Node, Option<NodeId>)> {
+    let node_id = |link: Option<i64>| link.map(|id| id as NodeId);
+    let id: i64 = row.get(0)?;
+    let role: String = row.get(3)?;
+    let role = role.parse().map_err(|_| {
+        let reason = format!("invalid role in message {id}: {role}");
+        rusqlite::Error::FromSqlConversionFailure(3, Type::Text, reason.into())
+    })?;
+    let node = Node {
+        id: id as NodeId,
+        parent: node_id(row.get(1)?),
+        children: Vec::new(),
+        message: Message {
+            role,
+            content: row.get(4)?,
+            timestamp: row.get(5)?,
+            thought_seconds: row
+                .get::<_, Option<i64>>(6)?
+                .and_then(|seconds| u32::try_from(seconds).ok()),
+            speaker: read_optional_uuid(row, 7)?.map(CharacterId::from_uuid),
+            pre_turn_action_points: row.get(8)?,
+        },
+    };
+    Ok((node, node_id(row.get(2)?)))
 }
 
 /// Loads all message rows for `session_id` and assembles the arena tree.
@@ -359,92 +345,21 @@ fn load_message_tree(
     session_id: &str,
     head_id: Option<i64>,
 ) -> Result<MessageTree> {
-    let mut stmt = conn
-        .prepare(
-            "SELECT id, parent_id, preferred_child_id, role, content, timestamp, thought_seconds, speaker_slug, pre_turn_action_points
-             FROM messages WHERE session_id = ?1 ORDER BY id",
-        )
-        .map_err(|source| DbError::Query {
-            context: "failed to prepare message query".to_owned(),
-            source,
-        })?;
+    let rows = read_rows(
+        conn,
+        "SELECT id, parent_id, preferred_child_id, role, content, timestamp, thought_seconds, speaker_id, pre_turn_action_points
+         FROM messages WHERE session_id = ?1 ORDER BY id",
+        [session_id],
+        read_message,
+    )
+    .map_err(query_error("failed to read message row"))?;
 
-    let mut nodes: Vec<Node> = Vec::new();
+    let mut nodes: Vec<Node> = Vec::with_capacity(rows.len());
     let mut preferred_child: HashMap<NodeId, NodeId> = HashMap::new();
-
-    let rows = stmt
-        .query_map(params![session_id], |row| {
-            let msg_id: i64 = row.get(0)?;
-            let parent_id: Option<i64> = row.get(1)?;
-            let preferred_child_id: Option<i64> = row.get(2)?;
-            let role_str: String = row.get(3)?;
-            let content: String = row.get(4)?;
-            let timestamp: String = row.get(5)?;
-            let thought_seconds: Option<i64> = row.get(6)?;
-            let speaker: Option<String> = row.get(7)?;
-            let pre_turn_action_points: Option<String> = row.get(8)?;
-            Ok((
-                msg_id,
-                parent_id,
-                preferred_child_id,
-                role_str,
-                content,
-                timestamp,
-                thought_seconds,
-                speaker,
-                pre_turn_action_points,
-            ))
-        })
-        .map_err(|source| DbError::Query {
-            context: "failed to query messages".to_owned(),
-            source,
-        })?;
-
-    for row in rows {
-        let (
-            msg_id,
-            parent_id,
-            preferred_child_id,
-            role_str,
-            content,
-            timestamp,
-            thought_seconds,
-            speaker,
-            pre_turn_action_points,
-        ) = row.map_err(|source| DbError::Query {
-            context: "failed to read message row".to_owned(),
-            source,
-        })?;
-
-        let role: Role = role_str.parse().map_err(|_| DbError::Query {
-            context: format!("invalid role in message {msg_id}: {role_str}"),
-            source: rusqlite::Error::InvalidColumnType(
-                3,
-                role_str.clone(),
-                rusqlite::types::Type::Text,
-            ),
-        })?;
-        let thought_seconds: Option<u32> =
-            thought_seconds.and_then(|seconds| u32::try_from(seconds).ok());
-
-        let node = Node {
-            id: msg_id as usize,
-            parent: parent_id.map(|p| p as usize),
-            children: Vec::new(),
-            message: Message {
-                role,
-                content,
-                timestamp,
-                thought_seconds,
-                speaker,
-                pre_turn_action_points,
-            },
-        };
-
-        if let Some(child_id) = preferred_child_id {
-            preferred_child.insert(msg_id as usize, child_id as usize);
+    for (node, child) in rows {
+        if let Some(child) = child {
+            preferred_child.insert(node.id, child);
         }
-
         nodes.push(node);
     }
 
@@ -461,437 +376,1423 @@ fn load_message_tree(
     Ok(MessageTree::from_parts(nodes, head, preferred_child))
 }
 
-/// Worldbook slugs attached to the session.
-fn load_session_worldbooks(conn: &Connection, session_id: &str) -> Result<Vec<String>> {
-    let mut wb_stmt = conn
-        .prepare("SELECT worldbook_slug FROM session_worldbooks WHERE session_id = ?1")
-        .map_err(|source| DbError::Query {
-            context: "failed to prepare worldbooks query".to_owned(),
-            source,
-        })?;
-    let wb_rows = wb_stmt
-        .query_map(params![session_id], |row| row.get(0))
-        .map_err(|source| DbError::Query {
-            context: "failed to query worldbooks".to_owned(),
-            source,
-        })?;
-    wb_rows
-        .collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(|source| DbError::Query {
-            context: "failed to read worldbook row".to_owned(),
-            source,
-        })
+/// The World books attached to the session, in attaching order.
+fn load_session_worldbooks(conn: &Connection, session_id: &str) -> Result<Vec<Uuid>> {
+    read_rows(
+        conn,
+        "SELECT worldbook_id FROM session_worldbooks WHERE session_id = ?1 ORDER BY rowid",
+        [session_id],
+        |row| read_uuid(row, 0),
+    )
+    .map_err(query_error("failed to query worldbooks"))
 }
 
-/// Group-chat character attachments ordered by `attach_index`. When the
-/// session predates group chat (no attachment rows), falls back to a single
-/// attachment built from the legacy `character` column.
+/// The session's characters, in order.
 fn load_session_characters(
     conn: &Connection,
     session_id: &str,
-    legacy_character: Option<&str>,
-) -> Result<Vec<libllm_core::group_chat::CharacterAttachment>> {
-    let mut ch_stmt = conn
-        .prepare(
-            "SELECT slug, talkativeness, action_points
-             FROM session_characters WHERE session_id = ?1
-             ORDER BY attach_index",
-        )
-        .map_err(|source| DbError::Query {
-            context: "failed to prepare session_characters query".to_owned(),
-            source,
-        })?;
-    let ch_rows = ch_stmt
-        .query_map(params![session_id], |row| {
-            let slug: String = row.get(0)?;
-            let talkativeness: f64 = row.get(1)?;
-            let action_points: f64 = row.get(2)?;
-            Ok(libllm_core::group_chat::CharacterAttachment {
-                slug,
-                talkativeness: talkativeness as f32,
-                action_points: action_points as f32,
-                spoke_this_round: false,
+) -> Result<Vec<CharacterAttachment>> {
+    read_rows(
+        conn,
+        "SELECT character_id, talkativeness, action_points
+         FROM session_characters WHERE session_id = ?1
+         ORDER BY attach_index",
+        [session_id],
+        |row| {
+            Ok(CharacterAttachment {
+                id: CharacterId::from_uuid(read_uuid(row, 0)?),
+                talkativeness: row.get::<_, f64>(1)? as f32,
+                action_points: row.get::<_, f64>(2)? as f32,
             })
-        })
-        .map_err(|source| DbError::Query {
-            context: "failed to query session_characters".to_owned(),
-            source,
-        })?;
-    let mut characters: Vec<libllm_core::group_chat::CharacterAttachment> = ch_rows
-        .collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(|source| DbError::Query {
-            context: "failed to read session_characters row".to_owned(),
-            source,
-        })?;
+        },
+    )
+    .map_err(query_error("failed to query session_characters"))
+}
 
-    if characters.is_empty()
-        && let Some(slug) = legacy_character
-    {
-        characters.push(libllm_core::group_chat::CharacterAttachment {
-            slug: slug.to_owned(),
-            talkativeness: 1.0,
-            action_points: 0.0,
-            spoke_this_round: false,
-        });
+fn load_session_cast(conn: &Connection, id: &str) -> Result<Session> {
+    let persona = conn
+        .query_row(
+            "SELECT persona_id FROM sessions WHERE id = ?1",
+            [id],
+            |row| Ok(read_optional_uuid(row, 0)?.map(PersonaId::from_uuid)),
+        )
+        .optional()
+        .map_err(query_error(format_args!(
+            "failed to load the cast of session {id}"
+        )))?
+        .ok_or_else(|| DbError::SessionNotFound { id: id.to_owned() })?;
+    Ok(Session {
+        persona,
+        characters: load_session_characters(conn, id)?,
+        ..Session::default()
+    })
+}
+
+/// The speaker mode a session's `chat_mode` column names, the default for none or an unknown one.
+fn stored_chat_mode(column: Option<&str>) -> ChatMode {
+    ChatMode::from_db_str(column.unwrap_or("")).unwrap_or_default()
+}
+
+/// The characters of every session that has any, in order, by session id.
+fn list_session_characters(conn: &Connection) -> Result<HashMap<String, Vec<CharacterId>>> {
+    let rows = read_rows(
+        conn,
+        "SELECT session_id, character_id FROM session_characters
+         ORDER BY session_id, attach_index",
+        [],
+        |row| {
+            let ListedText(session) = row.get(0)?;
+            let character = listed_uuid(&session, row, 1).map(CharacterId::from_uuid);
+            Ok((session, character))
+        },
+    )
+    .map_err(query_error("failed to list the characters of the sessions"))?;
+    let mut characters: HashMap<String, Vec<CharacterId>> = HashMap::new();
+    for (session, character) in rows {
+        characters.entry(session).or_default().extend(character);
     }
-
     Ok(characters)
 }
 
-pub fn load_session(conn: &Connection, id: &str) -> Result<Session> {
-    libllm_core::timed_result!(tracing::Level::INFO, "db.session.load", session_id = id ; {
-            let (
-                model,
-                template,
-                system_prompt,
-                character,
-                persona,
-                head_id,
-                chat_mode_str,
-                scenario,
-                author_note_text,
-                author_note_depth,
-                author_note_at_top,
-            ): SessionRow = conn
-                .query_row(
-                    "SELECT model, template, system_prompt, character, persona, head_id,
-                            chat_mode, scenario,
-                            author_note, author_note_depth, author_note_at_top
-                     FROM sessions WHERE id = ?1",
-                    params![id],
-                    |row| {
-                        Ok((
-                            row.get(0)?,
-                            row.get(1)?,
-                            row.get(2)?,
-                            row.get(3)?,
-                            row.get(4)?,
-                            row.get(5)?,
-                            row.get(6)?,
-                            row.get(7)?,
-                            row.get(8)?,
-                            row.get(9)?,
-                            row.get(10)?,
-                        ))
-                    },
-                )
-                .map_err(|source| DbError::Query {
-                    context: format!("session not found: {id}"),
-                    source,
-                })?;
-
-            let chat_mode = libllm_core::group_chat::ChatMode::from_db_str(
-                chat_mode_str.as_deref().unwrap_or(""),
-            )
-            .unwrap_or_default();
-
-            let tree = load_message_tree(conn, id, head_id)?;
-            let worldbooks = load_session_worldbooks(conn, id)?;
-            let characters = load_session_characters(conn, id, character.as_deref())?;
-
-            let depth = u32::try_from(author_note_depth).unwrap_or_else(|_| {
-                tracing::warn!(
-                    session_id = id,
-                    raw = author_note_depth,
-                    "db.session.load: author_note_depth out of range, defaulting to {}",
-                    libllm_core::author_note::DEFAULT_DEPTH
-                );
-                libllm_core::author_note::DEFAULT_DEPTH
-            });
-            let author_note = libllm_core::author_note::AuthorNote::from_row_parts(
-                author_note_text,
-                depth,
-                author_note_at_top != 0,
-            );
-
-            Ok(Session {
-                tree,
-                model,
-                template,
-                system_prompt,
-                character,
-                worldbooks,
-                persona,
-                scenario,
-                characters,
-                chat_mode,
-                author_note,
-            })
-    })
-}
-
-pub fn list_sessions(conn: &Connection) -> Result<Vec<SessionListEntry>> {
-    libllm_core::timed_result!(tracing::Level::INFO, "db.session.list", ; {
-        let mut stmt = conn
-            .prepare(
-                "SELECT s.id, s.display_name, s.updated_at,
-                        COUNT(m.id) AS message_count
-                 FROM sessions s
-                 LEFT JOIN messages m ON m.session_id = s.id
-                 GROUP BY s.id
-                 ORDER BY s.updated_at DESC",
-            )
-            .map_err(|source| DbError::Query {
-                context: "failed to prepare list_sessions query".to_owned(),
-                source,
-            })?;
-
-        let rows = stmt
-            .query_map([], |row| {
-                let id: String = row.get(0)?;
-                let display_name: String = row.get::<_, Option<String>>(1)?.unwrap_or_default();
-                let updated_at: String = row.get(2)?;
-                let message_count: i64 = row.get(3)?;
-                Ok(SessionListEntry {
-                    id,
-                    display_name,
-                    message_count: message_count as usize,
-                    updated_at,
-                })
-            })
-            .map_err(|source| DbError::Query {
-                context: "failed to query sessions".to_owned(),
-                source,
-            })?;
-
-        let entries = rows
-            .collect::<rusqlite::Result<Vec<_>>>()
-            .map_err(|source| DbError::Query {
-                context: "failed to read session row".to_owned(),
-                source,
-            })?;
-        tracing::debug!(session_count = entries.len(), "db.session.list");
-        Ok(entries)
-    })
-}
-
-pub fn delete_session(conn: &Connection, id: &str) -> Result<()> {
-    libllm_core::timed_result!(tracing::Level::INFO, "db.session.delete", session_id = id ; {
-        let affected = conn
-            .execute("DELETE FROM sessions WHERE id = ?1", params![id])
-            .map_err(|source| DbError::Query {
-                context: "failed to delete session".to_owned(),
-                source,
-            })?;
-        tracing::debug!(session_id = id, affected = affected, "db.session.delete");
-        if affected == 0 {
-            return Err(DbError::SessionNotFound { id: id.to_owned() });
+/// The last message of the session `session_id` from its columns, which are all null when the
+/// session has none. A role that cannot be read is logged and the message left out, so that one
+/// damaged message does not take the whole listing with it.
+fn read_last_message(
+    session_id: &str,
+    role: Option<String>,
+    content: Option<String>,
+    timestamp: Option<String>,
+    speaker: Option<CharacterId>,
+) -> Option<LastMessage> {
+    let (role, content, timestamp) = (role?, content?, timestamp?);
+    match role.parse() {
+        Ok(role) => Some(LastMessage {
+            role,
+            content,
+            timestamp,
+            speaker,
+        }),
+        Err(error) => {
+            tracing::warn!(session_id, role, error = %error_chain(&error), "db.session.list.invalid_role");
+            None
         }
-        Ok(())
+    }
+}
+
+/// The author's note depth stored as `raw` for the session or character `owner`. A value no depth
+/// can have is logged and read as [`DEFAULT_DEPTH`].
+pub(super) fn note_depth(owner: impl Display, raw: i64) -> u32 {
+    u32::try_from(raw).unwrap_or_else(|_| {
+        tracing::warn!(
+            %owner,
+            raw,
+            default = DEFAULT_DEPTH,
+            "db.author_note_depth_out_of_range"
+        );
+        DEFAULT_DEPTH
     })
 }
 
-pub fn upsert_message(conn: &mut Connection, session_id: &str, node: &Node) -> Result<()> {
-    let node_id = node.id;
-    let role = node.message.role.to_string();
-    let content_bytes = node.message.content.len();
-    libllm_core::timed_result!(
-        tracing::Level::INFO,
-        "db.message.upsert",
-        session_id = session_id,
-        node_id = node_id,
-        role = role,
-        content_bytes = content_bytes
-        ; {
-            let sp = conn.savepoint().map_err(|source| DbError::Query {
-                context: "failed to open savepoint for upsert_message".to_owned(),
-                source,
-            })?;
-            sp.execute(
-                "DELETE FROM messages WHERE session_id = ?1 AND id = ?2",
-                params![session_id, node.id as i64],
-            )
-            .map_err(|source| DbError::Query {
-                context: "failed to delete message before upsert".to_owned(),
-                source,
-            })?;
-            sp.execute(
-                "INSERT INTO messages (id, session_id, parent_id, preferred_child_id, role, content, timestamp, thought_seconds, speaker_slug, pre_turn_action_points)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-                params![
-                    node.id as i64,
-                    session_id,
-                    node.parent.map(|p| p as i64),
-                    Option::<i64>::None,
-                    node.message.role.to_string(),
-                    node.message.content,
-                    node.message.timestamp,
-                    node.message.thought_seconds.map(i64::from),
-                    node.message.speaker,
-                    node.message.pre_turn_action_points,
-                ],
-            )
-            .map_err(|source| DbError::Query {
-                context: "failed to insert message during upsert".to_owned(),
-                source,
-            })?;
-            sp.commit().map_err(|source| DbError::Query {
-                context: "failed to commit upsert_message savepoint".to_owned(),
-                source,
-            })?;
-            Ok(())
-        }
+/// What is changed on a session together with a message appended to it. `None` keeps what is
+/// stored.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SessionChanges {
+    pub persona: Option<PersonaId>,
+    pub scenario: Option<String>,
+    /// Applied to the group's action values as they are stored at that moment.
+    pub action_values: Option<ActionValueChange>,
+}
+
+/// What an appended message goes on from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Under {
+    /// The session's head as it is stored then, wherever another writer moved it meanwhile.
+    Head,
+    /// This message, or with none, nothing: the appended message is the first of its branch.
+    Message(Option<NodeId>),
+    /// What this message goes on from as it is stored then, such as a Summary spliced above it
+    /// meanwhile: the appended message is another version of it.
+    Beside(NodeId),
+}
+
+/// Applies `change` to the stored action values, preserving character deletions made since the
+/// change was decided.
+fn change_action_values(
+    tx: &Transaction<'_>,
+    session_id: &str,
+    change: &ActionValueChange,
+) -> Result<()> {
+    let mut cast = load_session_characters(tx, session_id)?;
+    change.apply(&mut cast);
+    for member in &cast {
+        tx.execute(
+            "UPDATE session_characters SET action_points = ?3
+             WHERE session_id = ?1 AND character_id = ?2",
+            params![
+                session_id,
+                member.id.to_string(),
+                member.action_points as f64
+            ],
+        )
+        .map_err(query_error(format_args!(
+            "failed to store the action value of {}",
+            member.id
+        )))?;
+    }
+    Ok(())
+}
+
+fn insert_message(
+    conn: &Connection,
+    session_id: &str,
+    node: &Node,
+    preferred_child: Option<NodeId>,
+) -> Result<()> {
+    conn.execute(
+        "INSERT INTO messages (id, session_id, parent_id, preferred_child_id, role, content, timestamp, thought_seconds, speaker_id, pre_turn_action_points)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            node.id as i64,
+            session_id,
+            node.parent.map(|p| p as i64),
+            preferred_child.map(|child| child as i64),
+            node.message.role.to_string(),
+            node.message.content,
+            node.message.timestamp,
+            node.message.thought_seconds.map(i64::from),
+            node.message.speaker.as_ref().map(CharacterId::to_string),
+            node.message.pre_turn_action_points,
+        ],
     )
+    .map_err(query_error(format_args!("failed to insert message {}", node.id)))?;
+    Ok(())
 }
 
-pub fn update_head(conn: &Connection, session_id: &str, head_id: Option<NodeId>) -> Result<()> {
-    let now = now_iso8601();
-    let head_id_display = head_id
-        .map(|h| h.to_string())
-        .unwrap_or_else(|| "none".to_owned());
-    let result = conn
+/// The writes of [`Database::append_message`], inside the caller's transaction.
+fn write_appended(
+    tx: &Transaction<'_>,
+    session_id: &str,
+    under: Under,
+    above: &[Message],
+    message: &Message,
+) -> Result<NodeId> {
+    let head = stored_head(tx, session_id)?;
+    let mut parent = match under {
+        Under::Head => head,
+        Under::Message(parent) => parent,
+        Under::Beside(sibling) => stored_links(tx, session_id, sibling)?.0,
+    };
+    for message in above {
+        parent = Some(write_message(tx, session_id, parent, message)?);
+    }
+    let id = write_message(tx, session_id, parent, message)?;
+    update_head(tx, session_id, id)?;
+    Ok(id)
+}
+
+/// Stores `message` under `parent` as the branch it follows, and returns its id.
+fn write_message(
+    tx: &Transaction<'_>,
+    session_id: &str,
+    parent: Option<NodeId>,
+    message: &Message,
+) -> Result<NodeId> {
+    let node = Node {
+        id: next_message_id(tx, session_id)?,
+        parent,
+        children: Vec::new(),
+        message: message.clone(),
+    };
+    if let Some(parent) = parent
+        && update_preferred_child(tx, session_id, parent, node.id)? == 0
+    {
+        return Err(DbError::MessageNotFound {
+            session_id: session_id.to_owned(),
+            node_id: parent,
+        });
+    }
+    insert_message(tx, session_id, &node, None)?;
+    Ok(node.id)
+}
+
+/// The ids of a session's messages count up from 0, and none is ever deleted alone.
+fn next_message_id(tx: &Transaction<'_>, session_id: &str) -> Result<NodeId> {
+    let stored: i64 = tx
+        .query_row(
+            "SELECT COUNT(*) FROM messages WHERE session_id = ?1",
+            params![session_id],
+            |row| row.get(0),
+        )
+        .map_err(query_error("failed to choose the id of a new message"))?;
+    Ok(stored as NodeId)
+}
+
+/// The parent of message `id`, and the child it follows as its branch.
+fn stored_links(
+    tx: &Transaction<'_>,
+    session_id: &str,
+    id: NodeId,
+) -> Result<(Option<NodeId>, Option<NodeId>)> {
+    let node_id = |link: Option<i64>| link.map(|id| id as NodeId);
+    tx.query_row(
+        "SELECT parent_id, preferred_child_id FROM messages WHERE session_id = ?1 AND id = ?2",
+        params![session_id, id as i64],
+        |row| Ok((node_id(row.get(0)?), node_id(row.get(1)?))),
+    )
+    .optional()
+    .map_err(query_error("failed to read where a message is stored"))?
+    .ok_or_else(|| DbError::MessageNotFound {
+        session_id: session_id.to_owned(),
+        node_id: id,
+    })
+}
+
+fn stored_head(tx: &Transaction<'_>, session_id: &str) -> Result<Option<NodeId>> {
+    let head: Option<i64> = tx
+        .query_row(
+            "SELECT head_id FROM sessions WHERE id = ?1",
+            params![session_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(query_error("failed to read the session head"))?
+        .ok_or_else(|| DbError::SessionNotFound {
+            id: session_id.to_owned(),
+        })?;
+    Ok(head.map(|head| head as NodeId))
+}
+
+fn update_head(conn: &Connection, session_id: &str, head_id: NodeId) -> Result<()> {
+    let affected = conn
         .execute(
             "UPDATE sessions SET head_id = ?1, updated_at = ?2 WHERE id = ?3",
-            params![head_id.map(|h| h as i64), now, session_id],
+            params![head_id as i64, now_iso8601(), session_id],
         )
-        .map_err(|source| DbError::Query {
-            context: "failed to update session head".to_owned(),
-            source,
-        });
-    match &result {
-        Ok(affected) => tracing::debug!(
-            session_id = session_id,
-            head_id = head_id_display,
-            result = "ok",
-            affected = affected,
-            "db.session.head"
-        ),
-        Err(err) => tracing::error!(
-            session_id = session_id,
-            result = "error",
-            error = %err,
-            "db.session.head"
-        ),
-    }
-    result.map(|_| ())
+        .map_err(query_error("failed to update session head"))?;
+    tracing::debug!(session_id, head_id, affected, "db.session.head");
+    Ok(())
 }
 
-pub fn update_preferred_child(
+fn update_preferred_child(
     conn: &Connection,
     session_id: &str,
     parent_id: NodeId,
     child_id: NodeId,
-) -> Result<()> {
-    let result = conn
+) -> Result<usize> {
+    let affected = conn
         .execute(
             "UPDATE messages SET preferred_child_id = ?1 WHERE session_id = ?2 AND id = ?3",
             params![child_id as i64, session_id, parent_id as i64],
         )
-        .map_err(|source| DbError::Query {
-            context: "failed to update preferred_child".to_owned(),
-            source,
-        });
-    match &result {
-        Ok(affected) => tracing::debug!(
-            session_id = session_id,
-            parent_id = parent_id,
-            child_id = child_id,
-            result = "ok",
-            affected = affected,
-            "db.session.preferred_child"
-        ),
-        Err(err) => tracing::error!(
-            session_id = session_id,
-            parent_id = parent_id,
-            child_id = child_id,
-            result = "error",
-            error = %err,
-            "db.session.preferred_child"
-        ),
+        .map_err(query_error("failed to update preferred_child"))?;
+    tracing::debug!(
+        session_id,
+        parent_id,
+        child_id,
+        affected,
+        "db.session.preferred_child"
+    );
+    Ok(affected)
+}
+
+impl Database {
+    /// The session `id` with only its characters and persona read, every other field left at its
+    /// default: what deciding its type and card or naming its messages' authors needs, without
+    /// its message tree. Errors with [`DbError::SessionNotFound`] when no such session exists.
+    pub fn load_session_cast(&self, id: &str) -> Result<Session> {
+        load_session_cast(&self.conn, id)
     }
-    result.map(|_| ())
+
+    /// The name the session shows. Errors with [`DbError::SessionNotFound`] for an unknown
+    /// session.
+    pub fn session_name(&self, id: &str) -> Result<String> {
+        session_name(&self.conn, id)
+    }
+
+    /// Stores `session` as the new session `id`, listed under the name derived from its
+    /// characters' names and linked to the sampling preset `sampling_preset`, or to Default. All
+    /// or nothing. Errors with [`DbError::NotFound`] for a preset or a character that is not
+    /// stored.
+    pub fn insert_session(
+        &mut self,
+        id: &str,
+        session: &Session,
+        sampling_preset: Option<Uuid>,
+    ) -> Result<()> {
+        adamantine_core::timed_result!(
+            tracing::Level::INFO,
+            "db.session.insert",
+            session_id = id,
+            node_count = session.tree.node_count(),
+            worldbook_count = session.worldbooks.len()
+            ; {
+                let tx = begin_write(&mut self.conn)?;
+                insert_session_row(&tx, id, session)?;
+                insert_messages(&tx, id, &session.tree)?;
+                insert_session_worldbooks(&tx, id, &session.worldbooks)?;
+                insert_session_characters(&tx, id, &session.characters)?;
+                if let Some(preset) = sampling_preset {
+                    sampling_presets::link_session(&tx, id, preset)?;
+                }
+                tx.commit().map_err(query_error("failed to commit session insert"))
+            }
+        )
+    }
+
+    /// Gives the session, which has a character, the stored character `character` alone and lists it
+    /// under that one's name. The messages are not touched, so it is safe while a reply is being
+    /// stored. All or nothing. Errors with [`DbError::SessionNotFound`] when no such session exists.
+    pub fn set_session_character(&mut self, id: &str, character: &CharacterId) -> Result<()> {
+        adamantine_core::timed_result!(tracing::Level::INFO, "db.session.set_character", session_id = id ; {
+            let tx = begin_write(&mut self.conn)?;
+            session_name(&tx, id)?;
+            tx.execute("DELETE FROM session_characters WHERE session_id = ?1", [id])
+                .map_err(query_error("failed to clear session_characters"))?;
+            insert_session_characters(&tx, id, &[CharacterAttachment::new(character.clone())])?;
+            store_derived_name(&tx, id)?;
+            tx.commit().map_err(query_error("failed to commit session character"))
+        })
+    }
+
+    /// The World books the session attaches itself, in attaching order. Errors with
+    /// [`DbError::SessionNotFound`] when no such session exists.
+    pub fn session_worldbooks(&self, id: &str) -> Result<Vec<Uuid>> {
+        if !self.session_exists(id)? {
+            return Err(DbError::SessionNotFound { id: id.to_owned() });
+        }
+        load_session_worldbooks(&self.conn, id)
+    }
+
+    /// Attaches the World book `worldbook` to the session, or detaches it. Attaching a book already
+    /// attached keeps its place in the order, and detaching one that is not attached changes nothing.
+    /// The messages are not touched, so it is safe while a reply is being stored. Errors with
+    /// [`DbError::SessionNotFound`] and [`DbError::NotFound`].
+    pub fn set_session_worldbook(&self, id: &str, worldbook: Uuid, attached: bool) -> Result<()> {
+        adamantine_core::timed_result!(tracing::Level::INFO, "db.session.set_worldbook", session_id = id ; {
+            if !self.session_exists(id)? {
+                return Err(DbError::SessionNotFound { id: id.to_owned() });
+            }
+            let sql = if attached {
+                "INSERT OR IGNORE INTO session_worldbooks (session_id, worldbook_id)
+                 SELECT ?1, id FROM worldbooks WHERE id = ?2"
+            } else {
+                "DELETE FROM session_worldbooks WHERE session_id = ?1 AND worldbook_id = ?2"
+            };
+            self.conn.execute(sql, params![id, worldbook.to_string()])
+                .map_err(query_error("failed to set a session World book"))?;
+            if attached && !load_session_worldbooks(&self.conn, id)?.contains(&worldbook) {
+                return Err(DbError::NotFound { kind: ObjectKind::Worldbook, id: worldbook });
+            }
+            Ok(())
+        })
+    }
+
+    /// Stores the session `fork_id` as a copy of `source_id` that holds only the branch path
+    /// ending in `leaf`, which becomes its head. It keeps every setting and link of the source
+    /// and is listed under the custom name `fork_name` makes of the source's listed name. The
+    /// source is not changed, and the fork is stored whole or not at all. The fork gets the
+    /// source's `done` and `failed` file summaries for the file snapshots it holds.
+    ///
+    /// Errors with [`DbError::SessionNotFound`] or [`DbError::MessageNotFound`].
+    pub fn fork_session(
+        &mut self,
+        source_id: &str,
+        fork_id: &str,
+        leaf: NodeId,
+        fork_name: impl FnOnce(&str) -> String,
+    ) -> Result<()> {
+        adamantine_core::timed_result!(
+            tracing::Level::INFO,
+            "db.session.fork",
+            session_id = source_id,
+            fork_id = fork_id,
+            node_id = leaf
+            ; {
+                let tx = begin_write(&mut self.conn)?;
+                let name = session_name(&tx, source_id)?;
+                let path = path_to(&tx, source_id, leaf)?;
+                let Some(head) = path.len().checked_sub(1) else {
+                    return Err(DbError::MessageNotFound {
+                        session_id: source_id.to_owned(),
+                        node_id: leaf,
+                    });
+                };
+                let now = now_iso8601();
+                // A column added to `sessions` belongs here unless it describes the one session.
+                tx.execute(
+                    "INSERT INTO sessions (id, custom_name, head_id, created_at, updated_at, display_name, system_prompt_id, persona_id, sampling_preset_id, chat_mode, scenario, author_note, author_note_depth)
+                     SELECT ?1, ?2, ?3, ?4, ?4, display_name, system_prompt_id, persona_id, sampling_preset_id, chat_mode, scenario, author_note, author_note_depth
+                     FROM sessions WHERE id = ?5",
+                    params![fork_id, fork_name(&name), head as i64, now, source_id],
+                )
+                .map_err(query_error(format_args!(
+                    "failed to copy the row of session {source_id}"
+                )))?;
+                copy_path(&tx, source_id, fork_id, &path)?;
+                super::file_summaries::copy_for_fork(&tx, source_id, fork_id)?;
+                for links in [
+                    "INSERT INTO session_characters (session_id, character_id, attach_index, talkativeness, action_points)
+                     SELECT ?1, character_id, attach_index, talkativeness, action_points
+                     FROM session_characters WHERE session_id = ?2",
+                    "INSERT INTO session_worldbooks (session_id, worldbook_id)
+                     SELECT ?1, worldbook_id FROM session_worldbooks WHERE session_id = ?2
+                     ORDER BY rowid",
+                ] {
+                    tx.execute(links, params![fork_id, source_id])
+                        .map_err(query_error(format_args!(
+                            "failed to copy the links of session {source_id}"
+                        )))?;
+                }
+                tx.commit().map_err(query_error("failed to commit session fork"))?;
+                Ok(())
+            }
+        )
+    }
+
+    /// The session `id` with its whole message tree. Errors with [`DbError::SessionNotFound`] when
+    /// no such session exists.
+    pub fn load_session(&self, id: &str) -> Result<Session> {
+        adamantine_core::timed_result!(tracing::Level::INFO, "db.session.load", session_id = id ; {
+            let (head_id, session) = self.conn
+                .query_row(
+                    "SELECT persona_id, head_id, chat_mode, scenario, author_note, author_note_depth
+                     FROM sessions WHERE id = ?1",
+                    [id],
+                    |row| {
+                        let session = Session {
+                            tree: MessageTree::default(),
+                            worldbooks: Vec::new(),
+                            persona: read_optional_uuid(row, 0)?.map(PersonaId::from_uuid),
+                            scenario: row.get(3)?,
+                            characters: Vec::new(),
+                            chat_mode: stored_chat_mode(
+                                row.get::<_, Option<String>>(2)?.as_deref(),
+                            ),
+                            author_note: AuthorNote::from_row_parts(
+                                row.get(4)?,
+                                note_depth(id, row.get(5)?),
+                            ),
+                        };
+                        Ok((row.get(1)?, session))
+                    },
+                )
+                .optional()
+                .map_err(query_error(format_args!("failed to load session {id}")))?
+                .ok_or_else(|| DbError::SessionNotFound { id: id.to_owned() })?;
+            Ok(Session {
+                tree: load_message_tree(&self.conn, id, head_id)?,
+                worldbooks: load_session_worldbooks(&self.conn, id)?,
+                characters: load_session_characters(&self.conn, id)?,
+                ..session
+            })
+        })
+    }
+
+    /// The session's author's note as stored: its text, which is empty when there is no note, and
+    /// the depth that applies once there is one. Errors with [`DbError::SessionNotFound`]
+    /// for an unknown session.
+    pub fn session_author_note(&self, id: &str) -> Result<AuthorNote> {
+        let (text, depth): (Option<String>, i64) = self
+            .conn
+            .query_row(
+                "SELECT author_note, author_note_depth FROM sessions WHERE id = ?1",
+                params![id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(query_error(format_args!(
+                "failed to load the author's note of session {id}"
+            )))?
+            .ok_or_else(|| DbError::SessionNotFound { id: id.to_owned() })?;
+        Ok(AuthorNote {
+            text: text.unwrap_or_default(),
+            depth: note_depth(id, depth),
+        })
+    }
+
+    /// Stores the session's author's note; text that is blank stores no note and keeps the
+    /// depth. Errors with [`DbError::SessionNotFound`] for an unknown session.
+    pub fn set_session_author_note(&self, id: &str, note: &AuthorNote) -> Result<()> {
+        let text = (!note.is_blank()).then_some(note.text.as_str());
+        let affected = self
+            .conn
+            .execute(
+                "UPDATE sessions SET author_note = ?1, author_note_depth = ?2
+                 WHERE id = ?3",
+                params![text, note.depth, id],
+            )
+            .map_err(query_error(format_args!(
+                "failed to store the author's note of session {id}"
+            )))?;
+        require_session(affected, id)
+    }
+
+    /// Every session, the last changed first. Text that is not UTF-8 shows replacement characters,
+    /// and a damaged id or role is logged and left out, so that no row hides the others.
+    pub fn list_sessions(&self) -> Result<Vec<SessionListEntry>> {
+        adamantine_core::timed_result!(tracing::Level::INFO, "db.session.list", ; {
+            // Each session's last message comes with its whole content, so a listing reads as much
+            // as those messages hold. Cut the content here if this read ever measures slow.
+            let mut entries = read_rows(
+                &self.conn,
+                "SELECT s.id, COALESCE(s.custom_name, s.display_name), s.updated_at,
+                        s.persona_id, last.role, last.content, last.timestamp, last.speaker_id
+                 FROM sessions s
+                 LEFT JOIN messages last ON last.session_id = s.id AND last.id = s.head_id
+                 ORDER BY s.updated_at DESC, s.rowid DESC",
+                [],
+                |row| {
+                    let ListedText(id) = row.get(0)?;
+                    let name = listed_text(row, 1)?.unwrap_or_default();
+                    let ListedText(updated_at) = row.get(2)?;
+                    let persona = listed_uuid(&id, row, 3).map(PersonaId::from_uuid);
+                    let last_message = read_last_message(
+                        &id,
+                        listed_text(row, 4)?,
+                        listed_text(row, 5)?,
+                        listed_text(row, 6)?,
+                        listed_uuid(&id, row, 7).map(CharacterId::from_uuid),
+                    );
+                    Ok(SessionListEntry {
+                        id,
+                        name,
+                        characters: Vec::new(),
+                        persona,
+                        updated_at,
+                        last_message,
+                    })
+                },
+            )
+            .map_err(query_error("failed to query sessions"))?;
+            let mut characters = list_session_characters(&self.conn)?;
+            for entry in &mut entries {
+                entry.characters = characters.remove(&entry.id).unwrap_or_default();
+            }
+            tracing::debug!(session_count = entries.len(), "db.session.list");
+            Ok(entries)
+        })
+    }
+
+    /// Deletes the session and, by cascade, its messages. Errors with [`DbError::SessionNotFound`]
+    /// when there is none.
+    pub fn delete_session(&self, id: &str) -> Result<()> {
+        adamantine_core::timed_result!(tracing::Level::INFO, "db.session.delete", session_id = id ; {
+            let affected = self.conn
+                .execute("DELETE FROM sessions WHERE id = ?1", params![id])
+                .map_err(query_error("failed to delete session"))?;
+            require_session(affected, id)
+        })
+    }
+
+    /// Sets the name the user chose for the session, which takes the place of the derived name in
+    /// listings and searches. Leaves the activity time alone.
+    pub fn rename_session(&self, id: &str, name: &str) -> Result<()> {
+        adamantine_core::timed_result!(tracing::Level::INFO, "db.session.rename", session_id = id ; {
+            let affected = self.conn
+                .execute(
+                    "UPDATE sessions SET custom_name = ?1 WHERE id = ?2",
+                    params![name, id],
+                )
+                .map_err(query_error("failed to rename session"))?;
+            require_session(affected, id)
+        })
+    }
+
+    /// Replaces the text of the stored message `node_id` and nothing else of it. Errors with
+    /// [`DbError::MessageNotFound`] when no such message exists.
+    pub fn set_message_content(
+        &self,
+        session_id: &str,
+        node_id: NodeId,
+        content: &str,
+    ) -> Result<()> {
+        adamantine_core::timed_result!(
+            tracing::Level::INFO,
+            "db.message.set_content",
+            session_id = session_id,
+            node_id = node_id,
+            content_bytes = content.len()
+            ; {
+                let changed = self.conn
+                    .execute(
+                        "UPDATE messages SET content = ?3 WHERE session_id = ?1 AND id = ?2",
+                        params![session_id, node_id as i64, content],
+                    )
+                    .map_err(query_error(format_args!(
+                        "failed to replace message {node_id} of session {session_id}"
+                    )))?;
+                if changed == 0 {
+                    return Err(DbError::MessageNotFound {
+                        session_id: session_id.to_owned(),
+                        node_id,
+                    });
+                }
+                Ok(())
+            }
+        )
+    }
+
+    /// Stores `message` as the session head, below the messages `above` it, of which the first goes
+    /// `under` the message it continues from and each of the others under the one before. Makes
+    /// each the branch its parent follows and stores `changes` with them. All or nothing, and
+    /// nothing else of the session is written, so what another writer stored since the caller read
+    /// it is kept: each takes the next free id. Returns the id of `message`. Errors with
+    /// [`DbError::SessionNotFound`] when no such session exists, and with
+    /// [`DbError::MessageNotFound`] when the message to continue from does not.
+    pub fn append_message(
+        &mut self,
+        session_id: &str,
+        under: Under,
+        above: &[Message],
+        message: &Message,
+        changes: &SessionChanges,
+    ) -> Result<NodeId> {
+        let tx = begin_write(&mut self.conn)?;
+        let id = write_appended(&tx, session_id, under, above, message)?;
+        if let Some(change) = &changes.action_values {
+            change_action_values(&tx, session_id, change)?;
+        }
+        if changes.persona.is_some() || changes.scenario.is_some() {
+            tx.execute(
+                "UPDATE sessions SET persona_id = COALESCE(?2, persona_id),
+                        scenario = COALESCE(?3, scenario)
+                 WHERE id = ?1",
+                params![
+                    session_id,
+                    changes.persona.as_ref().map(PersonaId::to_string),
+                    changes.scenario,
+                ],
+            )
+            .map_err(query_error(format_args!(
+                "failed to store the changes to session {session_id}"
+            )))?;
+        }
+        tx.commit()
+            .map_err(query_error("failed to commit append_message"))?;
+        Ok(id)
+    }
+
+    /// Stores `message` between `parent` and the parent's children, all or nothing: the children
+    /// move under it, it becomes the branch the parent follows, and it follows the branch the
+    /// parent followed. The head stays. Returns its id, the next free one as it is stored, so it
+    /// takes none that another writer stored a message under since the session was read. Errors
+    /// with [`DbError::MessageNotFound`] when `parent` is not stored, and with [`DbError::Query`]
+    /// when the database cannot be written.
+    pub fn splice_message(
+        &mut self,
+        session_id: &str,
+        parent: NodeId,
+        message: &Message,
+    ) -> Result<NodeId> {
+        let tx = begin_write(&mut self.conn)?;
+        let (_, followed) = stored_links(&tx, session_id, parent)?;
+        let id = write_message(&tx, session_id, Some(parent), message)?;
+        tx.execute(
+            "UPDATE messages SET parent_id = ?1 WHERE session_id = ?2 AND parent_id = ?3 AND id != ?1",
+            params![id as i64, session_id, parent as i64],
+        )
+        .map_err(query_error("failed to move children under the spliced message"))?;
+        if let Some(followed) = followed {
+            update_preferred_child(&tx, session_id, id, followed)?;
+        }
+        tx.commit()
+            .map_err(query_error("failed to commit splice_message"))?;
+        Ok(id)
+    }
+
+    /// Makes `head` the session head and records each (parent, child) pair of `choices` as the
+    /// branch the parent last followed, all or nothing.
+    pub fn select_branch(
+        &mut self,
+        session_id: &str,
+        choices: &[(NodeId, NodeId)],
+        head: NodeId,
+    ) -> Result<()> {
+        let tx = begin_write(&mut self.conn)?;
+        for &(parent, child) in choices {
+            update_preferred_child(&tx, session_id, parent, child)?;
+        }
+        update_head(&tx, session_id, head)?;
+        tx.commit()
+            .map_err(query_error("failed to commit select_branch"))
+    }
+
+    pub fn session_exists(&self, id: &str) -> Result<bool> {
+        let count: i64 = self
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM sessions WHERE id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .map_err(query_error("failed to check session existence"))?;
+        tracing::debug!(
+            session_id = id,
+            result = "ok",
+            found = count > 0,
+            "db.session.exists"
+        );
+        Ok(count > 0)
+    }
+
+    /// The ids of the sessions whose custom or derived name holds `substring`, ignoring case. The
+    /// names are compared here because SQLite folds the case of ASCII letters only.
+    pub fn session_ids_matching_name(&self, substring: &str) -> Result<Vec<String>> {
+        let ids = read_rows(
+            &self.conn,
+            "SELECT id, display_name, custom_name FROM sessions ORDER BY id",
+            [],
+            |row| {
+                let names = [listed_text(row, 1)?, listed_text(row, 2)?];
+                let matches = names
+                    .iter()
+                    .flatten()
+                    .any(|name| contains_ignoring_case(name, substring));
+                matches.then(|| row.get(0)).transpose()
+            },
+        )
+        .map_err(query_error("failed to execute session lookup"))?;
+        Ok(ids.into_iter().flatten().collect())
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use rusqlite::{Connection, params};
-
-    use crate::db::migrations::run_migrations;
-    use libllm_core::session::{Message, MessageTree, Node, Role, Session};
+    use adamantine_core::files::{FileSummary, build_snapshot_body, content_hash_hex};
 
     use super::*;
+    use crate::db::test_rows::{
+        character, persona, session_with, store_characters, store_personas,
+    };
 
-    fn setup_db() -> Connection {
-        let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
-        run_migrations(&conn).unwrap();
-        conn
+    /// The World books every test database holds, which the test sessions attach.
+    const BOOK_ONE: Uuid = uuid::uuid!("6f1d0c56-3f0a-4c55-9d52-0d6c3f6e0a01");
+    const BOOK_TWO: Uuid = uuid::uuid!("6f1d0c56-3f0a-4c55-9d52-0d6c3f6e0a02");
+
+    fn setup_db() -> Database {
+        let db = Database::in_memory();
+        store_characters(
+            db.conn(),
+            &["TestChar", "ada", "bob", "alice", "charlie", "bram"],
+        );
+        store_personas(db.conn(), &["TestUser", "charles"]);
+        for (id, name) in [(BOOK_ONE, "one"), (BOOK_TWO, "two")] {
+            db.conn()
+                .execute(
+                    "INSERT INTO worldbooks (id, name, name_key, entries, created_at, updated_at)
+                 VALUES (?1, ?2, ?2, '[]', 'now', 'now')",
+                    params![id.to_string(), name],
+                )
+                .unwrap();
+        }
+        db
+    }
+
+    fn message_at(role: Role, content: &str, timestamp: &str) -> Message {
+        Message {
+            timestamp: timestamp.to_owned(),
+            ..Message::new(role, content.to_owned())
+        }
     }
 
     fn make_session_with_messages() -> Session {
-        let nodes = vec![
-            Node {
-                id: 0,
-                parent: None,
-                children: vec![1],
-                message: Message {
-                    role: Role::User,
-                    content: "Hello".to_owned(),
-                    timestamp: "2026-01-01T00:00:00Z".to_owned(),
-                    thought_seconds: None,
-                    speaker: None,
-                    pre_turn_action_points: None,
-                },
-            },
-            Node {
-                id: 1,
-                parent: Some(0),
-                children: vec![],
-                message: Message {
-                    role: Role::Assistant,
-                    content: "Hi there!".to_owned(),
-                    timestamp: "2026-01-01T00:00:01Z".to_owned(),
-                    thought_seconds: Some(7),
-                    speaker: None,
-                    pre_turn_action_points: None,
-                },
-            },
-        ];
-        let tree = MessageTree::from_parts(nodes, Some(1), HashMap::new());
+        let mut tree = MessageTree::default();
+        let question = message_at(Role::User, "Hello", "2026-01-01T00:00:00Z");
+        let question = tree.push(None, question);
+        let answer = message_at(Role::Assistant, "Hi there!", "2026-01-01T00:00:01Z");
+        tree.push(Some(question), answer.with_thought_seconds(Some(7)));
         Session {
             tree,
-            model: Some("test-model".to_owned()),
-            template: Some("chatml".to_owned()),
-            system_prompt: Some("You are helpful.".to_owned()),
-            character: Some("TestChar".to_owned()),
-            worldbooks: vec!["book1".to_owned(), "book2".to_owned()],
-            persona: Some("TestUser".to_owned()),
-            scenario: None,
-            characters: Vec::new(),
-            chat_mode: libllm_core::group_chat::ChatMode::default(),
-            author_note: None,
+            worldbooks: vec![BOOK_TWO, BOOK_ONE],
+            persona: Some(persona("TestUser")),
+            characters: vec![CharacterAttachment::new(character("TestChar"))],
+            ..Session::default()
         }
     }
 
     #[test]
     fn negative_thought_seconds_in_row_loads_as_none() {
-        let mut conn = setup_db();
+        let mut db = setup_db();
         let session = make_session_with_messages();
-        insert_session(&mut conn, "sess-neg", &session).unwrap();
+        db.insert_session("sess-neg", &session, None).unwrap();
 
-        conn.execute(
-            "UPDATE messages SET thought_seconds = -1 WHERE session_id = 'sess-neg' AND id = 1",
-            [],
-        )
-        .unwrap();
+        db.conn()
+            .execute(
+                "UPDATE messages SET thought_seconds = -1 WHERE session_id = 'sess-neg' AND id = 1",
+                [],
+            )
+            .unwrap();
 
-        let loaded = load_session(&conn, "sess-neg").unwrap();
+        let loaded = db.load_session("sess-neg").unwrap();
         let node1 = loaded.tree.node(1).unwrap();
         assert_eq!(node1.message.thought_seconds, None);
     }
 
+    fn reply() -> Message {
+        message_at(Role::Assistant, "Second answer", "2026-01-01T00:00:02Z")
+    }
+
+    /// The rows `table` holds for the session whose id is in `key`, in the order `order` gives,
+    /// each as its columns the way SQLite prints them, but for the columns in `own`.
+    fn inherited_columns(
+        db: &Database,
+        table: &str,
+        key: &str,
+        id: &str,
+        order: &str,
+        own: &[&str],
+    ) -> Vec<Vec<(String, String)>> {
+        let columns: Vec<String> = db
+            .conn()
+            .prepare("SELECT name FROM pragma_table_info(?1)")
+            .unwrap()
+            .query_map([table], |row| row.get(0))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let columns: Vec<String> = columns
+            .into_iter()
+            .filter(|column| !own.contains(&column.as_str()))
+            .collect();
+        let quoted: Vec<String> = columns
+            .iter()
+            .map(|column| format!("quote({column})"))
+            .collect();
+        db.conn()
+            .prepare(&format!(
+                "SELECT {} FROM {table} WHERE {key} = ?1 ORDER BY {order}",
+                quoted.join(", ")
+            ))
+            .unwrap()
+            .query_map([id], |row| {
+                columns
+                    .iter()
+                    .enumerate()
+                    .map(|(position, column)| Ok((column.clone(), row.get(position)?)))
+                    .collect()
+            })
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_fork_inherits_every_column_that_does_not_describe_the_one_session() {
+        let mut db = setup_db();
+        db.insert_session("source", &make_session_with_messages(), None)
+            .unwrap();
+        db.conn()
+            .execute_batch(
+                "INSERT INTO sampling_presets
+             SELECT 'other-preset', 'Other', 'other', temperature, top_k, top_p, min_p,
+                    repeat_last_n, repeat_penalty, max_tokens
+             FROM sampling_presets;
+             UPDATE sessions SET sampling_preset_id = 'other-preset', scenario = 'A cave.',
+                    chat_mode = 'directed', author_note = 'Terse.', author_note_depth = 2;
+             UPDATE messages SET thought_seconds = 3,
+                    speaker_id = (SELECT id FROM characters WHERE name = 'ada'),
+                    pre_turn_action_points = '{\"ada\":1.5}';
+             INSERT INTO session_characters
+                    (session_id, character_id, attach_index, talkativeness, action_points)
+             SELECT 'source', id, CASE name WHEN 'ada' THEN 0 ELSE 1 END,
+                    CASE name WHEN 'ada' THEN 0.8 ELSE 0.2 END,
+                    CASE name WHEN 'ada' THEN 1.5 ELSE 2.5 END
+             FROM characters WHERE name IN ('ada', 'bram');",
+            )
+            .unwrap();
+
+        db.fork_session("source", "fork", 1, str::to_owned).unwrap();
+
+        // The columns left out of each table are the ones that say which row it is and where it
+        // sits. A new column belongs there only if a fork must not copy it.
+        for (table, key, order, own) in [
+            (
+                "sessions",
+                "id",
+                "id",
+                &["id", "custom_name", "head_id", "created_at", "updated_at"][..],
+            ),
+            (
+                "messages",
+                "session_id",
+                "id",
+                &["id", "session_id", "parent_id", "preferred_child_id"][..],
+            ),
+            (
+                "session_characters",
+                "session_id",
+                "attach_index",
+                &["session_id"][..],
+            ),
+            (
+                "session_worldbooks",
+                "session_id",
+                "worldbook_id",
+                &["session_id"][..],
+            ),
+        ] {
+            let inherited = inherited_columns(&db, table, key, "source", order, own);
+            assert!(!inherited.is_empty(), "{table} has no row to check");
+            assert!(
+                inherited.iter().flatten().all(|(_, value)| value != "NULL"),
+                "give every column of {table} a value, or its copy goes unchecked: {inherited:?}"
+            );
+            assert_eq!(
+                inherited_columns(&db, table, key, "fork", order, own),
+                inherited,
+                "{table}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_fork_gets_the_file_summaries_of_the_file_snapshots_it_copies() {
+        let mut db = setup_db();
+        let mut session = Session::default();
+        let snapshot = |name: &str| Message::new(Role::System, build_snapshot_body(name, name));
+        let done = session.tree.push(None, snapshot("done.txt"));
+        let failed = session.tree.push(Some(done), snapshot("failed.txt"));
+        let leaf = session.tree.push(
+            Some(failed),
+            Message::new(Role::User, "Read these".to_owned()),
+        );
+        session.tree.push(Some(failed), snapshot("elsewhere.txt"));
+        db.insert_session("source", &session, None).unwrap();
+        let hash = |name: &str| content_hash_hex(name.as_bytes());
+        let summaries = [
+            ("done.txt", FileSummary::Done("A summary".to_owned())),
+            ("failed.txt", FileSummary::Failed("Too large".to_owned())),
+            ("elsewhere.txt", FileSummary::Done("Another".to_owned())),
+        ];
+        for (name, summary) in &summaries {
+            db.store_file_summary("source", &hash(name), name, summary)
+                .unwrap();
+        }
+
+        db.fork_session("source", "fork", leaf, str::to_owned)
+            .unwrap();
+
+        let copied = summaries
+            .each_ref()
+            .map(|(name, _)| db.file_summary("fork", &hash(name)).unwrap());
+        let [(_, done), (_, failed), _] = summaries;
+        assert_eq!(
+            copied,
+            [Some(done), Some(failed), None],
+            "the fork holds no elsewhere.txt"
+        );
+    }
+
+    #[test]
+    fn a_fork_of_messages_whose_parent_links_form_a_loop_ends() {
+        let mut db = setup_db();
+        db.insert_session("source", &make_session_with_messages(), None)
+            .unwrap();
+        db.conn()
+            .execute_batch("UPDATE messages SET parent_id = 1 WHERE id = 0")
+            .unwrap();
+        let stored = db.load_session("source").unwrap().tree.node_count();
+
+        db.fork_session("source", "fork", 1, str::to_owned).unwrap();
+
+        assert_eq!(db.load_session("fork").unwrap().tree.node_count(), stored);
+    }
+
+    #[test]
+    fn a_fork_keeps_the_world_books_of_the_original_in_their_order() {
+        let mut db = setup_db();
+        db.insert_session("source", &make_session_with_messages(), None)
+            .unwrap();
+
+        db.fork_session("source", "fork", 1, str::to_owned).unwrap();
+
+        assert_eq!(
+            db.load_session("fork").unwrap().worldbooks,
+            [BOOK_TWO, BOOK_ONE]
+        );
+    }
+
+    #[test]
+    fn a_world_book_is_attached_and_detached_without_touching_the_rest() {
+        let mut db = setup_db();
+        db.insert_session("s", &make_session_with_messages(), None)
+            .unwrap();
+        assert_eq!(db.session_worldbooks("s").unwrap(), [BOOK_TWO, BOOK_ONE]);
+
+        db.set_session_worldbook("s", BOOK_TWO, false).unwrap();
+        db.set_session_worldbook("s", BOOK_TWO, false).unwrap();
+        assert_eq!(db.session_worldbooks("s").unwrap(), [BOOK_ONE]);
+        db.set_session_worldbook("s", BOOK_TWO, true).unwrap();
+        db.set_session_worldbook("s", BOOK_ONE, true).unwrap();
+        assert_eq!(db.session_worldbooks("s").unwrap(), [BOOK_ONE, BOOK_TWO]);
+
+        let missing = Uuid::nil();
+        assert!(matches!(
+            db.set_session_worldbook("s", missing, true),
+            Err(DbError::NotFound { kind: ObjectKind::Worldbook, id }) if id == missing
+        ));
+        assert!(matches!(
+            db.set_session_worldbook("gone", BOOK_ONE, true),
+            Err(DbError::SessionNotFound { .. })
+        ));
+        assert!(matches!(
+            db.session_worldbooks("gone"),
+            Err(DbError::SessionNotFound { .. })
+        ));
+    }
+
+    #[test]
+    fn a_fork_that_fails_part_way_stores_nothing() {
+        let mut db = setup_db();
+        db.insert_session("source", &make_session_with_messages(), None)
+            .unwrap();
+        db.conn()
+            .execute_batch(
+                "CREATE TRIGGER fail_worldbooks BEFORE INSERT ON session_worldbooks
+             BEGIN SELECT RAISE(ABORT, 'injected worldbook failure'); END;",
+            )
+            .unwrap();
+
+        let error = db
+            .fork_session("source", "fork", 1, str::to_owned)
+            .unwrap_err();
+
+        assert!(
+            std::error::Error::source(&error)
+                .unwrap()
+                .to_string()
+                .contains("injected"),
+            "{error}"
+        );
+        assert!(!db.session_exists("fork").unwrap());
+    }
+
+    #[test]
+    fn each_appended_message_takes_the_next_id_and_goes_where_it_is_told_whatever_was_stored_since()
+    {
+        let mut db = setup_db();
+        db.insert_session("sess-append", &make_session_with_messages(), None)
+            .unwrap();
+        let text = |role, text: &str| Message::new(role, text.to_owned());
+        let file = text(Role::System, "a file");
+        let question = text(Role::User, "About the file");
+
+        let question = db
+            .append_message(
+                "sess-append",
+                Under::Head,
+                &[file],
+                &question,
+                &SessionChanges::default(),
+            )
+            .unwrap();
+        // The reader of neither append read what the one before stored.
+        let late_reply = Under::Message(Some(0));
+        let reply = db
+            .append_message(
+                "sess-append",
+                late_reply,
+                &[],
+                &reply(),
+                &SessionChanges::default(),
+            )
+            .unwrap();
+
+        assert_eq!((question, reply), (3, 4));
+        let tree = db.load_session("sess-append").unwrap().tree;
+        assert_eq!(
+            tree.node(1).unwrap().children,
+            [2],
+            "the file follows the head"
+        );
+        assert_eq!(tree.node(2).unwrap().children, [3]);
+        assert_eq!(tree.node(0).unwrap().children, [1, 4]);
+        assert_eq!(tree.node(4).unwrap().message.content, "Second answer");
+        assert_eq!(tree.current_branch_ids(), [0, 4]);
+    }
+
+    #[test]
+    fn an_edit_goes_beside_its_message_also_below_a_summary_spliced_above_it_meanwhile() {
+        let mut db = setup_db();
+        db.insert_session("sess-edit", &make_session_with_messages(), None)
+            .unwrap();
+        let summary = db
+            .splice_message("sess-edit", 0, &summary_message())
+            .unwrap();
+
+        for (beside, branch) in [(1, vec![0, summary, 3]), (0, vec![4])] {
+            db.append_message(
+                "sess-edit",
+                Under::Beside(beside),
+                &[],
+                &reply(),
+                &SessionChanges::default(),
+            )
+            .unwrap();
+
+            let tree = db.load_session("sess-edit").unwrap().tree;
+            assert_eq!(tree.current_branch_ids(), branch, "beside {beside}");
+        }
+        assert!(matches!(
+            db.append_message(
+                "sess-edit",
+                Under::Beside(9),
+                &[],
+                &reply(),
+                &SessionChanges::default()
+            ),
+            Err(DbError::MessageNotFound { node_id: 9, .. })
+        ));
+    }
+
+    #[test]
+    fn an_append_failing_on_the_head_leaves_no_message_and_no_branch_choice() {
+        let mut db = setup_db();
+        db.insert_session("sess-append", &make_session_with_messages(), None)
+            .unwrap();
+        db.conn()
+            .execute_batch(
+                "CREATE TRIGGER fail_head BEFORE UPDATE OF head_id ON sessions
+             BEGIN SELECT RAISE(ABORT, 'injected head failure'); END;",
+            )
+            .unwrap();
+
+        let preferred_child = |db: &Database| -> Option<i64> {
+            db.conn().query_row(
+                "SELECT preferred_child_id FROM messages WHERE session_id = 'sess-append' AND id = 0",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        let before = preferred_child(&db);
+
+        let error = db
+            .append_message(
+                "sess-append",
+                Under::Message(Some(0)),
+                &[],
+                &reply(),
+                &SessionChanges::default(),
+            )
+            .unwrap_err();
+
+        assert!(error.to_string().contains("head"), "{error}");
+        let loaded = db.load_session("sess-append").unwrap();
+        assert_eq!(loaded.tree.head(), Some(1));
+        assert_eq!(loaded.tree.node_count(), 2);
+        assert_eq!(loaded.tree.node(0).unwrap().children, vec![1]);
+        assert_eq!(
+            preferred_child(&db),
+            before,
+            "the parent's branch choice is not moved to the node that was rolled back"
+        );
+    }
+
+    #[test]
+    fn an_appended_message_with_changes_adds_rows_and_rewrites_none() {
+        let mut db = setup_db();
+        stored_group(&mut db);
+        db.append_message(
+            "group",
+            Under::Message(Some(0)),
+            &[],
+            &reply(),
+            &SessionChanges::default(),
+        )
+        .unwrap();
+        db.rename_session("group", "Planning").unwrap();
+        db.store_file_summary("group", "hash", "a.md", &FileSummary::Done("It".to_owned()))
+            .unwrap();
+        db.conn()
+            .execute_batch(
+                "CREATE TRIGGER keep_messages BEFORE DELETE ON messages
+                 BEGIN SELECT RAISE(ABORT, 'a message row was deleted'); END;
+                 CREATE TRIGGER keep_books BEFORE DELETE ON session_worldbooks
+                 BEGIN SELECT RAISE(ABORT, 'a World book row was deleted'); END;
+                 CREATE TRIGGER keep_cast BEFORE DELETE ON session_characters
+                 BEGIN SELECT RAISE(ABORT, 'a cast row was deleted'); END;
+                 UPDATE sessions SET updated_at = 'long ago';",
+            )
+            .unwrap();
+        let stored = |db: &Database| {
+            [
+                (
+                    "sessions",
+                    "id",
+                    &["head_id", "updated_at", "persona_id", "scenario"][..],
+                ),
+                ("messages", "session_id", &[][..]),
+                ("session_worldbooks", "session_id", &[][..]),
+                ("session_characters", "session_id", &[][..]),
+                ("file_summaries", "session_id", &[][..]),
+            ]
+            .map(|(table, key, changed)| {
+                inherited_columns(db, table, key, "group", "rowid", changed)
+            })
+        };
+        let before = stored(&db);
+        let changes = SessionChanges {
+            scenario: Some("A cave.".to_owned()),
+            ..SessionChanges::default()
+        };
+        let question = Message::new(Role::User, "Anew".to_owned());
+
+        db.append_message("group", Under::Message(None), &[], &question, &changes)
+            .unwrap();
+
+        let mut after = stored(&db);
+        assert_eq!(after[1].len(), 4);
+        after[1].pop();
+        assert_eq!(after, before);
+        let updated_at: String = db
+            .conn()
+            .query_row("SELECT updated_at FROM sessions", [], |row| row.get(0))
+            .unwrap();
+        assert_ne!(updated_at, "long ago");
+        let session = db.load_session("group").unwrap();
+        assert_eq!(session.tree.head(), Some(3));
+        assert_eq!(session.persona, Some(persona("TestUser")));
+        assert_eq!(session.scenario.as_deref(), Some("A cave."));
+    }
+
+    /// A stored group of Alice (talkativeness 0.5, action value 1.5) and Bob (0.25, 2.5) whose
+    /// branch is `make_session_with_messages`'s.
+    fn stored_group(db: &mut Database) {
+        let member = |name: &str, talkativeness, action_points| CharacterAttachment {
+            id: character(name),
+            talkativeness,
+            action_points,
+        };
+        let session = Session {
+            characters: vec![member("alice", 0.5, 1.5), member("bob", 0.25, 2.5)],
+            chat_mode: ChatMode::Directed,
+            scenario: Some("Rain.".to_owned()),
+            ..make_session_with_messages()
+        };
+        db.insert_session("group", &session, None).unwrap();
+    }
+
+    #[test]
+    fn the_cast_read_holds_the_cast_and_no_messages() {
+        let mut db = setup_db();
+        stored_group(&mut db);
+        let cast = db.load_session_cast("group").unwrap();
+
+        assert_eq!(cast.characters.len(), 2);
+        assert_eq!(cast.persona, Some(persona("TestUser")));
+        assert_eq!(cast.tree.node_count(), 0);
+    }
+
+    fn action_values(db: &Database) -> Vec<f32> {
+        let loaded = db.load_session("group").unwrap();
+        loaded.characters.iter().map(|m| m.action_points).collect()
+    }
+
+    #[test]
+    fn a_turn_stored_with_its_reply_changes_the_stored_action_values() {
+        let mut db = setup_db();
+        stored_group(&mut db);
+        // Bob's action value changed after the turn was chosen: the change applies to it as stored.
+        db.conn()
+            .execute(
+                "UPDATE session_characters SET action_points = 3.5 WHERE character_id = ?1",
+                params![character("bob").to_string()],
+            )
+            .unwrap();
+
+        let change = ActionValueChange::Turn {
+            speaker: character("alice"),
+            elapsed: 1.5,
+        };
+        let changes = SessionChanges {
+            action_values: Some(change),
+            ..SessionChanges::default()
+        };
+        db.append_message("group", Under::Head, &[], &reply(), &changes)
+            .unwrap();
+
+        assert_eq!(action_values(&db), [2.0, 2.0]);
+        let loaded = db.load_session("group").unwrap();
+        assert_eq!(loaded.tree.head(), Some(2));
+    }
+
+    #[test]
+    fn a_reply_to_a_message_that_is_gone_is_refused_and_changes_no_action_value() {
+        let mut db = setup_db();
+        stored_group(&mut db);
+        let gone = Under::Message(Some(9));
+        let changes = SessionChanges {
+            action_values: Some(ActionValueChange::Renormalise),
+            ..SessionChanges::default()
+        };
+
+        let error = db
+            .append_message("group", gone, &[], &reply(), &changes)
+            .unwrap_err();
+
+        assert!(
+            matches!(error, DbError::MessageNotFound { node_id: 9, .. }),
+            "{error:?}"
+        );
+        assert_eq!(db.load_session("group").unwrap().tree.node_count(), 2);
+        assert_eq!(action_values(&db), [1.5, 2.5]);
+    }
+
+    fn branching_session(db: &mut Database) {
+        db.insert_session("sess-branch", &make_session_with_messages(), None)
+            .unwrap();
+        db.append_message(
+            "sess-branch",
+            Under::Message(Some(0)),
+            &[],
+            &reply(),
+            &SessionChanges::default(),
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn select_branch_stores_the_branch_choices_and_the_head_together() {
+        let mut db = setup_db();
+        branching_session(&mut db);
+
+        db.select_branch("sess-branch", &[(0, 1)], 1).unwrap();
+
+        let loaded = db.load_session("sess-branch").unwrap();
+        assert_eq!(loaded.tree.head(), Some(1));
+        assert_eq!(loaded.tree.preferred_child_map().get(&0), Some(&1));
+        assert_eq!(loaded.tree.node_count(), 3, "no node is added or removed");
+    }
+
+    #[test]
+    fn select_branch_failing_on_the_head_leaves_the_branch_choices_as_they_were() {
+        let mut db = setup_db();
+        branching_session(&mut db);
+        db.conn()
+            .execute_batch(
+                "CREATE TRIGGER fail_head BEFORE UPDATE OF head_id ON sessions
+             BEGIN SELECT RAISE(ABORT, 'injected head failure'); END;",
+            )
+            .unwrap();
+
+        let error = db.select_branch("sess-branch", &[(0, 1)], 1).unwrap_err();
+
+        assert!(error.to_string().contains("head"), "{error}");
+        let loaded = db.load_session("sess-branch").unwrap();
+        assert_eq!(loaded.tree.head(), Some(2));
+        assert_eq!(loaded.tree.preferred_child_map().get(&0), Some(&2));
+    }
+
     #[test]
     fn session_round_trip() {
-        let mut conn = setup_db();
+        let mut db = setup_db();
         let session = make_session_with_messages();
 
-        insert_session(&mut conn, "sess-1", &session).unwrap();
-        let loaded = load_session(&conn, "sess-1").unwrap();
+        db.insert_session("sess-1", &session, None).unwrap();
+        let loaded = db.load_session("sess-1").unwrap();
 
-        assert_eq!(loaded.model, session.model);
-        assert_eq!(loaded.template, session.template);
-        assert_eq!(loaded.system_prompt, session.system_prompt);
-        assert_eq!(loaded.character, session.character);
+        assert_eq!(loaded.character(), session.character());
         assert_eq!(loaded.persona, session.persona);
         assert_eq!(loaded.worldbooks, session.worldbooks);
         assert_eq!(loaded.author_note, None);
@@ -913,86 +1814,34 @@ mod tests {
 
     #[test]
     fn branching_tree_round_trip() {
-        let mut conn = setup_db();
+        let mut db = setup_db();
 
-        let mut preferred_child = HashMap::new();
-        preferred_child.insert(0usize, 2usize);
-
-        let nodes = vec![
-            Node {
-                id: 0,
-                parent: None,
-                children: vec![1, 2],
-                message: Message {
-                    role: Role::User,
-                    content: "Hello".to_owned(),
-                    timestamp: "2026-01-01T00:00:00Z".to_owned(),
-                    thought_seconds: None,
-                    speaker: None,
-                    pre_turn_action_points: None,
-                },
-            },
-            Node {
-                id: 1,
-                parent: Some(0),
-                children: vec![],
-                message: Message {
-                    role: Role::Assistant,
-                    content: "Response A".to_owned(),
-                    timestamp: "2026-01-01T00:00:01Z".to_owned(),
-                    thought_seconds: None,
-                    speaker: None,
-                    pre_turn_action_points: None,
-                },
-            },
-            Node {
-                id: 2,
-                parent: Some(0),
-                children: vec![3],
-                message: Message {
-                    role: Role::Assistant,
-                    content: "Response B".to_owned(),
-                    timestamp: "2026-01-01T00:00:02Z".to_owned(),
-                    thought_seconds: None,
-                    speaker: None,
-                    pre_turn_action_points: None,
-                },
-            },
-            Node {
-                id: 3,
-                parent: Some(2),
-                children: vec![],
-                message: Message {
-                    role: Role::User,
-                    content: "Follow up".to_owned(),
-                    timestamp: "2026-01-01T00:00:03Z".to_owned(),
-                    thought_seconds: None,
-                    speaker: None,
-                    pre_turn_action_points: None,
-                },
-            },
-        ];
-
-        let tree = MessageTree::from_parts(nodes, Some(3), preferred_child);
+        let mut tree = MessageTree::default();
+        let question = message_at(Role::User, "Hello", "2026-01-01T00:00:00Z");
+        let root = tree.push(None, question);
+        let first = message_at(Role::Assistant, "Response A", "2026-01-01T00:00:01Z");
+        let first = tree.push(Some(root), first);
+        let second = message_at(Role::Assistant, "Response B", "2026-01-01T00:00:02Z");
+        let second = tree.push(Some(root), second);
+        let follow_up = message_at(Role::User, "Follow up", "2026-01-01T00:00:03Z");
+        let follow_up = tree.push(Some(second), follow_up);
+        // A fork off the branch of the head, where the later reply is the one chosen: only
+        // the stored preferred child says so.
+        let earlier = message_at(Role::User, "Earlier", "2026-01-01T00:00:04Z");
+        tree.push(Some(first), earlier);
+        let chosen = message_at(Role::User, "Chosen", "2026-01-01T00:00:05Z");
+        tree.push(Some(first), chosen);
+        tree.set_head(Some(follow_up));
         let session = Session {
             tree,
-            model: None,
-            template: None,
-            system_prompt: None,
-            character: None,
-            worldbooks: vec![],
-            persona: None,
-            scenario: None,
-            characters: Vec::new(),
-            chat_mode: libllm_core::group_chat::ChatMode::default(),
-            author_note: None,
+            ..Session::default()
         };
 
-        insert_session(&mut conn, "branching", &session).unwrap();
-        let loaded = load_session(&conn, "branching").unwrap();
+        db.insert_session("branching", &session, None).unwrap();
+        let loaded = db.load_session("branching").unwrap();
 
         assert_eq!(loaded.tree.head(), Some(3));
-        assert_eq!(loaded.tree.node_count(), 4);
+        assert_eq!(loaded.tree.node_count(), 6);
 
         let root = loaded.tree.node(0).unwrap();
         assert_eq!(root.children.len(), 2);
@@ -1004,66 +1853,267 @@ mod tests {
         assert_eq!(node2.parent, Some(0));
 
         assert_eq!(loaded.tree.preferred_child_map().get(&0), Some(&2),);
+        assert_eq!(loaded.tree.preferred_child_map().get(&1), Some(&5));
     }
 
     #[test]
     fn list_sessions_ordering_and_fields() {
-        let mut conn = setup_db();
+        let mut db = setup_db();
 
         let session1 = make_session_with_messages();
-        insert_session(&mut conn, "sess-1", &session1).unwrap();
+        db.insert_session("sess-1", &session1, None).unwrap();
 
-        let session2 = Session {
-            tree: MessageTree::new(),
-            model: None,
-            template: None,
-            system_prompt: None,
-            character: None,
-            worldbooks: vec![],
-            persona: None,
-            scenario: None,
-            characters: Vec::new(),
-            chat_mode: libllm_core::group_chat::ChatMode::default(),
-            author_note: None,
-        };
-        insert_session(&mut conn, "sess-2", &session2).unwrap();
+        db.insert_session("sess-2", &Session::default(), None)
+            .unwrap();
 
-        conn.execute(
-            "UPDATE sessions SET updated_at = ?1 WHERE id = 'sess-1'",
-            params!["2026-01-01T00:00:00Z"],
-        )
-        .unwrap();
-        conn.execute(
-            "UPDATE sessions SET updated_at = ?1 WHERE id = 'sess-2'",
-            params!["2026-01-02T00:00:00Z"],
-        )
-        .unwrap();
+        db.conn()
+            .execute(
+                "UPDATE sessions SET updated_at = ?1 WHERE id = 'sess-1'",
+                params!["2026-01-01T00:00:00Z"],
+            )
+            .unwrap();
+        db.conn()
+            .execute(
+                "UPDATE sessions SET updated_at = ?1 WHERE id = 'sess-2'",
+                params!["2026-01-02T00:00:00Z"],
+            )
+            .unwrap();
 
-        let entries = list_sessions(&conn).unwrap();
+        let entries = db.list_sessions().unwrap();
 
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].id, "sess-2");
-        assert_eq!(entries[0].display_name, "Assistant");
-        assert_eq!(entries[0].message_count, 0);
+        assert_eq!(entries[0].name, "Assistant");
         assert_eq!(entries[0].updated_at, "2026-01-02T00:00:00Z");
 
         assert_eq!(entries[1].id, "sess-1");
-        assert_eq!(entries[1].display_name, "TestChar");
-        assert_eq!(entries[1].message_count, 2);
+        assert_eq!(entries[1].name, "TestChar");
         assert_eq!(entries[1].updated_at, "2026-01-01T00:00:00Z");
     }
 
     #[test]
+    fn list_sessions_reports_each_sessions_characters_in_order() {
+        let mut db = setup_db();
+        db.insert_session("solo", &make_session_with_messages(), None)
+            .unwrap();
+        db.insert_session("blank", &Session::default(), None)
+            .unwrap();
+        stored_group(&mut db);
+
+        let entries = db.list_sessions().unwrap();
+
+        let characters_of = |id: &str| {
+            &entries
+                .iter()
+                .find(|entry| entry.id == id)
+                .unwrap()
+                .characters
+        };
+        assert_eq!(characters_of("solo"), &[character("TestChar")]);
+        assert!(characters_of("blank").is_empty());
+        assert_eq!(
+            characters_of("group"),
+            &[character("alice"), character("bob")]
+        );
+    }
+
+    #[test]
+    fn list_sessions_reports_the_last_message_of_the_visible_branch_and_the_persona() {
+        let mut db = setup_db();
+        let mut session = make_session_with_messages();
+        session.persona = Some(persona("charles"));
+        db.insert_session("talked", &session, None).unwrap();
+        db.insert_session("blank", &Session::default(), None)
+            .unwrap();
+        // The newest message is not the last one once the session moves back off it.
+        db.select_branch("talked", &[], 0).unwrap();
+
+        let entries = db.list_sessions().unwrap();
+
+        let entry = |id: &str| entries.iter().find(|entry| entry.id == id).unwrap();
+        assert_eq!(
+            entry("talked").last_message,
+            Some(LastMessage {
+                role: Role::User,
+                content: "Hello".to_owned(),
+                timestamp: "2026-01-01T00:00:00Z".to_owned(),
+                speaker: None,
+            })
+        );
+        assert_eq!(entry("talked").persona.as_ref(), Some(&persona("charles")));
+        assert_eq!(entry("blank").last_message, None);
+        assert_eq!(entry("blank").persona, None);
+    }
+
+    #[test]
+    fn a_damaged_session_is_listed_with_the_others() {
+        let mut db = setup_db();
+        db.insert_session("whole", &make_session_with_messages(), None)
+            .unwrap();
+        db.insert_session("damaged", &make_session_with_messages(), None)
+            .unwrap();
+        db.execute_batch(
+            "PRAGMA foreign_keys = OFF;
+             UPDATE sessions SET custom_name = CAST(X'FF' AS TEXT), persona_id = 'no-uuid'
+                 WHERE id = 'damaged';
+             UPDATE session_characters SET character_id = 'no-uuid' WHERE session_id = 'damaged';
+             UPDATE messages SET content = CAST(X'48FF' AS TEXT), speaker_id = 'no-uuid'
+                 WHERE session_id = 'damaged';",
+        )
+        .unwrap();
+
+        let entries = db.list_sessions().unwrap();
+
+        let entry = |id: &str| entries.iter().find(|entry| entry.id == id).unwrap();
+        assert_eq!(entry("whole").name, "TestChar");
+        assert_eq!(entry("whole").characters, [character("TestChar")]);
+        let damaged = entry("damaged");
+        assert_eq!(damaged.name, "\u{fffd}");
+        assert_eq!(damaged.persona, None);
+        assert!(damaged.characters.is_empty());
+        let last_message = damaged.last_message.as_ref().unwrap();
+        assert_eq!(last_message.content, "H\u{fffd}");
+        assert_eq!(last_message.speaker, None);
+    }
+
+    #[test]
+    fn list_sessions_puts_the_latest_insert_first_within_one_second() {
+        let mut db = setup_db();
+        for id in ["first", "second", "third"] {
+            db.insert_session(id, &Session::default(), None).unwrap();
+        }
+        db.conn()
+            .execute(
+                "UPDATE sessions SET updated_at = '2026-01-01T00:00:00Z'",
+                [],
+            )
+            .unwrap();
+
+        let ids: Vec<String> = db
+            .list_sessions()
+            .unwrap()
+            .into_iter()
+            .map(|entry| entry.id)
+            .collect();
+
+        assert_eq!(ids, ["third", "second", "first"]);
+    }
+
+    #[test]
+    fn a_renamed_session_keeps_its_name_when_its_character_changes() {
+        let mut db = setup_db();
+        db.insert_session("sess", &make_session_with_messages(), None)
+            .unwrap();
+        db.rename_session("sess", "Planning").unwrap();
+
+        db.set_session_character("sess", &character("ada")).unwrap();
+
+        let entry = db.list_sessions().unwrap().remove(0);
+        assert_eq!(entry.name, "Planning");
+        assert_eq!(entry.characters, [character("ada")]);
+    }
+
+    #[test]
+    fn name_lookup_matches_the_custom_and_the_derived_name() {
+        let mut db = setup_db();
+        db.insert_session("sess", &make_session_with_messages(), None)
+            .unwrap();
+        db.rename_session("sess", "Planning").unwrap();
+
+        assert_eq!(db.session_ids_matching_name("plann").unwrap(), ["sess"]);
+        assert_eq!(db.session_ids_matching_name("testchar").unwrap(), ["sess"]);
+        assert!(db.session_ids_matching_name("nothing").unwrap().is_empty());
+    }
+
+    #[test]
+    fn name_lookup_ignores_the_case_of_every_letter() {
+        let mut db = setup_db();
+        db.insert_session("sess", &Session::default(), None)
+            .unwrap();
+
+        for (name, part) in [
+            ("Émile", "émile"),
+            ("Émile", "ÉMI"),
+            ("ΠΑΣΟΚ", "ΠΑΣ"),
+            ("ΌΣ", "όσ"),
+            ("Όσκαρ", "ΌΣ"),
+        ] {
+            db.rename_session("sess", name).unwrap();
+            assert_eq!(
+                db.session_ids_matching_name(part).unwrap(),
+                ["sess"],
+                "{part} in {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn rename_session_sets_the_name_and_keeps_the_activity_time() {
+        let mut db = setup_db();
+        db.insert_session("sess", &Session::default(), None)
+            .unwrap();
+        db.conn()
+            .execute(
+                "UPDATE sessions SET updated_at = '2026-01-01T00:00:00Z'",
+                [],
+            )
+            .unwrap();
+
+        db.rename_session("sess", "Planning").unwrap();
+
+        let entry = db.list_sessions().unwrap().remove(0);
+        assert_eq!(entry.name, "Planning");
+        assert_eq!(entry.updated_at, "2026-01-01T00:00:00Z");
+    }
+
+    #[test]
+    fn rename_session_reports_a_missing_session() {
+        let db = setup_db();
+
+        let error = db.rename_session("nope", "Planning").unwrap_err();
+
+        assert!(matches!(error, DbError::SessionNotFound { id } if id == "nope"));
+    }
+
+    #[test]
+    fn setting_a_character_binds_it_and_leaves_the_messages_alone() {
+        let mut db = setup_db();
+        db.insert_session("sess", &make_session_with_messages(), None)
+            .unwrap();
+
+        db.set_session_character("sess", &character("ada")).unwrap();
+
+        let loaded = db.load_session("sess").unwrap();
+        assert_eq!(loaded.character(), Some(&character("ada")));
+        assert_eq!(loaded.characters[0].talkativeness, DEFAULT_TALKATIVENESS);
+        assert_eq!(loaded.tree.node_count(), 2);
+        assert_eq!(loaded.tree.node(1).unwrap().message.content, "Hi there!");
+        assert_eq!(db.list_sessions().unwrap()[0].name, "ada");
+    }
+
+    #[test]
+    fn setting_a_character_reports_a_missing_session() {
+        let mut db = setup_db();
+
+        let error = db
+            .set_session_character("nope", &character("ada"))
+            .unwrap_err();
+
+        assert!(matches!(error, DbError::SessionNotFound { id } if id == "nope"));
+    }
+
+    #[test]
     fn delete_session_cascades() {
-        let mut conn = setup_db();
+        let mut db = setup_db();
         let session = make_session_with_messages();
-        insert_session(&mut conn, "to-delete", &session).unwrap();
+        db.insert_session("to-delete", &session, None).unwrap();
 
-        delete_session(&conn, "to-delete").unwrap();
+        db.delete_session("to-delete").unwrap();
 
-        assert!(load_session(&conn, "to-delete").is_err());
+        assert!(db.load_session("to-delete").is_err());
 
-        let msg_count: i64 = conn
+        let msg_count: i64 = db
+            .conn()
             .query_row(
                 "SELECT COUNT(*) FROM messages WHERE session_id = ?1",
                 params!["to-delete"],
@@ -1072,7 +2122,8 @@ mod tests {
             .unwrap();
         assert_eq!(msg_count, 0);
 
-        let wb_count: i64 = conn
+        let wb_count: i64 = db
+            .conn()
             .query_row(
                 "SELECT COUNT(*) FROM session_worldbooks WHERE session_id = ?1",
                 params!["to-delete"],
@@ -1083,213 +2134,53 @@ mod tests {
     }
 
     #[test]
-    fn save_session_preserves_file_summaries() {
-        let mut conn = setup_db();
-        let session = make_session_with_messages();
-        insert_session(&mut conn, "sess-fs", &session).unwrap();
-
-        conn.execute(
-            "INSERT INTO file_summaries
-             (session_id, content_hash, basename, summary, status, created_at, updated_at)
-             VALUES ('sess-fs', 'hash-a', 'a.md', '', 'pending', 'now', 'now')",
-            [],
-        )
-        .unwrap();
-
-        save_session(&mut conn, "sess-fs", &session).unwrap();
-
-        let count: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM file_summaries
-                 WHERE session_id = 'sess-fs' AND content_hash = 'hash-a'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(count, 1, "autosave must not cascade-delete file_summaries");
-    }
-
-    #[test]
     fn save_and_load_group_session_round_trips_attachments_and_settings() {
-        use libllm_core::group_chat::{CharacterAttachment, ChatMode};
-        use libllm_core::session::{MessageTree, Session};
-
-        let mut conn = Connection::open_in_memory().unwrap();
-        crate::db::migrations::run_migrations(&conn).unwrap();
+        let mut db = setup_db();
 
         let session = Session {
-            tree: MessageTree::new(),
-            model: None,
-            template: None,
-            system_prompt: None,
-            character: None,
             characters: vec![
                 CharacterAttachment {
-                    slug: "alice".to_owned(),
+                    id: character("alice"),
                     talkativeness: 0.7,
                     action_points: 0.3,
-                    spoke_this_round: false,
                 },
                 CharacterAttachment {
-                    slug: "bob".to_owned(),
+                    id: character("bob"),
                     talkativeness: 0.4,
                     action_points: 0.0,
-                    spoke_this_round: false,
                 },
                 CharacterAttachment {
-                    slug: "charlie".to_owned(),
+                    id: character("charlie"),
                     talkativeness: 0.6,
                     action_points: 0.9,
-                    spoke_this_round: false,
                 },
             ],
             chat_mode: ChatMode::WeightedRandom,
-            scenario: None,
-            worldbooks: vec![],
-            persona: None,
-            author_note: None,
+            ..Session::default()
         };
 
-        insert_session(&mut conn, "g1", &session).unwrap();
-        let loaded = load_session(&conn, "g1").unwrap();
+        db.insert_session("g1", &session, None).unwrap();
+        let loaded = db.load_session("g1").unwrap();
 
         assert_eq!(loaded.characters.len(), 3);
-        assert_eq!(loaded.characters[0].slug, "alice");
+        assert_eq!(loaded.characters[0].id, character("alice"));
         assert!((loaded.characters[0].talkativeness - 0.7).abs() < 1e-6);
         assert!((loaded.characters[0].action_points - 0.3).abs() < 1e-6);
-        assert_eq!(loaded.characters[2].slug, "charlie");
+        assert_eq!(loaded.characters[2].id, character("charlie"));
         assert!((loaded.characters[2].action_points - 0.9).abs() < 1e-6);
         assert!(matches!(loaded.chat_mode, ChatMode::WeightedRandom));
     }
 
     #[test]
-    fn save_solo_session_mirrors_character_column() {
-        use libllm_core::group_chat::CharacterAttachment;
-        use libllm_core::session::{MessageTree, Session};
-
-        let mut conn = Connection::open_in_memory().unwrap();
-        crate::db::migrations::run_migrations(&conn).unwrap();
-
-        let session = Session {
-            tree: MessageTree::new(),
-            characters: vec![CharacterAttachment::new("alice")],
-            ..Default::default()
-        };
-        insert_session(&mut conn, "s1", &session).unwrap();
-
-        let mirror: Option<String> = conn
-            .query_row(
-                "SELECT character FROM sessions WHERE id = 's1'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(mirror.as_deref(), Some("alice"));
-
-        let loaded = load_session(&conn, "s1").unwrap();
-        assert_eq!(loaded.characters.len(), 1);
-        assert_eq!(loaded.characters[0].slug, "alice");
-    }
-
-    #[test]
-    fn save_group_session_clears_character_mirror() {
-        use libllm_core::group_chat::CharacterAttachment;
-        use libllm_core::session::{MessageTree, Session};
-
-        let mut conn = Connection::open_in_memory().unwrap();
-        crate::db::migrations::run_migrations(&conn).unwrap();
-
-        let session = Session {
-            tree: MessageTree::new(),
-            characters: vec![
-                CharacterAttachment::new("alice"),
-                CharacterAttachment::new("bob"),
-            ],
-            ..Default::default()
-        };
-        insert_session(&mut conn, "g2", &session).unwrap();
-
-        let mirror: Option<String> = conn
-            .query_row(
-                "SELECT character FROM sessions WHERE id = 'g2'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert!(
-            mirror.is_none(),
-            "character column should be NULL for group sessions"
-        );
-    }
-
-    #[test]
-    fn save_session_replaces_attachment_set_on_re_save() {
-        use libllm_core::group_chat::CharacterAttachment;
-        use libllm_core::session::{MessageTree, Session};
-
-        let mut conn = Connection::open_in_memory().unwrap();
-        crate::db::migrations::run_migrations(&conn).unwrap();
-
-        let mut session = Session {
-            tree: MessageTree::new(),
-            characters: vec![
-                CharacterAttachment::new("alice"),
-                CharacterAttachment::new("bob"),
-            ],
-            ..Default::default()
-        };
-        insert_session(&mut conn, "g3", &session).unwrap();
-
-        session.characters = vec![CharacterAttachment::new("alice")];
-        save_session(&mut conn, "g3", &session).unwrap();
-
-        let count: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM session_characters WHERE session_id = 'g3'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(count, 1);
-
-        let loaded = load_session(&conn, "g3").unwrap();
-        assert_eq!(loaded.characters.len(), 1);
-        assert_eq!(loaded.characters[0].slug, "alice");
-    }
-
-    #[test]
-    fn load_session_synthesizes_attachment_from_legacy_character_column() {
-        let conn = Connection::open_in_memory().unwrap();
-        crate::db::migrations::run_migrations(&conn).unwrap();
-        conn.execute(
-            "INSERT INTO sessions (id, character, created_at, updated_at)
-             VALUES ('legacy', 'alice', 'now', 'now')",
-            [],
-        )
-        .unwrap();
-        conn.execute(
-            "DELETE FROM session_characters WHERE session_id = 'legacy'",
-            [],
-        )
-        .unwrap();
-
-        let loaded = load_session(&conn, "legacy").unwrap();
-        assert_eq!(loaded.characters.len(), 1);
-        assert_eq!(loaded.characters[0].slug, "alice");
-        assert!((loaded.characters[0].talkativeness - 1.0).abs() < 1e-6);
-    }
-
-    #[test]
     fn save_and_load_message_round_trips_speaker_and_action_points() {
-        let mut conn = Connection::open_in_memory().unwrap();
-        crate::db::migrations::run_migrations(&conn).unwrap();
+        let mut db = setup_db();
 
-        let mut tree = MessageTree::new();
+        let mut tree = MessageTree::default();
         let user_msg = Message::new(Role::User, "hello".to_owned());
         let user_id = tree.push(None, user_msg);
 
         let mut alice_msg = Message::new(Role::Assistant, "Alice: hi".to_owned());
-        alice_msg.speaker = Some("alice".to_owned());
+        alice_msg.speaker = Some(character("alice"));
         alice_msg.pre_turn_action_points = Some(r#"{"alice":0.2,"bob":0.5}"#.to_owned());
         tree.push(Some(user_id), alice_msg);
 
@@ -1297,15 +2188,18 @@ mod tests {
             tree,
             ..Default::default()
         };
-        insert_session(&mut conn, "m1", &session).unwrap();
+        db.insert_session("m1", &session, None).unwrap();
 
-        let loaded = super::load_session(&conn, "m1").unwrap();
+        let loaded = db.load_session("m1").unwrap();
         let nodes = loaded.tree.nodes();
         let assistant = nodes
             .iter()
             .find(|n| matches!(n.message.role, Role::Assistant))
             .unwrap();
-        assert_eq!(assistant.message.speaker.as_deref(), Some("alice"));
+        assert_eq!(
+            assistant.message.speaker.as_ref(),
+            Some(&character("alice"))
+        );
         assert_eq!(
             assistant.message.pre_turn_action_points.as_deref(),
             Some(r#"{"alice":0.2,"bob":0.5}"#)
@@ -1319,175 +2213,217 @@ mod tests {
         assert!(user.message.pre_turn_action_points.is_none());
     }
 
-    #[test]
-    fn upsert_message_and_update_head() {
-        let mut conn = setup_db();
-        let session = make_session_with_messages();
-        insert_session(&mut conn, "sess-upsert", &session).unwrap();
+    fn summary_message() -> Message {
+        Message::new(Role::Summary, "They said hello.".to_owned())
+    }
 
-        let new_node = Node {
-            id: 2,
-            parent: Some(1),
-            children: vec![],
-            message: Message {
-                role: Role::User,
-                content: "Another message".to_owned(),
-                timestamp: "2026-01-01T00:00:05Z".to_owned(),
-                thought_seconds: None,
-                speaker: None,
-                pre_turn_action_points: None,
-            },
+    #[test]
+    fn splicing_moves_every_branch_under_the_new_message_and_keeps_the_one_shown() {
+        let mut db = setup_db();
+        branching_session(&mut db);
+        db.select_branch("sess-branch", &[(0, 1)], 1).unwrap();
+
+        let spliced = db
+            .splice_message("sess-branch", 0, &summary_message())
+            .unwrap();
+
+        assert_eq!(spliced, 3);
+        let mut tree = db.load_session("sess-branch").unwrap().tree;
+        assert_eq!(tree.head(), Some(1));
+        assert_eq!(tree.current_branch_ids(), [0, 3, 1]);
+        assert_eq!(tree.node(0).unwrap().children, [3]);
+        assert_eq!(tree.node(3).unwrap().children, [1, 2]);
+        assert_eq!(tree.node(3).unwrap().message.content, "They said hello.");
+        tree.switch_to(0);
+        assert_eq!(
+            tree.head(),
+            Some(1),
+            "the branch followed is still followed"
+        );
+    }
+
+    #[test]
+    fn splicing_under_a_message_not_stored_names_it_and_stores_nothing() {
+        let mut db = setup_db();
+        db.insert_session("sess-splice", &make_session_with_messages(), None)
+            .unwrap();
+
+        let error = db
+            .splice_message("sess-splice", 7, &summary_message())
+            .unwrap_err();
+
+        assert!(
+            matches!(
+                &error,
+                DbError::MessageNotFound { session_id, node_id: 7 } if session_id == "sess-splice"
+            ),
+            "{error:?}"
+        );
+        let loaded = db.load_session("sess-splice").unwrap();
+        assert_eq!(loaded.tree.node_count(), 2);
+        assert_eq!(loaded.tree.node(0).unwrap().children, vec![1]);
+    }
+
+    #[test]
+    fn setting_the_text_of_a_message_keeps_the_branch_it_follows() {
+        let mut db = setup_db();
+        db.insert_session("sess-edit", &make_session_with_messages(), None)
+            .unwrap();
+        db.append_message(
+            "sess-edit",
+            Under::Message(Some(0)),
+            &[],
+            &reply(),
+            &SessionChanges::default(),
+        )
+        .unwrap();
+        db.select_branch("sess-edit", &[(0, 1)], 1).unwrap();
+
+        db.set_message_content("sess-edit", 0, "Goodbye").unwrap();
+
+        let loaded = db.load_session("sess-edit").unwrap();
+        assert_eq!(loaded.tree.node(0).unwrap().message.content, "Goodbye");
+        assert_eq!(loaded.tree.preferred_child_map().get(&0), Some(&1));
+        let hits = |term: &str| -> i64 {
+            db.conn()
+                .query_row(
+                    "SELECT COUNT(*) FROM messages_fts WHERE messages_fts MATCH ?1",
+                    [term],
+                    |row| row.get(0),
+                )
+                .unwrap()
         };
-
-        upsert_message(&mut conn, "sess-upsert", &new_node).unwrap();
-        update_head(&conn, "sess-upsert", Some(2)).unwrap();
-
-        let loaded = load_session(&conn, "sess-upsert").unwrap();
-        assert_eq!(loaded.tree.head(), Some(2));
-        assert_eq!(loaded.tree.node_count(), 3);
-
-        let added = loaded.tree.node(2).unwrap();
-        assert_eq!(added.message.content, "Another message");
-        assert_eq!(added.parent, Some(1));
+        assert_eq!(
+            (hits("hello"), hits("goodbye")),
+            (0, 1),
+            "the search index holds the new text alone"
+        );
+        assert!(matches!(
+            db.set_message_content("sess-edit", 9, "Goodbye"),
+            Err(DbError::MessageNotFound { node_id: 9, .. })
+        ));
     }
 
     #[test]
-    fn session_author_note_round_trip_some() {
-        let mut conn = setup_db();
-        let mut session = make_session_with_messages();
-        session.author_note = Some(libllm_core::author_note::AuthorNote {
-            text: "Steer dramatic.".to_owned(),
-            depth: 6,
-            at_top: false,
-        });
+    fn a_stored_note_keeps_its_depth_without_text_and_blank_text_is_no_note() {
+        let mut db = setup_db();
+        let session = make_session_with_messages();
+        db.insert_session("sess-note", &session, None).unwrap();
+        let note = |text: &str, depth| AuthorNote {
+            text: text.to_owned(),
+            depth,
+        };
+        assert_eq!(
+            db.session_author_note("sess-note").unwrap(),
+            note("", DEFAULT_DEPTH)
+        );
 
-        insert_session(&mut conn, "sess-an", &session).unwrap();
-        let loaded = load_session(&conn, "sess-an").unwrap();
+        db.set_session_author_note("sess-note", &note("Steer.", 7))
+            .unwrap();
+        assert_eq!(
+            db.session_author_note("sess-note").unwrap(),
+            note("Steer.", 7)
+        );
+        assert_eq!(
+            db.load_session("sess-note").unwrap().author_note,
+            Some(note("Steer.", 7))
+        );
 
-        assert_eq!(loaded.author_note, session.author_note);
+        db.set_session_author_note("sess-note", &note(" \n\t", 999))
+            .unwrap();
+        assert_eq!(db.session_author_note("sess-note").unwrap(), note("", 999));
+        assert_eq!(db.load_session("sess-note").unwrap().author_note, None);
+
+        assert!(matches!(
+            db.set_session_author_note("nope", &note("x", 1)),
+            Err(DbError::SessionNotFound { .. })
+        ));
+        assert!(matches!(
+            db.session_author_note("nope"),
+            Err(DbError::SessionNotFound { .. })
+        ));
     }
 
     #[test]
-    fn session_author_note_save_round_trip_after_edit() {
-        let mut conn = setup_db();
-        let mut session = make_session_with_messages();
-        insert_session(&mut conn, "sess-edit", &session).unwrap();
-
-        session.author_note = Some(libllm_core::author_note::AuthorNote {
-            text: "later note".to_owned(),
-            depth: 2,
-            at_top: true,
-        });
-        save_session(&mut conn, "sess-edit", &session).unwrap();
-
-        let loaded = load_session(&conn, "sess-edit").unwrap();
-        assert_eq!(loaded.author_note, session.author_note);
-    }
-
-    #[test]
-    fn upsert_message_replace_does_not_leave_stale_fts_terms() {
-        let mut conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
-        run_migrations(&conn).unwrap();
-
-        conn.execute(
-            "INSERT INTO sessions (id, created_at, updated_at) VALUES ('s1', 'now', 'now')",
+    fn a_note_depth_no_depth_can_have_reads_as_the_default_in_both_readers() {
+        let mut db = setup_db();
+        db.insert_session("sess-deep", &make_session_with_messages(), None)
+            .unwrap();
+        db.conn().execute(
+            "UPDATE sessions SET author_note = 'Steer.', author_note_depth = -1 WHERE id = 'sess-deep'",
             [],
         )
         .unwrap();
 
-        super::upsert_message(
-            &mut conn,
-            "s1",
-            &libllm_core::session::Node {
-                id: 0,
-                parent: None,
-                children: vec![],
-                message: libllm_core::session::Message {
-                    role: libllm_core::session::Role::User,
-                    content: "uniqueold".to_owned(),
-                    timestamp: "now".to_owned(),
-                    thought_seconds: None,
-                    speaker: None,
-                    pre_turn_action_points: None,
-                },
-            },
-        )
-        .unwrap();
+        assert_eq!(
+            db.session_author_note("sess-deep").unwrap().depth,
+            DEFAULT_DEPTH
+        );
+        assert_eq!(
+            db.load_session("sess-deep")
+                .unwrap()
+                .author_note
+                .map(|note| note.depth),
+            Some(DEFAULT_DEPTH)
+        );
+    }
 
-        let before: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM messages_fts WHERE messages_fts MATCH 'uniqueold'",
+    #[test]
+    fn a_character_saved_under_its_own_name_leaves_its_sessions_names_alone() {
+        let mut db = setup_db();
+        db.insert_session("solo", &session_with(&["alice"]), None)
+            .unwrap();
+        db.conn()
+            .execute("UPDATE sessions SET display_name = 'Listed before'", [])
+            .unwrap();
+        let mut card = db.load_character(&character("alice")).unwrap();
+        card.description = "Changed.".to_owned();
+
+        db.update_character(&character("alice"), &card).unwrap();
+
+        let listed = db.list_sessions().unwrap();
+        assert_eq!(listed[0].name, "Listed before");
+    }
+
+    #[test]
+    fn renaming_a_character_renames_the_sessions_listed_under_its_name() {
+        let mut db = setup_db();
+        db.insert_session("solo", &session_with(&["alice"]), None)
+            .unwrap();
+        db.insert_session("group", &session_with(&["bob", "alice", "charlie"]), None)
+            .unwrap();
+        db.insert_session("named", &session_with(&["alice"]), None)
+            .unwrap();
+        db.rename_session("named", "Planning").unwrap();
+        db.insert_session("other", &session_with(&["bob"]), None)
+            .unwrap();
+        db.conn()
+            .execute(
+                "UPDATE sessions SET updated_at = '2026-01-01T00:00:00Z'",
                 [],
-                |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(before, 1, "first upsert should index term");
+        let mut card = db.load_character(&character("alice")).unwrap();
+        card.name = "Alicia".to_owned();
 
-        super::upsert_message(
-            &mut conn,
-            "s1",
-            &libllm_core::session::Node {
-                id: 0,
-                parent: None,
-                children: vec![],
-                message: libllm_core::session::Message {
-                    role: libllm_core::session::Role::User,
-                    content: "uniquenew".to_owned(),
-                    timestamp: "now".to_owned(),
-                    thought_seconds: None,
-                    speaker: None,
-                    pre_turn_action_points: None,
-                },
-            },
-        )
-        .unwrap();
+        db.update_character(&character("alice"), &card).unwrap();
 
-        let stale: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM messages_fts WHERE messages_fts MATCH 'uniqueold'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(stale, 0, "stale FTS term should be removed after replace");
-
-        let fresh: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM messages_fts WHERE messages_fts MATCH 'uniquenew'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(fresh, 1, "new FTS term should be indexed after replace");
-    }
-
-    #[test]
-    fn load_session_prefers_attachment_rows_over_legacy_character_column() {
-        let conn = setup_db();
-        conn.execute(
-            "INSERT INTO sessions (id, character, created_at, updated_at) VALUES ('gc', 'legacy', 'now', 'now')",
-            [],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO session_characters (session_id, slug, attach_index, talkativeness, action_points)
-             VALUES ('gc', 'bob', 0, 0.8, 0.2)",
-            [],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO session_characters (session_id, slug, attach_index, talkativeness, action_points)
-             VALUES ('gc', 'alice', 1, 0.5, 0.0)",
-            [],
-        )
-        .unwrap();
-
-        let characters = load_session(&conn, "gc").unwrap().characters;
-
-        assert_eq!(characters.len(), 2);
-        assert!(!characters.iter().any(|c| c.slug == "legacy"));
-        assert_eq!(characters[0].slug, "bob");
-        assert_eq!(characters[1].slug, "alice");
+        let listed: HashMap<String, (String, String)> = db
+            .list_sessions()
+            .unwrap()
+            .into_iter()
+            .map(|entry| (entry.id, (entry.name, entry.updated_at)))
+            .collect();
+        let name = |id: &str| listed[id].0.as_str();
+        assert_eq!(name("solo"), "Alicia");
+        assert_eq!(name("group"), "bob, Alicia, charlie");
+        assert_eq!(name("named"), "Planning");
+        assert_eq!(name("other"), "bob");
+        assert!(
+            listed
+                .values()
+                .all(|(_, updated_at)| updated_at == "2026-01-01T00:00:00Z"),
+            "{listed:?}"
+        );
     }
 }

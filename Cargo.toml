@@ -1,74 +1,175 @@
 [workspace]
-members = ["crates/core", "crates/config", "crates/storage", "crates/protocol", "crates/diagnostics", "crates/cli", "crates/backup", "crates/tui", "xtask"]
+members = ["crates/app", "crates/gui", "crates/core", "crates/config", "crates/storage", "crates/protocol", "crates/diagnostics", "crates/cli", "crates/backup", "xtask"]
 resolver = "3"
 
 [workspace.package]
-version = "3.1.5"
+version = "4.0.0"
 edition = "2024"
 
 [workspace.lints.rust]
-unsafe_code = "forbid"
+# `deny`, not `forbid`, so the platform OS re-authentication shells alone can `#[expect]` it.
+unsafe_code = "deny"
 unsafe_op_in_unsafe_fn = "deny"
 
 [workspace.lints.clippy]
 allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+dbg_macro = "deny"
+self_named_module_files = "deny"
+undocumented_unsafe_blocks = "deny"
 unwrap_used = "warn"
 expect_used = "warn"
 
 [workspace.dependencies]
-libllm-tui = { path = "crates/tui" }
-libllm-config = { path = "crates/config" }
-libllm-core = { path = "crates/core" }
-libllm-diagnostics = { path = "crates/diagnostics" }
-libllm-protocol = { path = "crates/protocol" }
-libllm-storage = { path = "crates/storage" }
-libllm-backup = { path = "crates/backup" }
+adamantine-app = { path = "crates/app" }
+adamantine-config = { path = "crates/config" }
+adamantine-core = { path = "crates/core" }
+adamantine-diagnostics = { path = "crates/diagnostics" }
+adamantine-protocol = { path = "crates/protocol" }
+adamantine-storage = { path = "crates/storage" }
+adamantine-backup = { path = "crates/backup" }
 
 anyhow = "1"
-arboard = "3"
 argon2 = "0.5"
 base64 = "0.22"
 blake3 = "1"
+block2 = "0.6"
 bsdiff = "0.2"
 chacha20poly1305 = "0.10"
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4", features = ["derive", "env"] }
-crossterm = { version = "0.29", features = ["event-stream"] }
 dialoguer = "0.12"
 dirs = "6.0.0"
 futures-util = "0.3"
+gpui = "=0.3.0"
+# gpui-base, gpui-component and gpui-kit-assets are one release, built on this gpui (ADR-0006).
+# syntect and two-face are pinned to what that release resolves, with its feature sets, for the
+# GUI's own code-block highlighter (ADR-0017).
+gpui-base = "=1.1.0"
+gpui-component = { version = "=1.1.0", features = ["syntect"] }
+gpui-kit-assets = "=1.1.0"
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["font-kit", "runtime_shaders"] }
+gpui_renderer_wgpu = { version = "=0.3.0", features = ["font-kit"] }
 hkdf = "0.13"
+# html5ever and markup5ever_rcdom are the ones gpui-base reads HTML with.
+html5ever = "0.27"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 infer = "0.19"
+keyring = "4.2"
+interprocess = "2"
 lru = "0.18"
-minijinja = { version = "2", default-features = false, features = ["builtins", "serde", "fuel"] }
-pdf-extract = "0.10"
+markdown = "1"
+markup5ever_rcdom = "0.3"
+minijinja = { version = "3.1", default-features = false, features = ["builtins", "fuel", "loop_controls", "macros"] }
+minijinja-contrib = { version = "3.1", default-features = false, features = ["pycompat"] }
+notify = "8.2"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSError", "NSString"] }
+objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "LAContext", "block2"] }
+pdf-extract = "0.12"
 rand = "0.10"
-ratatui = { version = "0.30", features = ["unstable-rendered-line-info"] }
+raw-window-handle = "0.6"
 regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["stream", "json", "rustls-no-provider", "charset", "http2", "system-proxy", "query"] }
-rpassword = "7"
+rpassword = "7.5.5"
 rusqlite = { version = "0.39", features = ["bundled-sqlcipher-vendored-openssl"] }
+rustix = { version = "1", features = ["process"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 rustyline = { version = "18", features = ["with-file-history"] }
+same-file = "1"
 semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
 strsim = "0.11"
 sysinfo = "0.39"
-tar = "0.4"
+syntect = { version = "=5.3.0", default-features = false, features = ["parsing", "regex-fancy"] }
 tempfile = "3"
 thiserror = "2"
-time = { version = "0.3", features = ["formatting", "local-offset", "macros", "parsing"] }
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time"] }
+# interprocess's tokio feature calls AsyncFd::register_with_interest, added in tokio 1.53, but
+# interprocess declares only 1.36.
+tokio = { version = "1.53", features = ["rt-multi-thread", "macros", "sync", "time"] }
 toml = "1.1.0"
+toml_edit = "0.25"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", default-features = false, features = ["registry", "env-filter", "std"] }
-tui-textarea-2 = "0.11"
+two-face = { version = "=0.4.5", default-features = false, features = ["syntect-fancy"] }
 unicode-normalization = "0.1"
-uuid = { version = "1.23.0", features = ["v4"] }
-walkdir = "2"
+unicode-properties = { version = "0.1", default-features = false, features = ["general-category"] }
+url = "2"
+uuid = { version = "1.23.0", features = ["serde", "v4"] }
+widestring = "1"
+winapi-util = "0.1"
+windows = { version = "0.62", features = ["Security_Credentials_UI", "Win32_Foundation", "Win32_System_Console", "Win32_System_WinRT", "Win32_UI_WindowsAndMessaging"] }
+windows-future = "0.3"
 wiremock = "0.6"
-xxhash-rust = { version = "0.8", features = ["xxh3"] }
+zbus = "5.19"
 zeroize = "1.8.2"
 zstd = "0.13"
+
+[profile.dev]
+debug = "line-tables-only"
+
+# Omitting dependency debuginfo halved the target directory size and cut
+# incremental test-binary relink times by about two thirds.
+[profile.dev.package."*"]
+debug = false
+
+# The GUI tests spend most of their time laying out windows and opening databases, in these crates.
+# Optimizing them cut the CPU time of a full test run by about 60%.
+# Level 2, not 1: below 2 a crate calls the unoptimized copies of generic functions that the
+# crates it depends on already hold. Optimizing every dependency gains nothing more and doubles
+# the CPU time of a clean build.
+[profile.dev.package.bsdiff]
+opt-level = 2
+
+[profile.dev.package.gpui]
+opt-level = 2
+
+[profile.dev.package.gpui-base]
+opt-level = 2
+
+[profile.dev.package.gpui-component]
+opt-level = 2
+
+[profile.dev.package.gpui_scheduler]
+opt-level = 2
+
+[profile.dev.package.gpui_shared_string]
+opt-level = 2
+
+[profile.dev.package.gpui_sum_tree]
+opt-level = 2
+
+[profile.dev.package.gpui_util]
+opt-level = 2
+
+[profile.dev.package.hashbrown]
+opt-level = 2
+
+[profile.dev.package.libsqlite3-sys]
+opt-level = 2
+
+[profile.dev.package.regex-automata]
+opt-level = 2
+
+[profile.dev.package.ropey]
+opt-level = 2
+
+[profile.dev.package.rustc-hash]
+opt-level = 2
+
+[profile.dev.package.slotmap]
+opt-level = 2
+
+[profile.dev.package.smallvec]
+opt-level = 2
+
+[profile.dev.package.smol_str]
+opt-level = 2
+
+[profile.dev.package.taffy]
+opt-level = 2
+
+[profile.dev.package.tokio]
+opt-level = 2

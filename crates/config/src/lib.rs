@@ -1,36 +1,77 @@
-//! Process-boundary config state: data-directory resolution, config file load/save,
-//! and preset directory helpers. Separated from `libllm-core` so that the
+//! Process-boundary config state: data-directory resolution and config file load/save.
+//! Separated from `adamantine-core` so that the
 //! `test-support` feature (thread-local vs. `OnceLock` toggle) can be activated
-//! by consumers' dev-dependencies without affecting the pure domain crate.
+//! by consumers' dev-dependencies without affecting the pure domain crate. That feature also
+//! gives the `test_support` helpers that several crates' tests share.
 
-use std::path::PathBuf;
+#![deny(clippy::print_stdout, clippy::print_stderr)]
+
+#[cfg(all(unix, feature = "test-support"))]
+pub mod test_support;
+
+use std::ops::{Deref, DerefMut};
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
-use libllm_core::config::Config;
+use adamantine_core::config::Config;
+use adamantine_core::redact::serde_message;
+use adamantine_core::text::error_chain;
+use toml_edit::{DocumentMut, Item, Table, TableLike, Value};
 
-/// Errors from process-boundary config operations.
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
     /// `set_data_dir` was called more than once in a production process.
     #[error("data directory override already set")]
     DataDirAlreadySet,
-    /// The data directory could not be created.
-    #[error("failed to create data directory {path}: {source}")]
+    #[error("failed to create data directory {path}")]
     CreateDataDir {
         path: PathBuf,
         #[source]
         source: std::io::Error,
     },
-    /// The config could not be serialized to TOML.
-    #[error("failed to serialize config: {0}")]
+    #[error("failed to read config {path}")]
+    Read {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    /// The config file contains invalid TOML or config values.
+    #[error("failed to parse {path} at line {line}, column {column}: {message}")]
+    Parse {
+        path: PathBuf,
+        line: usize,
+        column: usize,
+        /// The parser's reason without the value it quotes. The parser's own error is not kept:
+        /// it holds the text of the file, which can hold credentials.
+        message: String,
+    },
+    #[error("failed to parse editable config at {path}, line {line}, column {column}: {message}")]
+    RewriteParse {
+        path: PathBuf,
+        line: usize,
+        column: usize,
+        /// As in [`ConfigError::Parse`].
+        message: String,
+    },
+    #[error("failed to serialize config")]
     Serialize(#[source] toml::ser::Error),
-    /// The config file could not be written to disk.
-    #[error("failed to write config {path}: {source}")]
+    #[error("failed to write config {path}")]
     Write {
         path: PathBuf,
         #[source]
-        source: libllm_core::crypto::CryptoError,
+        source: adamantine_core::crypto::CryptoError,
     },
+}
+
+/// Directory name appended to the platform data directory when no override is set.
+pub const DATA_DIR_NAME: &str = "adamantine";
+
+/// The platform default data directory, ignoring any `set_data_dir` override.
+pub fn default_data_dir() -> PathBuf {
+    dirs::data_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join(DATA_DIR_NAME)
 }
 
 #[cfg(not(feature = "test-support"))]
@@ -39,13 +80,19 @@ static DATA_DIR_OVERRIDE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::ne
 // Tests use a thread-local so parallel integration tests in the same binary
 // can each pin their own tempdir without a global serialization lock. Any
 // production code that runs on a worker thread (e.g. `tokio::task::spawn_blocking`)
-// must NOT read `data_dir()` / `salt_path()` there — capture paths on the
+// must NOT read `data_dir()` there. Instead, capture paths on the
 // thread that called `set_data_dir` and pass them in.
 #[cfg(feature = "test-support")]
 thread_local! {
     static DATA_DIR_OVERRIDE: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
 }
 
+/// Overrides [`data_dir`] for the rest of the process.
+///
+/// # Errors
+///
+/// [`ConfigError::DataDirAlreadySet`] on a second call: the override is set once per process.
+/// Under the `test-support` feature the override is per thread and may be set again.
 #[cfg(not(feature = "test-support"))]
 pub fn set_data_dir(path: PathBuf) -> Result<(), ConfigError> {
     DATA_DIR_OVERRIDE
@@ -63,38 +110,15 @@ pub fn set_data_dir(path: PathBuf) -> Result<(), ConfigError> {
 
 #[cfg(not(feature = "test-support"))]
 pub fn data_dir() -> PathBuf {
-    DATA_DIR_OVERRIDE.get().cloned().unwrap_or_else(|| {
-        dirs::data_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join("libllm")
-    })
+    DATA_DIR_OVERRIDE
+        .get()
+        .cloned()
+        .unwrap_or_else(default_data_dir)
 }
 
 #[cfg(feature = "test-support")]
 pub fn data_dir() -> PathBuf {
-    DATA_DIR_OVERRIDE.with(|cell| {
-        cell.borrow().clone().unwrap_or_else(|| {
-            dirs::data_dir()
-                .unwrap_or_else(|| PathBuf::from("."))
-                .join("libllm")
-        })
-    })
-}
-
-pub fn salt_path() -> PathBuf {
-    data_dir().join(".salt")
-}
-
-pub fn instruct_presets_dir() -> PathBuf {
-    data_dir().join("presets").join("instruct")
-}
-
-pub fn reasoning_presets_dir() -> PathBuf {
-    data_dir().join("presets").join("reasoning")
-}
-
-pub fn template_presets_dir() -> PathBuf {
-    data_dir().join("presets").join("template")
+    DATA_DIR_OVERRIDE.with(|cell| cell.borrow().clone().unwrap_or_else(default_data_dir))
 }
 
 pub fn ensure_dirs() -> Result<(), ConfigError> {
@@ -106,51 +130,18 @@ pub fn config_path() -> PathBuf {
     data_dir().join("config.toml")
 }
 
-fn old_config_path() -> Option<PathBuf> {
-    dirs::config_dir().map(|d| d.join("libllm").join("config.toml"))
-}
-
-pub fn migrate_config() {
-    let new_path = config_path();
-    if new_path.exists() {
-        tracing::info!(result = "skipped", reason = "already_exists", path = %new_path.display(), "config.migrate");
-        return;
-    }
-
-    let old_path = match old_config_path() {
-        Some(p) if p.exists() => p,
-        _ => {
-            tracing::info!(
-                result = "skipped",
-                reason = "no_legacy_config",
-                "config.migrate"
-            );
-            return;
-        }
-    };
-
-    if let Some(parent) = new_path.parent()
-        && let Err(e) = std::fs::create_dir_all(parent)
-    {
-        eprintln!("Warning: failed to create config directory: {e}");
-    }
-
-    if std::fs::rename(&old_path, &new_path).is_ok() {
-        tracing::info!(result = "ok", from = %old_path.display(), to = %new_path.display(), "config.migrate");
-        eprintln!("Config migrated to {}", new_path.display());
-    } else {
-        tracing::error!(result = "error", from = %old_path.display(), to = %new_path.display(), "config.migrate");
-    }
-}
-
 /// Reads and parses `config.toml` from the data directory.
 ///
-/// Returns `Config::default()` when the file is missing or unparseable (with a
-/// warning printed to stderr in the latter case).
-pub fn load() -> Config {
-    let path = config_path();
+/// Returns defaults only when the file is missing. Returns a `ConfigError` for
+/// other read failures or invalid TOML, including the path and parse location.
+pub fn load() -> Result<Config, ConfigError> {
+    load_at(&config_path())
+}
+
+/// Loads the config at an explicit path with the same defaults and errors as [`load`].
+pub fn load_at(path: &Path) -> Result<Config, ConfigError> {
     let read_start = Instant::now();
-    match std::fs::read_to_string(&path) {
+    match std::fs::read_to_string(path) {
         Ok(contents) => {
             let read_elapsed_ms = read_start.elapsed().as_secs_f64() * 1000.0;
             tracing::info!(phase = "read", result = "ok", path = %path.display(), bytes = contents.len(), elapsed_ms = read_elapsed_ms, "config.load");
@@ -159,34 +150,139 @@ pub fn load() -> Config {
                 Ok(cfg) => {
                     let parse_elapsed_ms = parse_start.elapsed().as_secs_f64() * 1000.0;
                     tracing::info!(phase = "parse", result = "ok", path = %path.display(), elapsed_ms = parse_elapsed_ms, "config.load");
-                    cfg
+                    Ok(cfg)
                 }
-                Err(e) => {
+                Err(source) => {
                     let parse_elapsed_ms = parse_start.elapsed().as_secs_f64() * 1000.0;
-                    tracing::warn!(phase = "parse", result = "error", path = %path.display(), elapsed_ms = parse_elapsed_ms, error = %e, "config.load");
-                    eprintln!("Warning: failed to parse {}: {e}", path.display());
-                    Config::default()
+                    let error = parse_error(path, &contents, &source);
+                    tracing::warn!(phase = "parse", result = "error", path = %path.display(), elapsed_ms = parse_elapsed_ms, error = %error, "config.load");
+                    Err(error)
                 }
             }
         }
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
             let read_elapsed_ms = read_start.elapsed().as_secs_f64() * 1000.0;
             tracing::info!(phase = "read", result = "missing", path = %path.display(), elapsed_ms = read_elapsed_ms, "config.load");
-            Config::default()
+            Ok(Config::default())
         }
         Err(err) => {
             let read_elapsed_ms = read_start.elapsed().as_secs_f64() * 1000.0;
-            tracing::error!(phase = "read", result = "error", path = %path.display(), elapsed_ms = read_elapsed_ms, error = %err, "config.load");
-            Config::default()
+            tracing::error!(phase = "read", result = "error", path = %path.display(), elapsed_ms = read_elapsed_ms, error = %error_chain(&err), "config.load");
+            Err(ConfigError::Read {
+                path: path.to_path_buf(),
+                source: err,
+            })
         }
     }
 }
 
-/// Serializes and atomically writes the config to `config.toml` in the data directory.
+/// The [`ConfigError::Parse`] for `contents`, the text at `path`.
+fn parse_error(path: &Path, contents: &str, source: &toml::de::Error) -> ConfigError {
+    let (line, column) = line_column(contents, source.span().map_or(0, |span| span.start));
+    ConfigError::Parse {
+        path: path.to_path_buf(),
+        line,
+        column,
+        message: serde_message(source.message()),
+    }
+}
+
+/// Converts a byte offset to a one-based line and character column, clamping at EOF.
+fn line_column(contents: &str, offset: usize) -> (usize, usize) {
+    contents
+        .char_indices()
+        .take_while(|(index, _)| *index < offset)
+        .fold((1, 1), |(line, column), (_, ch)| match ch {
+            '\n' => (line + 1, 1),
+            _ => (line, column + 1),
+        })
+}
+
+/// Serializes every write of a config file in this process with the read it was based on, so
+/// two writers cannot each save a copy read before the other's save and undo it.
+static WRITE_LOCK: Mutex<()> = Mutex::new(());
+
+fn write_lock() -> MutexGuard<'static, ()> {
+    // The lock guards no data and every write is atomic, so a writer that panicked while
+    // holding it left nothing half-written.
+    WRITE_LOCK.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A config read for a change, holding this process's config write lock until it is saved or
+/// dropped. Dropping it unsaved writes nothing. Every other config write in the process,
+/// [`replace_string_at`] and another edit, waits for it, so a write made in between cannot be
+/// lost; never call one of them on the thread that holds an edit, or it waits forever.
+pub struct ConfigEdit {
+    path: PathBuf,
+    config: Config,
+    _lock: MutexGuard<'static, ()>,
+}
+
+impl ConfigEdit {
+    /// Serializes and atomically writes the edited config, keeping the file's comments and the keys
+    /// it does not know, then releases the lock. Errors when the file cannot be read, parsed or
+    /// written.
+    pub fn save(self) -> Result<(), ConfigError> {
+        save_unlocked(&self.path, &self.config)
+    }
+}
+
+impl Deref for ConfigEdit {
+    type Target = Config;
+
+    fn deref(&self) -> &Config {
+        &self.config
+    }
+}
+
+impl DerefMut for ConfigEdit {
+    fn deref_mut(&mut self) -> &mut Config {
+        &mut self.config
+    }
+}
+
+/// Takes the config write lock, then loads the config at `path` with [`load_at`]'s defaults
+/// and errors, for a change that [`ConfigEdit::save`] writes. A load error releases the lock.
+pub fn edit_at(path: &Path) -> Result<ConfigEdit, ConfigError> {
+    let lock = write_lock();
+    let config = load_at(path)?;
+    Ok(ConfigEdit {
+        path: path.to_path_buf(),
+        config,
+        _lock: lock,
+    })
+}
+
+/// Writes a whole config to `config.toml` in the data directory, as a test's set-up. The
+/// application changes the file through [`edit_at`], which covers the read.
+#[cfg(feature = "test-support")]
 pub fn save(cfg: &Config) -> Result<(), ConfigError> {
-    let path = config_path();
+    let _lock = write_lock();
+    save_unlocked(&config_path(), cfg)
+}
+
+fn save_unlocked(path: &Path, cfg: &Config) -> Result<(), ConfigError> {
     let serialize_start = Instant::now();
-    let toml_str = toml::to_string_pretty(cfg).map_err(ConfigError::Serialize)?;
+    let serialized = toml::to_string_pretty(cfg).map_err(ConfigError::Serialize)?;
+    let toml_str = match std::fs::read_to_string(path) {
+        Ok(contents) => {
+            let mut document = parse_document(path, &contents)?;
+            let previous: Config = toml::from_str(&contents)
+                .map_err(|source| parse_error(path, &contents, &source))?;
+            let old = toml::Table::try_from(previous).map_err(ConfigError::Serialize)?;
+            let new = toml::Table::try_from(cfg).map_err(ConfigError::Serialize)?;
+            let formatted = parse_document(path, &serialized)?;
+            merge_config(document.as_table_mut(), &old, &new, formatted.as_table());
+            document.to_string()
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => serialized,
+        Err(source) => {
+            return Err(ConfigError::Read {
+                path: path.to_path_buf(),
+                source,
+            });
+        }
+    };
     let serialize_elapsed_ms = serialize_start.elapsed().as_secs_f64() * 1000.0;
     let path_str = path.display().to_string();
     tracing::info!(
@@ -197,28 +293,327 @@ pub fn save(cfg: &Config) -> Result<(), ConfigError> {
         elapsed_ms = serialize_elapsed_ms,
         "config.save"
     );
-    libllm_core::timed_result!(
+    adamantine_core::timed_result!(
         tracing::Level::INFO,
         "config.save",
         phase = "write",
         path = path_str.as_str(),
         bytes = toml_str.len()
         ; {
-            libllm_core::crypto::write_atomic(&path, toml_str.as_bytes())
-                .map_err(|source| ConfigError::Write { path: path.clone(), source })
+            adamantine_core::crypto::write_atomic(path, toml_str.as_bytes())
+                .map_err(|source| ConfigError::Write { path: path.to_path_buf(), source })
         }
     )
 }
 
+fn parse_document(path: &Path, contents: &str) -> Result<DocumentMut, ConfigError> {
+    contents.parse().map_err(|error: toml_edit::TomlError| {
+        let offset = error.span().map_or(0, |span| span.start);
+        let (line, column) = line_column(contents, offset);
+        ConfigError::RewriteParse {
+            path: path.to_path_buf(),
+            line,
+            column,
+            message: error.message().to_owned(),
+        }
+    })
+}
+
+fn merge_config(
+    document: &mut dyn TableLike,
+    old: &toml::Table,
+    new: &toml::Table,
+    formatted: &dyn TableLike,
+) {
+    for (key, previous) in old {
+        if !new.contains_key(key) {
+            if let (Some(previous), Some(current)) = (
+                previous.as_table(),
+                document.get_mut(key).and_then(Item::as_table_like_mut),
+            ) {
+                merge_config(current, previous, &toml::Table::new(), &Table::new());
+                if !current.is_empty() {
+                    continue;
+                }
+            }
+            document.remove(key);
+        }
+    }
+    for (key, formatted_item) in formatted.iter() {
+        let previous = old.get(key);
+        let next = new.get(key);
+        if previous == next {
+            continue;
+        }
+        if let (Some(previous), Some(next), Some(formatted_table)) = (
+            previous.and_then(toml::Value::as_table),
+            next.and_then(toml::Value::as_table),
+            formatted_item.as_table_like(),
+        ) {
+            if document.get(key).is_none() {
+                document.insert(key, Item::Table(Table::new()));
+            }
+            if let Some(current) = document.get_mut(key).and_then(Item::as_table_like_mut) {
+                merge_config(current, previous, next, formatted_table);
+                continue;
+            }
+        }
+        let mut replacement = formatted_item.clone();
+        if let Some(current) = document.get_mut(key) {
+            if let (Some(current_value), Some(replacement_value)) =
+                (current.as_value(), replacement.as_value_mut())
+            {
+                *replacement_value.decor_mut() = current_value.decor().clone();
+            }
+            *current = replacement;
+        } else {
+            document.insert(key, replacement);
+        }
+    }
+}
+
+/// Replaces the string under `key` of the config at `path` with what `replacement` returns for it,
+/// keeping the comments around the value, and returns whether it did. A missing file, a missing
+/// key, a value that is not a string, and a `None` from `replacement` all leave the file as it is.
+/// Unlike [`edit_at`], it needs no other setting in the file to be valid.
+///
+/// Read, parse and write failures include the config path. Holds the config write lock from the
+/// read to the write, as [`ConfigEdit`] does.
+pub fn replace_string_at(
+    path: &Path,
+    key: &str,
+    replacement: impl FnOnce(&str) -> Option<String>,
+) -> Result<bool, ConfigError> {
+    let _lock = write_lock();
+    let contents = match std::fs::read_to_string(path) {
+        Ok(contents) => contents,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(source) => {
+            return Err(ConfigError::Read {
+                path: path.to_path_buf(),
+                source,
+            });
+        }
+    };
+    let mut document = parse_document(path, &contents)?;
+    let Some(value) = document.get_mut(key).and_then(Item::as_value_mut) else {
+        return Ok(false);
+    };
+    let Some(new) = value.as_str().and_then(replacement) else {
+        return Ok(false);
+    };
+    let decor = value.decor().clone();
+    *value = Value::from(new);
+    *value.decor_mut() = decor;
+    adamantine_core::crypto::write_atomic(path, document.to_string().as_bytes()).map_err(
+        |source| ConfigError::Write {
+            path: path.to_path_buf(),
+            source,
+        },
+    )?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
+    use adamantine_core::text::error_chain;
+
     use super::*;
 
     #[test]
-    fn salt_path_under_data_dir() {
+    fn save_keeps_comments_order_and_unchanged_values() {
         let dir = tempfile::tempdir().unwrap();
-        set_data_dir(dir.path().to_path_buf()).ok();
-        let path = salt_path();
-        assert_eq!(path, dir.path().join(".salt"));
+        let path = dir.path().join("config.toml");
+        let original = "# server\napi_url  =  'http://localhost:5001/v1' # endpoint\n\
+                        tls_skip_verify = false # local server\n\
+                        future_key = 'keep'\n\
+                        default_persona = '86e96f1f-b3a5-516e-a143-a804a939a200'\n\
+                        \n# backup policy\n[backup]\nkeep_all_days  =  +5 # days\n";
+        std::fs::write(&path, original).unwrap();
+        let mut config = load_at(&path).unwrap();
+        config.tls_skip_verify = true;
+        config.default_persona = None;
+        config.backup.keep_all_days = 9;
+
+        save_unlocked(&path, &config).unwrap();
+
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            original
+                .replace("= false", "= true")
+                .replace(
+                    "default_persona = '86e96f1f-b3a5-516e-a143-a804a939a200'\n",
+                    ""
+                )
+                .replace("+5", "9")
+        );
+    }
+
+    #[test]
+    fn concurrent_edits_lose_no_change() {
+        const WRITERS: u32 = 8;
+        const EDITS_EACH: u32 = 20;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        save_unlocked(&path, &Config::default()).unwrap();
+        let start = load_at(&path).unwrap().backup.keep_all_days;
+
+        std::thread::scope(|scope| {
+            for _ in 0..WRITERS {
+                scope.spawn(|| {
+                    for _ in 0..EDITS_EACH {
+                        let mut edit = edit_at(&path).unwrap();
+                        edit.backup.keep_all_days += 1;
+                        edit.save().unwrap();
+                    }
+                });
+            }
+        });
+
+        assert_eq!(
+            load_at(&path).unwrap().backup.keep_all_days,
+            start + WRITERS * EDITS_EACH
+        );
+    }
+
+    #[test]
+    fn save_leaves_unreadable_toml_in_place() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let original = "# user settings\ntls_skip_verify = nope\n";
+        std::fs::write(&path, original).unwrap();
+
+        let error = save_unlocked(&path, &Config::default()).unwrap_err();
+
+        assert!(
+            matches!(error, ConfigError::RewriteParse { line: 2, .. }),
+            "{error:?}"
+        );
+        assert!(!error_chain(&error).contains("nope"), "{error:?}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), original);
+    }
+
+    #[test]
+    fn load_missing_file_returns_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+
+        let config = load_at(&path).unwrap();
+
+        assert_eq!(
+            toml::to_string(&config).unwrap(),
+            toml::to_string(&Config::default()).unwrap()
+        );
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn load_malformed_file_reports_path_line_and_column() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        for (contents, expected_line, expected_column) in [
+            (
+                "api_url = \"http://127.0.0.1:1/v1\"\ntls_skip_verify = nope\n",
+                2,
+                19,
+            ),
+            ("?", 1, 2),
+            ("# café\r\n\"é\" = ?\r\n", 2, 7),
+            ("api_url = ", 1, 11),
+            ("tls_skip_verify = \"yes\"\n", 1, 19),
+        ] {
+            std::fs::write(&path, contents).unwrap();
+
+            let error = load_at(&path).map(drop).unwrap_err();
+            let ConfigError::Parse {
+                path: error_path,
+                line,
+                column,
+                message,
+            } = &error
+            else {
+                panic!("expected a parse error, got {error:?}");
+            };
+            assert_eq!(error_path, &path);
+            assert_eq!(
+                (*line, *column),
+                (expected_line, expected_column),
+                "{contents:?}: {error:?}"
+            );
+            assert!(!message.is_empty());
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "failed to parse {} at line {expected_line}, column {expected_column}: {message}",
+                    path.display(),
+                )
+            );
+            assert_eq!(error_chain(&error), error.to_string());
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), contents);
+        }
+    }
+
+    #[test]
+    fn load_names_the_expected_type_of_a_wrongly_typed_value_without_quoting_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, "tls_skip_verify = \"hunter2\"\n").unwrap();
+
+        let error = load_at(&path).map(drop).unwrap_err();
+
+        let chain = error_chain(&error);
+        assert!(
+            chain.ends_with("invalid type, expected a boolean"),
+            "{chain}"
+        );
+        assert!(!chain.contains("hunter2"), "{chain}");
+        assert!(!format!("{error:?}").contains("hunter2"), "{error:?}");
+    }
+
+    #[test]
+    fn load_reads_appearance_and_window_tables() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(
+            &path,
+            "[appearance]\ntheme = \"dark\"\nchat_width = \"wide\"\n[window]\nwidth = 900.0\nsidebar_collapsed = true\n",
+        )
+        .unwrap();
+
+        let config = load_at(&path).unwrap();
+
+        assert_eq!(
+            config.appearance.theme,
+            adamantine_core::config::ThemeChoice::Dark
+        );
+        assert_eq!(
+            config.appearance.chat_width,
+            adamantine_core::config::ChatWidth::Wide
+        );
+        assert_eq!(config.window.width, 900.0);
+        assert!(config.window.sidebar_collapsed);
+        assert_eq!(config.window.height, 800.0);
+    }
+
+    #[test]
+    fn load_non_utf8_file_reports_path_and_invalid_data() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        std::fs::write(&path, [0xff]).unwrap();
+
+        let error = load_at(&path).map(drop).unwrap_err();
+        let ConfigError::Read {
+            path: error_path,
+            source,
+        } = &error
+        else {
+            panic!("expected a read error, got {error:?}");
+        };
+        assert_eq!(error_path, &path);
+        assert_eq!(source.kind(), std::io::ErrorKind::InvalidData);
+        assert!(
+            error_chain(&error).starts_with(&format!("failed to read config {}: ", path.display()))
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), [0xff]);
     }
 }

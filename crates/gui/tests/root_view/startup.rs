@@ -1,0 +1,1240 @@
+//! Opening the data directory: unlock, askpass, first run, the writer lock, refused
+//! directories and what start-up reports once the database is open.
+
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+#[cfg(unix)]
+use std::path::PathBuf;
+#[cfg(unix)]
+use std::sync::Arc;
+use std::time::Duration;
+
+use adamantine_app::backup_points::back_up_now;
+use adamantine_app::data_dir::{DataDirState, classify, cli_command, set_up_passkey};
+#[cfg(unix)]
+use adamantine_app::remembered_device::CredentialStore;
+use adamantine_app::settings::SettingChange;
+use adamantine_app::writer_lock::{WriterLock, WriterLockError};
+use adamantine_core::config::{BackupConfig, Config};
+use adamantine_core::crypto::DerivedKey;
+#[cfg(unix)]
+use adamantine_gui::app_view::REMEMBERED_DEVICE_SETTINGS_SELECTOR;
+use adamantine_gui::app_view::{AppView, FeedbackText, Screen};
+use adamantine_gui::launch::{self, Args, Failure, Startup, Target};
+use adamantine_gui::panes::CHAT_SELECTOR;
+use adamantine_gui::screens::{
+    ERROR_SELECTOR, ERROR_TITLE_SELECTOR, FIRST_RUN_ERROR_SELECTOR, FIRST_RUN_FORM_SELECTOR,
+    FIRST_RUN_SELECTOR, QUIT_SELECTOR, SET_PASSKEY_SELECTOR, ScreenEvent, UNLOCK_ERROR_SELECTOR,
+    UNLOCK_SELECTOR, USE_PLAINTEXT_SELECTOR, WRONG_PASSKEY_MESSAGE, said_line_selector,
+};
+#[cfg(unix)]
+use adamantine_gui::screens::{
+    FINISHING_EARLIER_ATTEMPT, TYPE_PASSKEY_SELECTOR, UNLOCK_BUTTON_SELECTOR,
+};
+#[cfg(unix)]
+use adamantine_gui::settings_modal::SETTINGS_SELECTOR;
+use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
+use adamantine_storage::db::migrations::stamp::{stamp_newer_schema, stamp_older_schema};
+use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
+use gpui_component::WindowExt as _;
+use rusqlite::Connection;
+#[cfg(unix)]
+use tempfile::TempDir;
+
+use crate::support::*;
+
+#[test]
+fn version_names_the_build_as_admc_does() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_adamantine"))
+        .arg("--version")
+        .output()
+        .expect("the app runs");
+
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        format!("{}\n", adamantine_app::build_info::VERSION_LONG)
+    );
+}
+
+#[gpui::test]
+async fn a_wrong_passkey_is_refused_inline_and_a_retry_unlocks(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual) = open_visual_app_with(cx, encrypted_dir_startup());
+    assert!(rendered(&mut visual, UNLOCK_SELECTOR).is_some());
+    assert_eq!(rendered(&mut visual, CHAT_SELECTOR), None);
+    let screen = unlock_screen(&view, &visual);
+    let slot = bounds_of(&mut visual, UNLOCK_ERROR_SELECTOR);
+
+    visual.simulate_input("not the passkey");
+    visual.simulate_keystrokes("enter");
+    wait_until(&mut visual, |visual| is_idle(&view, visual));
+
+    assert_eq!(
+        screen.read_with(&visual, |screen, _| screen.error().map(str::to_owned)),
+        Some(WRONG_PASSKEY_MESSAGE.to_owned())
+    );
+    assert_eq!(bounds_of(&mut visual, UNLOCK_ERROR_SELECTOR), slot);
+    let details = details_of(&said_line_selector(UNLOCK_ERROR_SELECTOR));
+    assert_eq!(
+        rendered(&mut visual, details),
+        None,
+        "the line shows the whole refusal, so Details has nothing to add"
+    );
+    assert!(!showing_layout(&view, &visual));
+    let focus = screen.read_with(&visual, |screen, cx| screen.passkey_focus(cx));
+    assert!(
+        visual.update(|window, _| focus.is_focused(window)),
+        "the passkey field keeps focus"
+    );
+
+    visual.simulate_input(PASSKEY);
+    assert_eq!(
+        screen.read_with(&visual, |screen, _| screen.error().map(str::to_owned)),
+        None,
+        "the refusal goes once a correction is typed"
+    );
+    assert_eq!(bounds_of(&mut visual, UNLOCK_ERROR_SELECTOR), slot);
+    visual.simulate_keystrokes("enter");
+    wait_for_layout(&view, &mut visual);
+
+    assert!(view.read_with(&visual, |view, _| view.keys().is_some()));
+    assert!(view.read_with(&visual, |view, _| view.database().is_some()));
+    assert_eq!(rendered(&mut visual, UNLOCK_SELECTOR), None);
+    assert!(rendered(&mut visual, CHAT_SELECTOR).is_some());
+    assert_typing_reaches_the_composer(&view, &mut visual);
+}
+
+#[gpui::test]
+async fn unlocking_leaves_the_keyboard_to_an_open_dialog(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual) = open_visual_app_with(cx, encrypted_dir_startup());
+    visual.simulate_input(PASSKEY);
+    visual.simulate_keystrokes("enter");
+    visual.update(|window, cx| window.open_dialog(cx, |dialog, _, _| dialog));
+
+    wait_for_layout(&view, &mut visual);
+
+    assert!(dialog_open(&mut visual));
+    assert!(!composer_focused(&view, &mut visual));
+}
+
+fn stored_database() -> Vec<u8> {
+    std::fs::read(adamantine_config::data_dir().join("data.db")).expect("the database is read")
+}
+
+/// Marks the database of the data directory with `stamp`.
+fn mark_database(key: Option<&DerivedKey>, stamp: fn(&Connection) -> rusqlite::Result<()>) {
+    let connection = Connection::open(adamantine_config::data_dir().join("data.db"))
+        .expect("the database opens");
+    if let Some(key) = key {
+        connection
+            .execute_batch(&key.key_pragma())
+            .expect("the key is set");
+    }
+    stamp(&connection).expect("the version is stored");
+}
+
+/// Gives the database of the data directory the schema version of a newer build, and returns
+/// its bytes.
+fn stamped_by_a_newer_build(key: Option<&DerivedKey>) -> Vec<u8> {
+    mark_database(key, stamp_newer_schema);
+    stored_database()
+}
+
+#[gpui::test]
+async fn a_plaintext_database_of_a_newer_build_is_refused_on_the_error_screen(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
+    let startup = plaintext_startup();
+    let before = stamped_by_a_newer_build(None);
+
+    let (view, mut visual) = open_visual_app_with(cx, startup);
+
+    assert!(rendered(&mut visual, ERROR_SELECTOR).is_some());
+    let message = error_message(&view, &visual);
+    assert!(message.contains("update the app to open it"), "{message}");
+    assert!(stored_database() == before);
+}
+
+#[gpui::test]
+async fn an_encrypted_database_of_a_newer_build_is_refused_on_the_unlock_screen(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
+    let dir = adamantine_config::data_dir();
+    let (_, keys) = set_up_passkey(&dir, passkey(PASSKEY)).expect("encrypted database is created");
+    let before = stamped_by_a_newer_build(Some(keys.db_key()));
+    let (view, mut visual) = open_visual_app_with(cx, acquire_startup());
+
+    unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
+
+    let message = unlock_error(&view, &visual).expect("the unlock screen names the reason");
+    assert!(message.contains("update the app to open it"), "{message}");
+    assert!(rendered(&mut visual, UNLOCK_ERROR_SELECTOR).is_some());
+    assert!(stored_database() == before);
+}
+
+/// Every file of the data directory with its bytes.
+fn stored_files() -> BTreeMap<OsString, Vec<u8>> {
+    std::fs::read_dir(adamantine_config::data_dir())
+        .expect("the directory is listed")
+        .map(|entry| {
+            let entry = entry.expect("the entry is read");
+            let bytes = std::fs::read(entry.path()).expect("the file is read");
+            (entry.file_name(), bytes)
+        })
+        .collect()
+}
+
+fn made_before_4_0_0() -> String {
+    format!(
+        "the database {} was made by a version before 4.0.0 and cannot be opened",
+        adamantine_config::data_dir().join("data.db").display()
+    )
+}
+
+#[gpui::test]
+async fn a_plaintext_database_from_before_4_0_0_is_refused_and_left_as_it_was(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
+    drop(plaintext_database());
+    mark_database(None, stamp_older_schema);
+    let before = stored_files();
+
+    let (view, visual) = open_visual_app_with(cx, acquire_startup());
+
+    assert_eq!(error_message(&view, &visual), made_before_4_0_0());
+    assert_eq!(stored_files(), before);
+}
+
+#[gpui::test]
+async fn an_encrypted_database_from_before_4_0_0_is_refused_once_its_passkey_is_known(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
+    let dir = adamantine_config::data_dir();
+    let (_, keys) = set_up_passkey(&dir, passkey(PASSKEY)).expect("encrypted database is created");
+    mark_database(Some(keys.db_key()), stamp_older_schema);
+    let before = stored_files();
+    let (view, mut visual) = open_visual_app_with(cx, acquire_startup());
+
+    unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
+
+    assert_eq!(error_message(&view, &visual), made_before_4_0_0());
+    assert_eq!(stored_files(), before);
+}
+
+/// Opens an encrypted directory with an askpass program that runs the shell `body`.
+#[cfg(unix)]
+fn open_with_askpass_script(
+    cx: &mut TestAppContext,
+    body: &str,
+) -> (Entity<AppView>, VisualTestContext, TempDir) {
+    let tools = tempfile::tempdir().expect("askpass dir");
+    let program = askpass_script(tools.path(), body);
+    let (_window, view, visual) = open_visual_authenticating(
+        cx,
+        Config::default(),
+        encrypted_dir_startup(),
+        TestInputs {
+            askpass: Some(program),
+            ..TestInputs::default()
+        },
+    );
+    (view, visual, tools)
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn a_passkey_from_askpass_unlocks_straight_into_the_layout(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual, _tools) = open_with_askpass_script(cx, &format!("echo '{PASSKEY}'"));
+
+    wait_for_layout(&view, &mut visual);
+
+    assert!(view.read_with(&visual, |view, _| view.keys().is_some()));
+    assert!(view.read_with(&visual, |view, _| view.database().is_some()));
+    assert_eq!(rendered(&mut visual, UNLOCK_SELECTOR), None);
+    assert!(rendered(&mut visual, CHAT_SELECTOR).is_some());
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn a_failing_askpass_falls_through_to_the_unlock_screen_with_the_reason(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual, _tools) =
+        open_with_askpass_script(cx, "echo 'vault is locked' >&2\nexit 3");
+
+    wait_until(&mut visual, |visual| is_idle(&view, visual));
+
+    let note = unlock_error(&view, &visual).expect("the unlock screen names the reason");
+    assert!(note.starts_with("Askpass program failed: "), "{note}");
+    assert!(note.contains("exit status: 3"), "{note}");
+    assert!(note.contains("vault is locked"), "{note}");
+    assert!(rendered(&mut visual, UNLOCK_ERROR_SELECTOR).is_some());
+    assert!(!showing_layout(&view, &visual));
+
+    unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
+    wait_for_layout(&view, &mut visual);
+}
+
+#[gpui::test]
+async fn first_run_scrolls_to_its_last_line_in_the_smallest_window(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (_window, _view, mut visual) =
+        open_with_store(cx, acquire_startup(), &in_memory_store(), None);
+    // A floating Linux window uses 20 px on each side for its shadow.
+    for frame in [0., 40.] {
+        visual.simulate_resize(size(
+            px(MIN_WINDOW_WIDTH - frame),
+            px(MIN_WINDOW_HEIGHT - frame),
+        ));
+        visual.run_until_parked();
+        let screen = bounds_of(&mut visual, FIRST_RUN_SELECTOR);
+        let form = bounds_of(&mut visual, FIRST_RUN_FORM_SELECTOR);
+        assert_eq!(form.intersect(&screen).size.width, form.size.width);
+        assert_eq!(form.top(), screen.top());
+
+        let scroll_by = |visual: &mut VisualTestContext, height| {
+            scroll(visual, screen.center(), height);
+            bounds_of(visual, FIRST_RUN_FORM_SELECTOR)
+        };
+        let end = scroll_by(&mut visual, -screen.size.height);
+        assert_eq!(end.bottom(), screen.bottom());
+        scroll_by(&mut visual, screen.size.height);
+
+        press_until_focused(&mut visual, "tab", "Use without encryption");
+        let plaintext = bounds_of(&mut visual, USE_PLAINTEXT_SELECTOR);
+        assert!(plaintext.bottom() <= screen.bottom(), "{plaintext:?}");
+        scroll_by(&mut visual, screen.size.height);
+    }
+}
+
+#[gpui::test]
+async fn using_no_encryption_stands_apart_from_the_passkey_form(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (_view, mut visual) = open_visual_app_with(cx, acquire_startup());
+    let form = bounds_of(&mut visual, FIRST_RUN_FORM_SELECTOR);
+    let set_passkey = bounds_of(&mut visual, SET_PASSKEY_SELECTOR);
+    let plaintext = bounds_of(&mut visual, USE_PLAINTEXT_SELECTOR);
+    let error = bounds_of(&mut visual, FIRST_RUN_ERROR_SELECTOR);
+
+    assert_eq!(form.size.width, px(380.));
+    assert_eq!(set_passkey.top() - error.bottom(), px(12.));
+    assert_eq!(plaintext.top() - set_passkey.bottom(), px(24.));
+}
+
+#[gpui::test]
+async fn a_passkey_pasted_with_its_line_end_unlocks(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual) = open_visual_app_with(cx, encrypted_dir_startup());
+
+    paste_into_focus(&mut visual, &format!("{PASSKEY}\r\n"));
+    unlock_with_typed_passkey(&view, &mut visual, "");
+
+    assert!(showing_layout(&view, &visual));
+}
+
+#[gpui::test]
+async fn a_first_passkey_pasted_with_its_line_end_is_the_one_typed_later(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual) = open_visual_app_with(cx, acquire_startup());
+    let pasted = format!("{PASSKEY}\n");
+    paste_into_focus(&mut visual, &pasted);
+    press(&mut visual, "tab");
+    paste_into_focus(&mut visual, &pasted);
+    press(&mut visual, "enter");
+    wait_for_layout(&view, &mut visual);
+    close_app(view, visual, cx);
+
+    let (view, mut visual) = relaunch(cx);
+    unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
+
+    assert!(showing_layout(&view, &visual));
+}
+
+#[gpui::test]
+async fn first_run_passkey_setup_creates_an_encrypted_directory_and_opens_the_layout(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual) = open_visual_app_with(cx, acquire_startup());
+    assert!(rendered(&mut visual, FIRST_RUN_SELECTOR).is_some());
+
+    visual.simulate_input(PASSKEY);
+    visual.simulate_keystrokes("tab");
+    visual.simulate_input(PASSKEY);
+    visual.simulate_keystrokes("enter");
+    wait_for_layout(&view, &mut visual);
+
+    let dir = adamantine_config::data_dir();
+    assert!(dir.join(".salt").is_file());
+    assert!(dir.join("data.db").is_file());
+    assert!(view.read_with(&visual, |view, _| view.keys().is_some()));
+    assert!(rendered(&mut visual, CHAT_SELECTOR).is_some());
+    assert_typing_reaches_the_composer(&view, &mut visual);
+    assert_eq!(
+        adamantine_app::data_dir::classify(&dir).expect("directory is consistent"),
+        DataDirState::Encrypted
+    );
+}
+
+#[gpui::test]
+async fn first_run_refuses_mismatched_passkeys(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual) = open_visual_app_with(cx, acquire_startup());
+    let screen = first_run_screen(&view, &visual);
+    let slot = bounds_of(&mut visual, FIRST_RUN_ERROR_SELECTOR);
+
+    visual.simulate_input(PASSKEY);
+    visual.simulate_keystrokes("tab");
+    visual.simulate_input("something else");
+    visual.simulate_keystrokes("enter");
+
+    assert_eq!(bounds_of(&mut visual, FIRST_RUN_ERROR_SELECTOR), slot);
+    assert_eq!(
+        screen.read_with(&visual, |screen, _| screen.error().map(str::to_owned)),
+        Some("The passkeys do not match".to_owned())
+    );
+    assert!(!adamantine_config::data_dir().join(".salt").exists());
+    assert!(!showing_layout(&view, &visual));
+
+    visual.simulate_input("!");
+    assert_eq!(
+        screen.read_with(&visual, |screen, _| screen.error().map(str::to_owned)),
+        None,
+        "the refusal goes once a correction is typed"
+    );
+    assert_eq!(bounds_of(&mut visual, FIRST_RUN_ERROR_SELECTOR), slot);
+}
+
+#[gpui::test]
+async fn first_run_can_go_without_encryption(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual) = open_visual_app_with(cx, acquire_startup());
+    let screen = first_run_screen(&view, &visual);
+
+    screen.update(&mut visual, |_, cx| cx.emit(ScreenEvent::UsePlaintext));
+    assert!(
+        view.read_with(&visual, |view, cx| view.is_busy(cx)),
+        "the database is created off the foreground"
+    );
+    wait_for_layout(&view, &mut visual);
+
+    let dir = adamantine_config::data_dir();
+    assert!(showing_layout(&view, &visual));
+    assert!(dir.join("data.db").is_file());
+    assert!(!dir.join(".salt").exists());
+    assert!(view.read_with(&visual, |view, _| view.keys().is_none()));
+    assert_typing_reaches_the_composer(&view, &mut visual);
+}
+
+#[gpui::test]
+async fn the_open_view_holds_the_writer_lock(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (_view, _visual) = open_visual_app_with(cx, plaintext_startup());
+    let dir = adamantine_config::data_dir();
+
+    assert!(matches!(
+        WriterLock::acquire(&dir),
+        Err(WriterLockError::Held { pid: Some(pid), .. }) if pid == std::process::id()
+    ));
+}
+
+fn held_dir_startup(dir: &std::path::Path) -> (Startup, WriterLock) {
+    let holder = WriterLock::acquire(dir).expect("the holder takes the lock");
+    (launch::acquire(&Target::explicit(dir)), holder)
+}
+
+#[gpui::test]
+async fn a_held_directory_shows_the_holder_and_a_retry_succeeds_once_released(
+    cx: &mut TestAppContext,
+) {
+    let data_dir = isolated_data_dir();
+    let (startup, holder) = held_dir_startup(data_dir.path());
+    let (view, mut visual) = open_visual_app_with(cx, startup);
+
+    assert!(rendered(&mut visual, ERROR_SELECTOR).is_some());
+    let screen = view.read_with(&visual, |view, _| match view.screen() {
+        Screen::Error(screen) => screen.clone(),
+        _ => panic!("the error screen is not showing"),
+    });
+    let (message, can_retry) = screen.read_with(&visual, |screen, _| {
+        (screen.message().to_owned(), screen.can_retry())
+    });
+    assert!(
+        message.contains(&format!("process {}", std::process::id())),
+        "{message}"
+    );
+    assert!(
+        message.contains(&data_dir.path().display().to_string()),
+        "{message}"
+    );
+    assert!(can_retry);
+    screen.update(&mut visual, |_, cx| cx.emit(ScreenEvent::Retry));
+    let next_screen = wait_for_retried_lock(&view, &mut visual, &screen);
+
+    drop(holder);
+    next_screen.update(&mut visual, |_, cx| cx.emit(ScreenEvent::Retry));
+    wait_until(&mut visual, |visual| {
+        first_run_screen_is_showing(&view, visual)
+    });
+}
+
+fn wait_for_retried_lock(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    previous: &Entity<adamantine_gui::screens::ErrorScreen>,
+) -> Entity<adamantine_gui::screens::ErrorScreen> {
+    let mut next = None;
+    wait_until(visual, |visual| {
+        next = view.read_with(visual, |view, _| match view.screen() {
+            Screen::Error(screen) if screen != previous => Some(screen.clone()),
+            _ => None,
+        });
+        next.is_some()
+    });
+    next.expect("the retry showed a new error screen")
+}
+
+fn first_run_screen_is_showing(view: &Entity<AppView>, visual: &VisualTestContext) -> bool {
+    view.read_with(visual, |view, _| {
+        matches!(view.screen(), Screen::FirstRun(_))
+    })
+}
+
+#[gpui::test]
+async fn nothing_writes_the_config_before_the_directory_is_open(cx: &mut TestAppContext) {
+    type Launch = fn(&std::path::Path) -> (Startup, Option<WriterLock>);
+    let launches: [(&str, Launch); 3] = [
+        ("held by another process", |dir| {
+            let (startup, holder) = held_dir_startup(dir);
+            (startup, Some(holder))
+        }),
+        ("locked", |_| (encrypted_dir_startup(), None)),
+        ("not set up", |_| (acquire_startup(), None)),
+    ];
+    for (directory, launch) in launches {
+        let data_dir = isolated_data_dir();
+        let (startup, _holder) = launch(data_dir.path());
+        let (window, view) = open_app_with(cx, Config::default(), startup);
+
+        cx.simulate_window_resize(window.into(), size(px(1000.), px(700.)));
+        cx.executor().advance_clock(Duration::from_secs(1));
+        change_setting(cx, window.into(), &view, SettingChange::TlsSkipVerify(true));
+        settle_stored_work(cx);
+
+        assert!(!adamantine_config::config_path().exists(), "{directory}");
+    }
+}
+
+#[gpui::test]
+async fn a_second_launch_focus_request_activates_the_window(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let startup = acquire_startup();
+    let (window, _view) = open_app_with(cx, Config::default(), startup);
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.deactivate_window();
+    assert_eq!(visual.update(|_, cx| cx.active_window()), None);
+
+    assert!(matches!(acquire_startup(), Startup::FocusedRunningInstance));
+    wait_until(&mut visual, |visual| {
+        visual.update(|_, cx| cx.active_window()) == Some(window.into())
+    });
+}
+
+/// Every entry under `dir` with its contents, to prove a refused directory was not touched.
+fn snapshot(
+    dir: &std::path::Path,
+) -> std::collections::BTreeMap<std::path::PathBuf, Option<Vec<u8>>> {
+    fn walk(
+        dir: &std::path::Path,
+        into: &mut std::collections::BTreeMap<std::path::PathBuf, Option<Vec<u8>>>,
+    ) {
+        for entry in std::fs::read_dir(dir).expect("directory is readable") {
+            let path = entry.expect("entry is readable").path();
+            if path.is_dir() {
+                into.insert(path.clone(), None);
+                walk(&path, into);
+            } else {
+                let bytes = std::fs::read(&path).expect("file is readable");
+                into.insert(path, Some(bytes));
+            }
+        }
+    }
+    let mut entries = std::collections::BTreeMap::new();
+    walk(dir, &mut entries);
+    entries
+}
+
+fn error_message(view: &Entity<AppView>, visual: &VisualTestContext) -> String {
+    view.read_with(visual, |view, cx| match view.screen() {
+        Screen::Error(screen) => screen.read(cx).message().to_owned(),
+        _ => panic!("the error screen is not showing"),
+    })
+}
+
+fn launch_with_data_flag(dir: &std::path::Path) -> launch::Launch {
+    let args = Args {
+        version: false,
+        data: Some(dir.to_path_buf()),
+    };
+    launch::prepare(&args, "stable", None)
+        .expect("a foreign directory is refused on screen, not by error")
+}
+
+#[gpui::test]
+async fn a_foreign_non_empty_data_directory_is_refused_and_no_other_is_read_for_it(
+    cx: &mut TestAppContext,
+) {
+    // A read of the themes in a directory that does not exist is logged.
+    let default = isolated_data_dir();
+    adamantine_config::set_data_dir(default.path().join("absent")).expect("override is set");
+    let (log, _guard) = capture_log_messages();
+    let foreign = tempfile::tempdir().expect("temp dir");
+    let sessions = foreign.path().join("sessions");
+    std::fs::create_dir(&sessions).expect("directory is creatable");
+    std::fs::write(sessions.join("one.json"), "{}").expect("file is writable");
+    std::fs::write(foreign.path().join("config.toml"), "this is = = not toml")
+        .expect("file is writable");
+    let before = snapshot(foreign.path());
+
+    let launched = launch_with_data_flag(foreign.path());
+    let (view, mut visual) = open_visual_app_with_config(cx, launched.config, launched.startup);
+    visual.simulate_resize(size(px(1000.), px(700.)));
+    visual.executor().advance_clock(Duration::from_secs(1));
+    visual.run_until_parked();
+
+    assert!(rendered(&mut visual, ERROR_SELECTOR).is_some());
+    let message = error_message(&view, &visual);
+    assert!(
+        message.contains("does not appear to be an Adamantine Chat data directory"),
+        "{message}"
+    );
+    assert!(view.read_with(&visual, |view, _| view.data_dir().is_none()));
+    assert_eq!(snapshot(foreign.path()), before);
+    assert_eq!(snapshot(default.path()), Default::default());
+    let log = log.lock().expect("the log is not poisoned");
+    assert!(
+        !log.iter().any(|message| message.starts_with("theme.")),
+        "{log:?}"
+    );
+}
+
+#[gpui::test]
+async fn an_abandoned_first_run_leaves_only_housekeeping_files_and_can_be_relaunched(
+    cx: &mut TestAppContext,
+) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let launched = launch_with_data_flag(dir.path());
+    let (view, mut visual) = open_visual_app_with_config(cx, launched.config, launched.startup);
+    assert!(rendered(&mut visual, FIRST_RUN_SELECTOR).is_some());
+
+    visual.simulate_resize(size(px(1000.), px(700.)));
+    visual.executor().advance_clock(Duration::from_secs(1));
+    visual.run_until_parked();
+    assert!(visual.simulate_close());
+    close_app(view, visual, cx);
+
+    let names: Vec<String> = std::fs::read_dir(dir.path())
+        .expect("directory is readable")
+        .map(|entry| {
+            entry
+                .expect("entry is readable")
+                .file_name()
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    for name in &names {
+        assert!(
+            [".lock", ".lock.pid", ".gui.sock"].contains(&name.as_str()),
+            "unexpected file {name} in {names:?}"
+        );
+    }
+    let relaunched = launch_with_data_flag(dir.path());
+    let Startup::Ready(opened) = relaunched.startup else {
+        panic!("the relaunch was refused: {:?}", relaunched.startup);
+    };
+    assert_eq!(opened.directory.state(), DataDirState::FirstRun);
+}
+
+/// Quitting part-way would leave a directory that is neither set up nor a first run. One that
+/// another program filled meanwhile cannot be set up, and the window still closes.
+#[gpui::test]
+async fn closing_waits_for_the_first_set_up_to_end(cx: &mut TestAppContext) {
+    for (choice, filled_meanwhile, left) in [
+        (ScreenEvent::SetPasskey, false, DataDirState::Encrypted),
+        (ScreenEvent::SetPasskey, true, DataDirState::Plaintext),
+        (ScreenEvent::UsePlaintext, false, DataDirState::Plaintext),
+    ] {
+        let _data_dir = isolated_data_dir();
+        let dir = adamantine_config::data_dir();
+        let (view, mut visual) = open_visual_app_with(cx, acquire_startup());
+        let screen = first_run_screen(&view, &visual);
+        visual.simulate_input(PASSKEY);
+        visual.simulate_keystrokes("tab");
+        visual.simulate_input(PASSKEY);
+        if filled_meanwhile {
+            std::fs::write(dir.join("data.db"), "another program's").expect("the file is written");
+        }
+        screen.update(&mut visual, |_, cx| cx.emit(choice));
+
+        assert!(close_waits(&mut visual), "the window waits for {choice:?}");
+
+        assert_eq!(
+            classify(&dir).expect("the directory is classified"),
+            left,
+            "{choice:?}"
+        );
+    }
+}
+
+/// What [`AppView::opening_turns`] counts besides the attempts: the view and the test.
+#[cfg(unix)]
+const VIEW_AND_TEST: usize = 2;
+/// An attempt that waits for its turn to open the database counts for the wait and for the attempt.
+#[cfg(unix)]
+const WAITING: usize = 2;
+/// An askpass attempt that has opened the database counts once, for the turn it keeps to its end.
+#[cfg(unix)]
+const OPENED: usize = 1;
+
+/// An askpass program that waits for [`HungAskpass::answer`], then runs a shell command.
+#[cfg(unix)]
+struct HungAskpass {
+    program: PathBuf,
+    tools: TempDir,
+}
+
+#[cfg(unix)]
+impl HungAskpass {
+    fn then(command: &str) -> Self {
+        let tools = tempfile::tempdir().expect("askpass dir");
+        let release = tools.path().join("release");
+        let program = askpass_script(
+            tools.path(),
+            &format!(
+                // It ends with its folder too, so a failing test does not leave the app waiting.
+                "while [ -d '{}' ] && [ ! -e '{}' ]; do sleep 0.02; done\n{command}",
+                tools.path().display(),
+                release.display()
+            ),
+        );
+        Self { program, tools }
+    }
+
+    fn answer(&self) {
+        std::fs::write(self.tools.path().join("release"), "").expect("the program is released");
+    }
+}
+
+/// [`wait_until`] once the window, and its context, are gone.
+#[cfg(unix)]
+fn wait_without_window(cx: &mut TestAppContext, done: impl Fn() -> bool) {
+    for _ in 0..WAIT_STEPS {
+        cx.run_until_parked();
+        if done() {
+            return;
+        }
+        std::thread::sleep(WAIT_STEP);
+    }
+    panic!("the app did not settle within {WAIT_STEPS} polls");
+}
+
+/// Takes the encrypted database out of write-ahead mode, which the next open puts it back into, and
+/// returns its bytes: they stay as they are for as long as nothing opens it.
+#[cfg(unix)]
+fn database_that_an_open_changes() -> Vec<u8> {
+    mark_database(Some(derived_keys(PASSKEY).db_key()), |connection| {
+        connection.execute_batch("PRAGMA journal_mode = DELETE;")
+    });
+    stored_database()
+}
+
+/// Holds the unlock that has opened the database as it goes on to read `config.toml`.
+#[cfg(unix)]
+fn hold_the_opening() -> HeldFile {
+    let config = adamantine_config::config_path();
+    std::fs::write(&config, "").expect("the config is written");
+    HeldFile::new(config)
+}
+
+/// Gives every later reader of `config.toml` a file, since a held file can be read once.
+#[cfg(unix)]
+fn let_others_read_the_config() {
+    let config = adamantine_config::config_path();
+    std::fs::remove_file(&config).expect("the file is taken away");
+    std::fs::write(config, "").expect("the config is written");
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn an_askpass_that_answers_after_the_user_typed_instead_changes_nothing(
+    cx: &mut TestAppContext,
+) {
+    for late_answer in ["echo 'too late' >&2\nexit 1", &format!("echo '{PASSKEY}'")] {
+        let _data_dir = isolated_data_dir();
+        let startup = encrypted_dir_startup();
+        let unopened = database_that_an_open_changes();
+        let askpass = HungAskpass::then(late_answer);
+        let (_window, view, mut visual) = open_visual_authenticating(
+            cx,
+            Config::default(),
+            startup,
+            TestInputs {
+                askpass: Some(askpass.program.clone()),
+                ..TestInputs::default()
+            },
+        );
+        assert!(view.read_with(&visual, |view, cx| view.is_busy(cx)));
+        let places = |visual: &mut VisualTestContext| {
+            [NARROWEST, (1200., 800.)].map(|window| {
+                resize(visual, window);
+                bounds_of(visual, UNLOCK_BUTTON_SELECTOR)
+            })
+        };
+        let waiting = places(&mut visual);
+
+        click(&mut visual, TYPE_PASSKEY_SELECTOR);
+
+        assert!(is_idle(&view, &mut visual));
+        assert_eq!(places(&mut visual), waiting);
+        assert_eq!(rendered(&mut visual, TYPE_PASSKEY_SELECTOR), None);
+        let screen = unlock_screen(&view, &visual);
+        let focus = screen.read_with(&visual, |screen, cx| screen.passkey_focus(cx));
+        assert!(visual.update(|window, _| focus.is_focused(window)));
+
+        let turns = view.read_with(&visual, |view, _| view.opening_turns());
+        askpass.answer();
+        wait_until(&mut visual, |_| Arc::strong_count(&turns) == VIEW_AND_TEST);
+
+        assert!(is_idle(&view, &mut visual));
+        assert_eq!(unlock_error(&view, &visual), None, "{late_answer}");
+        assert!(!showing_layout(&view, &visual));
+        assert!(
+            stored_database() == unopened,
+            "the late answer opened the database"
+        );
+
+        visual.simulate_input(PASSKEY);
+        visual.simulate_keystrokes("enter");
+        wait_for_layout(&view, &mut visual);
+        assert!(stored_database() != unopened, "an open changes the file");
+        close_app(view, visual, cx);
+    }
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn an_askpass_that_answers_after_the_window_closed_leaves_the_directory_to_others(
+    cx: &mut TestAppContext,
+) {
+    let data_dir = isolated_data_dir();
+    let startup = encrypted_dir_startup();
+    let unopened = database_that_an_open_changes();
+    let askpass = HungAskpass::then(&format!("echo '{PASSKEY}'"));
+    let (_window, view, visual) = open_visual_authenticating(
+        cx,
+        Config::default(),
+        startup,
+        TestInputs {
+            askpass: Some(askpass.program.clone()),
+            ..TestInputs::default()
+        },
+    );
+    let turns = view.read_with(&visual, |view, _| view.opening_turns());
+    close_app(view, visual, cx);
+
+    let _other = WriterLock::acquire(data_dir.path()).expect("the lock is free again");
+    askpass.answer();
+    wait_without_window(cx, || Arc::strong_count(&turns) == 1);
+
+    assert!(
+        stored_database() == unopened,
+        "the database was opened without the lock"
+    );
+}
+
+/// The unlock is given up on while it opens the database, which cannot be interrupted. The next one
+/// waits until that has ended.
+#[cfg(unix)]
+#[gpui::test]
+async fn an_unlock_given_up_on_as_it_opens_the_database_shows_nothing_and_frees_the_lock(
+    cx: &mut TestAppContext,
+) {
+    for typed_meanwhile in [true, false] {
+        let feedback = capture_feedback(cx);
+        let data_dir = isolated_data_dir();
+        let startup = encrypted_dir_startup();
+        let mut held = hold_the_opening();
+        let tools = tempfile::tempdir().expect("askpass dir");
+        let program = askpass_script(tools.path(), &format!("echo '{PASSKEY}'"));
+        let (_window, view, mut visual) = open_visual_authenticating(
+            cx,
+            Config::default(),
+            startup,
+            TestInputs {
+                askpass: Some(program),
+                ..TestInputs::default()
+            },
+        );
+        wait_until(&mut visual, |_| held.has_reader());
+        let_others_read_the_config();
+        click(&mut visual, TYPE_PASSKEY_SELECTOR);
+        visual.simulate_input(PASSKEY);
+        let turns = view.read_with(&visual, |view, _| view.opening_turns());
+        let settled_at = |visual: &mut VisualTestContext, attempts: usize| {
+            wait_until(visual, |_| {
+                Arc::strong_count(&turns) == VIEW_AND_TEST + attempts
+            });
+        };
+        if typed_meanwhile {
+            visual.simulate_keystrokes("enter");
+            let screen = unlock_screen(&view, &visual);
+            let progress = screen.read_with(&visual, |screen, _| screen.progress());
+            assert_eq!(progress, FINISHING_EARLIER_ATTEMPT);
+            settled_at(&mut visual, OPENED + WAITING);
+        }
+
+        held.release();
+
+        if !typed_meanwhile {
+            settled_at(&mut visual, 0);
+            visual.run_until_parked();
+            assert!(!showing_layout(&view, &visual));
+            assert_eq!(*feedback.borrow(), []);
+            visual.simulate_keystrokes("enter");
+        }
+        wait_for_layout(&view, &mut visual);
+        close_app(view, visual, cx);
+        WriterLock::acquire(data_dir.path()).expect("the lock is free again");
+    }
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn an_unlock_that_outlives_the_window_keeps_the_lock_until_it_ends(cx: &mut TestAppContext) {
+    let data_dir = isolated_data_dir();
+    let startup = encrypted_dir_startup();
+    let mut held = hold_the_opening();
+    let (window, view) = open_app_with(cx, Config::default(), startup);
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked();
+    visual.simulate_input(PASSKEY);
+    visual.simulate_keystrokes("enter");
+    wait_until(&mut visual, |_| held.has_reader());
+    let_others_read_the_config();
+    close_app(view, visual, cx);
+
+    let while_opening = WriterLock::acquire(data_dir.path());
+    held.release();
+
+    assert!(
+        matches!(while_opening, Err(WriterLockError::Held { .. })),
+        "the database was being opened without the lock"
+    );
+    wait_without_window(cx, || WriterLock::acquire(data_dir.path()).is_ok());
+}
+
+/// The size of a page of the database.
+const PAGE: usize = 4096;
+
+/// Damage to the first page looks like a wrong passkey, and a file cut short does not.
+#[gpui::test]
+async fn a_damaged_database_names_the_way_back_where_there_are_backups(cx: &mut TestAppContext) {
+    let mut unlock_error_of = |damage: &dyn Fn(&std::path::Path), typed: &str, backups: bool| {
+        let dir = isolated_data_dir();
+        let startup = encrypted_dir_startup();
+        if backups {
+            back_up_now(
+                dir.path(),
+                Some(&derived_keys(PASSKEY)),
+                &BackupConfig::default(),
+            )
+            .expect("a point is taken");
+        }
+        damage(&dir.path().join("data.db"));
+        let (view, mut visual) = open_visual_app_with(cx, startup);
+        unlock_with_typed_passkey(&view, &mut visual, typed);
+        unlock_error(&view, &visual).expect("the unlock is refused")
+    };
+    let scramble = |path: &std::path::Path| {
+        let mut bytes = std::fs::read(path).expect("the database reads");
+        bytes[16..PAGE].fill(0x5a);
+        std::fs::write(path, bytes).expect("the database is written");
+    };
+    let cut = |path: &std::path::Path| {
+        std::fs::File::options()
+            .write(true)
+            .open(path)
+            .and_then(|file| file.set_len(2 * PAGE as u64))
+            .expect("the database is cut short");
+    };
+    for (error, expected) in [
+        (
+            unlock_error_of(&scramble, PASSKEY, true),
+            WRONG_PASSKEY_MESSAGE,
+        ),
+        (
+            unlock_error_of(&|_| (), "a typo", true),
+            WRONG_PASSKEY_MESSAGE,
+        ),
+        (
+            unlock_error_of(&cut, PASSKEY, true),
+            "The database is damaged.",
+        ),
+    ] {
+        let (first_line, details) = error.split_once('\n').expect("Details says more");
+        assert_eq!(first_line, expected);
+        assert_eq!(
+            details.starts_with("Check Caps Lock and the keyboard layout"),
+            expected == WRONG_PASSKEY_MESSAGE,
+            "{error}"
+        );
+        assert!(
+            details.contains("A restore replaces your current sessions"),
+            "{error}"
+        );
+        assert!(details.contains("recover restore <id>"), "{error}");
+    }
+    assert_eq!(
+        unlock_error_of(&|_| (), "a typo", false),
+        WRONG_PASSKEY_MESSAGE
+    );
+}
+
+#[gpui::test]
+async fn a_backup_index_of_another_version_is_named_beside_a_database_that_does_not_open(
+    cx: &mut TestAppContext,
+) {
+    for version in OTHER_INDEX_VERSIONS {
+        let dir = isolated_data_dir();
+        encrypted_dir_with_a_point();
+        let startup = acquire_startup();
+        let refusal = replace_index_with_version(version);
+        let database = dir.path().join("data.db");
+        std::fs::write(&database, [0x5a; PAGE]).expect("the database is damaged");
+        let (window, view) = open_app_with(cx, Config::default(), startup);
+        let mut visual = VisualTestContext::from_window(window.into(), cx);
+        settle_stored_work(&mut visual);
+
+        unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
+
+        let said = unlock_error(&view, &visual).expect("the unlock is refused");
+        let unlisted = format!("The backups could not be listed: {refusal}.");
+        assert!(said.ends_with(&unlisted), "{said}");
+        close_app(view, visual, cx);
+
+        std::fs::remove_file(&database).expect("the database is lost");
+        let startup = acquire_startup();
+        let (view, visual) = open_visual_app_with(cx, startup);
+
+        let said = error_message(&view, &visual);
+        assert!(said.contains(&format!(", and {refusal}.")), "{said}");
+    }
+}
+
+/// A screen reader reads the alert out as it appears, after every typo.
+#[gpui::test]
+async fn a_wrong_passkey_is_announced_without_the_advice_behind_details(cx: &mut TestAppContext) {
+    let _dir = isolated_data_dir();
+    encrypted_dir_with_a_point();
+    let startup = acquire_startup();
+    let (view, mut visual) = open_visual_app_with(cx, startup);
+    visual.simulate_accessibility_activation();
+
+    unlock_with_typed_passkey(&view, &mut visual, "a typo");
+
+    let spoken = accessibility_tree(&mut visual).to_string();
+    assert!(spoken.contains(WRONG_PASSKEY_MESSAGE), "{spoken}");
+    assert!(!spoken.contains("Caps Lock"), "{spoken}");
+}
+
+#[gpui::test]
+async fn details_of_a_wrong_passkey_put_each_command_on_a_line_of_its_own(cx: &mut TestAppContext) {
+    let shown = capture_feedback(cx);
+    let dir = isolated_data_dir();
+    encrypted_dir_with_a_point();
+    let startup = acquire_startup();
+    let (view, mut visual) = open_visual_app_with(cx, startup);
+    unlock_with_typed_passkey(&view, &mut visual, "a typo");
+
+    click(
+        &mut visual,
+        details_of(&said_line_selector(UNLOCK_ERROR_SELECTOR)),
+    );
+
+    let command = cli_command(dir.path());
+    let expected = FeedbackText::Report {
+        title: WRONG_PASSKEY_MESSAGE,
+        body: format!(
+            "Check Caps Lock and the keyboard layout, and whether the passkey was changed.\n\n\
+             If you are sure it is right, the database or its .salt file may be damaged. A \
+             restore replaces your current sessions with those of the backup. To do that, close \
+             this app. The first command shows the backups, the second brings one back:\n\
+             {command} recover list\n{command} recover restore <id>"
+        )
+        .into(),
+    };
+    assert_eq!(shown.borrow().last(), Some(&expected));
+}
+
+#[gpui::test]
+async fn a_damaged_plaintext_database_names_the_way_back(cx: &mut TestAppContext) {
+    let dir = isolated_data_dir();
+    let startup = plaintext_startup();
+    take_points(1);
+    std::fs::write(dir.path().join("data.db"), b"not a database").expect("the file is damaged");
+
+    let (view, mut visual) = open_visual_app_with(cx, startup);
+
+    wait_until(&mut visual, |visual| is_idle(&view, visual));
+    let message = error_message(&view, &visual);
+    assert!(
+        message.contains("--no-encrypt recover restore <id>"),
+        "{message}"
+    );
+}
+
+/// Once the salt is back, the commands for a plaintext directory are refused.
+#[gpui::test]
+async fn an_encrypted_directory_that_lost_its_salt_is_told_to_put_it_back_first(
+    cx: &mut TestAppContext,
+) {
+    let dir = isolated_data_dir();
+    encrypted_dir_with_a_point();
+    std::fs::remove_file(dir.path().join(".salt")).expect("the salt is lost");
+
+    let startup = acquire_startup();
+    let (view, mut visual) = open_visual_app_with(cx, startup);
+
+    wait_until(&mut visual, |visual| is_idle(&view, visual));
+    let message = error_message(&view, &visual);
+    let salt = message.find("put the .salt file back first");
+    let commands = message.find("recover restore <id>");
+    assert!(salt.is_some() && salt < commands, "{message}");
+    assert!(!message.contains("--no-encrypt"), "{message}");
+}
+
+/// A set-up would create a new salt, and no backup would ever say again that the old one is lost.
+#[gpui::test]
+async fn encrypted_backups_that_lost_their_salt_and_database_show_the_error_screen_not_the_first_run(
+    cx: &mut TestAppContext,
+) {
+    let dir = isolated_data_dir();
+    let (database, keys) =
+        set_up_passkey(dir.path(), passkey(PASSKEY)).expect("encrypted database is created");
+    drop(database);
+    back_up_now(dir.path(), Some(&keys), &BackupConfig::default()).expect("a point is taken");
+    for lost in [".salt", "data.db"] {
+        std::fs::remove_file(dir.path().join(lost)).expect("the file is removed");
+    }
+    let before = snapshot(dir.path());
+
+    for target in [
+        Target::platform_default(dir.path()),
+        Target::explicit(dir.path()),
+    ] {
+        let (view, mut visual) = open_visual_app_with(cx, launch::acquire(&target));
+
+        assert!(
+            rendered(&mut visual, ERROR_SELECTOR).is_some(),
+            "{target:?}"
+        );
+        assert!(rendered(&mut visual, FIRST_RUN_SELECTOR).is_none());
+        let message = error_message(&view, &visual);
+        assert!(
+            message.contains(".salt is missing, and no encrypted backup opens without it"),
+            "{target:?}: {message}"
+        );
+        assert!(message.contains("start fresh"), "{message}");
+        assert_eq!(snapshot(dir.path()), before, "{target:?}");
+    }
+}
+
+#[gpui::test]
+async fn a_long_error_leaves_quit_in_the_smallest_window(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let message = format!(
+        "the database in /{} is damaged",
+        "a-long-folder/".repeat(100)
+    );
+    let (_view, mut visual) = open_visual_app_with(cx, Startup::Failed(Failure::fatal(message)));
+
+    visual.simulate_resize(size(px(MIN_WINDOW_WIDTH), px(MIN_WINDOW_HEIGHT)));
+    visual.run_until_parked();
+
+    let screen = bounds_of(&mut visual, ERROR_SELECTOR);
+    for part in [ERROR_TITLE_SELECTOR, QUIT_SELECTOR] {
+        let shown = bounds_of(&mut visual, part);
+        assert!(
+            screen.contains(&shown.origin) && screen.contains(&shown.bottom_right()),
+            "{part} at {shown:?} is outside {screen:?}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn a_stale_entry_is_reported_in_the_layout_when_askpass_unlocks_anyway(
+    cx: &mut TestAppContext,
+) {
+    let feedback = capture_feedback(cx);
+    let _data_dir = isolated_data_dir();
+    let tools = tempfile::tempdir().expect("askpass dir");
+    let program = askpass_script(tools.path(), &format!("echo '{PASSKEY}'"));
+    let store = in_memory_store();
+    let startup = encrypted_dir_startup();
+    store
+        .set(&remembered_account(), &[3])
+        .expect("the entry is written");
+    let (_window, view, mut visual) =
+        open_with_config(cx, remembering_config(), startup, &store, Some(program));
+
+    wait_for_layout(&view, &mut visual);
+
+    advance_feedback_clock(&visual, Duration::from_secs(1));
+    assert_toast_mentions(
+        &feedback,
+        &["Remembered device not used: ", "unknown format version (3)"],
+    );
+    click(&mut visual, REMEMBERED_DEVICE_SETTINGS_SELECTOR);
+    assert!(rendered(&mut visual, SETTINGS_SELECTOR).is_some());
+}
+
+#[gpui::test]
+async fn an_unlock_event_that_arrives_while_an_attempt_runs_is_ignored(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual) = open_visual_app_with(cx, encrypted_dir_startup());
+    let screen = unlock_screen(&view, &visual);
+
+    visual.simulate_input(PASSKEY);
+    screen.update(&mut visual, |_, cx| {
+        cx.emit(ScreenEvent::Unlock);
+        cx.emit(ScreenEvent::Unlock);
+    });
+    wait_for_layout(&view, &mut visual);
+
+    assert!(view.read_with(&visual, |view, _| view.keys().is_some()));
+    assert_eq!(rendered(&mut visual, UNLOCK_SELECTOR), None);
+}
+
+#[gpui::test]
+async fn plaintext_startup_shows_busy_until_the_database_opens(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let startup = plaintext_startup();
+    let (window, view) = start_app(cx, Config::default(), startup, TestInputs::default());
+    view.read_with(cx, |view, cx| {
+        assert!(view.is_busy(cx));
+        assert!(view.database().is_none());
+    });
+
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    wait_for_layout(&view, &mut visual);
+    assert!(view.read_with(&visual, |view, _| view.database().is_some()));
+}

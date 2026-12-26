@@ -1,11 +1,11 @@
 [package]
-name = "libllm-protocol"
+name = "adamantine-protocol"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
-libllm-core = { workspace = true }
-futures-util.workspace = true
+adamantine-core = { workspace = true }
+futures-util = { workspace = true, features = ["io"] }
 lru.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
@@ -14,10 +14,11 @@ serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
-xxhash-rust.workspace = true
 
 [dev-dependencies]
-tokio = { workspace = true, features = ["test-util"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["net", "test-util"] }
+tracing-subscriber = { workspace = true, features = ["fmt"] }
 wiremock.workspace = true
 
 [lints]

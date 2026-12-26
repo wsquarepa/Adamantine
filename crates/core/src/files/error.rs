@@ -1,166 +1,91 @@
-//! Error type for the file-ingestion pipeline.
+//! Why a file is refused as an attachment. Each message is shown to the user as it is, so it
+//! names the file by its basename.
 
-use std::path::PathBuf;
+use crate::text::format_size;
 
-/// Which delimiter variant collided with a file's body.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DelimiterKind {
-    Start,
-    End,
-}
-
-impl std::fmt::Display for DelimiterKind {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            DelimiterKind::Start => f.write_str("<<<FILE …>>>"),
-            DelimiterKind::End => f.write_str("<<<END …>>>"),
-        }
-    }
-}
-
-/// Every failure mode of `libllm_core::files::resolve_all`. Each variant carries
-/// enough context for the UI copy to name the offending file.
+/// A refused attachment. The `Display` of each variant is the user-facing refusal.
 #[derive(Debug, thiserror::Error)]
 pub enum FileError {
-    #[error("file not found: {}", .0.display())]
-    Missing(PathBuf),
-    #[error("file too large: {} ({size} bytes > {cap} byte cap)", path.display())]
-    TooLarge {
-        path: PathBuf,
-        size: usize,
-        cap: usize,
-    },
-    #[error("attached files exceed per-message cap: {total} bytes > {cap} byte cap")]
+    /// The path names nothing, or a directory.
+    #[error("{name} not found")]
+    NotFound { name: String },
+    #[error("{name} cannot be read: {error}")]
+    Unreadable { name: String, error: std::io::Error },
+    #[error("{name} is {}; the limit per file is {}", size_beside(*.size, *.cap as u64), size_beside(*.cap as u64, *.size))]
+    TooLarge { name: String, size: u64, cap: usize },
+    /// The extracted text of a message's attachments together is over the per-message cap.
+    #[error("Attachments would total {}; the limit per message is {}", size_beside(*.total as u64, *.cap as u64), size_beside(*.cap as u64, *.total as u64))]
     MessageTooLarge { total: usize, cap: usize },
-    #[error("unsupported binary file: {}", .0.display())]
-    BinaryUnsupported(PathBuf),
-    #[error("PDF has no extractable text (scanned without OCR?): {}", .0.display())]
-    PdfNoText(PathBuf),
-    #[error("file body contains the reserved {kind} delimiter: {}", path.display())]
-    Collision { path: PathBuf, kind: DelimiterKind },
-    #[error("I/O error reading {}: {source}", path.display())]
-    Io {
-        path: PathBuf,
-        source: std::io::Error,
-    },
-    #[error("file '{}' is too large to summarize ({tokens} tokens, max {limit})", path.display())]
-    TooLargeForSummary {
-        path: PathBuf,
+    /// Neither UTF-8 text nor a PDF that text can be extracted from, which includes a malformed
+    /// PDF.
+    #[error("{name} is not text or a PDF")]
+    Unsupported { name: String },
+    #[error("{name} is a PDF with no text layer (scanned?)")]
+    PdfNoText { name: String },
+    /// The text has a line equal to one of its own snapshot delimiters, so it could pose as the
+    /// end of its snapshot or as another attachment.
+    #[error(
+        "{name} has a line that this app uses to mark where an attachment starts or \
+         ends; remove that line to attach it"
+    )]
+    DelimiterCollision { name: String },
+    #[error("{name} is {tokens} tokens; the context limit is {limit}")]
+    OverContext {
+        name: String,
         tokens: usize,
         limit: usize,
     },
-    #[error("could not tokenize '{}' for summary size check: {source}", path.display())]
-    SummaryTokenize {
-        path: PathBuf,
-        source: Box<dyn std::error::Error + Send + Sync>,
-    },
+    /// The text could not be counted; `reason` is the counter's error chain.
+    #[error("The tokens of {name} cannot be counted: {reason}")]
+    Tokenize { name: String, reason: String },
+}
+
+/// `bytes` as [`format_size`] writes it, or in exact bytes when `other` would read the same, so
+/// a size never reads as equal to the limit it is over.
+fn size_beside(bytes: u64, other: u64) -> String {
+    let shown = format_size(bytes);
+    if bytes != other && shown == format_size(other) {
+        format!("{bytes} B")
+    } else {
+        shown
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::FileError;
 
     #[test]
-    fn missing_display_names_the_path() {
-        let err = FileError::Missing(PathBuf::from("/tmp/nope.txt"));
-        assert_eq!(err.to_string(), "file not found: /tmp/nope.txt");
-    }
-
-    #[test]
-    fn too_large_display_shows_size_and_cap() {
-        let err = FileError::TooLarge {
-            path: PathBuf::from("/tmp/big.md"),
-            size: 1_000_000,
-            cap: 524_288,
-        };
-        assert!(err.to_string().contains("1000000"));
-        assert!(err.to_string().contains("524288"));
-    }
-
-    #[test]
-    fn message_too_large_display_shows_total_and_cap() {
-        let err = FileError::MessageTooLarge {
-            total: 3_000_000,
-            cap: 2_097_152,
+    fn a_size_just_over_its_limit_reads_in_exact_bytes() {
+        let refused = FileError::TooLarge {
+            name: "big.md".to_owned(),
+            size: 512 * 1024 + 1,
+            cap: 512 * 1024,
         };
         assert_eq!(
-            err.to_string(),
-            "attached files exceed per-message cap: 3000000 bytes > 2097152 byte cap"
+            refused.to_string(),
+            "big.md is 524289 B; the limit per file is 524288 B"
+        );
+        let total = FileError::MessageTooLarge {
+            total: 4 * 1024 * 1024 + 7,
+            cap: 4 * 1024 * 1024,
+        };
+        assert_eq!(
+            total.to_string(),
+            "Attachments would total 4194311 B; the limit per message is 4194304 B"
         );
     }
 
     #[test]
-    fn binary_unsupported_display_names_the_path() {
-        let err = FileError::BinaryUnsupported(PathBuf::from("/tmp/img.png"));
-        assert_eq!(err.to_string(), "unsupported binary file: /tmp/img.png");
-    }
-
-    #[test]
-    fn pdf_no_text_display_names_the_path() {
-        let err = FileError::PdfNoText(PathBuf::from("/tmp/scan.pdf"));
+    fn sizes_that_read_apart_keep_their_rounded_form() {
+        let refused = FileError::TooLarge {
+            name: "big.md".to_owned(),
+            size: 600 * 1024,
+            cap: 512 * 1024,
+        };
         assert_eq!(
-            err.to_string(),
-            "PDF has no extractable text (scanned without OCR?): /tmp/scan.pdf"
+            refused.to_string(),
+            "big.md is 600.0 KB; the limit per file is 512.0 KB"
         );
-    }
-
-    #[test]
-    fn collision_display_labels_delimiter_kind() {
-        let err = FileError::Collision {
-            path: PathBuf::from("/tmp/evil.md"),
-            kind: DelimiterKind::Start,
-        };
-        assert!(err.to_string().contains("<<<FILE"));
-        let err = FileError::Collision {
-            path: PathBuf::from("/tmp/evil.md"),
-            kind: DelimiterKind::End,
-        };
-        assert!(err.to_string().contains("<<<END"));
-    }
-
-    #[test]
-    fn io_error_exposes_source() {
-        let err = FileError::Io {
-            path: PathBuf::from("/tmp/x"),
-            source: std::io::Error::new(std::io::ErrorKind::PermissionDenied, "nope"),
-        };
-        assert!(std::error::Error::source(&err).is_some());
-    }
-
-    #[test]
-    fn io_display_names_path_and_source() {
-        let err = FileError::Io {
-            path: PathBuf::from("/tmp/x"),
-            source: std::io::Error::new(std::io::ErrorKind::PermissionDenied, "nope"),
-        };
-        assert_eq!(err.to_string(), "I/O error reading /tmp/x: nope");
-    }
-
-    #[test]
-    fn too_large_for_summary_display_includes_path_and_counts() {
-        let err = FileError::TooLargeForSummary {
-            path: PathBuf::from("/tmp/big.md"),
-            tokens: 150_000,
-            limit: 100_000,
-        };
-        let s = err.to_string();
-        assert!(s.contains("/tmp/big.md"));
-        assert!(s.contains("150000"));
-        assert!(s.contains("100000"));
-    }
-
-    #[test]
-    fn summary_tokenize_display_names_path_and_exposes_source() {
-        let err = FileError::SummaryTokenize {
-            path: PathBuf::from("/tmp/notes.md"),
-            source: Box::new(std::io::Error::new(
-                std::io::ErrorKind::ConnectionRefused,
-                "connection refused",
-            )),
-        };
-        let s = err.to_string();
-        assert!(s.contains("/tmp/notes.md"));
-        assert!(s.contains("connection refused"));
-        assert!(std::error::Error::source(&err).is_some());
     }
 }

@@ -1,147 +1,254 @@
 # CLI Reference
 
-Run `libllm --help` for the exact help text for your installed version.
+This page covers `admc`, the headless CLI. The desktop app (`adamantine`) shares its data directory; see the [Usage Guide](usage.md). Run `admc --help`, or `admc <command> --help`, for the exact help text of your installed version.
 
 ## Top-Level Options
+
+These go before a subcommand, as in `admc -d ./data recover list`, and override the matching `config.toml` values for that run.
 
 | Option | Description |
 |---|---|
 | `-V`, `--version` | Print version and exit |
-| `-d`, `--data <PATH>` | Use a specific data directory |
-| `--continue <SESSION_ID>` | Continue a saved session by ID; requires `-m` and `-d` |
-| `--passkey <PASSKEY>` | Passkey for encrypted data; also supports `LIBLLM_PASSKEY` |
-| `--no-encrypt` | Use plaintext local data; requires `-d` |
+| `-d`, `--data <PATH>` | Data directory, created when there is none at this path |
+| `--passkey <PASSKEY>` | Passkey of the data directory; requires `-d`. `ADAMANTINE_PASSKEY` does the same, and is ignored without `-d` or with `--no-encrypt`, where `--passkey` is refused |
+| `--no-encrypt` | Use or create a data directory without encryption; requires `-d`. Every command on such a directory needs it |
 | `-m`, `--message <TEXT>` | Send one message and exit; use `-` to read stdin |
-| `-r`, `--system-prompt <TEXT>` | Override the system prompt |
-| `-p`, `--persona <NAME>` | User persona; requires `-c` |
-| `-c`, `--character <NAME_OR_PATH>` | Character card name or file path; repeat for group chats |
-| `--note <TEXT>` | Override the session author's note |
+| `--continue <SESSION_ID>` | Continue a saved session by ID; requires `-m` and `-d` |
+| `-r`, `--system-prompt <TEXT>` | Override the system prompt for this run, including a card's system prompt |
+| `-p`, `--persona <NAME>` | Persona for a session with or without a character; requires `-d` |
+| `-c`, `--character <NAME_OR_PATH>` | Character card name or file path; repeat for group chats; requires `-p` |
+| `--scenario <TEXT>` | Scenario of a new session; a group's is set only when it is created |
+| `--note <TEXT>` | Override the session author's note for this run. Blank text clears it for the run |
 | `--note-depth <N>` | Place the author's note near the Nth message from the end; requires `--note` |
-| `--note-top` | Pin the author's note near the system prompt; requires `--note` |
-| `--api-url <URL>` | API base URL without `/completions`; also supports `LIBLLM_API_URL` |
-| `-t`, `--template <NAME>` | Instruct preset, such as `Mistral V3-Tekken`, `Llama 3 Instruct`, `ChatML`, `Phi`, `Alpaca`, or `Raw` |
-| `--temperature <N>` | Sampling temperature |
-| `--top-k <N>` | Top-K sampling |
-| `--top-p <N>` | Top-P sampling |
-| `--min-p <N>` | Min-P sampling |
-| `--repeat-last-n <N>` | Repeat penalty window |
-| `--repeat-penalty <N>` | Repeat penalty strength |
+| `--note-top` | Put the author's note just below the system prompt, as `--note-depth 0` does; requires `--note` |
+| `--chat-mode <MODE>` | Speaker mode of a new group chat, how the next speaker is picked: `action-value` (the default, By talkativeness in the app), `round-robin`, `weighted-random`, or `directed`; exits with code 2 in a chat that is not a group |
+| `--talkativeness <VALUES>` | Per-character weights of a new group chat, such as `alice=0.7,bob=0.3`; exits with code 2 in a chat that is not a group |
+| `--speaker <NAME>` | Make this member of a group chat's cast reply, printed as `Name: text`; exits with code 2 outside a group or for a name not in the cast |
+| `--no-summarize` | Do not condense the session for this run, even when condensing is on |
+| `-t`, `--template <NAME>` | Instruct preset by its exact, case-sensitive name, such as `Mistral V3-Tekken`, `ChatML`, or `Raw`; exits with code 2 for an unknown name and lists the valid ones |
+| `--temperature`, `--top-k`, `--top-p`, `--min-p`, `--repeat-last-n`, `--repeat-penalty` `<N>` | Sampling values. A repeat window of `0` or a repeat penalty of `1` turns the penalty off; a negative window or a penalty that is not above `0` is refused, as llama.cpp refuses it (see [Sampling](configuration.md#sampling)) |
 | `--max-tokens <N>` | Maximum tokens to generate; `-1` means unlimited |
-| `--chat-mode <MODE>` | Group-chat mode: `action-value`, `round-robin`, `weighted-random`, or `directed` |
-| `--talkativeness <VALUES>` | Per-character weights, such as `alice=0.7,bob=0.3` |
-| `--scenario <TEXT>` | Set the session scenario |
+| `--api-url <URL>` | API base URL without `/completions`; also `ADAMANTINE_API_URL` |
 | `--tls-skip-verify` | Disable TLS certificate verification |
-| `--no-summarize` | Disable auto-summarization for this run |
 | `--auth-type <TYPE>` | API auth type: `none`, `basic`, `bearer`, `header`, or `query` |
-| `--auth-basic-username <NAME>` | Basic auth username |
-| `--auth-header-name <NAME>` | Header auth field name |
-| `--auth-query-name <NAME>` | Query auth parameter name |
+| `--auth-basic-username`, `--auth-header-name`, `--auth-query-name` `<NAME>` | The name each auth type sends its secret with |
 | `--debug <PATH>` | Write a debug log to a specific path |
 | `--log-filter <FILTER>` | Set the debug log filter; requires `--debug` |
 | `--timings [PATH]` | Write a timings report; defaults to `./timings.log` when no path is given |
-| `--cleanup` | Remove LibLLM temporary debug logs and exit |
+| `--cleanup` | Remove Adamantine Chat temporary debug logs and exit |
 
-Secret auth values come from environment variables so they do not appear in shell history or process listings:
+Secret auth values come from environment variables, so they do not appear in shell history or process listings: `ADAMANTINE_AUTH_BASIC_PASSWORD`, `ADAMANTINE_AUTH_BEARER_TOKEN`, `ADAMANTINE_AUTH_HEADER_VALUE` and `ADAMANTINE_AUTH_QUERY_VALUE`.
 
 ```sh
-LIBLLM_AUTH_BASIC_PASSWORD=secret libllm --auth-type basic --auth-basic-username alice
-LIBLLM_AUTH_BEARER_TOKEN=sk-... libllm --auth-type bearer
-LIBLLM_AUTH_HEADER_VALUE=secret libllm --auth-type header --auth-header-name X-Api-Key
-LIBLLM_AUTH_QUERY_VALUE=secret libllm --auth-type query --auth-query-name api_key
+ADAMANTINE_AUTH_HEADER_VALUE=secret admc --auth-type header --auth-header-name X-Api-Key -m "hello"
 ```
 
-CLI flags override matching `config.toml` values for that run. In the TUI, overridden config fields are shown as locked.
+## Exit Codes
+
+| Code | Meaning |
+|---|---|
+| `0` | Success, also when you leave a picker or a menu without choosing |
+| `1` | Any other failure, such as a missing database or one written by a newer version |
+| `2` | The request is not valid, such as a value that cannot be read or an unknown name or ID of stored data, or you answered no to a question. An empty answer and the end of the input give the default, which is no for these questions |
+| `3` | The database, the backup index, the file given to `db import` or the backup given to `recover restore` was made by a version before 4.0.0, or the schema of the file given to `db import` does not match |
+| `4` | [Another process is writing](#writer-lock) to the data directory |
+| `5` | A read-only command found a database that needs an upgrade, or an empty one in a directory with neither a `.salt` nor backups; run a writing command or open the desktop app once |
+
+## Passkey Sources
+
+`admc` looks for the passkey of an encrypted directory in this order:
+
+1. `--passkey` or `ADAMANTINE_PASSKEY`.
+2. The [remembered device](#remembered-device).
+3. The [askpass program](#passkey-from-a-program).
+4. A prompt on the terminal, when stdin and stderr are both terminals and no askpass program is set. Otherwise the command fails and names the missing passkey.
+
+When nothing in the directory can check the passkey, as in one that is not set up yet, a command that creates a database there gives it that passkey, so the prompt asks for it twice. This includes `recover restore` and the `recover` menu; the other `recover` subcommands create no database and ask once. A database or an encrypted backup can check the passkey. When the two entries differ, the command ends with [exit code](#exit-codes) 2 and creates nothing with them. The other sources are taken as they are.
+
+An empty passkey from the flag, the variable or the prompt is refused with [exit code](#exit-codes) 2 and nothing is created with it. An `ADAMANTINE_PASSKEY` that is set and empty counts as unset with `--no-encrypt`, and is ignored without `-d`, as any other value is. Ctrl+C at the prompt ends the command as an interrupted one, on Windows with exit code -1073741510 (`0xC000013A`).
+
+A `-m` run never prompts. When the first three give no passkey for an encrypted directory, it answers without saving the session and says so on stderr, or fails with `--continue`.
+
+### Passkey From A Program
+
+Set `ADAMANTINE_ASKPASS` to the path of an executable that prints the passkey to stdout, so the passkey never appears in shell history or a process listing:
+
+```sh
+ADAMANTINE_ASKPASS=~/bin/adamantine-pass admc -d ./project-data -m "hello"
+```
+
+where `adamantine-pass` is a one-line script such as `#!/bin/sh` followed by `op read "op://Personal/Adamantine/passkey"` (1Password) or `pass show adamantine`.
+
+- The value is a single path; use a wrapper script to pass arguments. An empty value counts as unset.
+- The program is run with no arguments, with stdin closed, and with the prompt text in `ADAMANTINE_ASKPASS_PROMPT` (`Adamantine Chat passkey`, or `Adamantine Chat archived passkey` when an archived passkey is wanted). `--archived-passkey` and `ADAMANTINE_ARCHIVED_PASSKEY` outrank it for the archived passkey.
+- The passkey is stdout minus one trailing newline (and the carriage return before it); spaces and everything else are kept. The output must be UTF-8.
+- A program that cannot be started, a non-zero exit, empty output or output that is not UTF-8 is an error. It names the program and gives the operating system's reason, or the exit status and the program's stderr.
+
+The desktop app reads the same variable and runs the program when it opens an encrypted directory that a remembered device did not unlock. The unlock screen waits meanwhile, and **Type passkey instead** lets you type the passkey without waiting. If the program fails or prints a wrong passkey, the unlock screen says why. On Windows the app runs it without a console window, so a program that asks for something has to open a window of its own.
+
+### Remembered Device
+
+The desktop app can store the derived key set (never the passkey) in the system credential store (Secret Service on Linux, Keychain on macOS, Credential Manager on Windows) when "Remember on this device" is checked on the unlock screen. `admc` reads that entry only when `[unlock] remember_device` is `true` in the directory's `config.toml`, which the app sets; it never writes or removes the entry.
+
+When the entry is missing, no longer matches the directory or its salt, or the credential store cannot be reached, `admc` prints `Warning: Remembered device not used: ...` on stderr and tries the next source. A remembered device that requires [OS sign-in](configuration.md#os-re-authentication) runs that check first, and is not used when stdin is not a terminal.
 
 ## One-Off And Persistent Messages
 
 ```sh
-libllm -m "hello"
-libllm -m - < prompt.txt
-libllm -d ./data --no-encrypt -m "save this session"
-libllm -d ./data --no-encrypt --continue <session-id> -m "continue it"
+admc -m "hello"
+admc -m - < prompt.txt
+admc -d ./data --no-encrypt -m "save this session"
+admc -d ./data --no-encrypt --continue <session-id> -m "continue it"
 ```
 
-Without `--data`, `-m` does not save the session.
+Without `--data`, `-m` does not save the session. A saved run stores your message and its attachments with the reply once the reply is complete; a group chat stores your message first and keeps what arrived of a reply that fails.
+
+The prompt uses the session's author's note, the regex rules for what is sent to the model, context trimming and any World books that apply. Rules for replies before saving apply to the stored reply. A run without `--data` reads the presets and regex rules of the default data directory when it can open that database without asking for a passkey; when it cannot, it uses the built-in presets and no regex rules.
 
 ## Subcommands
 
 ### `update`
 
 ```sh
-libllm update
-libllm update stable
-libllm update preview
-libllm update feature/branch
-libllm update -y feature/branch
+admc update
+admc update stable
+admc update preview
+admc update -y nextgen
 ```
 
-`libllm update` opens an interactive picker on a TTY and updates stable in non-interactive shells.
+Without a channel, `admc update` opens a picker on a terminal and updates to stable elsewhere. `-y` skips the question asked before a downgrade or a change of channel; without a terminal, either is refused unless you pass it. Another channel may behave differently or expect a different database, and a database one version has upgraded does not open in an older one.
 
 ### `recover`
 
 ```sh
-libllm recover
-libllm recover list
-libllm recover restore <id>
-libllm recover restore --yes <id>
-libllm recover verify
-libllm recover verify --full
-libllm recover rebuild-index
+admc recover
+admc recover list
+admc recover restore <id>
+admc recover restore --yes <id>
+admc recover verify
+admc recover verify --full
+admc recover rebuild-index
 ```
 
-Use `LIBLLM_ARCHIVED_PASSKEY` or `--archived-passkey` when verifying or restoring archived encrypted backups that were created with a different passkey.
+Without a subcommand, `recover` opens an interactive menu on a terminal. It comes back after each action, but answering no to a question ends the command.
+
+`recover` also works when `data.db` is missing, empty or damaged. When there are backups, the other commands that need the database then create no new one and name the `recover` commands to run. So does the desktop app. The exception is `db import`, which writes its copy where `data.db` is missing or empty. When `data.db` cannot be read at all, as on a bad disk, `restore` stops, because it cannot keep a safety copy of it, and says to move it out of the directory first.
+
+`restore`, `rebuild-index` and a `db import` without a `data.db` first check the current passkey, so that a mistyped one does not lock you out of the new database or mark good backups as archived. It must open `data.db` or an encrypted backup of the directory. When `data.db` is missing or empty and no backup is encrypted, any passkey is taken. When all encrypted backups were made under an earlier passkey, give that one as the current passkey. When `data.db` is damaged and no backup opens with the right passkey, `restore` and `rebuild-index` say to move `data.db` out of the directory first.
+
+No encrypted backup opens without the directory's `.salt` file, whatever the passkey. When it is missing, the commands that need a key say so and create no new one, and `rebuild-index` does not offer to replace the index: put the file back from a copy of the data directory. When `data.db` is missing or empty too, the desktop app and the commands that open the database refuse the directory in the same way. Backups that are not encrypted still open: `recover list` and `recover restore`, with `--no-encrypt`, bring one back. Without a copy of the file you can start fresh in another, empty data directory, or after moving everything, the `backups` folder included, out of this one.
+
+A directory with a `.salt`, a missing or empty `data.db` and no backups is refused too, because any passkey would then open a new database. Put `data.db` back if you still have it. To start fresh, use another, empty data directory, or move everything, `.salt` and `data.db` included, out of this one first.
+
+`list` and `verify` do not take the writer lock, so they run while the desktop app is open. They write nothing, and create neither a missing directory nor a `.salt`. When the app removes or changes backups while `verify` reads them, it checks the backups again instead of calling them missing or damaged. If they change every time, it says so and exits non-zero.
+
+When a passkey change is unfinished or still running, `verify` says that the backup index needs maintenance and exits non-zero. `list` shows the points and warns on stderr, because `restore` needs an id from it. The desktop app finishes the change when it unlocks the directory. So do `restore`, `rebuild-index` and the interactive menu.
+
+A backup index made by a version before 4.0.0 or written by a newer version of the app is refused by every `recover` subcommand and by `db import`, which leave it as it is. When `data.db` is missing or empty too, the desktop app and the commands that open the database refuse the directory because of that index. For a newer one, update. `rebuild-index` does not replace it either, because the version that wrote it still reads it. Until then the other commands and the desktop app still open the database, but every automatic backup fails with a warning. To take backups with this version in that directory, first move the `backups` folder out of it, with a copy of the `.salt` file if there is one. To start fresh when `data.db` is gone, move everything out of the directory, the `.salt` file included.
+
+When there are backup files but the index is missing, unreadable or empty, `list`, `verify` and `restore` name `rebuild-index` and exit non-zero. The next backup rebuilds a missing or empty index by itself. When it cannot use one of the files, it fails and names `rebuild-index` instead. After a rebuild that could use none of the files and that you let replace the index, they treat the directory as one without backups. A warning on stderr then says when another rebuild can help: with another passkey, or after you put a good copy of a file back.
+
+#### Backups Under An Earlier Passkey
+
+`list` gives each backup made under an earlier passkey the status `archived`. Use `--archived-passkey` or `ADAMANTINE_ARCHIVED_PASSKEY` to verify or restore one. `restore` says when that passkey is the wrong one. For a backup whose passkey the index does not know (`archived unknown`) it cannot tell a wrong passkey from a damaged file, and says so. If the passkey from that time does not open it, try one you were changing to when a passkey change was interrupted.
+
+#### What `restore` Refuses And Keeps
+
+A backup made by a version before 4.0.0 or by a newer version of the app is refused before anything is replaced, because this version could not open the result. For a newer one, update first.
+
+Each restore keeps one safety copy of the database it replaced, `pre_restore/pre-restore-<timestamp>.db` in the data directory (with a `-wal` or `-journal` file beside it when the database had one; keep them together). The previous safety copy is removed only once the backup is in place, so a restore that fails keeps both, and a restore where `data.db` is missing or empty keeps the one there is. Backup retention never touches them.
+
+#### Rebuilding The Index
+
+`rebuild-index` reconstructs `backups/index.json` from the backup files and warns about each file it cannot use. Beside a database made by a version before 4.0.0 it is refused, because only that version reads the backups. A backup made under a passkey other than the current one is kept, but the index no longer knows which passkey that was, and it records no content hash, so a full check of it relies on its encryption alone. When it finds fewer points than the index lists, or can use none of the files, it asks before it replaces the index; without a terminal to ask on it leaves the index as it was and exits non-zero. Either way the old index is copied aside and no backup file is removed. A damaged unencrypted file is left out and named, also when the old index is lost. One that is whole but holds other content than the old index recorded is still listed, and `verify` goes on naming it as damaged.
+
+When the journal of an interrupted passkey change, `backups/.rekey.journal`, is damaged, `restore`, `rebuild-index` and `verify` change nothing and give the steps, and `list` shows the points with the same steps on stderr: keep a copy of `backups/`, move the journal out of it, then run `rebuild-index` with the passkey that opens the database, or with the old or the new one when the database is gone.
 
 ### `edit`
 
 ```sh
-libllm edit character <name>
-libllm edit worldbook <name>
+admc edit character <name>
+admc edit worldbook <name>
 ```
 
-Opens the item in `$EDITOR`.
+Opens the item as JSON in `$EDITOR`, `vi` when unset, and saves what the editor leaves. `$EDITOR` is a shell command, so it may have arguments, as in `EDITOR="code --wait"`; quote a program whose path has a space.
+
+The JSON is a decrypted copy in a folder of its own in the data directory. On Linux and macOS only you can open that folder; on Windows it has the data directory's permissions. `admc` removes it when the edit ends, also when you stop `admc` or the editor fails. If what you typed cannot be saved, such as JSON with a typo, a name that is taken or an author's note deeper than 999, nothing stored changes, the copy stays, and the error prints its path. It also stays when `admc` is killed or the power fails while the editor is open. Delete it once you have what you need from it; until then each later edit warns on stderr where it is.
 
 ### `import`
 
 ```sh
-libllm import card.json
-libllm import card.png
-libllm import --type persona persona.txt
-libllm import --type prompt system.txt
-libllm import card.json lore.json card2.png
+admc import card.json
+admc import --type persona persona.txt
+admc import --type prompt system.txt
+admc import card.json lore.json card2.png
 ```
 
-Supported forced types are `character`, `char`, `worldbook`, `wb`, `book`, `persona`, `prompt`, and `system-prompt`.
+Types for `--type` are `character` (`char`), `worldbook` (`wb`, `book`), `persona`, `prompt` (`system-prompt`), `instruct`, `context`, `reasoning`, `sampling`, and `macro`.
+
+Without `--type`, a `.png` is a character card and a `.json` file is recognised by what it holds:
+
+- a Macro file by its `"kind": "macro"`;
+- a preset by its own keys, including a SillyTavern master export that holds several (see [presets](configuration.md#importing-preset-files-with-admc-import));
+- a World book by its `entries`;
+- a character card by a `spec` that begins with `chara_card`, a `data` object, or a field such as `description` or `first_mes`.
+
+A `chara_card` `spec` makes the file a card whatever else it holds, and a file that names another `spec`, such as `lorebook_v3`, is never read as a card: unless it matches another kind, it fails and the message names that `spec`. A JSON file that matches nothing fails with `could not detect the content type` and the `--type` values to choose from.
+
+Themes are imported only in the [desktop app](usage.md#importing-files).
+
+A `.txt` file always needs `--type`, and names the persona or system prompt by its file name without the extension. Each item of a file is reported on its own line, and what of it was left out, such as `2 disabled entries left out`, on a line of its own. An item whose name is already stored is reported as an error and never overwritten.
+
+A card's `depth_prompt` becomes its author's note, at the same depth. A depth of 0, which SillyTavern puts after the last message, becomes 1, just before it. A depth above 999 becomes 999. An entry of a SillyTavern World book at depth 0 is placed at depth 1 in the same way.
 
 ### `search`
 
 ```sh
-libllm search "redact pii"
-libllm search "role:user redact" --limit 50
-libllm search "\"exact phrase\"" --json
-libllm search "after:2025-12-01 before:2026-01-15" --full
+admc search "redact pii"
+admc search "role:user redact" --limit 50
+admc search "\"exact phrase\"" --json
+admc search "after:2025-12-01 before:2026-01-15 redact" --full
 ```
 
-Options:
+Prints at most `--limit` results (default `200`), as a JSON array with `--json`, and with the whole message instead of a snippet with `--full`. The query syntax is the one of [search in the app](usage.md#search).
 
-- `--limit <N>`: maximum result count, default `200`.
-- `--json`: emit a JSON array.
-- `--full`: print full message content instead of snippets.
+### `preset`
+
+```sh
+admc preset forget-dismissals
+```
+
+`list`, `show`, `export`, `import`, `rename`, `duplicate`, `delete`, `edit`, `default` and `restore` manage the stored presets; see [configuration](configuration.md#managing-presets-with-admc-preset).
+
+`forget-dismissals` forgets every server template suggestion dismissed in the desktop app, so each is offered again, and prints how many there were. See `server_template_match` in [configuration](configuration.md#presets).
 
 ### `db`
 
-Use `libllm db` for direct database inspection and repair.
+Direct database inspection and repair.
 
 ```sh
-libllm db sql "SELECT slug, name FROM personas;"
-libllm db sql --write "UPDATE personas SET name = 'Me' WHERE slug = 'me';"
-libllm db shell
-libllm db shell --write
-libllm db dump backup.db
-libllm db dump --yes backup.db
-libllm db import edited.db
-libllm db import --yes edited.db
+admc db sql "SELECT id, name FROM personas WHERE deleted_at IS NULL;"
+admc db sql --write "UPDATE personas SET name = 'Me', name_key = 'me' WHERE name_key = 'user' AND deleted_at IS NULL;"
+admc db shell
+admc db shell --write
+admc db dump backup.db
+admc db import edited.db
 ```
 
-`sql` and `shell` are read-only unless you pass `--write`. `dump` writes a decrypted SQLite copy. `import` replaces the live database from a plaintext SQLite file and creates a backup first.
+`sql` runs one statement, with or without its final `;`. Anything else, such as two statements or one with a quote or comment that is never closed, is refused with exit code 2. `--format` prints its rows as `table` (the default), `pipe`, `csv` or `json`. Without `--write`, `sql` and `shell` are read-only. With it, `shell` still starts read-only until you type `.write on`. Both always refuse the pragmas that change the encryption key or a cipher setting or write a file of their own, such as `PRAGMA rekey`; change the passkey in the desktop app, in Settings › Data & security.
 
-`db shell` supports dot-commands such as `.help`, `.tables`, `.schema`, and `.read`.
+`shell` runs what you type once its last statement has its `;`, and a trigger once its body is closed with `END;`. At the end of piped input or of a `.read` file the last statement may go without. A quote or comment that is never closed there leaves out its statement and all that follows, and `shell` says so. A statement that fails stops the rest of the same line or file.
+
+`shell` has dot-commands; `.help` lists them. In a plaintext directory it keeps your SQL statements in `<data_dir>/.db_shell_history`, except one that starts with a space; `--private` keeps none. In an encrypted directory statements are kept only until you leave the shell.
+
+Characters and personas are keyed by UUID (`id`); their `name_key` is the trimmed, lowercased `name` that keeps names unique regardless of case, so a manual rename sets both. A deleted character or persona keeps its row and name with `deleted_at` set, and its name can be used again, so leave those rows out as above.
+
+`dump` writes a **decrypted** SQLite copy, and `import` replaces the live database from such a file after it takes a backup, with your `[backup]` settings. Both ask before they replace something; `--yes` skips the question. A `dump` over an earlier copy also removes the `-wal`, `-shm` and `-journal` files beside it, because they would damage the new one. A file given to `import` that SQLite finds damaged is refused, and the database stays as it was. An `import` into a new directory that is declined or fails leaves no `.salt` there, so you can repeat it.
+
+Every command that opens the database refuses one that was made by a version before 4.0.0 or written by a newer version of the app, and leaves it unchanged. For a newer one it asks you to update. A one-off `-m` without `--data` prints the refusal as a warning and goes on with the built-in presets. `recover restore` replaces the live database instead of opening it, so it still runs, and keeps the one it replaces in `pre_restore/`. `db import` replaces a newer one, but not one from before 4.0.0, because no version could restore the backup it takes first.
+
+## Writer Lock
+
+Every command that writes to the data directory holds an exclusive lock on `<data_dir>/.lock`, through any automatic backup. A second writer exits immediately with code `4` and prints `another process (pid <pid>) is writing to <data_dir>` on stderr. The desktop app holds the lock while it has a directory open.
+
+These take no lock, so they run while the app is open: `search`, `db dump`, `db sql` and `db shell` without `--write`, `recover list`, `recover verify`, `preset list`, `preset show`, `preset export`, and one-off prompts without `--data`. Those that read the database still need a data directory that can be written, because SQLite creates files beside the database to read it.

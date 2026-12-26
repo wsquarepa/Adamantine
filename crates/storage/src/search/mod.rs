@@ -2,45 +2,109 @@
 
 pub mod query;
 
+use chrono::{DateTime, FixedOffset, SecondsFormat, Utc};
 use rusqlite::types::Value;
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
 
+use crate::db::listed_uuid;
+use crate::db::named_rows::{ListedText, listed_text};
 use crate::search::query::CompiledQuery;
-use libllm_core::session::Role;
+use adamantine_core::character::CharacterId;
+use adamantine_core::session::{NodeId, ParseRoleError, Role};
 
 pub const DEFAULT_MAX_HITS: usize = 200;
+
+/// The character the index puts before each matched span; the SQL passes it as `char(1)`.
+pub const HIGHLIGHT_START: char = '\u{1}';
+/// The character the index puts after each matched span; the SQL passes it as `char(2)`.
+pub const HIGHLIGHT_END: char = '\u{2}';
+
+/// One piece of a hit's text: a run the query matched, or the text between matches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HighlightSegment {
+    pub text: String,
+    pub matched: bool,
+}
 
 #[derive(Debug, Clone)]
 pub struct SearchHit {
     pub session_id: String,
-    pub session_display_name: String,
-    pub message_id: i64,
+    pub session_name: String,
+    pub message_id: NodeId,
     pub role: Role,
-    pub timestamp: OffsetDateTime,
-    pub snippet: String,
-    pub preview_text: String,
+    /// The character recorded as the message's author, if any that can be read.
+    pub speaker: Option<CharacterId>,
+    pub timestamp: DateTime<FixedOffset>,
+    /// At most 16 tokens around the best match, with `...` where the message was cut.
+    pub snippet: Vec<HighlightSegment>,
+    /// The whole message text.
+    pub full_text: Vec<HighlightSegment>,
+    /// The bm25 rank: lower is a better match.
     pub score: f64,
+}
+
+impl SearchHit {
+    /// The byte offset in the stored message text where the first matched piece starts, or
+    /// `None` when no piece matched. Ceiling: a highlight marker character that sat in the stored
+    /// text before the match is dropped from [`full_text`](Self::full_text), so the offset is
+    /// short by one byte for each.
+    pub fn first_match_offset(&self) -> Option<usize> {
+        let first_matched = self.full_text.iter().position(|segment| segment.matched)?;
+        Some(
+            self.full_text[..first_matched]
+                .iter()
+                .map(|segment| segment.text.len())
+                .sum(),
+        )
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
 pub enum SearchError {
-    #[error("database error: {0}")]
+    #[error("database error")]
     Db(#[from] rusqlite::Error),
-    #[error("invalid match expression: {0}")]
+    #[error("the search after m: cannot be read: {0}")]
     InvalidMatch(String),
+    #[error("message {message_id} of session {session_id} cannot be read")]
+    CorruptRow {
+        session_id: String,
+        message_id: NodeId,
+        #[source]
+        source: CorruptColumn,
+    },
 }
 
+/// The stored column of a [`SearchError::CorruptRow`] that does not parse.
+#[derive(Debug, thiserror::Error)]
+pub enum CorruptColumn {
+    #[error("stored role is invalid")]
+    Role(#[source] ParseRoleError),
+    #[error("stored timestamp {value:?} is not RFC 3339")]
+    Timestamp {
+        value: String,
+        #[source]
+        source: chrono::ParseError,
+    },
+}
+
+/// Runs `query` against every stored message and returns at most `limit` hits, best first. A
+/// session name or message text that is not UTF-8 shows replacement characters, and a speaker that
+/// is no UUID is left out.
+///
+/// # Errors
+///
+/// [`SearchError::InvalidMatch`] when SQLite rejects the match expression,
+/// [`SearchError::CorruptRow`] when a matched message's stored role or timestamp does not parse,
+/// and [`SearchError::Db`] for any other database failure.
 pub fn search(
     db: &crate::db::Database,
     query: &CompiledQuery,
     limit: usize,
 ) -> Result<Vec<SearchHit>, SearchError> {
-    let result = libllm_core::timed_result!(
+    let result = adamantine_core::timed_result!(
         tracing::Level::DEBUG,
         "search.execute",
         terms = query.match_expr.as_str() ;
-        { db.with_connection(|conn| run(conn, query, limit)) }
+        { run(db.conn(), query, limit) }
     );
     if let Ok(hits) = &result {
         tracing::debug!(hits = hits.len(), "search.hits");
@@ -48,121 +112,177 @@ pub fn search(
     result
 }
 
-#[expect(
-    clippy::expect_used,
-    reason = "message timestamps were written by this crate and are within the RFC 3339 range"
-)]
+/// `bound`, which is whole, in the stored timestamp format: UTC to the whole second, as
+/// `now_iso8601` writes it, so text order is time order.
+fn stored_bound(bound: DateTime<Utc>) -> String {
+    bound.to_rfc3339_opts(SecondsFormat::Secs, true)
+}
+
 fn run(
     conn: &rusqlite::Connection,
     query: &CompiledQuery,
     limit: usize,
 ) -> Result<Vec<SearchHit>, SearchError> {
-    let mut sql = String::from(
-        "SELECT m.session_id, \
-                s.display_name, \
-                m.id, \
-                m.role, \
-                m.timestamp, \
-                snippet(messages_fts, 0, char(1), char(2), '...', 16), \
-                highlight(messages_fts, 0, char(1), char(2)), \
-                bm25(messages_fts) \
-         FROM messages_fts \
-         JOIN messages m ON m.rowid = messages_fts.rowid \
-         JOIN sessions s ON s.id = m.session_id \
-         WHERE messages_fts MATCH ?1",
-    );
-
     let mut params: Vec<Value> = vec![Value::Text(query.match_expr.clone())];
+    let mut filters = String::new();
 
     if let Some(ids) = &query.session_ids {
-        sql.push_str(" AND m.session_id IN (");
+        filters.push_str(" AND m.session_id IN (");
         for (i, id) in ids.iter().enumerate() {
             if i > 0 {
-                sql.push_str(", ");
+                filters.push_str(", ");
             }
             params.push(Value::Text(id.clone()));
-            sql.push_str(&format!("?{}", params.len()));
+            filters.push_str(&format!("?{}", params.len()));
         }
-        sql.push(')');
+        filters.push(')');
     }
 
     if let Some(role) = &query.role {
         params.push(Value::Text(role.to_string()));
-        sql.push_str(&format!(" AND m.role = ?{}", params.len()));
+        filters.push_str(&format!(" AND m.role = ?{}", params.len()));
     }
-    if let Some(before) = &query.before {
-        params.push(Value::Text(
-            before.format(&Rfc3339).expect("RFC 3339 format"),
-        ));
-        sql.push_str(&format!(" AND m.timestamp < ?{}", params.len()));
+    if let Some(before) = query.before {
+        params.push(Value::Text(stored_bound(before)));
+        filters.push_str(&format!(" AND m.timestamp < ?{}", params.len()));
     }
-    if let Some(after) = &query.after {
-        params.push(Value::Text(
-            after.format(&Rfc3339).expect("RFC 3339 format"),
-        ));
-        sql.push_str(&format!(" AND m.timestamp >= ?{}", params.len()));
+    if let Some(after) = query.after {
+        params.push(Value::Text(stored_bound(after)));
+        filters.push_str(&format!(" AND m.timestamp >= ?{}", params.len()));
     }
 
-    sql.push_str(" ORDER BY bm25(messages_fts) LIMIT ");
-    sql.push_str(&limit.to_string());
+    let filter_join = if filters.is_empty() {
+        ""
+    } else {
+        "JOIN messages m ON m.rowid = messages_fts.rowid"
+    };
 
-    let mut stmt = conn.prepare(&sql).map_err(map_match_error)?;
-    let rows = stmt
-        .query_map(rusqlite::params_from_iter(params.iter()), |row| {
-            let role_str: String = row.get(3)?;
-            let timestamp_str: String = row.get(4)?;
-            Ok(RawHit {
-                session_id: row.get(0)?,
-                session_display_name: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
-                message_id: row.get(2)?,
-                role_raw: role_str,
-                timestamp_raw: timestamp_str,
-                snippet: row.get(5)?,
-                preview_text: row.get(6)?,
-                score: row.get(7)?,
-            })
-        })
-        .map_err(map_match_error)?;
+    // SQLite counts rows in an i64, so a larger limit means every hit.
+    params.push(Value::Integer(i64::try_from(limit).unwrap_or(i64::MAX)));
+    let limit_param = params.len();
 
-    let mut hits: Vec<SearchHit> = Vec::new();
-    for row in rows {
-        let raw = row.map_err(map_match_error)?;
-        let role: Role = raw.role_raw.parse().map_err(|e| {
-            SearchError::InvalidMatch(format!("unrecognised role '{}': {e}", raw.role_raw))
-        })?;
-        let timestamp = parse_iso(&raw.timestamp_raw).map_err(|e| {
-            SearchError::InvalidMatch(format!("bad timestamp '{}': {e}", raw.timestamp_raw))
-        })?;
-        hits.push(SearchHit {
-            session_id: raw.session_id,
-            session_display_name: raw.session_display_name,
-            message_id: raw.message_id,
-            role,
-            timestamp,
-            snippet: raw.snippet,
-            preview_text: raw.preview_text,
-            score: raw.score,
-        });
+    // The limit may precede the lookups below because the foreign key and the index's triggers
+    // give every indexed row its message and session. `CROSS JOIN` makes SQLite read the ranked
+    // hits first, which keeps the order of equal scores.
+    let sql = format!(
+        "SELECT m.session_id, \
+                COALESCE(s.custom_name, s.display_name), \
+                m.id, \
+                m.role, \
+                m.timestamp, \
+                m.speaker_id, \
+                hit.snippet, \
+                hit.full_text, \
+                hit.score \
+         FROM (SELECT messages_fts.rowid AS message_rowid, \
+                      snippet(messages_fts, 0, char(1), char(2), '...', 16) AS snippet, \
+                      highlight(messages_fts, 0, char(1), char(2)) AS full_text, \
+                      bm25(messages_fts) AS score \
+               FROM messages_fts {filter_join} \
+               WHERE messages_fts MATCH ?1{filters} \
+               ORDER BY bm25(messages_fts) LIMIT ?{limit_param}) hit \
+         CROSS JOIN messages m ON m.rowid = hit.message_rowid \
+         CROSS JOIN sessions s ON s.id = m.session_id \
+         ORDER BY hit.score"
+    );
+
+    let mut stmt = conn.prepare(&sql)?;
+    let mut rows = stmt.query(rusqlite::params_from_iter(params.iter()))?;
+    let mut hits = Vec::new();
+    while let Some(row) = rows.next().map_err(match_or_db_error)? {
+        hits.push(read_hit(row)?);
     }
     Ok(hits)
 }
 
-struct RawHit {
-    session_id: String,
-    session_display_name: String,
-    message_id: i64,
-    role_raw: String,
-    timestamp_raw: String,
-    snippet: String,
-    preview_text: String,
-    score: f64,
+/// The row as a hit, its snippet and full text split into segments at the index's highlight
+/// markers.
+///
+/// # Errors
+///
+/// [`SearchError::CorruptRow`] naming the session and message when the stored role or timestamp
+/// does not parse, and [`SearchError::Db`] when a column cannot be read.
+fn read_hit(row: &rusqlite::Row<'_>) -> Result<SearchHit, SearchError> {
+    let session_id: String = row.get(0)?;
+    let message_id = row.get::<_, i64>(2)? as NodeId;
+    let corrupt = |source| SearchError::CorruptRow {
+        session_id: session_id.clone(),
+        message_id,
+        source,
+    };
+    let role = row
+        .get::<_, String>(3)?
+        .parse()
+        .map_err(|source| corrupt(CorruptColumn::Role(source)))?;
+    let value: String = row.get(4)?;
+    let timestamp = DateTime::parse_from_rfc3339(&value)
+        .map_err(|source| corrupt(CorruptColumn::Timestamp { value, source }))?;
+    let ListedText(snippet) = row.get(6)?;
+    let ListedText(full_text) = row.get(7)?;
+    Ok(SearchHit {
+        session_name: listed_text(row, 1)?.unwrap_or_default(),
+        message_id,
+        role,
+        speaker: listed_uuid(&session_id, row, 5).map(CharacterId::from_uuid),
+        timestamp,
+        snippet: parse_highlights(&snippet),
+        full_text: parse_highlights(&full_text),
+        score: row.get(8)?,
+        session_id,
+    })
 }
 
-fn parse_iso(s: &str) -> Result<OffsetDateTime, time::error::Parse> {
-    OffsetDateTime::parse(s, &Rfc3339)
+/// Splits text the index marked with [`HIGHLIGHT_START`] and [`HIGHLIGHT_END`] into segments,
+/// dropping the markers and never yielding an empty segment.
+///
+/// A run is matched only once an END closes it. A marker character already present in the
+/// stored text is dropped: a START followed by another START or by the end of the text, and an
+/// END outside a matched run, leave their text unmatched. Ceiling: a stored marker cannot be
+/// told from the index's own when it pairs with one. A stored START followed by a stored END
+/// outside any match marks the text between them as a matched run that nothing matched, a
+/// stored END inside a matched span (a phrase matched across it) ends the match early, and a
+/// stored START inside one leaves the part before it unmatched.
+fn parse_highlights(marked: &str) -> Vec<HighlightSegment> {
+    let mut segments = Vec::new();
+    let mut unmatched = String::new();
+    let mut open_run: Option<String> = None;
+    for c in marked.chars() {
+        match c {
+            HIGHLIGHT_START => {
+                if let Some(stray) = open_run.replace(String::new()) {
+                    unmatched.push_str(&stray);
+                }
+            }
+            HIGHLIGHT_END => {
+                if let Some(run) = open_run.take() {
+                    push_segment(&mut segments, std::mem::take(&mut unmatched), false);
+                    push_segment(&mut segments, run, true);
+                }
+            }
+            other => match open_run.as_mut() {
+                Some(run) => run.push(other),
+                None => unmatched.push(other),
+            },
+        }
+    }
+    if let Some(stray) = open_run {
+        unmatched.push_str(&stray);
+    }
+    push_segment(&mut segments, unmatched, false);
+    segments
 }
 
-fn map_match_error(err: rusqlite::Error) -> SearchError {
+fn push_segment(segments: &mut Vec<HighlightSegment>, text: String, matched: bool) {
+    if !text.is_empty() {
+        segments.push(HighlightSegment { text, matched });
+    }
+}
+
+/// The error of stepping the search statement. FTS5 parses the match expression only once the
+/// scan starts, and reports a rejected one as a plain `SQLITE_ERROR` with no code of its own, so
+/// that code while stepping is the match expression's. A statement that did not prepare (a
+/// missing table or column) never reaches here and stays a database error.
+fn match_or_db_error(err: rusqlite::Error) -> SearchError {
     if let rusqlite::Error::SqliteFailure(ref code, Some(ref msg)) = err
         && code.code == rusqlite::ErrorCode::Unknown
     {
@@ -171,94 +291,192 @@ fn map_match_error(err: rusqlite::Error) -> SearchError {
     SearchError::Db(err)
 }
 
-pub use libllm_core::text::strip_terminal_controls;
-
 #[cfg(test)]
 mod executor_tests {
     use super::*;
     use crate::db::Database;
 
-    fn seed() -> (Database, tempfile::NamedTempFile) {
-        let file = tempfile::NamedTempFile::new().unwrap();
-        let db = Database::open(file.path(), None).unwrap();
-        db.execute_statement(
-            "INSERT INTO sessions (id, display_name, created_at, updated_at) \
-             VALUES ('s1', 'feature-x', 'now', 'now')",
+    fn seed() -> Database {
+        let db = Database::in_memory();
+        db.execute_batch(
+            "INSERT INTO sessions (id, display_name, created_at, updated_at) VALUES
+                 ('s1', 'feature-x', 'now', 'now'),
+                 ('s2', 'log-pipeline', 'now', 'now');
+             INSERT INTO messages
+                 (id, session_id, parent_id, preferred_child_id, role, content, timestamp)
+             VALUES
+                 (0, 's1', NULL, NULL, 'user', 'remember to redact PII before sending',
+                  '2026-01-12T14:32:11Z'),
+                 (1, 's1', 0, NULL, 'assistant', 'redaction working now', '2026-01-12T14:33:02Z'),
+                 (0, 's2', NULL, NULL, 'user', 'PII redaction at sink', '2026-02-03T09:11:00Z');",
         )
         .unwrap();
-        db.execute_statement(
-            "INSERT INTO sessions (id, display_name, created_at, updated_at) \
-             VALUES ('s2', 'log-pipeline', 'now', 'now')",
-        )
-        .unwrap();
-        db.execute_statement(
-            "INSERT INTO messages (id, session_id, parent_id, preferred_child_id, role, content, timestamp) \
-             VALUES (0, 's1', NULL, NULL, 'user', 'remember to redact PII before sending', '2026-01-12T14:32:11Z')",
-        )
-        .unwrap();
-        db.execute_statement(
-            "INSERT INTO messages (id, session_id, parent_id, preferred_child_id, role, content, timestamp) \
-             VALUES (1, 's1', 0, NULL, 'assistant', 'redaction working now', '2026-01-12T14:33:02Z')",
-        )
-        .unwrap();
-        db.execute_statement(
-            "INSERT INTO messages (id, session_id, parent_id, preferred_child_id, role, content, timestamp) \
-             VALUES (0, 's2', NULL, NULL, 'user', 'PII redaction at sink', '2026-02-03T09:11:00Z')",
-        )
-        .unwrap();
-        (db, file)
+        db
+    }
+
+    #[track_caller]
+    fn hits(db: &Database, text: &str) -> Vec<SearchHit> {
+        let q = query::compile(text, db).unwrap();
+        search(db, &q, DEFAULT_MAX_HITS).unwrap()
+    }
+
+    #[test]
+    fn a_limit_above_what_sqlite_takes_returns_every_hit() {
+        let db = seed();
+        let q = query::compile("redact", &db).unwrap();
+        assert_eq!(search(&db, &q, usize::MAX).unwrap().len(), 3);
     }
 
     #[test]
     fn returns_hits_ordered_by_bm25() {
-        let (db, _file) = seed();
+        let db = seed();
         let q = query::compile("redact", &db).unwrap();
         let hits = search(&db, &q, DEFAULT_MAX_HITS).unwrap();
         assert_eq!(hits.len(), 3);
-        assert!(hits[0].snippet.contains('\u{1}'));
-        assert!(hits[0].preview_text.contains('\u{1}'));
+        assert!(hits.is_sorted_by(|a, b| a.score <= b.score));
+        assert_eq!(search(&db, &q, 1).unwrap().len(), 1);
     }
 
     #[test]
-    fn role_filter_excludes_other_roles() {
-        let (db, _file) = seed();
-        let q = query::compile("role:assistant redact", &db).unwrap();
-        let hits = search(&db, &q, DEFAULT_MAX_HITS).unwrap();
-        assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].role, Role::Assistant);
+    fn a_hit_with_a_damaged_name_text_or_speaker_is_found_with_the_others() {
+        let db = seed();
+        db.execute_batch(
+            "PRAGMA foreign_keys = OFF;
+             UPDATE sessions SET custom_name = CAST(X'FF' AS TEXT) WHERE id = 's2';
+             UPDATE messages SET content = CAST(X'72656461637420FF' AS TEXT), speaker_id = 'gone'
+                 WHERE session_id = 's2';",
+        )
+        .unwrap();
+
+        let hits = hits(&db, "redact");
+
+        assert_eq!(hits.len(), 3);
+        let damaged = hits.iter().find(|hit| hit.session_id == "s2").unwrap();
+        assert_eq!(damaged.session_name, "\u{fffd}");
+        assert_eq!(damaged.speaker, None);
+        let texts = |segments: &[HighlightSegment]| -> String {
+            segments
+                .iter()
+                .map(|segment| segment.text.as_str())
+                .collect()
+        };
+        assert_eq!(texts(&damaged.snippet), "redact \u{fffd}");
+        assert_eq!(texts(&damaged.full_text), "redact \u{fffd}");
     }
 
     #[test]
-    fn before_filter_is_exclusive() {
-        let (db, _file) = seed();
-        let q = query::compile("before:2026-02-01 redact", &db).unwrap();
-        let hits = search(&db, &q, DEFAULT_MAX_HITS).unwrap();
-        assert_eq!(hits.len(), 2);
-        assert!(hits.iter().all(|h| h.session_id == "s1"));
+    fn a_date_bound_without_an_offset_is_midnight_utc() {
+        let db = seed();
+        let ids = |text| {
+            let mut ids: Vec<_> = hits(&db, text)
+                .into_iter()
+                .map(|hit| (hit.session_id, hit.message_id))
+                .collect();
+            ids.sort();
+            ids
+        };
+
+        assert_eq!(ids("before:2026-01-12 redact"), []);
+        assert_eq!(
+            ids("after:2026-01-12 before:2026-01-13 redact"),
+            [("s1".to_owned(), 0), ("s1".to_owned(), 1)]
+        );
+        assert_eq!(ids("after:2026-02-03 redact"), [("s2".to_owned(), 0)]);
     }
 
     #[test]
-    fn limit_is_respected() {
-        let (db, _file) = seed();
+    fn a_bound_with_an_offset_compares_as_the_instant_it_names() {
+        let db = seed();
+        let count = |text| hits(&db, text).len();
+
+        // 14:32:11Z and 14:33:02Z on 2026-01-12, and 09:11:00Z on 2026-02-03.
+        assert_eq!(count("before:2026-01-12T16:33:00+02:00 redact"), 1);
+        assert_eq!(count("before:2026-01-12T16:33:03+02:00 redact"), 2);
+        assert_eq!(count("after:2026-01-12T09:33:00-05:00 redact"), 2);
+        assert_eq!(count("after:2026-02-03T10:11:00+01:00 redact"), 1);
+        assert_eq!(count("after:2026-02-03T10:11:01+01:00 redact"), 0);
+    }
+
+    #[test]
+    fn a_bound_past_the_year_9999_in_utc_is_refused_as_no_date() {
+        let db = seed();
+
+        for bound in ["9999-12-31T23:59:59-01:00", "9999-12-31T23:59:59.5Z"] {
+            let hits = query::compile(&format!("before:{bound} redact"), &db)
+                .map(|q| search(&db, &q, DEFAULT_MAX_HITS).unwrap().len());
+
+            assert!(
+                matches!(
+                    hits,
+                    Err(query::CompileError::Query(query::QueryError::ParseDate(_)))
+                ),
+                "{hits:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_fractional_bound_rounds_to_the_stored_whole_seconds() {
+        let db = seed();
+        let count = |text| hits(&db, text).len();
+
+        assert_eq!(count("before:2026-01-12T14:32:11.5Z redact"), 1);
+        assert_eq!(
+            count("after:2026-01-12T14:32:10.5Z before:2026-01-13 redact"),
+            2
+        );
+        assert_eq!(
+            count("after:2026-01-12T14:32:11.5Z before:2026-01-13 redact"),
+            1
+        );
+    }
+
+    #[test]
+    fn a_renamed_session_is_found_and_shown_by_its_custom_name() {
+        let db = seed();
+        db.rename_session("s1", "Quarterly review").unwrap();
+
+        let by_custom = hits(&db, "session:quarterly redact");
+        assert!(!by_custom.is_empty());
+        assert!(by_custom.iter().all(|h| h.session_id == "s1"));
+        assert!(
+            by_custom
+                .iter()
+                .all(|h| h.session_name == "Quarterly review")
+        );
+
+        assert_eq!(hits(&db, "session:feature redact").len(), 2);
+    }
+
+    #[test]
+    fn hits_a_filter_drops_take_no_place_in_the_limit() {
+        let db = seed();
+        let best = query::compile("redact", &db).unwrap();
+        assert_eq!(search(&db, &best, 1).unwrap()[0].role, Role::Assistant);
+
+        let filtered = query::compile("role:user redact", &db).unwrap();
+        assert_eq!(search(&db, &filtered, 1).unwrap()[0].role, Role::User);
+    }
+
+    #[test]
+    fn a_deleted_session_takes_no_place_in_the_limit() {
+        let db = seed();
         let q = query::compile("redact", &db).unwrap();
-        let hits = search(&db, &q, 1).unwrap();
-        assert_eq!(hits.len(), 1);
-    }
+        let best = search(&db, &q, 1).unwrap().remove(0).session_id;
+        let kept = search(&db, &q, DEFAULT_MAX_HITS)
+            .unwrap()
+            .iter()
+            .filter(|hit| hit.session_id != best)
+            .count();
+        db.delete_session(&best).unwrap();
 
-    #[test]
-    fn session_substring_filter_narrows_results() {
-        let (db, _file) = seed();
-        let q = query::compile("session:log redact", &db).unwrap();
-        let hits = search(&db, &q, DEFAULT_MAX_HITS).unwrap();
-        assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].session_id, "s2");
+        assert_eq!(search(&db, &q, kept).unwrap().len(), kept);
     }
 
     #[test]
     fn combined_filters_apply_together() {
-        let (db, _file) = seed();
-        let q = query::compile("role:user before:2026-02-01 redact", &db).unwrap();
-        let hits = search(&db, &q, DEFAULT_MAX_HITS).unwrap();
+        let db = seed();
+        let hits = hits(&db, "role:user before:2026-02-01 redact");
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].session_id, "s1");
         assert_eq!(hits[0].role, Role::User);
@@ -266,7 +484,7 @@ mod executor_tests {
 
     #[test]
     fn malformed_match_expression_returns_invalid_match() {
-        let (db, _file) = seed();
+        let db = seed();
         let q = query::compile("m:(((", &db).unwrap();
         let err = search(&db, &q, DEFAULT_MAX_HITS).unwrap_err();
         assert!(

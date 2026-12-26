@@ -1,0 +1,89 @@
+//! How many sessions use a stored item, which a confirmation names before the item is
+//! overwritten.
+
+use std::collections::HashMap;
+
+use adamantine_core::character::CharacterId;
+use adamantine_core::persona::PersonaId;
+use rusqlite::{Connection, ToSql};
+use uuid::Uuid;
+
+use super::{Database, read_rows, read_uuid};
+use crate::error::{Result, query_error};
+
+/// The number a `SELECT COUNT(...)` query gives.
+pub(super) fn count(
+    conn: &Connection,
+    sql: &str,
+    params: &[&dyn ToSql],
+    context: &str,
+) -> Result<usize> {
+    conn.query_row(sql, params, |row| Ok(row.get::<_, u32>(0)? as usize))
+        .map_err(query_error(context))
+}
+
+/// The sessions with the character `id`, alone or in their cast. A free function because
+/// `release_deleted_character` counts inside its transaction.
+pub(super) fn with_character(conn: &Connection, id: &CharacterId) -> Result<usize> {
+    count(
+        conn,
+        "SELECT COUNT(*) FROM session_characters WHERE character_id = ?1",
+        &[&id.to_string()],
+        "failed to count the sessions with a character",
+    )
+}
+
+/// The sessions that use the persona `id`. A free function because `delete_persona` counts inside
+/// its transaction.
+pub(super) fn with_persona(conn: &Connection, id: &PersonaId) -> Result<usize> {
+    count(
+        conn,
+        "SELECT COUNT(*) FROM sessions WHERE persona_id = ?1",
+        &[&id.to_string()],
+        "failed to count the sessions with a persona",
+    )
+}
+
+impl Database {
+    /// The sessions with the character `id`, alone or in their cast.
+    pub fn count_sessions_with_character(&self, id: &CharacterId) -> Result<usize> {
+        with_character(&self.conn, id)
+    }
+
+    pub fn count_sessions_with_persona(&self, id: &PersonaId) -> Result<usize> {
+        with_persona(&self.conn, id)
+    }
+
+    pub fn count_sessions_with_worldbook(&self, id: Uuid) -> Result<usize> {
+        count(
+            &self.conn,
+            "SELECT COUNT(*) FROM session_worldbooks WHERE worldbook_id = ?1",
+            &[&id.to_string()],
+            "failed to count the sessions with a World book",
+        )
+    }
+
+    pub fn count_sessions_with_system_prompt(&self, id: Uuid) -> Result<usize> {
+        count(
+            &self.conn,
+            "SELECT COUNT(*) FROM sessions WHERE system_prompt_id = ?1",
+            &[&id.to_string()],
+            "failed to count the sessions with a system prompt",
+        )
+    }
+
+    /// The number of sessions linking each system prompt, in one query. A prompt no session
+    /// links has no entry.
+    pub fn count_sessions_by_system_prompt(&self) -> Result<HashMap<Uuid, usize>> {
+        let counts = read_rows(
+            &self.conn,
+            "SELECT system_prompt_id, COUNT(*) FROM sessions GROUP BY system_prompt_id",
+            [],
+            |row| Ok((read_uuid(row, 0)?, row.get::<_, u32>(1)? as usize)),
+        )
+        .map_err(query_error(
+            "failed to count the sessions with each system prompt",
+        ))?;
+        Ok(counts.into_iter().collect())
+    }
+}

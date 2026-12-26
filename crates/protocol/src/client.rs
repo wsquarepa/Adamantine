@@ -1,29 +1,33 @@
 //! HTTP client for the llama.cpp completions API with streaming support.
 
-use std::io::Write;
+use std::io;
 use std::time::Instant;
 
 use crate::error::{ApiError, Result};
-use futures_util::StreamExt;
-use reqwest::header::{HeaderName, HeaderValue, InvalidHeaderName, InvalidHeaderValue};
+use crate::redact::shown_url;
+use futures_util::{
+    AsyncBufRead, AsyncBufReadExt, AsyncRead, AsyncReadExt, Stream, TryStreamExt, stream,
+};
+use reqwest::header::{
+    AUTHORIZATION, HeaderName, HeaderValue, InvalidHeaderName, InvalidHeaderValue,
+};
 use serde::Deserialize;
+use serde::de::IgnoredAny;
 use serde_json::json;
-use tokio::sync::mpsc;
 
-use libllm_core::config::{Auth, AuthKind};
-use libllm_core::sampling::SamplingParams;
+use adamantine_core::config::Auth;
+use adamantine_core::sampling::SamplingParams;
+use adamantine_core::text::{error_chain, truncate_bytes_with_ellipsis};
 
 /// Maximum accepted body size for `GET /props`. Real props payloads are a few KB;
 /// 1 MiB bounds hostile servers while remaining well above legitimate templates.
 const MAX_PROPS_BODY_BYTES: usize = 1_048_576;
 
+/// How much of a non-2xx response body is read into [`ApiError::HttpStatus`].
+const MAX_ERROR_BODY_BYTES: usize = 4096;
+
 #[derive(Debug, thiserror::Error)]
 pub enum AuthError {
-    #[error("auth {variant}: {field} is required")]
-    EmptyRequiredField {
-        variant: AuthKind,
-        field: &'static str,
-    },
     #[error("invalid header name: {0}")]
     InvalidHeaderName(InvalidHeaderName),
     #[error("invalid header value: {0}")]
@@ -32,10 +36,9 @@ pub enum AuthError {
 
 /// Applies the configured authentication to an outbound request builder.
 ///
-/// Returns an error if a `Header` variant contains an invalid `HeaderName` or
-/// `HeaderValue` at runtime. Save-time validation prevents this in normal flows;
-/// a runtime failure here indicates corrupted state and is surfaced rather than
-/// silently dropped.
+/// Returns an error for a `Header` name or value, or a `Bearer` token, that HTTP does not allow.
+/// Settings refuse only a non-empty invalid name, so an empty name or an invalid value is refused
+/// here.
 pub fn apply_auth(
     auth: &Auth,
     req: reqwest::RequestBuilder,
@@ -43,7 +46,12 @@ pub fn apply_auth(
     match auth {
         Auth::None => Ok(req),
         Auth::Basic { username, password } => Ok(req.basic_auth(username, Some(password))),
-        Auth::Bearer { token } => Ok(req.bearer_auth(token)),
+        Auth::Bearer { token } => {
+            let mut v = HeaderValue::from_str(&format!("Bearer {token}"))
+                .map_err(AuthError::InvalidHeaderValue)?;
+            v.set_sensitive(true);
+            Ok(req.header(AUTHORIZATION, v))
+        }
         Auth::Header { name, value } => {
             let n =
                 HeaderName::from_bytes(name.as_bytes()).map_err(AuthError::InvalidHeaderName)?;
@@ -54,69 +62,14 @@ pub fn apply_auth(
     }
 }
 
-pub fn validate_auth(auth: &Auth) -> std::result::Result<(), AuthError> {
-    match auth {
-        Auth::None => Ok(()),
-        Auth::Basic { username, password } => {
-            if username.is_empty() {
-                return Err(AuthError::EmptyRequiredField {
-                    variant: AuthKind::Basic,
-                    field: "username",
-                });
-            }
-            if password.is_empty() {
-                return Err(AuthError::EmptyRequiredField {
-                    variant: AuthKind::Basic,
-                    field: "password",
-                });
-            }
-            Ok(())
-        }
-        Auth::Bearer { token } => {
-            if token.is_empty() {
-                return Err(AuthError::EmptyRequiredField {
-                    variant: AuthKind::Bearer,
-                    field: "token",
-                });
-            }
-            Ok(())
-        }
-        Auth::Header { name, value } => {
-            if name.is_empty() {
-                return Err(AuthError::EmptyRequiredField {
-                    variant: AuthKind::Header,
-                    field: "name",
-                });
-            }
-            if value.is_empty() {
-                return Err(AuthError::EmptyRequiredField {
-                    variant: AuthKind::Header,
-                    field: "value",
-                });
-            }
-            HeaderName::from_bytes(name.as_bytes()).map_err(AuthError::InvalidHeaderName)?;
-            HeaderValue::from_str(value).map_err(AuthError::InvalidHeaderValue)?;
-            Ok(())
-        }
-        Auth::Query { name, value } => {
-            if name.is_empty() {
-                return Err(AuthError::EmptyRequiredField {
-                    variant: AuthKind::Query,
-                    field: "name",
-                });
-            }
-            if value.is_empty() {
-                return Err(AuthError::EmptyRequiredField {
-                    variant: AuthKind::Query,
-                    field: "value",
-                });
-            }
-            Ok(())
-        }
-    }
+/// Checks that `name` can be sent as an HTTP header name.
+pub fn validate_header_name(name: &str) -> std::result::Result<(), AuthError> {
+    HeaderName::from_bytes(name.as_bytes())
+        .map(drop)
+        .map_err(AuthError::InvalidHeaderName)
 }
 
-/// HTTP client for the llama.cpp `/completions` and `/models` endpoints.
+/// HTTP client for a llama.cpp or KoboldCPP server.
 #[derive(Clone)]
 pub struct ApiClient {
     client: reqwest::Client,
@@ -125,26 +78,85 @@ pub struct ApiClient {
 }
 
 #[derive(Deserialize)]
-struct SseChoice {
+struct CompletionChoice {
     text: Option<String>,
+    /// Set in the event that ends the reply.
+    finish_reason: Option<IgnoredAny>,
+}
+
+#[derive(Default)]
+struct CompletionPart {
+    text: String,
+    finished: bool,
 }
 
 #[derive(Deserialize)]
-struct SseEvent {
-    choices: Vec<SseChoice>,
+struct CompletionEvent {
+    choices: Option<Vec<CompletionChoice>>,
+    error: Option<serde_json::Value>,
 }
 
-/// A token event from a streaming completion response.
-pub enum StreamToken {
-    /// An incremental text fragment received during generation.
-    Token(String),
-    /// Generation completed; contains the full concatenated response text.
-    Done(String),
-    /// An error occurred during streaming; contains the error description.
-    Error(String),
+impl CompletionEvent {
+    fn parse(data: &[u8]) -> Result<CompletionPart> {
+        let event: Self = serde_json::from_slice(data).map_err(|_| ApiError::InvalidCompletion)?;
+
+        if let Some(error) = event.error {
+            let message = error
+                .get("message")
+                .and_then(|value| value.as_str())
+                .or_else(|| error.as_str())
+                .unwrap_or_default();
+            return Err(ApiError::Completion {
+                message: truncate_bytes_with_ellipsis(message, MAX_ERROR_BODY_BYTES),
+            });
+        }
+        let choices = event.choices.ok_or(ApiError::MissingField {
+            endpoint: "/completions",
+            field: "choices",
+        })?;
+        Ok(choices
+            .into_iter()
+            .next()
+            .map(|choice| CompletionPart {
+                text: choice.text.unwrap_or_default(),
+                finished: choice.finish_reason.is_some(),
+            })
+            .unwrap_or_default())
+    }
+}
+
+#[derive(Clone, Copy)]
+enum CompletionMode {
+    Stream,
+    Complete,
+}
+
+enum ErrorBody {
+    Excerpt,
+    Omit,
 }
 
 impl ApiClient {
+    async fn send(
+        &self,
+        request: reqwest::RequestBuilder,
+        on_error: ErrorBody,
+    ) -> Result<reqwest::Response> {
+        let response = apply_auth(&self.auth, request)?.send().await?;
+        let status = response.status();
+        if status.is_success() {
+            return Ok(response);
+        }
+        let body = match on_error {
+            ErrorBody::Excerpt => read_error_body(response).await,
+            ErrorBody::Omit => String::new(),
+        };
+        Err(ApiError::HttpStatus {
+            status: status.as_u16(),
+            body,
+        })
+    }
+
     /// Creates a new client targeting the given base URL (e.g. `http://localhost:5001/v1`).
     ///
     /// When `tls_skip_verify` is true, TLS certificate validation is disabled.
@@ -166,20 +178,20 @@ impl ApiClient {
         }
     }
 
-    /// Queries `GET /models` and returns the first model ID, or an error string on failure.
-    pub async fn fetch_model_name(&self) -> std::result::Result<String, String> {
-        let url = format!("{}/models", self.base_url);
+    /// Queries `GET /models` and returns the first model ID. Fails with
+    /// [`ApiError::HttpStatus`] for a non-2xx response, [`ApiError::MissingField`] for a list
+    /// without a model, and [`ApiError::Request`] or [`ApiError::Auth`] when the request cannot
+    /// be made.
+    pub async fn fetch_model_name(&self) -> Result<String> {
+        let url = self.models_url();
         let start = Instant::now();
-        let result: Result<String> = async {
-            let resp = apply_auth(
-                &self.auth,
-                self.client
-                    .get(&url)
-                    .timeout(std::time::Duration::from_secs(5)),
-            )?
-            .send()
-            .await?;
-            let body: serde_json::Value = resp.json().await?;
+        let name = async {
+            let request = self
+                .client
+                .get(&url)
+                .timeout(std::time::Duration::from_secs(5));
+            let body: serde_json::Value =
+                self.send(request, ErrorBody::Excerpt).await?.json().await?;
             body["data"][0]["id"]
                 .as_str()
                 .map(String::from)
@@ -188,267 +200,66 @@ impl ApiClient {
                     field: "data[0].id",
                 })
         }
-        .await;
-
-        let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-        match &result {
-            Ok(name) => tracing::info!(
-                phase = "request",
-                result = "ok",
-                elapsed_ms = elapsed_ms,
-                model_name_bytes = name.len(),
-                "client.models"
-            ),
-            Err(err) => tracing::error!(
-                phase = "request",
-                result = "error",
-                elapsed_ms = elapsed_ms,
-                error = %err,
-                "client.models"
-            ),
-        }
-
-        result.map_err(|e| e.to_string())
-    }
-
-    /// Streams a completion request, writing each token to `writer` as it arrives.
-    ///
-    /// Returns the full concatenated response on success.
-    pub async fn stream_completion(
-        &self,
-        prompt: &str,
-        stop_tokens: &[&str],
-        sampling: &SamplingParams,
-        writer: &mut impl Write,
-    ) -> Result<String> {
-        let resp = self.start_completion(prompt, stop_tokens, sampling).await?;
-        let mut full_response = String::new();
-        consume_completion_stream(resp, |text| {
-            write!(writer, "{text}")?;
-            writer.flush()?;
-            full_response.push_str(text);
-            Ok(true)
-        })
-        .await?;
-        Ok(full_response)
-    }
-
-    /// Streams a completion request, sending each token as a `StreamToken` over `sender`.
-    ///
-    /// Sends `StreamToken::Done` on success or `StreamToken::Error` on failure.
-    pub async fn stream_completion_to_channel(
-        &self,
-        prompt: &str,
-        stop_tokens: &[&str],
-        sampling: &SamplingParams,
-        sender: mpsc::Sender<StreamToken>,
-    ) {
-        let result = self
-            .stream_completion_channel_inner(prompt, stop_tokens, sampling, &sender)
-            .await;
-        match result {
-            Ok(full) => {
-                let _ = sender.send(StreamToken::Done(full)).await;
-            }
-            Err(e) => {
-                let _ = sender.send(StreamToken::Error(e.to_string())).await;
-            }
-        }
-    }
-
-    async fn stream_completion_channel_inner(
-        &self,
-        prompt: &str,
-        stop_tokens: &[&str],
-        sampling: &SamplingParams,
-        sender: &mpsc::Sender<StreamToken>,
-    ) -> Result<String> {
-        let start = Instant::now();
+        .await
+        .inspect_err(|error| log_request_failure("client.models", &url, start, error))?;
         tracing::info!(
-            phase = "start",
-            prompt_bytes = prompt.len(),
-            stop_token_count = stop_tokens.len(),
-            max_tokens = sampling.max_tokens,
-            temperature = sampling.temperature,
-            "client.stream"
-        );
-        let resp = match self.start_completion(prompt, stop_tokens, sampling).await {
-            Ok(resp) => resp,
-            Err(err) => {
-                let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-                tracing::error!(
-                    phase = "done",
-                    result = "error",
-                    elapsed_ms = elapsed_ms,
-                    error = %err,
-                    "client.stream"
-                );
-                return Err(err);
-            }
-        };
-        let mut stream = resp.bytes_stream();
-        let mut buffer = Vec::<u8>::new();
-        let mut consumed = 0usize;
-        let mut full_response = String::new();
-        let mut token_chunks = 0usize;
-
-        while let Some(chunk) = stream.next().await {
-            let chunk = match chunk {
-                Ok(chunk) => chunk,
-                Err(err) => {
-                    let err = ApiError::from(err);
-                    let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-                    tracing::error!(
-                        phase = "done",
-                        result = "error",
-                        elapsed_ms = elapsed_ms,
-                        response_bytes = full_response.len(),
-                        token_chunks = token_chunks,
-                        error = %err,
-                        "client.stream"
-                    );
-                    return Err(err);
-                }
-            };
-            buffer.extend_from_slice(&chunk);
-
-            while let Some((line_start, line_end)) = next_line_bounds(&buffer, consumed) {
-                let line_bytes = &buffer[line_start..line_end];
-                consumed = line_end + 1;
-
-                if let Some(text) = parse_token_line(line_bytes) {
-                    full_response.push_str(&text);
-                    token_chunks += 1;
-                    if sender.send(StreamToken::Token(text)).await.is_err() {
-                        let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-                        tracing::info!(
-                            phase = "done",
-                            result = "ok",
-                            reason = "receiver_dropped",
-                            elapsed_ms = elapsed_ms,
-                            response_bytes = full_response.len(),
-                            token_chunks = token_chunks,
-                            "client.stream"
-                        );
-                        return Ok(full_response);
-                    }
-                }
-            }
-
-            if consumed > 0 {
-                buffer.drain(..consumed);
-                consumed = 0;
-            }
-        }
-
-        let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-        tracing::info!(
-            phase = "done",
+            phase = "request",
             result = "ok",
-            elapsed_ms = elapsed_ms,
-            response_bytes = full_response.len(),
-            token_chunks = token_chunks,
-            "client.stream"
+            elapsed_ms = start.elapsed().as_secs_f64() * 1000.0,
+            model_name_bytes = name.len(),
+            "client.models"
         );
-        Ok(full_response)
+        Ok(name)
     }
 
-    /// Sends a non-streaming completion request and returns the full response content.
+    /// A successful return means the server accepted the prompt. Reading the stream yields
+    /// text fragments or a transport, decoding or server error, with [`ApiError::ReplyCutOff`]
+    /// for a body that ends before the reply does. Dropping it cancels the read.
+    pub async fn stream_completion_tokens(
+        &self,
+        prompt: &str,
+        stop_tokens: &[&str],
+        sampling: &SamplingParams,
+    ) -> Result<impl Stream<Item = Result<String>> + use<>> {
+        let start = Instant::now();
+        let url = self.completions_url();
+        let request =
+            self.completion_request(prompt, stop_tokens, sampling, CompletionMode::Stream);
+        let response = self
+            .send(request, ErrorBody::Excerpt)
+            .await
+            .inspect_err(|err| log_request_failure("client.stream", &url, start, err))?;
+        Ok(completion_tokens(response_reader(response), start)
+            .inspect_err(move |err| log_request_failure("client.stream", &url, start, err)))
+    }
+
+    /// Returns the text of a non-streaming completion or the request, decoding or server error.
     pub async fn complete(
         &self,
         prompt: &str,
         stop_tokens: &[&str],
         sampling: &SamplingParams,
     ) -> Result<String> {
-        let url = format!("{}/completions", self.base_url);
-        let body = json!({
-            "prompt": prompt,
-            "stream": false,
-            "temperature": sampling.temperature,
-            "max_tokens": sampling.max_tokens,
-            "top_k": sampling.top_k,
-            "top_p": sampling.top_p,
-            "min_p": sampling.min_p,
-            "repeat_last_n": sampling.repeat_last_n,
-            "repeat_penalty": sampling.repeat_penalty,
-            "stop": stop_tokens,
-            "samplers": ["top_k", "top_p", "min_p", "temperature"],
-        });
-
         let start = Instant::now();
-        tracing::info!(
-            phase = "start",
-            prompt_bytes = prompt.len(),
-            stop_token_count = stop_tokens.len(),
-            max_tokens = sampling.max_tokens,
-            temperature = sampling.temperature,
-            "client.complete"
-        );
-        let send_result = apply_auth(&self.auth, self.client.post(&url).json(&body))?
-            .send()
-            .await
-            .map_err(ApiError::from);
-        let resp = match send_result {
-            Ok(resp) => resp,
-            Err(err) => {
-                let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-                tracing::error!(
-                    phase = "done",
-                    result = "error",
-                    elapsed_ms = elapsed_ms,
-                    error = %err,
-                    "client.complete"
-                );
-                return Err(err);
-            }
-        };
-
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let text = resp.text().await.unwrap_or_default();
-            let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-            tracing::error!(
-                phase = "done",
-                result = "error",
-                elapsed_ms = elapsed_ms,
-                status = status.as_u16(),
-                body_bytes = text.len(),
-                "client.complete"
-            );
-            return Err(ApiError::HttpStatus {
-                status: status.as_u16(),
-                body: text,
-            });
+        let request =
+            self.completion_request(prompt, stop_tokens, sampling, CompletionMode::Complete);
+        let text = async {
+            let response = self.send(request, ErrorBody::Excerpt).await?;
+            CompletionEvent::parse(&response.bytes().await?)
         }
-
-        let json: serde_json::Value = match resp.json().await {
-            Ok(json) => json,
-            Err(err) => {
-                let err = ApiError::from(err);
-                let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-                tracing::error!(
-                    phase = "done",
-                    result = "error",
-                    elapsed_ms = elapsed_ms,
-                    error = %err,
-                    "client.complete"
-                );
-                return Err(err);
-            }
-        };
-        let content = json["choices"][0]["text"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned();
-        let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
+        .await
+        .inspect_err(|err| {
+            log_request_failure("client.complete", &self.completions_url(), start, err)
+        })?
+        .text;
         tracing::info!(
             phase = "done",
             result = "ok",
-            elapsed_ms = elapsed_ms,
-            response_bytes = content.len(),
+            elapsed_ms = start.elapsed().as_secs_f64() * 1000.0,
+            response_bytes = text.len(),
             "client.complete"
         );
-        Ok(content)
+        Ok(text)
     }
 
     /// Fetches `{server}/props` as JSON, logging failures under `log_target`.
@@ -456,96 +267,18 @@ impl ApiClient {
     async fn fetch_props_json(&self, log_target: &'static str) -> Option<serde_json::Value> {
         let url = format!("{}/props", self.base_url.trim_end_matches("/v1"));
         let start = Instant::now();
-        let builder = match apply_auth(&self.auth, self.client.get(&url)) {
-            Ok(b) => b,
-            Err(err) => {
-                let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-                tracing::error!(
-                    phase = "request",
-                    result = "error",
-                    elapsed_ms = elapsed_ms,
-                    error = %err,
-                    "{}", log_target
-                );
-                return None;
-            }
-        };
-        let resp = match builder
-            .timeout(std::time::Duration::from_secs(10))
-            .send()
-            .await
-        {
-            Ok(resp) => resp,
-            Err(err) => {
-                let err = ApiError::from(err);
-                let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-                tracing::error!(
-                    phase = "request",
-                    result = "error",
-                    elapsed_ms = elapsed_ms,
-                    error = %err,
-                    "{}", log_target
-                );
-                return None;
-            }
-        };
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-            tracing::error!(
-                phase = "request",
-                result = "error",
-                elapsed_ms = elapsed_ms,
-                status = status.as_u16(),
-                "{}",
-                log_target
-            );
-            return None;
+        let request = self
+            .client
+            .get(&url)
+            .timeout(std::time::Duration::from_secs(10));
+        let result = async {
+            let response = self.send(request, ErrorBody::Omit).await?;
+            read_props(response_reader(response)).await
         }
-        // Cap the untrusted /props body before JSON parse so a hostile server cannot
-        // force multi-MB allocations during template discovery.
-        let bytes = match resp.bytes().await {
-            Ok(bytes) => bytes,
-            Err(err) => {
-                let err = ApiError::from(err);
-                let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-                tracing::error!(
-                    phase = "request",
-                    result = "error",
-                    elapsed_ms = elapsed_ms,
-                    error = %err,
-                    "{}", log_target
-                );
-                return None;
-            }
-        };
-        if bytes.len() > MAX_PROPS_BODY_BYTES {
-            let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-            tracing::error!(
-                phase = "request",
-                result = "error",
-                elapsed_ms = elapsed_ms,
-                body_bytes = bytes.len(),
-                max_bytes = MAX_PROPS_BODY_BYTES,
-                "{}",
-                log_target
-            );
-            return None;
-        }
-        match serde_json::from_slice(&bytes) {
-            Ok(json) => Some(json),
-            Err(err) => {
-                let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-                tracing::error!(
-                    phase = "request",
-                    result = "error",
-                    elapsed_ms = elapsed_ms,
-                    error = %err,
-                    "{}", log_target
-                );
-                None
-            }
-        }
+        .await;
+        result
+            .inspect_err(|err| log_request_failure(log_target, &url, start, err))
+            .ok()
     }
 
     /// Queries the llama.cpp server for its context size (`n_ctx`).
@@ -555,57 +288,33 @@ impl ApiClient {
         let json = self.fetch_props_json("client.props").await?;
         let n_ctx = json["default_generation_settings"]["n_ctx"]
             .as_u64()
-            .map(|n| n as usize);
-        let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-        match n_ctx {
-            Some(size) => tracing::info!(
-                phase = "request",
-                result = "ok",
-                elapsed_ms = elapsed_ms,
-                n_ctx = size,
-                "client.props"
-            ),
-            None => tracing::info!(
-                phase = "request",
-                result = "missing",
-                elapsed_ms = elapsed_ms,
-                "client.props"
-            ),
-        }
+            .and_then(|n| usize::try_from(n).ok());
+        tracing::info!(
+            phase = "request",
+            result = if n_ctx.is_some() { "ok" } else { "missing" },
+            elapsed_ms = start.elapsed().as_secs_f64() * 1000.0,
+            n_ctx,
+            "client.props"
+        );
         n_ctx
     }
 
-    /// Queries the server for its chat template (`chat_template` field of `/props`).
-    /// Returns `None` if the field is missing/empty or the request fails.
-    /// Strips trailing NUL bytes (a known llama.cpp quirk).
+    /// Returns a nonempty chat template, stripping the trailing NULs some servers send.
     pub async fn fetch_server_chat_template(&self) -> Option<String> {
         let start = Instant::now();
         let json = self.fetch_props_json("client.props.chat_template").await?;
         let template = json["chat_template"]
             .as_str()
-            .map(|s| s.trim_end_matches('\0').to_owned());
-        let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-        match &template {
-            Some(t) if !t.is_empty() => {
-                tracing::info!(
-                    phase = "request",
-                    result = "ok",
-                    elapsed_ms = elapsed_ms,
-                    template_bytes = t.len(),
-                    "client.props.chat_template"
-                );
-                Some(t.clone())
-            }
-            _ => {
-                tracing::info!(
-                    phase = "request",
-                    result = "missing",
-                    elapsed_ms = elapsed_ms,
-                    "client.props.chat_template"
-                );
-                None
-            }
-        }
+            .map(|s| s.trim_end_matches('\0'))
+            .filter(|s| !s.is_empty());
+        tracing::info!(
+            phase = "request",
+            result = if template.is_some() { "ok" } else { "missing" },
+            elapsed_ms = start.elapsed().as_secs_f64() * 1000.0,
+            template_bytes = template.map(str::len),
+            "client.props.chat_template"
+        );
+        template.map(str::to_owned)
     }
 
     /// POSTs `body` to `{server}{endpoint}` and extracts a token count from the JSON
@@ -621,61 +330,14 @@ impl ApiClient {
     ) -> Result<usize> {
         let url = format!("{}{}", self.base_url.trim_end_matches("/v1"), endpoint);
         let start = Instant::now();
-        let builder =
-            apply_auth(&self.auth, self.client.post(&url).json(&body)).map_err(|err| {
-                tracing::error!(
-                    phase = "auth",
-                    result = "error",
-                    error = %err,
-                    "{}", log_target
-                );
-                err
-            })?;
-
-        let resp = builder.send().await.map_err(|err| {
-            let err = ApiError::from(err);
-            let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-            tracing::error!(
-                phase = "request",
-                result = "error",
-                elapsed_ms = elapsed_ms,
-                error = %err,
-                "{}", log_target
-            );
-            err
-        })?;
-
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-            tracing::error!(
-                phase = "request",
-                result = "error",
-                elapsed_ms = elapsed_ms,
-                status = status.as_u16(),
-                "{}",
-                log_target
-            );
-            return Err(ApiError::HttpStatus {
-                status: status.as_u16(),
-                body: String::new(),
-            });
+        let request = self.client.post(&url).json(&body);
+        let count = async {
+            let response = self.send(request, ErrorBody::Omit).await?;
+            let json = response.json().await?;
+            extract(&json).ok_or(ApiError::MissingField { endpoint, field })
         }
-
-        let json: serde_json::Value = resp.json().await.map_err(|err| {
-            let err = ApiError::from(err);
-            let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-            tracing::error!(
-                phase = "request",
-                result = "error",
-                elapsed_ms = elapsed_ms,
-                error = %err,
-                "{}", log_target
-            );
-            err
-        })?;
-
-        let count = extract(&json).ok_or(ApiError::MissingField { endpoint, field })?;
+        .await
+        .inspect_err(|err| log_request_failure(log_target, &url, start, err))?;
 
         let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
         tracing::debug!(
@@ -689,10 +351,10 @@ impl ApiClient {
         Ok(count)
     }
 
-    /// Calls `POST {server}/tokenize` with the given text and returns the token count.
-    /// When `add_special` is true, BOS/EOS tokens are included in the count.
-    pub async fn tokenize(&self, text: &str, add_special: bool) -> Result<usize> {
-        let body = serde_json::json!({ "content": text, "add_special": add_special });
+    /// Calls `POST {server}/tokenize` with the given text and returns the token count,
+    /// BOS/EOS tokens included.
+    pub async fn tokenize(&self, text: &str) -> Result<usize> {
+        let body = serde_json::json!({ "content": text, "add_special": true });
         self.tokenize_request("/tokenize", body, "client.tokenize", "tokens", |json| {
             json["tokens"].as_array().map(|a| a.len())
         })
@@ -713,20 +375,47 @@ impl ApiClient {
         .await
     }
 
-    pub fn base_url(&self) -> &str {
-        &self.base_url
+    /// A client sending to `base_url` with this one's authentication and TLS settings.
+    pub fn at_base_url(&self, base_url: &str) -> Self {
+        Self {
+            client: self.client.clone(),
+            base_url: base_url.trim_end_matches('/').to_owned(),
+            auth: self.auth.clone(),
+        }
     }
 
-    async fn start_completion(
+    fn models_url(&self) -> String {
+        format!("{}/models", self.base_url)
+    }
+
+    fn completions_url(&self) -> String {
+        format!("{}/completions", self.base_url)
+    }
+
+    /// The URL of the model list as [`shown_url`] renders it.
+    pub fn shown_models_url(&self) -> String {
+        shown_url(&self.models_url())
+    }
+
+    /// The URL of completion requests as [`shown_url`] renders it.
+    pub fn shown_completions_url(&self) -> String {
+        shown_url(&self.completions_url())
+    }
+
+    fn completion_request(
         &self,
         prompt: &str,
         stop_tokens: &[&str],
         sampling: &SamplingParams,
-    ) -> Result<reqwest::Response> {
-        let url = format!("{}/completions", self.base_url);
+        mode: CompletionMode,
+    ) -> reqwest::RequestBuilder {
+        let operation = match mode {
+            CompletionMode::Stream => "client.stream",
+            CompletionMode::Complete => "client.complete",
+        };
         let body = json!({
             "prompt": prompt,
-            "stream": true,
+            "stream": matches!(mode, CompletionMode::Stream),
             "temperature": sampling.temperature,
             "max_tokens": sampling.max_tokens,
             "top_k": sampling.top_k,
@@ -735,226 +424,357 @@ impl ApiClient {
             "repeat_last_n": sampling.repeat_last_n,
             "repeat_penalty": sampling.repeat_penalty,
             "stop": stop_tokens,
-            "samplers": ["top_k", "top_p", "min_p", "temperature"],
+            // llama.cpp runs only the samplers named here, in this order. "penalties" is the one
+            // that applies the two repeat values, and stands first as in the server's own default.
+            "samplers": ["penalties", "top_k", "top_p", "min_p", "temperature"],
         });
-
-        let resp = apply_auth(&self.auth, self.client.post(&url).json(&body))?
-            .send()
-            .await?;
-
-        if !resp.status().is_success() {
-            let status = resp.status();
-            let text = resp.text().await.unwrap_or_default();
-            tracing::error!(
-                phase = "start",
-                result = "error",
-                status = status.as_u16(),
-                body_bytes = text.len(),
-                "client.stream"
-            );
-            return Err(ApiError::HttpStatus {
-                status: status.as_u16(),
-                body: text,
-            });
-        }
-
-        Ok(resp)
+        tracing::info!(
+            operation,
+            phase = "start",
+            prompt_bytes = prompt.len(),
+            stop_token_count = stop_tokens.len(),
+            max_tokens = sampling.max_tokens,
+            temperature = sampling.temperature,
+            "completion request"
+        );
+        self.client.post(self.completions_url()).json(&body)
     }
 }
 
-async fn consume_completion_stream<F>(resp: reqwest::Response, mut on_token: F) -> Result<()>
-where
-    F: FnMut(&str) -> Result<bool>,
-{
-    let mut stream = resp.bytes_stream();
-    let mut buffer = Vec::<u8>::new();
-    let mut consumed = 0usize;
+fn log_request_failure(operation: &str, url: &str, start: Instant, error: &ApiError) {
+    tracing::error!(
+        operation,
+        url = shown_url(url),
+        phase = "request",
+        result = "error",
+        elapsed_ms = start.elapsed().as_secs_f64() * 1000.0,
+        error = %error_chain(error),
+        "request failed"
+    );
+}
 
-    while let Some(chunk) = stream.next().await {
-        let chunk = chunk?;
-        buffer.extend_from_slice(&chunk);
+fn response_reader(response: reqwest::Response) -> impl AsyncBufRead + Unpin {
+    response
+        .bytes_stream()
+        .map_err(|error| io::Error::other(ApiError::from(error)))
+        .into_async_read()
+}
 
-        while let Some((line_start, line_end)) = next_line_bounds(&buffer, consumed) {
-            let line_bytes = &buffer[line_start..line_end];
-            consumed = line_end + 1;
+async fn read_props(reader: impl AsyncRead + Unpin) -> Result<serde_json::Value> {
+    let mut bytes = Vec::new();
+    reader
+        .take(MAX_PROPS_BODY_BYTES as u64 + 1)
+        .read_to_end(&mut bytes)
+        .await?;
+    if bytes.len() > MAX_PROPS_BODY_BYTES {
+        return Err(ApiError::PropsTooLarge {
+            limit: MAX_PROPS_BODY_BYTES,
+        });
+    }
+    serde_json::from_slice(&bytes).map_err(ApiError::InvalidProps)
+}
 
-            if let Some(text) = parse_token_line(line_bytes)
-                && !on_token(&text)?
-            {
-                return Ok(());
+/// The first [`MAX_ERROR_BODY_BYTES`] of a non-2xx response body as text, reading no further. A
+/// bracketed note ends it when the body was longer, or when reading it failed part-way.
+async fn read_error_body(mut response: reqwest::Response) -> String {
+    let mut excerpt = Vec::new();
+    let note = loop {
+        match response.chunk().await {
+            Ok(Some(chunk)) => {
+                let room = MAX_ERROR_BODY_BYTES - excerpt.len();
+                excerpt.extend_from_slice(&chunk[..chunk.len().min(room)]);
+                if chunk.len() > room {
+                    break Some(format!("[body cut after {MAX_ERROR_BODY_BYTES} bytes]"));
+                }
+            }
+            Ok(None) => break None,
+            Err(error) => {
+                break Some(format!(
+                    "[reading the body failed: {}]",
+                    error_chain(&ApiError::from(error))
+                ));
             }
         }
-
-        if consumed > 0 {
-            buffer.drain(..consumed);
-            consumed = 0;
-        }
+    };
+    let Some(note) = note else {
+        return String::from_utf8_lossy(&excerpt).into_owned();
+    };
+    // An excerpt that stops inside a character drops the part of it that was read.
+    if let Err(error) = std::str::from_utf8(&excerpt)
+        && error.error_len().is_none()
+    {
+        excerpt.truncate(error.valid_up_to());
     }
-
-    Ok(())
+    format!("{} {note}", String::from_utf8_lossy(&excerpt))
 }
 
-fn next_line_bounds(buffer: &[u8], start: usize) -> Option<(usize, usize)> {
-    let rel_end = buffer.get(start..)?.iter().position(|&b| b == b'\n')?;
-    Some((start, start + rel_end))
+/// The most telling thing a completion body has held so far, the least telling first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Seen {
+    Nothing,
+    /// A line that no event stream has, such as one of a web page.
+    OtherText,
+    Event,
+    Finish,
 }
 
-fn parse_token_line(line_bytes: &[u8]) -> Option<String> {
-    let line = std::str::from_utf8(line_bytes).ok()?.trim();
-    if line.is_empty() {
-        return None;
-    }
+/// Whether `line` is a comment or a field of an event stream that carries no data.
+fn is_stream_control(line: &[u8]) -> bool {
+    [":", "event:", "id:", "retry:"]
+        .iter()
+        .any(|start| line.starts_with(start.as_bytes()))
+}
 
-    let data = line.strip_prefix("data: ").unwrap_or(line);
-    if data == "[DONE]" {
-        return None;
-    }
+const DATA_FIELD: &[u8] = b"data:";
 
-    let event: SseEvent = serde_json::from_str(data).ok()?;
-    let text = event.choices.first().and_then(|c| c.text.as_deref())?;
-    (!text.is_empty()).then(|| text.to_owned())
+// llama.cpp sends one JSON value per data line. Reading whole lines reassembles UTF-8 across
+// HTTP chunks. A server using multi-line SSE data would need event framing here.
+// `[DONE]` or a finish reason ends the reply: without either, the end of the body is a lost
+// connection, because HTTP/1.0 responses end by closing it, unless the body was never a stream.
+// A last line with no line break may be the beginning of an event, which is then left out.
+fn completion_tokens(
+    reader: impl AsyncBufRead + Unpin,
+    start: Instant,
+) -> impl Stream<Item = Result<String>> {
+    stream::try_unfold(
+        (reader, Seen::Nothing, 0usize, 0usize),
+        move |(mut reader, mut seen, response_bytes, token_chunks)| async move {
+            let mut line = Vec::new();
+            loop {
+                line.clear();
+                match reader.read_until(b'\n', &mut line).await {
+                    Ok(0) | Err(_) if seen == Seen::Finish => break,
+                    Ok(0) if seen == Seen::OtherText => return Err(ApiError::InvalidCompletion),
+                    Ok(0) => return Err(ApiError::ReplyCutOff),
+                    Ok(_) => {}
+                    Err(error) => return Err(error.into()),
+                }
+                let whole = line.ends_with(b"\n");
+                let line = line.trim_ascii();
+                let data = match line.strip_prefix(DATA_FIELD) {
+                    Some(data) => data.trim_ascii(),
+                    None if line.starts_with(b"{") => line,
+                    None => {
+                        let cut_field = !whole && DATA_FIELD.starts_with(line);
+                        if !line.is_empty() && !cut_field && !is_stream_control(line) {
+                            seen = seen.max(Seen::OtherText);
+                        }
+                        continue;
+                    }
+                };
+                if data == b"[DONE]" {
+                    break;
+                }
+                let part = match CompletionEvent::parse(data) {
+                    Err(ApiError::InvalidCompletion) if !whole => continue,
+                    part => part?,
+                };
+                seen = seen.max(if part.finished {
+                    Seen::Finish
+                } else {
+                    Seen::Event
+                });
+                if !part.text.is_empty() {
+                    let next = (
+                        reader,
+                        seen,
+                        response_bytes + part.text.len(),
+                        token_chunks + 1,
+                    );
+                    return Ok(Some((part.text, next)));
+                }
+            }
+            tracing::info!(
+                phase = "done",
+                result = "ok",
+                elapsed_ms = start.elapsed().as_secs_f64() * 1000.0,
+                response_bytes,
+                token_chunks,
+                "client.stream"
+            );
+            Ok(None)
+        },
+    )
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+    use crate::error::user_text;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    #[tokio::test]
-    async fn tokenize_returns_token_count() {
+    /// A server that answers `verb` requests for `route` with `response`, and a client of its
+    /// `/v1` API without credentials. The server stops once it is dropped.
+    pub(crate) async fn server_answering(
+        verb: &str,
+        route: &str,
+        response: ResponseTemplate,
+    ) -> (MockServer, ApiClient) {
         let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/tokenize"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "tokens": [1, 2, 3, 4, 5]
-            })))
+        Mock::given(method(verb))
+            .and(path(route))
+            .respond_with(response)
             .mount(&server)
             .await;
-
-        let base = format!("{}/v1", server.uri());
-        let client = ApiClient::new(&base, false, libllm_core::config::Auth::None);
-
-        let count = client.tokenize("hello world", true).await.unwrap();
-        assert_eq!(count, 5);
+        let client = ApiClient::new(&format!("{}/v1", server.uri()), false, Auth::None);
+        (server, client)
     }
 
     #[tokio::test]
-    async fn tokenize_returns_error_on_server_failure() {
+    async fn a_split_inside_a_record_or_character_never_changes_the_reply() {
+        let wire = concat!(
+            ": ping\n\n",
+            "data: {\"choices\":[{\"text\":\"café\"}]}\r\n\r\n",
+            "data:{\"choices\":[{\"text\":\"終\"}]}\n\n",
+            "data: {\"choices\":[],\"usage\":{}}\n\n",
+            "data: [DONE]\n\ndata: garbage\n\n",
+        )
+        .as_bytes();
+        for split in 0..=wire.len() {
+            let chunks = stream::iter([Ok(&wire[..split]), Ok(&wire[split..])]);
+            let tokens: Vec<_> = completion_tokens(chunks.into_async_read(), Instant::now())
+                .try_collect()
+                .await
+                .unwrap();
+            assert_eq!(tokens, ["café", "終"], "split at {split}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_broken_event_fails_the_stream_without_logging_its_contents() {
+        for line in [
+            "data: {\"error\":{\"message\":\"private\"}}\n\n",
+            "data: {\"private\":true}\n\n",
+            "data: {private\n\n",
+        ] {
+            let error = completion_tokens(line.as_bytes(), Instant::now())
+                .try_collect::<Vec<_>>()
+                .await
+                .unwrap_err();
+            assert!(!error_chain(&error).contains("private"));
+        }
+    }
+
+    #[tokio::test]
+    async fn only_a_finish_reason_or_done_ends_a_reply() {
+        const TEXT: &str = "data: {\"choices\":[{\"text\":\"Hi\",\"finish_reason\":null}]}\n\n";
+        const FINISH: &str = "data: {\"choices\":[{\"text\":\"\",\"finish_reason\":\"stop\"}]}\n\n";
+        const DONE: &str = "data: [DONE]\n\n";
+        let reset = || Err(io::Error::from(io::ErrorKind::ConnectionReset));
+        for (wire, complete) in [
+            (vec![Ok(TEXT), Ok(DONE)], true),
+            (vec![Ok(TEXT), Ok(FINISH)], true),
+            (vec![Ok(TEXT), Ok(FINISH), reset()], true),
+            (vec![Ok(TEXT)], false),
+            (vec![Ok(TEXT), reset()], false),
+            (vec![Ok(TEXT), Ok(TEXT.trim_end())], false),
+            (vec![Ok(TEXT), Ok(FINISH.trim_end())], true),
+            (vec![Ok(TEXT), Ok(FINISH), Ok("data: [DO")], true),
+            (vec![], false),
+        ] {
+            let case = format!("{wire:?}");
+            let reader = stream::iter(wire).into_async_read();
+
+            let read = completion_tokens(reader, Instant::now())
+                .try_collect::<String>()
+                .await;
+
+            assert_eq!(read.is_ok(), complete, "{case}: {read:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_stream_that_closes_anywhere_inside_an_event_is_cut_off() {
+        let event = "data: {\"choices\":[{\"text\":\"café\"}]}".as_bytes();
+        for end in 0..event.len() {
+            let wire = [event, b"\n\n", &event[..end]].concat();
+
+            let error = completion_tokens(&*wire, Instant::now())
+                .try_collect::<String>()
+                .await
+                .unwrap_err();
+
+            assert!(
+                matches!(error, ApiError::ReplyCutOff),
+                "cut at {end}: {error:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_body_without_events_is_cut_off_unless_it_holds_something_else() {
+        for (body, cut_off) in [
+            ("", true),
+            (": ping\n\nevent: open\nid: 1\nretry: 10\n\n", true),
+            ("dat", true),
+            ("data: {\"choi", true),
+            ("data: {\"choi\n", false),
+            ("<html>\n<body>Sign in</body>\n</html>", false),
+            (": ping\n\nnot found", false),
+        ] {
+            let error = completion_tokens(body.as_bytes(), Instant::now())
+                .try_collect::<String>()
+                .await
+                .unwrap_err();
+
+            assert_eq!(matches!(error, ApiError::ReplyCutOff), cut_off, "{body}");
+            assert_eq!(
+                matches!(error, ApiError::InvalidCompletion),
+                !cut_off,
+                "{body}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn the_repeat_penalty_is_the_first_sampler_of_a_request() {
         let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/tokenize"))
-            .respond_with(ResponseTemplate::new(500))
-            .mount(&server)
-            .await;
-
         let base = format!("{}/v1", server.uri());
-        let client = ApiClient::new(&base, false, libllm_core::config::Auth::None);
+        let client = ApiClient::new(&base, false, adamantine_core::config::Auth::None);
+        let sampling = SamplingParams {
+            repeat_penalty: 1.3,
+            repeat_last_n: 128,
+            ..SamplingParams::default()
+        };
 
-        assert!(client.tokenize("hello", true).await.is_err());
+        client.complete("hello", &[], &sampling).await.unwrap_err();
+
+        let requests = server.received_requests().await.unwrap();
+        let body: serde_json::Value = requests[0].body_json().unwrap();
+        assert_eq!(body["repeat_penalty"], 1.3);
+        assert_eq!(body["repeat_last_n"], 128);
+        assert_eq!(body["samplers"][0], "penalties", "{body}");
     }
 
     #[tokio::test]
     async fn tokenize_kobold_returns_value_count() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/api/extra/tokencount"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "value": 5,
-                "ids": [1, 22177, 1044, 4304, 1033]
-            })))
-            .mount(&server)
-            .await;
-
-        let base = format!("{}/v1", server.uri());
-        let client = ApiClient::new(&base, false, libllm_core::config::Auth::None);
+        let response = ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "value": 5,
+            "ids": [1, 22177, 1044, 4304, 1033]
+        }));
+        let (_server, client) = server_answering("POST", "/api/extra/tokencount", response).await;
 
         let count = client.tokenize_kobold("Hello, world!").await.unwrap();
         assert_eq!(count, 5);
     }
 
     #[tokio::test]
-    async fn tokenize_kobold_returns_error_on_server_failure() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/api/extra/tokencount"))
-            .respond_with(ResponseTemplate::new(500))
-            .mount(&server)
-            .await;
-
-        let base = format!("{}/v1", server.uri());
-        let client = ApiClient::new(&base, false, libllm_core::config::Auth::None);
-
-        assert!(client.tokenize_kobold("hello").await.is_err());
-    }
-
-    #[tokio::test]
     async fn tokenize_kobold_errors_when_value_missing() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/api/extra/tokencount"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "ids": [1, 2, 3]
-            })))
-            .mount(&server)
-            .await;
-
-        let base = format!("{}/v1", server.uri());
-        let client = ApiClient::new(&base, false, libllm_core::config::Auth::None);
+        let response = ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "ids": [1, 2, 3]
+        }));
+        let (_server, client) = server_answering("POST", "/api/extra/tokencount", response).await;
 
         assert!(client.tokenize_kobold("hello").await.is_err());
-    }
-
-    #[tokio::test]
-    async fn fetch_server_chat_template_returns_template_field() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/props"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "chat_template": "{% for m in messages %}{{ m.role }}{% endfor %}",
-                "default_generation_settings": { "n_ctx": 8192 }
-            })))
-            .mount(&server)
-            .await;
-
-        let base = format!("{}/v1", server.uri());
-        let client = ApiClient::new(&base, false, libllm_core::config::Auth::None);
-
-        let template = client.fetch_server_chat_template().await;
-        assert!(template.is_some());
-        assert!(template.unwrap().contains("messages"));
-    }
-
-    #[tokio::test]
-    async fn fetch_server_chat_template_returns_none_when_missing() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/props"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "default_generation_settings": { "n_ctx": 8192 }
-            })))
-            .mount(&server)
-            .await;
-
-        let base = format!("{}/v1", server.uri());
-        let client = ApiClient::new(&base, false, libllm_core::config::Auth::None);
-
-        assert!(client.fetch_server_chat_template().await.is_none());
     }
 
     #[tokio::test]
     async fn fetch_server_chat_template_strips_trailing_nul() {
-        let server = MockServer::start().await;
-        Mock::given(method("GET"))
-            .and(path("/props"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "chat_template": "hello\u{0000}\u{0000}"
-            })))
-            .mount(&server)
-            .await;
-
-        let base = format!("{}/v1", server.uri());
-        let client = ApiClient::new(&base, false, libllm_core::config::Auth::None);
+        let response = ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "chat_template": "hello\u{0000}\u{0000}"
+        }));
+        let (_server, client) = server_answering("GET", "/props", response).await;
 
         assert_eq!(
             client.fetch_server_chat_template().await.as_deref(),
@@ -963,23 +783,117 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn props_reads_at_most_one_byte_past_the_limit() {
+        let mut bytes = b"{}".to_vec();
+        bytes.resize(MAX_PROPS_BODY_BYTES, b' ');
+        assert_eq!(read_props(&bytes[..]).await.unwrap(), json!({}));
+
+        bytes.extend_from_slice(b"  more body data");
+        let mut reader = &bytes[..];
+        assert!(matches!(
+            read_props(&mut reader).await,
+            Err(ApiError::PropsTooLarge { .. })
+        ));
+        assert_eq!(reader, b" more body data");
+    }
+
+    #[tokio::test]
     async fn fetch_props_rejects_body_over_max_bytes() {
-        let server = MockServer::start().await;
-        // Oversized body: padded JSON object larger than MAX_PROPS_BODY_BYTES.
         let padding = "x".repeat(MAX_PROPS_BODY_BYTES);
         let body = format!(r#"{{"chat_template":"{padding}"}}"#);
         assert!(body.len() > MAX_PROPS_BODY_BYTES);
-        Mock::given(method("GET"))
-            .and(path("/props"))
-            .respond_with(ResponseTemplate::new(200).set_body_string(body))
-            .mount(&server)
-            .await;
-
-        let base = format!("{}/v1", server.uri());
-        let client = ApiClient::new(&base, false, libllm_core::config::Auth::None);
+        let response = ResponseTemplate::new(200).set_body_string(body);
+        let (_server, client) = server_answering("GET", "/props", response).await;
 
         assert!(client.fetch_server_chat_template().await.is_none());
-        assert!(client.fetch_server_context_size().await.is_none());
+    }
+
+    /// The whole reply to `prompt`, read as a stream.
+    async fn streamed(client: &ApiClient, prompt: &str) -> Result<String> {
+        client
+            .stream_completion_tokens(prompt, &[], &SamplingParams::default())
+            .await?
+            .try_collect()
+            .await
+    }
+
+    /// The body of the error each request that reads one returns when the server answers 500
+    /// with `body`.
+    async fn error_bodies(body: &str) -> [String; 2] {
+        let response = ResponseTemplate::new(500).set_body_string(body);
+        let (_server, client) = server_answering("POST", "/v1/completions", response).await;
+        let sampling = SamplingParams::default();
+
+        let complete = client.complete("hi", &[], &sampling).await;
+        let stream = streamed(&client, "hi").await;
+
+        [complete, stream].map(|result| match result {
+            Err(ApiError::HttpStatus { status: 500, body }) => body,
+            other => panic!("expected the HTTP status error, got {other:?}"),
+        })
+    }
+
+    #[tokio::test]
+    async fn an_error_body_up_to_the_limit_is_kept_whole() {
+        let body = "a".repeat(MAX_ERROR_BODY_BYTES);
+
+        for read in error_bodies(&body).await {
+            assert_eq!(read, body);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_longer_error_body_is_cut_at_the_limit_and_says_so() {
+        let body = "a".repeat(MAX_ERROR_BODY_BYTES * 64);
+
+        for read in error_bodies(&body).await {
+            assert_eq!(
+                read,
+                format!(
+                    "{} [body cut after 4096 bytes]",
+                    "a".repeat(MAX_ERROR_BODY_BYTES)
+                )
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cut_inside_a_character_drops_that_character() {
+        let kept = "a".repeat(MAX_ERROR_BODY_BYTES - 1);
+        let body = format!("{kept}\u{e9} and more");
+
+        for read in error_bodies(&body).await {
+            assert_eq!(read, format!("{kept} [body cut after 4096 bytes]"));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_failed_request_logs_its_status_but_not_a_body_echoing_the_prompt() {
+        const PROMPT: &str = "the user's private chat text";
+        let response =
+            ResponseTemplate::new(500).set_body_string(format!("cannot answer: {PROMPT}"));
+        let (_server, client) = server_answering("POST", "/v1/completions", response).await;
+        let sampling = SamplingParams::default();
+        let log = tempfile::NamedTempFile::new().unwrap();
+        let subscriber = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::TRACE)
+            .with_writer(std::sync::Mutex::new(log.reopen().unwrap()))
+            .finish();
+        let _guard = tracing::subscriber::set_default(subscriber);
+
+        let streamed = streamed(&client, PROMPT).await.unwrap_err();
+        client.complete(PROMPT, &[], &sampling).await.unwrap_err();
+        crate::summarize::Summarizer::new(client, PROMPT.to_owned())
+            .summarize(PROMPT)
+            .await
+            .unwrap_err();
+
+        let logged = std::fs::read_to_string(log.path()).unwrap();
+        assert!(logged.contains("client.stream"), "{logged}");
+        assert!(logged.contains("client.complete"), "{logged}");
+        assert!(logged.contains("API returned 500"), "{logged}");
+        assert!(!logged.contains(PROMPT), "{logged}");
+        assert!(user_text(&streamed).ends_with(&format!("cannot answer: {PROMPT}")));
     }
 
     fn test_client() -> reqwest::Client {
@@ -988,102 +902,21 @@ mod tests {
     }
 
     #[test]
-    fn empty_required_field_display_names_variant_and_field() {
-        let err = AuthError::EmptyRequiredField {
-            variant: AuthKind::Basic,
-            field: "username",
-        };
-        assert_eq!(err.to_string(), "auth Basic: username is required");
-    }
-
-    #[test]
-    fn auth_error_reports_no_source() {
-        let inner = HeaderName::from_bytes(b"bad header").expect_err("space is invalid");
-        let err = AuthError::InvalidHeaderName(inner);
-        assert!(std::error::Error::source(&err).is_none());
-    }
-
-    #[test]
-    fn invalid_header_name_display_wraps_source_message() {
-        let inner = HeaderName::from_bytes(b"bad header").expect_err("space is invalid");
-        let expected = format!("invalid header name: {inner}");
-        let err = AuthError::InvalidHeaderName(inner);
-        assert_eq!(err.to_string(), expected);
-    }
-
-    #[test]
-    fn invalid_header_value_display_wraps_source_message() {
-        let inner = HeaderValue::from_str("bad\nvalue").expect_err("newline is invalid");
-        let expected = format!("invalid header value: {inner}");
-        let err = AuthError::InvalidHeaderValue(inner);
-        assert_eq!(err.to_string(), expected);
-    }
-
-    #[test]
-    fn apply_none_adds_no_headers() {
+    fn a_bearer_token_http_does_not_allow_is_refused_as_a_login_and_not_shown_in_debug() {
         let client = test_client();
-        let req = apply_auth(&Auth::None, client.post("http://example.com/"))
-            .unwrap()
-            .build()
-            .unwrap();
-        assert!(req.headers().get(reqwest::header::AUTHORIZATION).is_none());
-        assert_eq!(req.url().query(), None);
-    }
-
-    #[test]
-    fn apply_basic_sets_authorization_basic() {
-        let client = test_client();
-        let auth = Auth::Basic {
-            username: "user".into(),
-            password: "pass".into(),
+        let apply = |token: &str| {
+            let auth = Auth::Bearer {
+                token: token.into(),
+            };
+            apply_auth(&auth, client.post("http://example.com/"))
         };
-        let req = apply_auth(&auth, client.post("http://example.com/"))
-            .unwrap()
-            .build()
-            .unwrap();
-        let header = req.headers().get(reqwest::header::AUTHORIZATION).unwrap();
-        assert_eq!(header.to_str().unwrap(), "Basic dXNlcjpwYXNz");
-    }
 
-    #[test]
-    fn apply_bearer_sets_authorization_bearer() {
-        let client = test_client();
-        let auth = Auth::Bearer {
-            token: "sk-abc".into(),
-        };
-        let req = apply_auth(&auth, client.post("http://example.com/"))
-            .unwrap()
-            .build()
-            .unwrap();
-        let header = req.headers().get(reqwest::header::AUTHORIZATION).unwrap();
-        assert_eq!(header.to_str().unwrap(), "Bearer sk-abc");
-    }
-
-    #[test]
-    fn apply_header_sets_custom_header() {
-        let client = test_client();
-        let auth = Auth::Header {
-            name: "X-Api-Key".into(),
-            value: "abc".into(),
-        };
-        let req = apply_auth(&auth, client.post("http://example.com/"))
-            .unwrap()
-            .build()
-            .unwrap();
-        assert_eq!(
-            req.headers().get("x-api-key").unwrap().to_str().unwrap(),
-            "abc"
-        );
-    }
-
-    #[test]
-    fn apply_header_invalid_name_returns_error() {
-        let client = test_client();
-        let auth = Auth::Header {
-            name: "bad name".into(),
-            value: "v".into(),
-        };
-        assert!(apply_auth(&auth, client.post("http://example.com/")).is_err());
+        assert!(matches!(
+            apply("hunter2\n"),
+            Err(AuthError::InvalidHeaderValue(_))
+        ));
+        let sent = apply("hunter2").unwrap().build().unwrap();
+        assert!(!format!("{:?}", sent.headers()).contains("hunter2"));
     }
 
     #[test]
@@ -1104,158 +937,116 @@ mod tests {
         );
     }
 
-    #[test]
-    fn apply_query_preserves_existing_query_params() {
-        let client = test_client();
-        let auth = Auth::Query {
-            name: "k".into(),
-            value: "v".into(),
-        };
-        let req = apply_auth(&auth, client.post("http://example.com/?existing=1"))
-            .unwrap()
-            .build()
-            .unwrap();
-        let query = req.url().query().unwrap();
-        assert!(query.contains("existing=1"));
-        assert!(query.contains("k=v"));
-    }
-
-    #[test]
-    fn validate_none_always_ok() {
-        assert!(validate_auth(&Auth::None).is_ok());
-    }
-
-    #[test]
-    fn validate_basic_requires_both_fields() {
-        assert!(
-            validate_auth(&Auth::Basic {
-                username: String::new(),
-                password: "p".into()
-            })
-            .is_err()
-        );
-        assert!(
-            validate_auth(&Auth::Basic {
-                username: "u".into(),
-                password: String::new()
-            })
-            .is_err()
-        );
-        assert!(
-            validate_auth(&Auth::Basic {
-                username: "u".into(),
-                password: "p".into()
-            })
-            .is_ok()
-        );
-    }
-
-    #[test]
-    fn validate_bearer_requires_token() {
-        assert!(
-            validate_auth(&Auth::Bearer {
-                token: String::new()
-            })
-            .is_err()
-        );
-        assert!(validate_auth(&Auth::Bearer { token: "t".into() }).is_ok());
-    }
-
-    #[test]
-    fn validate_header_requires_both_fields_and_valid_header_name() {
-        assert!(
-            validate_auth(&Auth::Header {
-                name: String::new(),
-                value: "v".into()
-            })
-            .is_err()
-        );
-        assert!(
-            validate_auth(&Auth::Header {
-                name: "X-Key".into(),
-                value: String::new()
-            })
-            .is_err()
-        );
-        assert!(
-            validate_auth(&Auth::Header {
-                name: "X Key".into(),
-                value: "v".into()
-            })
-            .is_err(),
-            "spaces are invalid header chars"
-        );
-        assert!(
-            validate_auth(&Auth::Header {
-                name: "X-Key".into(),
-                value: "v".into()
-            })
-            .is_ok()
-        );
-    }
-
-    #[test]
-    fn validate_query_requires_both_fields() {
-        assert!(
-            validate_auth(&Auth::Query {
-                name: String::new(),
-                value: "v".into()
-            })
-            .is_err()
-        );
-        assert!(
-            validate_auth(&Auth::Query {
-                name: "k".into(),
-                value: String::new()
-            })
-            .is_err()
-        );
-        assert!(
-            validate_auth(&Auth::Query {
-                name: "k".into(),
-                value: "v".into()
-            })
-            .is_ok()
-        );
-    }
-
-    /// Closed port + Auth::Query must never leak the secret via error Display.
     #[tokio::test]
-    async fn query_auth_secret_absent_from_connection_errors() {
-        const SECRET: &str = "LIBLLM_SECRET_TOKEN_123";
-        let auth = Auth::Query {
-            name: "api_key".into(),
-            value: SECRET.into(),
-        };
-        // Port 9 is conventionally closed / discard; connection fails quickly.
-        let client = ApiClient::new("http://127.0.0.1:9/v1", false, auth);
-        let sampling = SamplingParams::default();
-
-        let fetch_err = client.fetch_model_name().await.unwrap_err();
-        assert!(
-            !fetch_err.contains(SECRET),
-            "fetch_model_name leaked secret: {fetch_err}"
+    async fn an_invalid_header_name_fails_the_request_before_it_is_sent() {
+        let server = MockServer::start().await;
+        let client = ApiClient::new(
+            &format!("{}/v1", server.uri()),
+            false,
+            Auth::Header {
+                name: "X Key".into(),
+                value: "v".into(),
+            },
         );
 
-        let complete_err = client
-            .complete("hi", &[], &sampling)
-            .await
-            .unwrap_err()
-            .to_string();
+        let error = client.fetch_model_name().await.unwrap_err();
+
         assert!(
-            !complete_err.contains(SECRET),
-            "complete leaked secret: {complete_err}"
+            matches!(error, ApiError::Auth(AuthError::InvalidHeaderName(_))),
+            "{error:?}"
+        );
+        assert_eq!(
+            user_text(&error),
+            "invalid header name: invalid HTTP header name"
+        );
+        assert!(server.received_requests().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_empty_bearer_token_is_sent_and_the_servers_refusal_is_the_error() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/models"))
+            .respond_with(ResponseTemplate::new(401))
+            .mount(&server)
+            .await;
+        let client = ApiClient::new(
+            &format!("{}/v1", server.uri()),
+            false,
+            Auth::Bearer {
+                token: String::new(),
+            },
         );
 
-        let mut sink = Vec::new();
-        let stream_err = client
-            .stream_completion("hi", &[], &sampling, &mut sink)
-            .await
-            .unwrap_err()
-            .to_string();
+        let error = client.fetch_model_name().await.unwrap_err();
+
         assert!(
-            !stream_err.contains(SECRET),
-            "stream_completion leaked secret: {stream_err}"
+            matches!(error, ApiError::HttpStatus { status: 401, .. }),
+            "{error:?}"
         );
+        assert_eq!(user_text(&error), "API returned 401");
+        let requests = server.received_requests().await.unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].headers["authorization"], "Bearer");
+    }
+
+    #[tokio::test]
+    async fn a_url_no_request_can_be_made_to_is_left_out_of_the_error() {
+        for url in [
+            "ann:hunter2@127.0.0.1:1/v1",
+            "ftp://ann:hunter2@127.0.0.1:1/v1",
+            "http://ann:hunter2@:1/v1",
+        ] {
+            let client = ApiClient::new(url, false, Auth::None);
+
+            let error = client.fetch_model_name().await.unwrap_err();
+
+            let shown = format!("{} {error:?}", error_chain(&error));
+            assert!(!shown.contains("hunter2"), "{shown}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_refused_connection_says_why_and_hides_the_urls_secrets() {
+        // Bound and never listening: it refuses every connection, and no other process gets it.
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.bind(([127, 0, 0, 1], 0).into()).unwrap();
+        let address = socket.local_addr().unwrap();
+        let client = ApiClient::new(
+            &format!("http://someone:pass)word@{address}/v1"),
+            false,
+            Auth::Query {
+                name: "api_key".into(),
+                value: "query)secret".into(),
+            },
+        );
+
+        let errors = [
+            (
+                "fetch_model_name",
+                client.fetch_model_name().await.unwrap_err(),
+            ),
+            (
+                "complete",
+                client
+                    .complete("hi", &[], &SamplingParams::default())
+                    .await
+                    .unwrap_err(),
+            ),
+            (
+                "stream_completion_tokens",
+                streamed(&client, "hi").await.unwrap_err(),
+            ),
+        ];
+
+        for (call, error) in errors {
+            let chain = error_chain(&error);
+            assert_eq!(error.to_string(), "HTTP request failed", "{call}");
+            assert!(chain.to_lowercase().contains("refused"), "{call}: {chain}");
+            for secret in ["pass)word", "pass%29word", "query)secret", "query%29secret"] {
+                assert!(!chain.contains(secret), "{call}: {chain}");
+                assert!(!format!("{error:?}").contains(secret), "{call}: {error:?}");
+            }
+        }
     }
 }

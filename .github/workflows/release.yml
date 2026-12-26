@@ -2,7 +2,7 @@ name: Release
 
 on:
   push:
-    branches: ['**']
+    branches: [master, nextgen]
     tags: ['v*.*.*']
 
 env:
@@ -12,45 +12,19 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    name: test
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Run tests
-        run: cargo test --workspace
-      - name: Run harness tests
-        run: cargo test -p libllm-tui --features test-support
-
-  clippy:
-    runs-on: ubuntu-latest
-    name: clippy
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-      - uses: Swatinem/rust-cache@v2
-      - name: Run clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Run harness clippy
-        run: cargo clippy -p libllm-tui --all-targets --features test-support -- -D warnings
+  linux:
+    name: suite
+    uses: ./.github/workflows/suite.yml
 
   build:
-    needs: [test, clippy]
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          # The app needs the glibc of its runner, so an older image lets it start on more systems.
+          - os: ubuntu-24.04
             target: x86_64-unknown-linux-gnu
-          - os: ubuntu-latest
+          - os: ubuntu-24.04-arm
             target: aarch64-unknown-linux-gnu
           - os: macos-latest
             target: x86_64-apple-darwin
@@ -58,13 +32,11 @@ jobs:
             target: aarch64-apple-darwin
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-          - os: windows-latest
+          - os: windows-11-arm
             target: aarch64-pc-windows-msvc
 
     runs-on: ${{ matrix.os }}
     name: ${{ matrix.target }}
-    permissions:
-      contents: read
 
     steps:
       - uses: actions/checkout@v6
@@ -73,17 +45,14 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
-      - name: Install cross-compilation tools
-        if: matrix.target == 'aarch64-unknown-linux-gnu'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-aarch64-linux-gnu
-          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
-          echo "CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
+      - name: Install GPUI system libraries
+        if: runner.os == 'Linux'
+        run: packaging/linux/install-build-deps.sh --appimage
 
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.target }}
+          shared-key: ${{ matrix.target }}-${{ matrix.os }}
+          save-if: ${{ github.ref == 'refs/heads/nextgen' || github.ref == 'refs/heads/master' }}
 
       - name: Validate tag format
         if: startsWith(github.ref, 'refs/tags/')
@@ -99,22 +68,21 @@ jobs:
         shell: bash
         run: |
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
-            echo "LIBLLM_CHANNEL=stable" >> "$GITHUB_ENV"
+            echo "ADAMANTINE_CHANNEL=stable" >> "$GITHUB_ENV"
           else
             BRANCH="${GITHUB_REF#refs/heads/}"
-            if [[ "$BRANCH" == "stable" || "$BRANCH" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "::error::Branch name '$BRANCH' is reserved for the stable release channel"
-              exit 1
-            fi
             if [[ "$BRANCH" == "master" ]]; then
-              echo "LIBLLM_CHANNEL=preview" >> "$GITHUB_ENV"
-            elif [[ "$BRANCH" == "preview" ]]; then
-              echo "::error::Branch name 'preview' is reserved for the preview release channel"
-              exit 1
+              echo "ADAMANTINE_CHANNEL=preview" >> "$GITHUB_ENV"
             else
-              echo "LIBLLM_CHANNEL=${BRANCH}" >> "$GITHUB_ENV"
+              echo "ADAMANTINE_CHANNEL=${BRANCH}" >> "$GITHUB_ENV"
             fi
           fi
+
+      - name: Read workspace version
+        shell: bash
+        run: |
+          VERSION=$(grep -m1 '^version' Cargo.toml | sed -E 's/version *= *"([^"]+)"/\1/')
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
 
       - name: Verify Cargo version matches tag
         if: startsWith(github.ref, 'refs/tags/v')
@@ -122,52 +90,92 @@ jobs:
         run: |
           TAG="${GITHUB_REF#refs/tags/}"
           EXPECTED="${TAG#v}"
-          ACTUAL=$(grep -m1 '^version' Cargo.toml | sed -E 's/version *= *"([^"]+)"/\1/')
-          if [[ "$ACTUAL" != "$EXPECTED" ]]; then
-            echo "::error::Tag $TAG does not match Cargo.toml workspace version $ACTUAL"
+          if [[ "$VERSION" != "$EXPECTED" ]]; then
+            echo "::error::Tag $TAG does not match Cargo.toml workspace version $VERSION"
             exit 1
           fi
 
-      - name: Exclude target dir from Windows Defender
+      # Without this, the C dependencies are built for the macOS version of the runner's SDK.
+      - name: Build C code for the macOS version Rust targets
+        if: runner.os == 'macOS'
+        run: rustc --print deployment-target --target ${{ matrix.target }} >> "$GITHUB_ENV"
+
+      # The AUR package builds with --locked, which refuses a lock file that a version bump left behind.
+      - name: Build
+        run: cargo build --locked --release --target ${{ matrix.target }} -p adamantine-cli -p adamantine-gui
+
+      # The x86_64 build is cross-compiled, and its admc runs here under Rosetta.
+      - name: Check the macOS binaries
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          EXPECTED="${{ matrix.target }}"
+          EXPECTED="${EXPECTED%%-*}"
+          if [[ "$EXPECTED" == aarch64 ]]; then
+            EXPECTED=arm64
+          fi
+          for binary in admc adamantine; do
+            ACTUAL=$(lipo -archs "target/${{ matrix.target }}/release/$binary")
+            if [[ "$ACTUAL" != "$EXPECTED" ]]; then
+              echo "::error::$binary is built for $ACTUAL, expected $EXPECTED"
+              exit 1
+            fi
+          done
+          "target/${{ matrix.target }}/release/admc" --version
+
+      - name: Collect the admc release asset
+        shell: bash
+        run: |
+          mkdir -p dist
+          src="target/${{ matrix.target }}/release/admc"
+          if [[ -f "${src}.exe" ]]; then
+            cp "${src}.exe" "dist/admc-${{ matrix.target }}.exe"
+          else
+            cp "${src}" "dist/admc-${{ matrix.target }}"
+          fi
+
+      - name: Package the Linux tarball
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          packaging/linux/make-tarball.sh "$VERSION" "${{ matrix.target }}" "target/${{ matrix.target }}/release" dist
+
+      - name: Package the AppImage
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          ARCH="${{ matrix.target }}"
+          ARCH="${ARCH%%-*}"
+          packaging/appimage/make-appdir.sh "target/${{ matrix.target }}/release" AppDir
+          curl -fsSL -o appimagetool "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-${ARCH}.AppImage"
+          chmod +x appimagetool
+          ARCH="$ARCH" ./appimagetool --appimage-extract-and-run AppDir "dist/Adamantine_Chat-${VERSION}-${ARCH}.AppImage"
+
+      - name: Package the macOS disk image
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          packaging/macos/make-dmg.sh "$VERSION" "${{ matrix.target }}" "target/${{ matrix.target }}/release" dist
+
+      - name: Package the Windows zip
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $exclusion = "${{ github.workspace }}\target"
-          Add-MpPreference -ExclusionPath $exclusion -ErrorAction SilentlyContinue
-          $current = (Get-MpPreference).ExclusionPath
-          if ($current -contains $exclusion) {
-            Write-Host "Defender exclusion applied: $exclusion"
-          } else {
-            Write-Warning "Defender exclusion did not apply (Tamper Protection may be blocking)"
-          }
-
-      - name: Build
-        run: cargo build --release --workspace --target ${{ matrix.target }}
-
-      - name: Rename binaries
-        shell: bash
-        run: |
-          for pair in "libllm:libllm"; do
-            cargo_name="${pair%%:*}"
-            release_name="${pair##*:}"
-            src="target/${{ matrix.target }}/release/${cargo_name}"
-            if [[ -f "${src}.exe" ]]; then
-              mv "${src}.exe" "${release_name}-${{ matrix.target }}.exe"
-            elif [[ -f "${src}" ]]; then
-              mv "${src}" "${release_name}-${{ matrix.target }}"
-            fi
-          done
+          $release = "target/${{ matrix.target }}/release"
+          New-Item -ItemType Directory -Force -Path stage | Out-Null
+          Copy-Item "$release/adamantine.exe", "$release/admc.exe", LICENSE, README.md -Destination stage
+          Copy-Item "crates/gui/assets/fonts/NotoSans-OFL.txt" -Destination stage
+          Compress-Archive -Path "stage/*" -DestinationPath "dist/adamantine-$env:VERSION-${{ matrix.target }}.zip"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v7
         with:
           name: binaries-${{ matrix.target }}
-          path: |
-            libllm-${{ matrix.target }}*
+          path: dist/*
           if-no-files-found: error
 
   release:
-    needs: build
+    needs: [linux, build]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -181,14 +189,15 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
-          git fetch --no-tags origin master
           if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
-            echo "::error::Tag commit $GITHUB_SHA is not reachable from origin/master — only commits merged to master may be tagged for stable release"
+            echo "::error::Tag commit $GITHUB_SHA is not reachable from origin/master; only commits merged to master may be tagged for stable release"
             exit 1
           fi
 
+      # Everything downloaded here is published, and the suite uploads its test archive to the same run.
       - uses: actions/download-artifact@v8
         with:
+          pattern: binaries-*
           path: artifacts
           merge-multiple: true
 
@@ -202,16 +211,8 @@ jobs:
 
           if [[ "${{ github.ref }}" == refs/tags/v* ]]; then
             TAG="${GITHUB_REF#refs/tags/}"
-            PREV_TAG=$(git describe --tags --abbrev=0 --match 'v*' "${TAG}^" 2>/dev/null || true)
-            {
-              echo "Changes this release:"
-              echo ""
-              if [[ -n "$PREV_TAG" ]]; then
-                git log --format="$LOG_FORMAT" --invert-grep --grep="$BUMP_PATTERN" "${PREV_TAG}..${TAG}"
-              else
-                git log -1 --format="$LOG_FORMAT" "${TAG}"
-              fi
-            } > notes.md
+            NOTES_START="${TAG}^"
+            RELEASE_NOTES="docs/release-notes/${TAG#v}.md"
 
             HIGHEST=$(git tag -l 'v*' | sort -V | tail -1)
             if [[ "$HIGHEST" == "$TAG" ]]; then
@@ -231,16 +232,8 @@ jobs:
               CHANNEL_TAG="$BRANCH"
               CHANNEL_TITLE="$BRANCH"
             fi
-            PREV_TAG=$(git describe --tags --abbrev=0 --match 'v*' HEAD 2>/dev/null || true)
-            {
-              echo "Changes this release:"
-              echo ""
-              if [[ -n "$PREV_TAG" ]]; then
-                git log --format="$LOG_FORMAT" --invert-grep --grep="$BUMP_PATTERN" "${PREV_TAG}..HEAD"
-              else
-                git log --format="$LOG_FORMAT" --invert-grep --grep="$BUMP_PATTERN" HEAD
-              fi
-            } > notes.md
+            NOTES_START=HEAD
+            RELEASE_NOTES=""
 
             echo "tag=${CHANNEL_TAG}" >> "$GITHUB_OUTPUT"
             echo "title=${CHANNEL_TITLE}" >> "$GITHUB_OUTPUT"
@@ -248,8 +241,44 @@ jobs:
             echo "make_latest=false" >> "$GITHUB_OUTPUT"
           fi
 
+          PREV_TAG=$(git describe --tags --abbrev=0 --match 'v*' "$NOTES_START" 2>/dev/null || true)
+          {
+            if [[ -f "$RELEASE_NOTES" ]]; then
+              # GitHub resolves links in release notes from the repository root.
+              sed "s#](\.\./#](${REPO_URL}/blob/${TAG}/docs/#g" "$RELEASE_NOTES"
+              echo ""
+            fi
+            echo "Changes this release:"
+            echo ""
+            git log --format="$LOG_FORMAT" --invert-grep --grep="$BUMP_PATTERN" "${PREV_TAG}..HEAD"
+          } > notes.md
+
+          # GitHub refuses release notes of more than 125000 characters.
+          MAX_NOTES=120000
+          if (( $(wc -c < notes.md) > MAX_NOTES )); then
+            head -c "$MAX_NOTES" notes.md | sed '$d' > shortened.md
+            printf '\nOlder changes are left out: [all commits](%s/commits/%s)\n' "$REPO_URL" "$GITHUB_SHA" >> shortened.md
+            mv shortened.md notes.md
+          fi
+
+      # Runs of one branch can finish out of order, and GitHub has refused to create a prerelease for a
+      # commit that was no longer the newest, after the step below had deleted the previous one.
+      - name: Check that this is still the newest commit
+        id: newest
+        shell: bash
+        run: |
+          PUBLISH=true
+          if [[ "$GITHUB_REF" == refs/heads/* ]]; then
+            NEWEST=$(git ls-remote origin "$GITHUB_REF" | cut -f1)
+            if [[ "$NEWEST" != "$GITHUB_SHA" ]]; then
+              PUBLISH=false
+              echo "::notice::Not published: $GITHUB_REF_NAME has moved on from $GITHUB_SHA to ${NEWEST:-a deleted branch}"
+            fi
+          fi
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+
       - name: Delete existing prerelease
-        if: steps.params.outputs.prerelease == 'true'
+        if: steps.newest.outputs.publish == 'true' && steps.params.outputs.prerelease == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -259,6 +288,7 @@ jobs:
           fi
 
       - name: Create release
+        if: steps.newest.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

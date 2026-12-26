@@ -1,0 +1,20 @@
+# Authored objects are keyed by UUID
+
+Extends ADR-0013's identity model from presets to every other authored object stored in the database: Character cards, Personas, system prompts and World books.
+
+Each of these kinds is identified only by a UUID primary key. A name is free text: it is trimmed, must not be empty, has no length limit, and is unique within its kind case-insensitively among live rows. The database enforces uniqueness through a stored folded key (the trimmed name in Unicode lowercase) under a unique index that excludes deleted rows. Renaming changes the name and nothing else.
+
+Every stored reference is a UUID: session links, message speakers, attachment tables, and `config.toml` defaults. In that file a World book entry or a default persona that is not a UUID is ignored with a warning in the log. Names are resolved to UUIDs at input boundaries: `admc` arguments, `admc edit`, and import. Importing assigns a new UUID, except that Replace on a name collision keeps the existing row's UUID so its references hold. Built-in rows, such as the built-in system prompts, are seeded with fixed, well-known UUIDs.
+
+Presets of every kind follow the same naming rule.
+
+What deletion does to references is decided per kind in its spec. Presets move their sessions to the kind's default (ADR-0013). A deleted Character card keeps its UUID and name, with all content cleared, so old chats and messages still name their speaker. A deleted Persona likewise keeps its UUID and name, with its description and picture cleared. Its sessions keep sending, and `{{user}}` still resolves to that name.
+
+## Consequences
+
+- Renaming cannot orphan a session.
+- Names made only of non-ASCII characters are ordinary distinct names.
+- A slug of the name is not a storage key. Only the file names of custom themes use one.
+- A backup holds the UUIDs of its rows, so `config.toml` references (the default persona, global World books, preset defaults) still resolve after a restore.
+
+Keeping slugs and rewriting every reference inside the rename transaction was rejected. Every new referencing column would have to join that rewrite, and the database could not enforce the links.

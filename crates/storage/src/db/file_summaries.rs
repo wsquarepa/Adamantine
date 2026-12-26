@@ -1,249 +1,195 @@
-//! CRUD for the `file_summaries` table: per-session cached LLM summaries of
-//! attached file snapshots.
+//! The `file_summaries` table: how the last attempt at summarizing each attached file ended, per
+//! session and by the hash of the file's text.
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::types::Type;
+use rusqlite::{Connection, Error as SqlError, OptionalExtension, params};
 
-use crate::error::{DbError, Result};
-use libllm_core::session::now_iso8601;
+use super::{Database, read_rows};
+use crate::error::{Result, query_error};
+use adamantine_core::files::{FileSummary, content_hash_hex, snapshot_file};
+use adamantine_core::session::{Role, now_iso8601};
 
-pub use libllm_core::files::FileSummaryStatus;
+const DONE: &str = "done";
+const FAILED: &str = "failed";
 
-/// Row shape returned by `lookup`.
-#[derive(Debug, Clone)]
-pub struct FileSummaryRow {
-    pub basename: String,
-    pub summary: String,
-    pub status: FileSummaryStatus,
-}
-
-/// Insert a new `pending` row. If a row already exists for
-/// `(session_id, content_hash)`, leaves it untouched and returns `Ok(false)`.
-/// Returns `Ok(true)` when a new row was created.
-pub fn insert_pending(
-    conn: &Connection,
-    session_id: &str,
-    content_hash: &str,
-    basename: &str,
-) -> Result<bool> {
-    let now = now_iso8601();
-    let changes = conn
-        .execute(
+/// Copies into `fork_id` the file summaries of `source_id` for the file snapshots `fork_id` holds.
+pub(crate) fn copy_for_fork(conn: &Connection, source_id: &str, fork_id: &str) -> Result<()> {
+    let failed = |source| {
+        query_error(format_args!(
+            "failed to copy the file summaries of session {source_id}"
+        ))(source)
+    };
+    let contents: Vec<String> = read_rows(
+        conn,
+        "SELECT content FROM messages WHERE session_id = ?1 AND role = 'system'",
+        [fork_id],
+        |row| row.get(0),
+    )
+    .map_err(failed)?;
+    let hashes = contents.iter().filter_map(|content| {
+        snapshot_file(Role::System, content).map(|file| content_hash_hex(file.text.as_bytes()))
+    });
+    let mut copy = conn
+        .prepare(
             "INSERT OR IGNORE INTO file_summaries
              (session_id, content_hash, basename, summary, status, created_at, updated_at)
-             VALUES (?1, ?2, ?3, '', 'pending', ?4, ?4)",
-            params![session_id, content_hash, basename, now],
-        )
-        .map_err(|source| DbError::Query {
-            context: "failed to insert file_summaries row".to_owned(),
-            source,
-        })?;
-    let inserted = changes == 1;
-    if inserted {
-        tracing::debug!(
-            session_id = %session_id,
-            content_hash = %content_hash,
-            basename = %basename,
-            "db.file_summaries.insert_pending"
-        );
-    }
-    Ok(inserted)
-}
-
-/// Transition a row to `done` with the given summary text. Returns the number
-/// of rows affected (0 if the row was deleted by a cascading session delete).
-pub fn set_done(
-    conn: &Connection,
-    session_id: &str,
-    content_hash: &str,
-    summary: &str,
-) -> Result<usize> {
-    let now = now_iso8601();
-    let n = conn
-        .execute(
-            "UPDATE file_summaries
-             SET summary = ?1, status = 'done', updated_at = ?2
-             WHERE session_id = ?3 AND content_hash = ?4",
-            params![summary, now, session_id, content_hash],
-        )
-        .map_err(|source| DbError::Query {
-            context: "failed to set file_summaries done".to_owned(),
-            source,
-        })?;
-    if n == 1 {
-        tracing::debug!(
-            session_id = %session_id,
-            content_hash = %content_hash,
-            summary_bytes = summary.len(),
-            "db.file_summaries.set_done"
-        );
-    } else if n == 0 {
-        tracing::warn!(
-            session_id = %session_id,
-            content_hash = %content_hash,
-            "db.file_summaries.set_done.row_missing"
-        );
-    }
-    Ok(n)
-}
-
-/// Transition a row to `failed`. Clears the summary text.
-pub fn set_failed(conn: &Connection, session_id: &str, content_hash: &str) -> Result<usize> {
-    let now = now_iso8601();
-    let n = conn
-        .execute(
-            "UPDATE file_summaries
-             SET summary = '', status = 'failed', updated_at = ?1
-             WHERE session_id = ?2 AND content_hash = ?3",
-            params![now, session_id, content_hash],
-        )
-        .map_err(|source| DbError::Query {
-            context: "failed to set file_summaries failed".to_owned(),
-            source,
-        })?;
-    if n == 1 {
-        tracing::debug!(
-            session_id = %session_id,
-            content_hash = %content_hash,
-            "db.file_summaries.set_failed"
-        );
-    } else if n == 0 {
-        tracing::warn!(
-            session_id = %session_id,
-            content_hash = %content_hash,
-            "db.file_summaries.set_failed.row_missing"
-        );
-    }
-    Ok(n)
-}
-
-/// Fetch a single row. Returns `Ok(None)` if absent.
-pub fn lookup(
-    conn: &Connection,
-    session_id: &str,
-    content_hash: &str,
-) -> Result<Option<FileSummaryRow>> {
-    let row = conn
-        .query_row(
-            "SELECT basename, summary, status
+             SELECT ?1, content_hash, basename, summary, status, created_at, updated_at
              FROM file_summaries
-             WHERE session_id = ?1 AND content_hash = ?2",
-            params![session_id, content_hash],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                ))
-            },
+             WHERE session_id = ?2 AND content_hash = ?3",
         )
-        .optional()
-        .map_err(|source| DbError::Query {
-            context: "failed to lookup file_summaries row".to_owned(),
-            source,
-        })?;
-    match row {
-        None => Ok(None),
-        Some((basename, summary, status)) => {
-            let status = FileSummaryStatus::parse(&status).map_err(|e| DbError::Query {
-                context: format!("invalid file_summaries.status value: {e}"),
-                source: rusqlite::Error::InvalidColumnType(
-                    2,
-                    status.clone(),
-                    rusqlite::types::Type::Text,
-                ),
-            })?;
-            Ok(Some(FileSummaryRow {
-                basename,
-                summary,
-                status,
-            }))
-        }
+        .map_err(failed)?;
+    for hash in hashes {
+        copy.execute(params![fork_id, source_id, hash])
+            .map_err(failed)?;
+    }
+    Ok(())
+}
+
+impl Database {
+    /// The stored summary of the file whose text hashes to `content_hash` in session
+    /// `session_id`, or `None` when it has none. Errors when it cannot be read, or its status is
+    /// neither done nor failed.
+    pub fn file_summary(
+        &self,
+        session_id: &str,
+        content_hash: &str,
+    ) -> Result<Option<FileSummary>> {
+        self.conn
+            .query_row(
+                "SELECT status, summary FROM file_summaries
+                 WHERE session_id = ?1 AND content_hash = ?2",
+                params![session_id, content_hash],
+                |row| {
+                    let status: String = row.get(0)?;
+                    let summary = row.get(1)?;
+                    match status.as_str() {
+                        DONE => Ok(FileSummary::Done(summary)),
+                        FAILED => Ok(FileSummary::Failed(summary)),
+                        _ => Err(SqlError::FromSqlConversionFailure(
+                            0,
+                            Type::Text,
+                            format!("unknown file_summaries.status: {status}").into(),
+                        )),
+                    }
+                },
+            )
+            .optional()
+            .map_err(query_error("failed to read a file summary"))
+    }
+
+    /// Stores `summary` as that of the file named `basename` whose text hashes to `content_hash`
+    /// in session `session_id`, in place of the one it has. A failed one never replaces a finished
+    /// one, whoever stored that, and nothing is stored in a session deleted meanwhile.
+    pub fn store_file_summary(
+        &self,
+        session_id: &str,
+        content_hash: &str,
+        basename: &str,
+        summary: &FileSummary,
+    ) -> Result<()> {
+        let (status, text) = match summary {
+            FileSummary::Done(summary) => (DONE, summary),
+            FileSummary::Failed(reason) => (FAILED, reason),
+        };
+        let stored = self
+            .conn
+            .execute(
+                "INSERT INTO file_summaries
+                 (session_id, content_hash, basename, summary, status, created_at, updated_at)
+                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?6
+                 WHERE EXISTS (SELECT 1 FROM sessions WHERE id = ?1)
+                 ON CONFLICT (session_id, content_hash) DO UPDATE
+                 SET summary = excluded.summary, status = excluded.status,
+                     updated_at = excluded.updated_at
+                 WHERE excluded.status = ?7 OR file_summaries.status != ?7",
+                params![
+                    session_id,
+                    content_hash,
+                    basename,
+                    text,
+                    status,
+                    now_iso8601(),
+                    DONE
+                ],
+            )
+            .map_err(query_error("failed to store a file summary"))?;
+        tracing::debug!(
+            session_id,
+            content_hash,
+            status,
+            stored,
+            "db.file_summaries.store"
+        );
+        Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rusqlite::Connection;
 
-    fn setup() -> Connection {
-        let conn = Connection::open_in_memory().unwrap();
-        conn.execute_batch("PRAGMA foreign_keys = ON;").unwrap();
-        crate::db::migrations::run_migrations(&conn).unwrap();
-        conn.execute(
-            "INSERT INTO sessions (id, created_at, updated_at) VALUES ('s1', 'now', 'now')",
-            [],
+    fn setup() -> Database {
+        let db = Database::in_memory();
+        db.execute_batch(
+            "INSERT INTO sessions (id, created_at, updated_at)
+             VALUES ('s1', 'now', 'now'), ('s2', 'now', 'now')",
         )
         .unwrap();
-        conn
+        db
+    }
+
+    fn done(summary: &str) -> FileSummary {
+        FileSummary::Done(summary.to_owned())
+    }
+
+    fn failed(reason: &str) -> FileSummary {
+        FileSummary::Failed(reason.to_owned())
     }
 
     #[test]
-    fn insert_pending_creates_row() {
-        let conn = setup();
-        let inserted = insert_pending(&conn, "s1", "hash1", "a.md").unwrap();
-        assert!(inserted);
+    fn a_new_summary_replaces_the_stored_one_unless_it_failed_and_that_one_is_done() {
+        let db = setup();
+        for (next, stored) in [
+            (failed("first"), failed("first")),
+            (failed("second"), failed("second")),
+            (done("a summary"), done("a summary")),
+            (failed("third"), done("a summary")),
+            (done("another"), done("another")),
+        ] {
+            db.store_file_summary("s1", "hash", "a.md", &next).unwrap();
 
-        let row = lookup(&conn, "s1", "hash1").unwrap().unwrap();
-        assert_eq!(row.basename, "a.md");
-        assert_eq!(row.summary, "");
-        assert_eq!(row.status, FileSummaryStatus::Pending);
+            assert_eq!(db.file_summary("s1", "hash").unwrap(), Some(stored));
+        }
+        assert_eq!(db.file_summary("s2", "hash").unwrap(), None);
+        assert_eq!(db.file_summary("s1", "other").unwrap(), None);
     }
 
     #[test]
-    fn insert_pending_is_idempotent() {
-        let conn = setup();
-        assert!(insert_pending(&conn, "s1", "hash1", "a.md").unwrap());
-        assert!(!insert_pending(&conn, "s1", "hash1", "a.md").unwrap());
-
-        let count: i64 = conn
-            .query_row("SELECT COUNT(*) FROM file_summaries", [], |row| row.get(0))
+    fn nothing_is_stored_for_a_deleted_session() {
+        let db = setup();
+        db.execute_batch("DELETE FROM sessions WHERE id = 's1'")
             .unwrap();
-        assert_eq!(count, 1);
+
+        db.store_file_summary("s1", "hash", "a.md", &done("late"))
+            .unwrap();
+
+        assert_eq!(db.file_summary("s1", "hash").unwrap(), None);
     }
 
     #[test]
-    fn set_done_transitions_pending_row() {
-        let conn = setup();
-        insert_pending(&conn, "s1", "hash1", "a.md").unwrap();
-        let n = set_done(&conn, "s1", "hash1", "summary text").unwrap();
-        assert_eq!(n, 1);
-
-        let row = lookup(&conn, "s1", "hash1").unwrap().unwrap();
-        assert_eq!(row.status, FileSummaryStatus::Done);
-        assert_eq!(row.summary, "summary text");
-    }
-
-    #[test]
-    fn set_failed_clears_summary() {
-        let conn = setup();
-        insert_pending(&conn, "s1", "hash1", "a.md").unwrap();
-        set_done(&conn, "s1", "hash1", "old summary").unwrap();
-        let n = set_failed(&conn, "s1", "hash1").unwrap();
-        assert_eq!(n, 1);
-
-        let row = lookup(&conn, "s1", "hash1").unwrap().unwrap();
-        assert_eq!(row.status, FileSummaryStatus::Failed);
-        assert_eq!(row.summary, "");
-    }
-
-    #[test]
-    fn lookup_returns_none_for_missing_row() {
-        let conn = setup();
-        assert!(lookup(&conn, "s1", "nope").unwrap().is_none());
-    }
-
-    #[test]
-    fn lookup_scoped_to_session_id() {
-        let conn = setup();
-        conn.execute(
-            "INSERT INTO sessions (id, created_at, updated_at) VALUES ('s2', 'now', 'now')",
-            [],
+    fn a_status_that_is_neither_done_nor_failed_is_an_error_that_names_it() {
+        let db = setup();
+        db.execute_batch(
+            "INSERT INTO file_summaries
+             VALUES ('s1', 'hash', 'a.md', '', 'unknown', 'now', 'now')",
         )
         .unwrap();
-        insert_pending(&conn, "s1", "hash1", "a.md").unwrap();
 
-        assert!(lookup(&conn, "s2", "hash1").unwrap().is_none());
-        assert!(lookup(&conn, "s1", "hash1").unwrap().is_some());
+        let error = db.file_summary("s1", "hash").unwrap_err();
+
+        assert!(
+            adamantine_core::text::error_chain(&error).contains("unknown file_summaries.status"),
+            "{error:?}"
+        );
     }
 }

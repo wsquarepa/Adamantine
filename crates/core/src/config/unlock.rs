@@ -1,0 +1,34 @@
+use serde::{Deserialize, Serialize};
+
+/// Unlock settings, nested under `[unlock]` in config.toml.
+///
+/// `remember_device` is true while an entry for this directory exists in the operating system's
+/// credential store because the user asked for it. The credential store is only consulted while
+/// it is true, so a user who never opted in is never asked about, or shown, a credential store.
+/// Default: `false`.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UnlockConfig {
+    pub remember_device: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::config::Config;
+
+    #[test]
+    fn the_flag_round_trips_and_a_default_table_is_not_written() {
+        let on = toml::from_str::<Config>("[unlock]\nremember_device = true\n").unwrap();
+        assert!(on.unlock.remember_device);
+        assert!(
+            toml::to_string(&on)
+                .unwrap()
+                .contains("remember_device = true")
+        );
+        assert!(
+            !toml::to_string(&Config::default())
+                .unwrap()
+                .contains("unlock")
+        );
+    }
+}

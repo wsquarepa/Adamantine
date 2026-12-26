@@ -1,0 +1,12 @@
+# Sessions link a system prompt, and the character renders every turn
+
+A session links one system prompt through `sessions.system_prompt_id` (NOT NULL, a foreign key), and stores no prompt text. A new session links the built-in Roleplay when it has a character and the built-in Assistant otherwise. Putting a live character in place of a deleted one keeps the link, as the session keeps its type. Deleting a prompt moves its sessions to their type's built-in in the same transaction. System prompts are authored objects keyed by UUID (ADR-0018). The built-ins are seeded rows with fixed UUIDs that cannot be renamed or deleted.
+
+The system block of every turn prompt has one render path, shared by plain, one-character and group sessions and by both binaries. The active Context preset's story string (the global default, ADR-0029) is rendered at every turn: the system slot holds the linked prompt's body, and the character card fills the description, personality, scenario and example variables. A card whose own `system_prompt` is non-empty replaces the system slot, with `{{original}}` expanding to the linked prompt (Character Card V2). `admc --system-prompt` replaces the slot for one run and wins over the card. Nothing rendered is stored.
+
+Keeping a copy of the prompt's text in the session, with the card rendered through the Context preset into that same field when a character session starts, was rejected. The field would mean two things: picking a prompt in a character session would erase the character's definition, and edits to a card, a prompt or a Context preset would never reach existing sessions. Two fixes that keep the copy were rejected too. Rebuilding sessions when a card is saved, or re-rendering them when a preset changes, needs a rebuild hook in every editor, and a session the hook misses goes stale silently. Keeping the copy and moving only the card out of it would still freeze prompt edits per session. A link is the model ADR-0013 already uses for sampling presets, and the database enforces it.
+
+## Consequences
+
+- Editing a system prompt changes every session that links it from its next turn. The editor says how many sessions use it. A per-session variant is a Duplicate.
+- With the built-in Default Context preset, a plain session without a Persona sends its prompt text as written, except that trailing whitespace is trimmed and a prompt of only whitespace sends no system block. A Persona reaches the prompt of a plain session through `{{persona}}`, and a custom preset's literal text applies to plain sessions too.

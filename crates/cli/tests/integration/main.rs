@@ -1,0 +1,23 @@
+//! The CLI integration suite, linked as one test binary so a change relinks one executable
+//! instead of one per file.
+
+mod common;
+
+mod attachments;
+mod characters;
+mod cli;
+mod configuration;
+mod db_subcommand;
+mod default_data_dir;
+#[cfg(unix)]
+mod edit;
+mod file_summary;
+mod group_chats;
+mod import_subcommand;
+mod preset_subcommand;
+#[cfg(unix)]
+mod recover_messages;
+mod recover_subcommand;
+mod same_turn;
+mod tokenization;
+mod world_books;

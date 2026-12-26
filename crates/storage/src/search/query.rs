@@ -1,23 +1,25 @@
-use time::OffsetDateTime;
-use time::format_description::well_known::Rfc3339;
-use time::macros::format_description;
+use chrono::{DateTime, Datelike as _, SubsecRound as _, TimeDelta, Utc};
+use unicode_properties::{GeneralCategory, GeneralCategoryGroup, UnicodeGeneralCategory as _};
 
 use crate::db::Database;
-use libllm_core::session::Role;
+use crate::error::DbError;
+use adamantine_core::session::Role;
 
 #[derive(Debug, Clone)]
 pub struct CompiledQuery {
     pub match_expr: String,
     pub session_ids: Option<Vec<String>>,
     pub role: Option<Role>,
-    pub before: Option<OffsetDateTime>,
-    pub after: Option<OffsetDateTime>,
+    pub before: Option<DateTime<Utc>>,
+    pub after: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum QueryError {
     Empty,
-    BadFilter(String),
+    /// A word or a phrase stands before `m:`.
+    WordsBeforeRaw,
+    UnknownRole(String),
     UnknownSession(String),
     ParseDate(String),
 }
@@ -25,65 +27,66 @@ pub enum QueryError {
 impl std::fmt::Display for QueryError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Empty => f.write_str("query is empty"),
-            Self::BadFilter(s) => write!(f, "malformed scope filter: {s}"),
-            Self::UnknownSession(s) => write!(f, "no session matched: {s}"),
-            Self::ParseDate(s) => write!(f, "malformed date: {s}"),
+            Self::Empty => f.write_str("no words to search for"),
+            Self::WordsBeforeRaw => {
+                f.write_str("only filters, such as role:user, can stand before m:")
+            }
+            Self::UnknownRole(s) | Self::UnknownSession(s) | Self::ParseDate(s)
+                if s.contains('"') =>
+            {
+                write!(
+                    f,
+                    "a filter takes one word without quotes, such as session:feature, not {s}"
+                )
+            }
+            Self::UnknownRole(s) => write!(
+                f,
+                "{s:?} is not a role: use user, assistant, system or summary"
+            ),
+            Self::UnknownSession(s) => write!(f, "no session has {s:?} in its name"),
+            Self::ParseDate(s) => write!(f, "{s:?} is not a date: use one such as 2026-01-15"),
         }
     }
 }
 
 impl std::error::Error for QueryError {}
 
-#[derive(Debug, Clone)]
+#[derive(Debug, thiserror::Error)]
+pub enum CompileError {
+    #[error(transparent)]
+    Query(#[from] QueryError),
+    #[error("the sessions a session filter names could not be read")]
+    SessionLookup(#[source] DbError),
+}
+
+#[derive(Debug, Clone, Default)]
 pub(crate) struct ParsedQuery {
     pub match_expr: String,
     pub session_substring: Option<String>,
     pub role: Option<Role>,
-    pub before: Option<OffsetDateTime>,
-    pub after: Option<OffsetDateTime>,
+    pub before: Option<DateTime<Utc>>,
+    pub after: Option<DateTime<Utc>>,
 }
 
 pub(crate) fn parse(raw: &str) -> Result<ParsedQuery, QueryError> {
-    let mut session_substring: Option<String> = None;
-    let mut role: Option<Role> = None;
-    let mut before: Option<OffsetDateTime> = None;
-    let mut after: Option<OffsetDateTime> = None;
-
-    let mut leftover = String::new();
+    let mut query = ParsedQuery::default();
+    let mut words: Vec<String> = Vec::new();
     let mut raw_match: Option<String> = None;
 
-    let tokens = tokenize(raw);
-    if tokens.is_empty() {
-        return Err(QueryError::Empty);
-    }
-
-    let mut iter = tokens.into_iter();
-    while let Some(token) = iter.next() {
+    let mut tokens = tokenize(raw).into_iter();
+    while let Some(token) = tokens.next() {
         match token {
-            Token::Phrase(phrase) => {
-                if !leftover.is_empty() {
-                    leftover.push(' ');
-                }
-                leftover.push('"');
-                leftover.push_str(&phrase);
-                leftover.push('"');
-            }
+            Token::Phrase(phrase) => words.push(format!("\"{phrase}\"")),
             Token::Term(term) => {
-                if let Some((key, value)) = split_filter(&term) {
-                    apply_filter(
-                        key,
-                        value,
-                        &mut session_substring,
-                        &mut role,
-                        &mut before,
-                        &mut after,
-                    )?;
+                if apply_filter(&mut query, &term)? {
                     continue;
                 }
                 if let Some(rest) = term.strip_prefix("m:") {
+                    if !words.is_empty() {
+                        return Err(QueryError::WordsBeforeRaw);
+                    }
                     let mut buf = rest.to_owned();
-                    for next in iter.by_ref() {
+                    for next in tokens.by_ref() {
                         match next {
                             Token::Phrase(p) => {
                                 buf.push_str(" \"");
@@ -99,99 +102,79 @@ pub(crate) fn parse(raw: &str) -> Result<ParsedQuery, QueryError> {
                     raw_match = Some(buf.trim().to_owned());
                     break;
                 }
-                if !leftover.is_empty() {
-                    leftover.push(' ');
-                }
-                leftover.push_str(&term);
+                words.push(format!("\"{}\"*", term.replace('"', "\"\"")));
             }
         }
     }
 
-    let match_expr = if let Some(raw) = raw_match {
-        if raw.is_empty() {
-            return Err(QueryError::Empty);
-        }
-        raw
-    } else {
-        compile_match_expr(&leftover)?
-    };
-
-    Ok(ParsedQuery {
-        match_expr,
-        session_substring,
-        role,
-        before,
-        after,
-    })
-}
-
-fn compile_match_expr(input: &str) -> Result<String, QueryError> {
-    let tokens = tokenize(input);
-    let mut parts: Vec<String> = Vec::new();
-    for token in tokens {
-        match token {
-            Token::Phrase(phrase) => parts.push(format!("\"{}\"", phrase)),
-            Token::Term(term) => {
-                let cleaned = sanitize_term(&term);
-                if !cleaned.is_empty() {
-                    parts.push(format!("{cleaned}*"));
-                }
-            }
-        }
-    }
-    if parts.is_empty() {
+    query.match_expr = raw_match.unwrap_or_else(|| {
+        words.retain(|word| word.chars().any(starts_a_token));
+        words.join(" AND ")
+    });
+    if query.match_expr.is_empty() {
         return Err(QueryError::Empty);
     }
-    Ok(parts.join(" AND "))
+    Ok(query)
 }
 
-fn split_filter(token: &str) -> Option<(&str, &str)> {
-    let (key, value) = token.split_once(':')?;
-    if matches!(key, "session" | "role" | "before" | "after") && !value.is_empty() {
-        Some((key, value))
-    } else {
-        None
+/// Whether the index's tokenizer, `unicode61` with its default categories `L* N* Co`, can start a
+/// token at `c`. A term or phrase with no such character yields no token, and FTS5 then matches
+/// nothing for the whole query. A combining mark alone (U+0345) is no token character even though
+/// Rust counts it alphabetic. Ceiling: the categories come from this crate's Unicode tables, which
+/// are newer than SQLite's, so a letter assigned after SQLite's tables still keeps a term that
+/// matches nothing; upgrade path: ask the index's tokenizer itself.
+fn starts_a_token(c: char) -> bool {
+    matches!(
+        c.general_category_group(),
+        GeneralCategoryGroup::Letter | GeneralCategoryGroup::Number
+    ) || c.general_category() == GeneralCategory::PrivateUse
+}
+
+/// Sets the filter `term` names, and returns whether it names one.
+fn apply_filter(query: &mut ParsedQuery, term: &str) -> Result<bool, QueryError> {
+    let Some((key, value)) = term.split_once(':') else {
+        return Ok(false);
+    };
+    if value.is_empty() {
+        return Ok(false);
     }
-}
-
-fn apply_filter(
-    key: &str,
-    value: &str,
-    session_substring: &mut Option<String>,
-    role: &mut Option<Role>,
-    before: &mut Option<OffsetDateTime>,
-    after: &mut Option<OffsetDateTime>,
-) -> Result<(), QueryError> {
     match key {
-        "session" => {
-            *session_substring = Some(value.to_owned());
-        }
+        "session" => query.session_substring = Some(value.to_owned()),
         "role" => {
-            let parsed = value
-                .parse::<Role>()
-                .map_err(|_| QueryError::BadFilter(format!("role:{value}")))?;
-            *role = Some(parsed);
+            let role = value
+                .parse()
+                .map_err(|_| QueryError::UnknownRole(value.to_owned()))?;
+            query.role = Some(role);
         }
-        "before" => {
-            *before = Some(parse_date(value)?);
-        }
-        "after" => {
-            *after = Some(parse_date(value)?);
-        }
-        _ => unreachable!("split_filter guards the key set"),
+        "before" => query.before = Some(parse_date(value)?),
+        "after" => query.after = Some(parse_date(value)?),
+        _ => return Ok(false),
     }
-    Ok(())
+    Ok(true)
 }
 
-fn parse_date(value: &str) -> Result<OffsetDateTime, QueryError> {
-    if let Ok(dt) = OffsetDateTime::parse(value, &Rfc3339) {
-        return Ok(dt);
+/// The bound `value` names: an RFC 3339 date-time, or a date, which means its midnight in UTC. It
+/// is rounded up to the whole second, since a stored timestamp, being whole, is before a
+/// fractional bound exactly when it is before the next whole second.
+///
+/// Errors with [`QueryError::ParseDate`] for anything else, and for a bound past the year 9999 in
+/// UTC, whose text would not sort after the stored timestamps.
+fn parse_date(value: &str) -> Result<DateTime<Utc>, QueryError> {
+    let refused = || QueryError::ParseDate(value.to_owned());
+    let instant = DateTime::parse_from_rfc3339(value)
+        .or_else(|_| DateTime::parse_from_rfc3339(&format!("{value}T00:00:00Z")))
+        .map_err(|_| refused())?
+        .to_utc();
+    let whole = instant.trunc_subsecs(0);
+    let bound = if whole == instant {
+        whole
+    } else {
+        whole + TimeDelta::seconds(1)
+    };
+    if bound.year() > 9999 {
+        return Err(refused());
     }
-    let format = format_description!("[year]-[month]-[day]");
-    if let Ok(date) = time::Date::parse(value, &format) {
-        return Ok(OffsetDateTime::new_utc(date, time::Time::MIDNIGHT));
-    }
-    Err(QueryError::ParseDate(value.to_owned()))
+    Ok(bound)
 }
 
 #[derive(Debug)]
@@ -230,30 +213,29 @@ fn tokenize(raw: &str) -> Vec<Token> {
             term.push(ch);
             chars.next();
         }
-        if !term.is_empty() {
-            tokens.push(Token::Term(term));
-        }
+        tokens.push(Token::Term(term));
     }
     tokens
 }
 
-fn sanitize_term(raw: &str) -> String {
-    raw.chars()
-        .filter(|c| !matches!(*c, '"' | '*' | '(' | ')' | ':' | '^'))
-        .collect()
-}
-
-pub fn compile(raw: &str, db: &Database) -> Result<CompiledQuery, QueryError> {
+/// Compiles the raw query `raw`, reading from `db` the ids of the sessions a `session:` filter
+/// names.
+///
+/// # Errors
+///
+/// [`CompileError::Query`] when the query cannot be searched, a `session:` filter that names no
+/// stored session included, and [`CompileError::SessionLookup`] when the sessions cannot be read.
+pub fn compile(raw: &str, db: &Database) -> Result<CompiledQuery, CompileError> {
     let parsed = parse(raw)?;
 
     let session_ids = match parsed.session_substring.as_deref() {
         None => None,
         Some(substring) => {
             let ids = db
-                .session_ids_matching_display_name(substring)
-                .map_err(|e| QueryError::BadFilter(format!("session lookup failed: {e}")))?;
+                .session_ids_matching_name(substring)
+                .map_err(CompileError::SessionLookup)?;
             if ids.is_empty() {
-                return Err(QueryError::UnknownSession(substring.to_owned()));
+                return Err(QueryError::UnknownSession(substring.to_owned()).into());
             }
             Some(ids)
         }
@@ -269,114 +251,59 @@ pub fn compile(raw: &str, db: &Database) -> Result<CompiledQuery, QueryError> {
 }
 
 #[cfg(test)]
-pub(crate) fn compile_match_only(raw: &str) -> Result<CompiledQuery, QueryError> {
-    let parsed = parse(raw)?;
-    Ok(CompiledQuery {
-        match_expr: parsed.match_expr,
-        session_ids: None,
-        role: parsed.role,
-        before: parsed.before,
-        after: parsed.after,
-    })
-}
-
-#[cfg(test)]
 mod tests {
     use super::*;
 
     fn match_expr_only(raw: &str) -> Result<String, QueryError> {
-        compile_match_only(raw).map(|q| q.match_expr)
-    }
-
-    #[test]
-    fn single_term_gets_prefix_star() {
-        assert_eq!(match_expr_only("redact").unwrap(), "redact*");
+        parse(raw).map(|query| query.match_expr)
     }
 
     #[test]
     fn multiple_terms_are_anded() {
-        assert_eq!(match_expr_only("redact pii").unwrap(), "redact* AND pii*");
-    }
-
-    #[test]
-    fn quoted_phrase_is_preserved() {
-        assert_eq!(match_expr_only("\"redact pii\"").unwrap(), "\"redact pii\"");
+        assert_eq!(
+            match_expr_only("redact pii").unwrap(),
+            "\"redact\"* AND \"pii\"*"
+        );
     }
 
     #[test]
     fn quoted_and_term_combined() {
         assert_eq!(
             match_expr_only("\"redact pii\" log").unwrap(),
-            "\"redact pii\" AND log*"
+            "\"redact pii\" AND \"log\"*"
         );
     }
 
     #[test]
-    fn special_chars_are_stripped_from_terms() {
-        assert_eq!(match_expr_only("re*dact").unwrap(), "redact*");
-        assert_eq!(match_expr_only("re(dact)").unwrap(), "redact*");
+    fn punctuation_is_preserved_in_quoted_terms() {
+        assert_eq!(match_expr_only("re*dact").unwrap(), "\"re*dact\"*");
+        assert_eq!(match_expr_only("re(dact)").unwrap(), "\"re(dact)\"*");
     }
 
     #[test]
-    fn empty_after_stripping_is_empty_error() {
+    fn query_without_searchable_terms_is_empty_error() {
         assert_eq!(match_expr_only("***"), Err(QueryError::Empty));
         assert_eq!(match_expr_only("   "), Err(QueryError::Empty));
     }
 
     #[test]
-    fn role_filter_lifts_out_of_terms() {
-        let parsed = parse("role:user redact").unwrap();
-        assert_eq!(parsed.match_expr, "redact*");
-        assert_eq!(parsed.role, Some(Role::User));
-    }
-
-    #[test]
-    fn role_filter_accepts_assistant_and_system() {
-        assert_eq!(
-            parse("role:assistant x").unwrap().role,
-            Some(Role::Assistant)
-        );
-        assert_eq!(parse("role:system x").unwrap().role, Some(Role::System));
+    fn a_phrase_without_a_letter_or_digit_is_ignored_as_such_a_term_is() {
+        assert_eq!(match_expr_only("\"--\" cat").unwrap(), "\"cat\"*");
+        assert_eq!(match_expr_only("\"--\""), Err(QueryError::Empty));
     }
 
     #[test]
     fn role_filter_unknown_value_errors() {
         let err = parse("role:bogus x").unwrap_err();
-        assert_eq!(err, QueryError::BadFilter("role:bogus".into()));
-    }
-
-    #[test]
-    fn before_filter_parses_iso_date() {
-        let parsed = parse("before:2026-01-15 retry").unwrap();
-        assert_eq!(parsed.match_expr, "retry*");
-        assert_eq!(
-            parsed.before.unwrap().format(&Rfc3339).unwrap(),
-            "2026-01-15T00:00:00Z"
-        );
-    }
-
-    #[test]
-    fn after_filter_parses_iso_date() {
-        let parsed = parse("after:2025-12-01 retry").unwrap();
-        assert_eq!(
-            parsed.after.unwrap().format(&Rfc3339).unwrap(),
-            "2025-12-01T00:00:00Z"
-        );
+        assert_eq!(err, QueryError::UnknownRole("bogus".into()));
     }
 
     #[test]
     fn before_filter_bad_date_errors() {
-        let err = parse("before:not-a-date x").unwrap_err();
-        assert_eq!(err, QueryError::ParseDate("not-a-date".into()));
-    }
-
-    #[test]
-    fn before_filter_parses_rfc3339_datetime() {
-        let parsed = parse("before:2026-01-15T12:30:00Z retry").unwrap();
-        assert_eq!(
-            parsed.before.unwrap().format(&Rfc3339).unwrap(),
-            "2026-01-15T12:30:00Z"
-        );
+        for bad in ["not-a-date", "2026-1-5"] {
+            let err = parse(&format!("before:{bad} x")).unwrap_err();
+            assert_eq!(err, QueryError::ParseDate(bad.into()));
+        }
     }
 
     #[test]
@@ -387,16 +314,17 @@ mod tests {
     }
 
     #[test]
-    fn raw_mode_passes_through_match_expr() {
-        let parsed = parse("m:redact NEAR/3 pii").unwrap();
-        assert_eq!(parsed.match_expr, "redact NEAR/3 pii");
-    }
-
-    #[test]
     fn raw_mode_keeps_scope_filters() {
         let parsed = parse("role:user m:redact NEAR/3 pii").unwrap();
         assert_eq!(parsed.match_expr, "redact NEAR/3 pii");
         assert_eq!(parsed.role, Some(Role::User));
+    }
+
+    #[test]
+    fn raw_mode_refuses_a_word_or_a_phrase_before_it() {
+        for query in ["dragon m:cat OR dog", "role:user \"red dragon\" m:cat"] {
+            assert_eq!(match_expr_only(query), Err(QueryError::WordsBeforeRaw));
+        }
     }
 
     #[test]
@@ -417,24 +345,21 @@ mod tests {
         assert_eq!(parsed.match_expr, "a m:b");
     }
 
-    fn seed_db_with_sessions(
-        names: &[(&str, &str)],
-    ) -> (crate::db::Database, tempfile::NamedTempFile) {
-        let file = tempfile::NamedTempFile::new().unwrap();
-        let db = crate::db::Database::open(file.path(), None).unwrap();
+    fn seed_db_with_sessions(names: &[(&str, &str)]) -> crate::db::Database {
+        let db = crate::db::Database::in_memory();
         for (id, display) in names {
-            db.execute_statement(&format!(
+            db.execute_batch(&format!(
                 "INSERT INTO sessions (id, display_name, created_at, updated_at) \
                  VALUES ('{id}', '{display}', 'now', 'now')"
             ))
             .unwrap();
         }
-        (db, file)
+        db
     }
 
     #[test]
     fn session_substring_resolves_multiple_ids() {
-        let (db, _file) = seed_db_with_sessions(&[
+        let db = seed_db_with_sessions(&[
             ("a", "feature-x"),
             ("b", "feature-y"),
             ("c", "log-pipeline"),
@@ -442,26 +367,42 @@ mod tests {
         let compiled = compile("session:feature bug", &db).unwrap();
         let ids = compiled.session_ids.unwrap();
         assert_eq!(ids, vec!["a".to_string(), "b".to_string()]);
-        assert_eq!(compiled.match_expr, "bug*");
-    }
-
-    #[test]
-    fn session_substring_is_case_insensitive() {
-        let (db, _file) = seed_db_with_sessions(&[("a", "Feature-X")]);
-        let compiled = compile("session:feature bug", &db).unwrap();
-        assert_eq!(compiled.session_ids.unwrap(), vec!["a".to_string()]);
+        assert_eq!(compiled.match_expr, "\"bug\"*");
     }
 
     #[test]
     fn session_substring_no_match_errors() {
-        let (db, _file) = seed_db_with_sessions(&[("a", "feature-x")]);
+        let db = seed_db_with_sessions(&[("a", "feature-x")]);
         let err = compile("session:nonexistent x", &db).unwrap_err();
-        assert_eq!(err, QueryError::UnknownSession("nonexistent".into()));
+        assert!(
+            matches!(err, CompileError::Query(QueryError::UnknownSession(ref name)) if name == "nonexistent"),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn a_quoted_filter_is_refused_with_what_to_type_instead() {
+        let db = seed_db_with_sessions(&[("a", "feature-x")]);
+        for (query, typed) in [
+            ("session:\"feature\" x", "\"feature\""),
+            ("session:\"feature x\"", "\"feature"),
+            ("role:\"user\" x", "\"user\""),
+            ("after:\"2026-01-15\" x", "\"2026-01-15\""),
+        ] {
+            let refusal = compile(query, &db).unwrap_err().to_string();
+
+            assert_eq!(
+                refusal,
+                format!(
+                    "a filter takes one word without quotes, such as session:feature, not {typed}"
+                )
+            );
+        }
     }
 
     #[test]
     fn session_filter_literal_percent_matches_only_session_with_percent_in_name() {
-        let (db, _file) = seed_db_with_sessions(&[("a", "100% done"), ("b", "something else")]);
+        let db = seed_db_with_sessions(&[("a", "100% done"), ("b", "something else")]);
         let compiled = compile("session:% done", &db).unwrap();
         assert_eq!(
             compiled.session_ids.unwrap(),
@@ -472,7 +413,7 @@ mod tests {
 
     #[test]
     fn session_filter_literal_underscore_matches_only_session_with_underscore_in_name() {
-        let (db, _file) = seed_db_with_sessions(&[("a", "feature_x"), ("b", "plain")]);
+        let db = seed_db_with_sessions(&[("a", "feature_x"), ("b", "featureax")]);
         let compiled = compile("session:feature_x x", &db).unwrap();
         assert_eq!(
             compiled.session_ids.unwrap(),
@@ -483,7 +424,7 @@ mod tests {
 
     #[test]
     fn session_filter_literal_backslash_in_name() {
-        let (db, _file) = seed_db_with_sessions(&[("a", "foo\\bar")]);
+        let db = seed_db_with_sessions(&[("a", "foo\\bar")]);
         let compiled = compile("session:foo\\bar x", &db).unwrap();
         assert_eq!(compiled.session_ids.unwrap(), vec!["a".to_string()]);
     }

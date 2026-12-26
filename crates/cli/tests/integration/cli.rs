@@ -1,0 +1,2366 @@
+#![expect(
+    clippy::unwrap_used,
+    reason = "test helpers: a failed setup step should panic at its call site"
+)]
+
+use crate::common::{
+    self, assert_success, output_of, plaintext_ok, plaintext_output, plaintext_run, replying,
+};
+
+use adamantine_app::sampling_presets;
+use adamantine_app::sessions_store::NewChat;
+use adamantine_cli::cli::{Args, Command};
+use adamantine_core::author_note::AuthorNote;
+use adamantine_core::crypto::KeySet;
+use adamantine_core::group_chat::CharacterAttachment;
+use adamantine_core::preset::InstructPreset;
+use adamantine_core::regex_rules::{RegexRule, Scope, Target};
+use adamantine_core::sampling::{
+    DEFAULT_SAMPLING_PRESET_ID, DEFAULT_SAMPLING_PRESET_NAME, SamplingOverrides, SamplingParams,
+};
+use adamantine_core::session::{Message, Role, Session};
+use adamantine_core::system_prompt::ASSISTANT_SYSTEM_PROMPT_ID;
+#[cfg(unix)]
+use adamantine_core::system_prompt::ROLEPLAY_SYSTEM_PROMPT_ID;
+use adamantine_storage::ObjectKind;
+use adamantine_storage::db::Database;
+use adamantine_storage::db::migrations::stamp::stamp_newer_schema;
+#[cfg(target_os = "linux")]
+use adamantine_storage::db::migrations::stamp::stamp_older_schema;
+use clap::Parser;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+#[test]
+fn cli_without_action_prints_help_and_exits_zero() {
+    let data_dir = tempfile::tempdir().expect("data-dir");
+    let output = std::process::Command::new(common::client_bin())
+        .arg("--data")
+        .arg(data_dir.path())
+        .output()
+        .expect("spawn client");
+
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stdout: {} stderr: {}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let stdout = String::from_utf8(output.stdout).expect("help is UTF-8");
+    assert!(stdout.contains("Usage: admc"), "stdout: {stdout}");
+    assert!(stdout.contains("Commands:"), "stdout: {stdout}");
+    assert!(
+        output.stderr.is_empty(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(std::fs::read_dir(data_dir.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn help_leaves_out_the_url_of_the_environment_which_can_hold_a_password() {
+    let output = std::process::Command::new(common::client_bin())
+        .arg("--help")
+        .env("ADAMANTINE_API_URL", "http://ann:hunter2@host:5001/v1")
+        .output()
+        .expect("spawn client");
+
+    let stdout = String::from_utf8(output.stdout).expect("help is UTF-8");
+    assert!(stdout.contains("[env: ADAMANTINE_API_URL"), "{stdout}");
+    assert!(!stdout.contains("hunter2"), "{stdout}");
+}
+
+#[test]
+fn a_run_without_debug_writes_no_log_and_its_help_promises_none() {
+    let temporary = common::temp_dir();
+    let run = |arguments: &[&str]| {
+        std::process::Command::new(common::client_bin())
+            .args(arguments)
+            .env("TMPDIR", temporary.path())
+            .output()
+            .expect("spawn client")
+    };
+    let data = common::temp_dir();
+    let data_dir = data.path().to_str().expect("a UTF-8 path");
+
+    let help = String::from_utf8(run(&["--help"]).stdout).expect("help is UTF-8");
+    let listed = run(&["-d", data_dir, "--no-encrypt", "recover", "list"]);
+
+    assert!(listed.status.success(), "{listed:?}");
+    assert_eq!(std::fs::read_dir(temporary.path()).unwrap().count(), 0);
+    assert!(!help.contains("temp file"), "{help}");
+}
+
+#[test]
+fn no_summarize_is_a_visible_flag_that_sets_the_override() {
+    let with_flag = Args::try_parse_from(["admc", "--no-summarize", "-m", "hello"]).unwrap();
+    let without = Args::try_parse_from(["admc", "-m", "hello"]).unwrap();
+
+    assert!(with_flag.cli_overrides().no_summarize);
+    assert!(!without.cli_overrides().no_summarize);
+    let help = <Args as clap::CommandFactory>::command()
+        .render_long_help()
+        .to_string();
+    assert!(help.contains("--no-summarize"), "{help}");
+}
+
+#[test]
+fn a_negative_sampling_value_needs_no_equals_sign() {
+    let args = Args::try_parse_from([
+        "admc",
+        "--temperature",
+        "-0.5",
+        "--top-k",
+        "-1",
+        "--top-p",
+        "-1",
+        "--min-p",
+        "-1",
+        "--max-tokens",
+        "-1",
+    ])
+    .unwrap();
+
+    assert_eq!(
+        args.sampling_overrides(),
+        SamplingOverrides {
+            temperature: Some(-0.5),
+            top_k: Some(-1),
+            top_p: Some(-1.0),
+            min_p: Some(-1.0),
+            max_tokens: Some(-1),
+            ..SamplingOverrides::default()
+        }
+    );
+    for flag in ["--repeat-last-n", "--repeat-penalty"] {
+        let refused = Args::try_parse_from(["admc", flag, "-1"]).err().unwrap();
+        assert_eq!(
+            refused.kind(),
+            clap::error::ErrorKind::ValueValidation,
+            "{flag}"
+        );
+    }
+}
+
+#[test]
+fn a_repeat_value_the_server_refuses_is_refused_as_a_flag() {
+    let parse =
+        |flag: &str| Args::try_parse_from(["admc", flag]).map(|args| args.sampling_overrides());
+    for flag in [
+        "--repeat-last-n=-1",
+        "--repeat-last-n=2147483648",
+        "--repeat-penalty=0",
+        "--repeat-penalty=-1.1",
+        "--repeat-penalty=NaN",
+        "--repeat-penalty=inf",
+        "--repeat-penalty=1e39",
+        "--repeat-penalty=1e-40",
+    ] {
+        let refused = parse(flag).err().unwrap();
+        assert_eq!(
+            refused.kind(),
+            clap::error::ErrorKind::ValueValidation,
+            "{flag}"
+        );
+        if flag.starts_with("--repeat-penalty") {
+            assert!(
+                refused
+                    .to_string()
+                    .contains("it must be above 0, from 1.2e-38 to 3.4e38, where 1 is no penalty"),
+                "{refused}"
+            );
+        }
+    }
+    assert_eq!(parse("--repeat-last-n=0").unwrap().repeat_last_n, Some(0));
+    assert_eq!(
+        parse("--repeat-penalty=0.05").unwrap().repeat_penalty,
+        Some(0.05)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn editing_a_character_name_keeps_its_id_and_its_picture() {
+    let dir = common::temp_dir();
+    let db_path = dir.path().join("data.db");
+    let db = adamantine_storage::db::Database::open(&db_path, None).unwrap();
+    let ada_id = db
+        .insert_character(&common::simple_character("Ada", "A mathematician."))
+        .unwrap();
+    db.set_character_picture(&ada_id, include_bytes!("../fixtures/ada-card.png"))
+        .unwrap();
+    let original = db.load_character_picture(&ada_id).unwrap().unwrap();
+    drop(db);
+
+    let editor = common::executable_script(
+        dir.path(),
+        "editor",
+        r#"sed 's/"Ada"/"Ada Lovelace"/' "$1" > "$1.tmp" && mv "$1.tmp" "$1""#,
+    );
+    let output = plaintext_run(dir.path())
+        .args(["edit", "character", "ada"])
+        .env("EDITOR", &editor)
+        .output()
+        .unwrap();
+    assert_success(&output);
+
+    let db = adamantine_storage::db::Database::open(&db_path, None).unwrap();
+    assert_eq!(
+        db.list_characters().unwrap(),
+        [(ada_id.clone(), "Ada Lovelace".to_owned())]
+    );
+    assert_eq!(db.load_character_picture(&ada_id).unwrap(), Some(original));
+}
+
+#[test]
+fn parse_import_with_type() {
+    let args = Args::try_parse_from(["admc", "import", "-t", "persona", "note.txt"]).unwrap();
+    match args.command {
+        Some(Command::Import { kind, .. }) => {
+            assert_eq!(kind, Some(ObjectKind::Persona));
+        }
+        _ => panic!("expected Command::Import"),
+    }
+}
+
+#[test]
+fn an_argument_that_is_not_valid_exits_with_2_before_the_data_directory_is_made() {
+    let base = common::temp_dir();
+    let data = base.path().join("new");
+    let log = base.path().join("debug.log");
+    let log = log.to_str().expect("a UTF-8 path");
+    let cases: [(&[&str], &[&str]); 8] = [
+        (
+            &["import", "--type", "bogus", "file.txt"],
+            &["invalid value 'bogus'", "worldbook"],
+        ),
+        (
+            &["edit", "persona", "keeper"],
+            &["invalid value 'persona'", "worldbook"],
+        ),
+        (
+            &["--talkativeness", "a=x", "-m", "hi"],
+            &["invalid value 'a=x' for '--talkativeness"],
+        ),
+        (
+            &["db", "sql", "--write", "--format", "bogus", "SELECT 1;"],
+            &["invalid value 'bogus'", "table, pipe, csv, json"],
+        ),
+        (&["import"], &["required arguments", "<FILES>"]),
+        (
+            &["--debug", log, "--log-filter", "a=nolevel", "-m", "hi"],
+            &["invalid value 'a=nolevel' for '--log-filter"],
+        ),
+        (
+            &["preset", "default", "--kind", "sampling", "Default"],
+            &["sampling presets have no Settings default"],
+        ),
+        (
+            &["preset", "restore", "--kind", "sampling", "Default"],
+            &["sampling presets have no built-ins to restore"],
+        ),
+    ];
+    for (arguments, expected) in cases {
+        let output = plaintext_run(&data)
+            .args(arguments)
+            .output()
+            .expect("spawn client");
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{arguments:?}: {stderr}");
+        for part in expected {
+            assert!(stderr.contains(part), "{arguments:?}: {stderr}");
+        }
+        assert!(!data.exists(), "{arguments:?}");
+    }
+}
+
+#[test]
+fn a_name_or_an_id_that_nothing_has_exits_with_2() {
+    let data = directory_with_my_template();
+    let cases: [(&[&str], &str); 5] = [
+        (
+            &["--continue", "ghost", "-m", "hi"],
+            "session not found: ghost",
+        ),
+        (
+            &["edit", "character", "ghost"],
+            "no character is named \"ghost\"",
+        ),
+        (
+            &["edit", "worldbook", "ghost"],
+            "no World book is named \"ghost\"",
+        ),
+        (
+            &["preset", "show", "--kind", "instruct", "ghost"],
+            "no instruct preset is named \"ghost\"",
+        ),
+        (
+            &["recover", "restore", "ghost"],
+            "backup id not found: ghost",
+        ),
+    ];
+    for (arguments, expected) in cases {
+        let output = plaintext_output(data.path(), arguments);
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{arguments:?}: {stderr}");
+        assert!(
+            stderr.starts_with(&format!("error: {expected}")),
+            "{arguments:?}: {stderr}"
+        );
+    }
+}
+
+#[test]
+fn a_blank_message_exits_with_2() {
+    let data = directory_with_my_template();
+
+    let output = plaintext_output(data.path(), &["-m", " "]);
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert_eq!(stderr, "error: a message cannot be empty\n");
+}
+
+#[test]
+fn parse_no_encrypt_without_data_errors() {
+    let result = Args::try_parse_from(["admc", "--no-encrypt"]);
+    assert!(
+        result.is_err(),
+        "--no-encrypt without -d should be rejected"
+    );
+}
+
+#[test]
+fn a_passkey_or_a_persona_without_data_is_rejected() {
+    for flag in ["--passkey", "--persona"] {
+        let output = std::process::Command::new(common::client_bin())
+            .args([flag, "secret", "-m", "hi"])
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{flag}: {stderr}");
+        assert!(
+            stderr.contains("the following required arguments were not provided:\n  --data <DATA>"),
+            "{flag}: {stderr}"
+        );
+        assert!(output.stdout.is_empty(), "{flag}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn environment_passkey_does_not_prevent_an_ephemeral_message() {
+    let home = common::temp_dir();
+    let mut command = default_directory_run(home.path());
+    command.env("ADAMANTINE_PASSKEY", "secret");
+
+    let (stderr, _) = send_one_message(command).await;
+
+    assert!(!stderr.contains("Session:"), "{stderr}");
+    let data_dir = home.path().join(adamantine_config::DATA_DIR_NAME);
+    assert!(!data_dir.join("data.db").exists());
+    assert!(!data_dir.join(".salt").exists());
+}
+
+#[test]
+fn parse_continue_without_data_errors() {
+    let result = Args::try_parse_from(["admc", "--continue", "uuid"]);
+    assert!(result.is_err(), "--continue without -d should be rejected");
+}
+
+#[test]
+fn parse_continue_without_message_errors() {
+    let result = Args::try_parse_from(["admc", "-d", "./data", "--continue", "uuid"]);
+    assert!(result.is_err(), "--continue without -m should be rejected");
+}
+
+#[test]
+fn parse_update_without_branch() {
+    let args = Args::try_parse_from(["admc", "update"]).unwrap();
+    match args.command {
+        Some(Command::Update { branch, yes }) => {
+            assert!(branch.is_none());
+            assert!(!yes);
+        }
+        _ => panic!("expected Command::Update"),
+    }
+}
+
+/// The question is asked by a copy of this test, because `admc update` of a developer build stops
+/// before it. The copy looks for releases on a server of its own, whose only one has no file to
+/// install.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_declined_question_of_update_exits_with_2() {
+    const TARGET_ENV: &str = "ADAMANTINE_TEST_UPDATE_TARGET";
+    if let Ok(target) = std::env::var(TARGET_ENV) {
+        let server = MockServer::start().await;
+        let release = serde_json::json!({
+            "tag_name": "v0.0.1",
+            "html_url": "https://example.com/release",
+            "target_commitish": "main",
+            "body": null,
+            "assets": [],
+        });
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_body_json([release]))
+            .mount(&server)
+            .await;
+        let client = adamantine_app::update_check::build_client(None).unwrap();
+        let api_base = server.uri();
+        let error = adamantine_cli::update::update_to(&client, &api_base, "stable", &target, false)
+            .await
+            .unwrap_err();
+        eprintln!("{error:#}");
+        let code = adamantine_cli::exit::code_and_message(&error).map_or(1, |(code, _)| code);
+        std::process::exit(code);
+    }
+
+    for (target, warning) in [
+        ("feat/foo", "Switching to 'feat/foo' may cause issues"),
+        ("v0.0.1", "Downgrading from"),
+        ("stable", "Downgrading from"),
+    ] {
+        let mut copy = std::process::Command::new(std::env::current_exe().unwrap());
+        copy.args(["--exact", "cli::a_declined_question_of_update_exits_with_2"])
+            .arg("--nocapture")
+            .env(TARGET_ENV, target);
+
+        let (code, screen) = common::answer_at_terminal(copy, &[("Continue? [y/N]", "n\n")]);
+
+        assert_eq!(code, Some(2), "{screen}");
+        assert!(screen.contains(warning), "{screen}");
+        assert!(screen.contains("Cancelled."), "{screen}");
+    }
+}
+
+#[test]
+fn parse_auth_type_accepts_all_variants() {
+    for (flag, expected) in [
+        ("none", adamantine_cli::cli::AuthKindArg::None),
+        ("basic", adamantine_cli::cli::AuthKindArg::Basic),
+        ("bearer", adamantine_cli::cli::AuthKindArg::Bearer),
+        ("header", adamantine_cli::cli::AuthKindArg::Header),
+        ("query", adamantine_cli::cli::AuthKindArg::Query),
+    ] {
+        let args = Args::try_parse_from(["admc", "--auth-type", flag]).unwrap();
+        assert_eq!(args.auth_type, Some(expected));
+    }
+}
+
+#[test]
+fn every_connection_flag_reaches_its_setting() {
+    let flags = Args::try_parse_from([
+        "admc",
+        "--api-url",
+        "http://example.com/v1",
+        "--tls-skip-verify",
+        "--auth-type",
+        "header",
+        "--auth-basic-username",
+        "alice",
+        "--auth-header-name",
+        "X-Api-Key",
+        "--auth-query-name",
+        "api_key",
+    ])
+    .unwrap()
+    .connection_flags();
+    assert_eq!(flags.api_url.as_deref(), Some("http://example.com/v1"));
+    assert!(flags.tls_skip_verify);
+    assert_eq!(
+        flags.auth_type,
+        Some(adamantine_core::config::AuthKind::Header)
+    );
+    assert_eq!(flags.auth_basic_username.as_deref(), Some("alice"));
+    assert_eq!(flags.auth_header_name.as_deref(), Some("X-Api-Key"));
+    assert_eq!(flags.auth_query_name.as_deref(), Some("api_key"));
+}
+
+#[test]
+fn search_text_output_lists_hits() {
+    let dir = common::seed_search_db(&[
+        ("alpha", "user", "remember to redact PII before sending"),
+        ("alpha", "assistant", "redaction working now"),
+        ("beta", "user", "unrelated message"),
+    ]);
+
+    let output = plaintext_ok(dir.path(), &["search", "redact"]);
+
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("[alpha"), "missing hit header: {stdout}");
+    assert!(stdout.contains("redact"));
+    assert!(stdout.contains("2 hits."));
+}
+
+#[test]
+fn search_punctuated_words_match_indexed_text() {
+    let dir = common::seed_search_db(&[
+        ("alpha", "user", "look up foo-bar"),
+        ("alpha", "user", "install v1.2"),
+        ("alpha", "user", "open a/b"),
+        ("alpha", "user", "select color red"),
+        ("alpha", "user", "type re\"dact"),
+        ("alpha", "user", "search 東京/大阪"),
+    ]);
+
+    for (query, matched_text) in [
+        ("foo-bar", "**foo-bar**"),
+        ("v1.2", "**v1.2**"),
+        ("a/b", "**a/b**"),
+        ("color:red", "**color red**"),
+        ("re\"dact", "**re\"dact**"),
+        ("東京/大阪", "**東京/大阪**"),
+        ("!!! foo-bar", "**foo-bar**"),
+    ] {
+        let output = plaintext_output(dir.path(), &["search", query]);
+
+        assert!(
+            output.status.success(),
+            "query {query:?} exited with {}: {}",
+            output.status,
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(
+            stdout.contains(matched_text) && stdout.contains("1 hit."),
+            "expected one hit for {query:?} containing {matched_text:?}, got: {stdout}"
+        );
+    }
+}
+
+#[test]
+fn search_keeps_the_words_of_two_lines_apart() {
+    let dir = common::seed_search_db(&[("alpha", "user", "first line\r\n\nsecond line\tthird")]);
+
+    for extra in [&[][..], &["--full"]] {
+        let output = plaintext_run(dir.path())
+            .args(["search", "second"])
+            .args(extra)
+            .output()
+            .expect("client search did not run");
+
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(
+            stdout.lines().nth(1),
+            Some("  first line **second** line third"),
+            "{extra:?} stdout: {stdout:?}"
+        );
+    }
+}
+
+#[test]
+fn search_prints_nothing_of_a_stored_escape_sequence_a_match_falls_inside() {
+    let dir = common::seed_search_db(&[("alpha", "user", "before \u{1b}]52;c;redact\u{7} after")]);
+
+    let output = plaintext_ok(dir.path(), &["search", "redact"]);
+
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let body: Vec<&str> = stdout
+        .lines()
+        .filter(|line| line.starts_with("  "))
+        .collect();
+    assert_eq!(body, ["  before  after"], "stdout: {stdout:?}");
+    assert!(stdout.contains("1 hit."), "stdout: {stdout:?}");
+}
+
+#[test]
+fn search_drops_a_term_of_combining_marks_alone() {
+    let dir = common::seed_search_db(&[("alpha", "user", "hello world")]);
+
+    let output = plaintext_ok(dir.path(), &["search", "hello \u{345}"]);
+
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        stdout.contains("**hello**") && stdout.contains("1 hit."),
+        "stdout: {stdout}"
+    );
+}
+
+#[test]
+fn search_no_hits_exits_zero() {
+    let dir = common::seed_search_db(&[("alpha", "user", "hello world")]);
+
+    let output = plaintext_ok(dir.path(), &["search", "zzznothing"]);
+
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("0 hits."));
+}
+
+#[test]
+fn search_query_parse_error_exits_two() {
+    let dir = common::seed_search_db(&[("alpha", "user", "hello")]);
+
+    let output = plaintext_output(dir.path(), &["search", "role:bogus x"]);
+
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.contains("\"bogus\" is not a role"),
+        "stderr: {stderr}"
+    );
+}
+
+#[test]
+fn search_match_expression_the_index_rejects_exits_two() {
+    let dir = common::seed_search_db(&[("alpha", "user", "hello")]);
+
+    for query in ["m:foo AND", "m:((("] {
+        let output = plaintext_output(dir.path(), &["search", query]);
+
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(output.status.code(), Some(2), "{query:?} stderr: {stderr}");
+        assert!(
+            stderr.starts_with("the search after m: cannot be read: fts5: "),
+            "{query:?} stderr: {stderr}"
+        );
+    }
+}
+
+#[test]
+fn a_command_that_ends_with_an_exit_code_of_its_own_writes_its_timings_report() {
+    let dir = common::seed_search_db(&[("alpha", "user", "hello")]);
+    let work = common::temp_dir();
+    let path = |name: &str| work.path().join(name).to_str().unwrap().to_owned();
+    let (copy, newer, taken) = (path("copy.db"), path("newer.db"), path("taken.db"));
+    for database in [&copy, &newer, &taken] {
+        std::fs::copy(dir.path().join("data.db"), database).unwrap();
+    }
+    stamp_newer_schema(&rusqlite::Connection::open(&newer).unwrap()).unwrap();
+    let commands: [(&[&str], i32); 6] = [
+        (&["search", "role:bogus x"], 2),
+        (&["search", "m:((("], 2),
+        (&["db", "import", &newer], 3),
+        (&["db", "import", &copy], 2),
+        (&["db", "dump", &taken], 2),
+        (&["-m", "hi", "--speaker", "Bob"], 2),
+    ];
+
+    let missing: Vec<_> = commands
+        .into_iter()
+        .filter(|(command, code)| {
+            let report = work.path().join("timings.log");
+            let output = plaintext_run(dir.path())
+                .args(["--debug", &path("debug.log"), "--timings"])
+                .arg(&report)
+                .args(*command)
+                .output()
+                .unwrap();
+            assert_eq!(output.status.code(), Some(*code), "{output:?}");
+            std::fs::remove_file(&report).is_err()
+        })
+        .collect();
+    assert!(missing.is_empty(), "no report: {missing:?}");
+}
+
+#[test]
+fn search_json_keeps_its_fields_and_raw_highlight_markers() {
+    let dir = common::seed_search_db(&[("alpha", "user", "please redact the redaction log")]);
+
+    let output = plaintext_ok(dir.path(), &["search", "redact", "--json"]);
+
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let hit = value[0].as_object().expect("expected one hit object");
+    let mut keys: Vec<&str> = hit.keys().map(String::as_str).collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        [
+            "message_id",
+            "preview_text",
+            "role",
+            "score",
+            "session_display_name",
+            "session_id",
+            "snippet",
+            "timestamp"
+        ]
+    );
+    let marked = "please \u{1}redact\u{2} the \u{1}redaction\u{2} log";
+    assert_eq!(hit["snippet"], marked);
+    assert_eq!(hit["preview_text"], marked);
+    assert!(hit["score"].is_number());
+    assert_eq!(hit["session_id"], "sess-alpha");
+    assert_eq!(hit["session_display_name"], "alpha");
+    assert_eq!(hit["message_id"], 0);
+    assert_eq!(hit["role"], "user");
+    assert_eq!(hit["timestamp"], "2026-01-01T00:00:00Z");
+}
+
+#[test]
+fn search_a_stored_row_with_a_corrupt_role_fails_as_a_database_error() {
+    let dir = common::seed_search_db(&[
+        ("alpha", "user", "nothing here"),
+        ("alpha", "wizard", "redact this"),
+    ]);
+
+    let output = plaintext_output(dir.path(), &["search", "redact"]);
+
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert_eq!(output.status.code(), Some(1), "stderr: {stderr}");
+    assert!(
+        stderr.contains("message 1 of session sess-alpha"),
+        "stderr: {stderr}"
+    );
+    assert!(!stderr.contains("the search after m:"), "stderr: {stderr}");
+    assert_eq!(
+        stderr.matches("wizard").count(),
+        1,
+        "the cause must print once, stderr: {stderr}"
+    );
+}
+
+#[test]
+fn search_a_storage_failure_is_a_database_error_and_not_a_query_error() {
+    let dir = common::seed_search_db(&[("alpha", "user", "redact this")]);
+    rusqlite::Connection::open(dir.path().join("data.db"))
+        .unwrap()
+        .execute_batch("PRAGMA foreign_keys = OFF; DROP TABLE sessions;")
+        .unwrap();
+
+    for query in ["session:alpha redact", "redact"] {
+        let output = plaintext_output(dir.path(), &["search", query]);
+
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        assert_eq!(output.status.code(), Some(1), "{query:?} stderr: {stderr}");
+        assert!(
+            stderr.contains("no such table"),
+            "{query:?} stderr: {stderr}"
+        );
+        assert!(
+            !stderr.contains("the search after m:"),
+            "{query:?} stderr: {stderr}"
+        );
+    }
+}
+
+#[track_caller]
+fn search_json_hits(dir: &tempfile::TempDir, query: &str) -> Vec<serde_json::Value> {
+    let output = plaintext_ok(dir.path(), &["search", query, "--json"]);
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn search_json_drops_a_marker_character_stored_in_the_message() {
+    let dir = common::seed_search_db(&[("alpha", "user", "a\u{1}b redact c")]);
+
+    let hits = search_json_hits(&dir, "redact");
+
+    let marked = "ab \u{1}redact\u{2} c";
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0]["snippet"], marked);
+    assert_eq!(hits[0]["preview_text"], marked);
+}
+
+#[test]
+fn search_full_prints_the_whole_message_where_the_default_prints_a_snippet() {
+    let message = format!("redact {}lastword", "filler ".repeat(30));
+    let dir = common::seed_search_db(&[("alpha", "user", &message)]);
+
+    for (extra, whole) in [(&[][..], false), (&["--full"][..], true)] {
+        let output = plaintext_run(dir.path())
+            .args(["search", "redact"])
+            .args(extra)
+            .output()
+            .expect("client search did not run");
+
+        common::assert_success(&output);
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(stdout.contains("**redact**"), "{extra:?}: {stdout}");
+        assert_eq!(stdout.contains("lastword"), whole, "{extra:?}: {stdout}");
+    }
+}
+
+#[test]
+fn note_placement_flags_require_note_text() {
+    for args in [&["--note-depth", "3"][..], &["--note-top"][..]] {
+        let output = std::process::Command::new(common::client_bin())
+            .args(args)
+            .args(["-m", "hello"])
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{stderr}");
+        assert!(stderr.contains("--note <NOTE>"), "{stderr}");
+    }
+}
+
+#[test]
+fn debug_log_redacts_current_and_archived_passkeys() {
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("data");
+    let log = dir.path().join("debug.log");
+    let output = std::process::Command::new(common::client_bin())
+        .env_remove("ADAMANTINE_PASSKEY")
+        .env_remove("ADAMANTINE_ARCHIVED_PASSKEY")
+        .arg("--data")
+        .arg(&data_dir)
+        .arg("--debug")
+        .arg(&log)
+        .args(["--passkey", "current-secret"])
+        .args(["recover", "verify"])
+        .args(["--archived-passkey", "archived-secret"])
+        .output()
+        .unwrap();
+    assert_success(&output);
+    let contents = std::fs::read_to_string(log).unwrap();
+    assert!(
+        !contents.contains("current-secret"),
+        "current passkey leaked into diagnostics"
+    );
+    assert!(
+        !contents.contains("archived-secret"),
+        "archived passkey leaked into diagnostics"
+    );
+    assert!(contents.contains("recover verify"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_log_filter_that_is_not_text_is_refused_with_debug_and_ignored_without() {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let base = common::temp_dir();
+    let data = base.path().join("data");
+    let log = base.path().join("debug.log");
+    let run = |debug: &[&std::ffi::OsStr]| {
+        plaintext_run(&data)
+            .args(debug)
+            .args(["db", "sql", "--write", "SELECT 1;"])
+            .env("ADAMANTINE_LOG", std::ffi::OsStr::from_bytes(b"de\xffbug"))
+            .output()
+            .expect("spawn client")
+    };
+
+    let ignored = run(&[]);
+    let refused = run(&["--debug".as_ref(), log.as_os_str()]);
+
+    assert!(ignored.status.success(), "{ignored:?}");
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains("ADAMANTINE_LOG is not valid Unicode"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn debug_log_hides_secrets_and_private_text() {
+    let bearer = "[auth]\ntype = \"bearer\"\ntoken = \"hunter2\"\n";
+    for (config, api_url) in [
+        ("auth = \"hunter2\"\n", "http://127.0.0.1:1/v1"),
+        (bearer, "http://ann:hunter2@127.0.0.1:1/v1"),
+        (bearer, "http://ann:)hunter2@127.0.0.1:1/v1"),
+        (bearer, "HTTP://ann:hunter2@127.0.0.1:1/v1"),
+        (bearer, "ann:hunter2@127.0.0.1:1/v1"),
+        (bearer, "http://127.0.0.1:1/v1?key=hunter2"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("debug.log");
+        let data_dir = dir.path().join("data");
+        std::fs::create_dir(&data_dir).unwrap();
+        std::fs::write(data_dir.join("config.toml"), config).unwrap();
+        std::fs::write(data_dir.join("data.db"), []).unwrap();
+
+        let output = std::process::Command::new(common::client_bin())
+            .env("ADAMANTINE_AUTH_BEARER_TOKEN", "hunter2")
+            .arg("--data")
+            .arg(&data_dir)
+            .arg("--debug")
+            .arg(&log)
+            .args(["--log-filter", "trace", "--no-encrypt"])
+            .args(["-m", "my diary", "--system-prompt=my diary"])
+            .args(["--scenario", "my diary", "--note", "my diary"])
+            .args(["--api-url", api_url])
+            .output()
+            .unwrap();
+
+        assert!(!output.status.success(), "{api_url}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!stderr.contains("hunter2"), "{api_url}: {stderr}");
+        let contents = std::fs::read_to_string(log).unwrap();
+        let leaks: Vec<_> = contents
+            .lines()
+            .filter(|line| line.contains("hunter2") || line.contains("diary"))
+            .collect();
+        assert!(leaks.is_empty(), "{api_url}: {leaks:#?}");
+        assert!(
+            contents.contains(
+                "--data --no-encrypt --message --system-prompt --note --api-url --scenario \
+                 --debug --log-filter"
+            ),
+            "{contents}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn askpass_unlocks_an_encrypted_directory_and_saves_a_message() {
+    let dir = common::temp_dir();
+    let keys = encrypted_directory(dir.path());
+    let tools = common::temp_dir();
+    let askpass = common::askpass_script(tools.path(), "echo test-passkey");
+    let mut command = std::process::Command::new(common::client_bin());
+    command
+        .arg("-d")
+        .arg(dir.path())
+        .env_remove("ADAMANTINE_PASSKEY")
+        .env("ADAMANTINE_ASKPASS", askpass);
+
+    let (stderr, _) = send_one_message(command).await;
+
+    let id = stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("Session: "))
+        .expect("the command printed a saved session ID");
+    let db = Database::open_for_reading(&dir.path().join("data.db"), Some(keys.db_key())).unwrap();
+    assert_eq!(
+        db.load_session(id)
+            .expect("read saved session")
+            .tree
+            .node_count(),
+        2
+    );
+}
+
+#[test]
+fn an_empty_passkey_is_refused_before_a_directory_is_created_with_it() {
+    let parent = common::temp_dir();
+    let data = parent.path().join("new");
+    for (flag, variable, named) in [
+        (
+            Some("--passkey="),
+            "a passkey the flag outranks",
+            "--passkey",
+        ),
+        (None, "", "ADAMANTINE_PASSKEY"),
+    ] {
+        let output = std::process::Command::new(common::client_bin())
+            .arg("-d")
+            .arg(&data)
+            .args(flag)
+            .args(["-m", "hi", "--api-url", "http://127.0.0.1:1"])
+            .env("ADAMANTINE_PASSKEY", variable)
+            .env_remove("ADAMANTINE_ASKPASS")
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{stderr}");
+        assert!(
+            stderr.contains(&format!("the passkey given by {named} is empty")),
+            "{stderr}"
+        );
+        assert!(!data.exists());
+    }
+}
+
+#[test]
+fn an_empty_passkey_variable_counts_as_unset_with_no_encrypt() {
+    let dir = common::temp_dir();
+    drop(adamantine_storage::db::Database::open(&dir.path().join("data.db"), None).unwrap());
+    let select = |flag: Option<&str>| {
+        plaintext_run(dir.path())
+            .args(flag)
+            .args(["db", "sql", "select 1"])
+            .env("ADAMANTINE_PASSKEY", "")
+            .output()
+            .unwrap()
+    };
+
+    let with_variable = select(None);
+    let with_flag = select(Some("--passkey="));
+
+    assert_success(&with_variable);
+    assert_eq!(with_flag.status.code(), Some(2));
+}
+
+#[test]
+fn no_encrypt_ignores_the_passkey_of_the_environment_and_refuses_a_typed_one() {
+    let base = common::temp_dir();
+    let data = base.path().join("new");
+    let mut command = plaintext_run(&data);
+    command
+        .env("ADAMANTINE_PASSKEY", "secret")
+        .args(["db", "sql", "--write", "SELECT 1;"]);
+    for run in ["the run that creates the directory", "a later run"] {
+        let output = command.output().expect("spawn client");
+        assert!(
+            output.status.success(),
+            "{run}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    for data in [&data, &base.path().join("newer")] {
+        let output = plaintext_run(data)
+            .args(["--passkey", "secret", "db", "sql", "--write", "SELECT 1;"])
+            .output()
+            .expect("spawn client");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{stderr}");
+        assert!(
+            stderr.contains("--passkey cannot be used with --no-encrypt"),
+            "{stderr}"
+        );
+    }
+    assert!(!base.path().join("newer").exists());
+}
+
+#[tokio::test]
+async fn a_run_takes_the_url_from_its_flag_and_the_token_from_the_environment() {
+    let server = replying("ok").await;
+    let data = tempfile::tempdir().unwrap();
+    std::fs::write(data.path().join("data.db"), []).unwrap();
+    std::fs::write(
+        data.path().join("config.toml"),
+        "api_url = \"http://127.0.0.1:1/config\"\n\
+         [auth]\ntype = \"bearer\"\ntoken = \"from-config\"\n",
+    )
+    .unwrap();
+
+    let mut command = plaintext_run(data.path());
+    command
+        .env("ADAMANTINE_API_URL", "http://127.0.0.1:1/environment")
+        .env("ADAMANTINE_AUTH_BEARER_TOKEN", "from-environment")
+        .args(["-m", "hello", "--api-url", &server.uri()]);
+    assert_success(&output_of(command).await);
+    let requests = server.received_requests().await.unwrap();
+    assert_eq!(
+        requests[0].headers["authorization"],
+        "Bearer from-environment"
+    );
+}
+
+#[tokio::test]
+async fn continuing_a_session_uses_its_preset_with_per_run_flags() {
+    let data = tempfile::tempdir().unwrap();
+    let db_path = data.path().join("data.db");
+    let mut db = Database::open(&db_path, None).unwrap();
+    db.insert_session("existing", &Session::default(), None)
+        .unwrap();
+    let preset = sampling_presets::create(
+        &db,
+        "For this session",
+        &SamplingParams {
+            top_k: 19,
+            temperature: 0.52,
+            ..SamplingParams::default()
+        },
+    )
+    .unwrap();
+    db.set_session_sampling_preset("existing", preset).unwrap();
+    db.save_sampling_preset(
+        DEFAULT_SAMPLING_PRESET_ID,
+        DEFAULT_SAMPLING_PRESET_NAME,
+        &SamplingParams {
+            top_k: 28,
+            ..SamplingParams::default()
+        },
+    )
+    .unwrap();
+    drop(db);
+
+    let server = replying("reply-marker").await;
+
+    for args in [
+        &["--continue", "existing", "--temperature", "0.21"][..],
+        &["--continue", "existing"],
+        &[],
+    ] {
+        let mut command = plaintext_run(data.path());
+        command
+            .args(["--api-url", &server.uri(), "-m", "hello"])
+            .args(args);
+        assert_success(&output_of(command).await);
+    }
+
+    let requests = server.received_requests().await.unwrap();
+    let sampling: Vec<_> = requests
+        .iter()
+        .filter(|request| request.url.path() == "/completions")
+        .map(|request| temperature_and_top_k(&serde_json::from_slice(&request.body).unwrap()))
+        .collect();
+    assert_eq!(sampling, [(0.21, 19), (0.52, 19), (0.8, 28)]);
+
+    let db = Database::open_for_reading(&db_path, None).unwrap();
+    let new = db
+        .list_sessions()
+        .unwrap()
+        .into_iter()
+        .find(|session| session.id != "existing")
+        .unwrap();
+    assert_eq!(
+        db.session_sampling_preset(&new.id).unwrap().id,
+        DEFAULT_SAMPLING_PRESET_ID,
+    );
+}
+
+/// Sends one message to a mock server and returns what the run printed to stderr together with
+/// the request body it sent. `command` carries everything but the connection and the message.
+async fn send_one_message(mut command: std::process::Command) -> (String, serde_json::Value) {
+    let server = replying("reply-marker").await;
+    command
+        .args(["--api-url", &server.uri(), "-m", "hello"])
+        .stdin(std::process::Stdio::null());
+    let output = output_of(command).await;
+    assert_success(&output);
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    let requests = server.received_requests().await.unwrap();
+    let request = requests
+        .iter()
+        .find(|request| request.url.path() == "/completions")
+        .unwrap();
+    (stderr, serde_json::from_slice(&request.body).unwrap())
+}
+
+fn temperature_and_top_k(body: &serde_json::Value) -> (f64, i64) {
+    (
+        body["temperature"].as_f64().unwrap(),
+        body["top_k"].as_i64().unwrap(),
+    )
+}
+
+const LOCKED_PRESET_NOTICE: &str =
+    "using built-in sampling because the Default preset is in the encrypted database";
+
+/// Sets `dir` up encrypted under the passkey `test-passkey` and returns its keys.
+#[cfg(unix)]
+#[track_caller]
+fn encrypted_directory(dir: &std::path::Path) -> KeySet {
+    let passkey = zeroize::Zeroizing::new("test-passkey".to_owned());
+    adamantine_app::data_dir::set_up_passkey(dir, passkey)
+        .unwrap()
+        .1
+}
+
+fn encrypted_directory_with_default(dir: &std::path::Path, params: &SamplingParams) -> KeySet {
+    let (opened, keys) = adamantine_app::data_dir::set_up_passkey(
+        dir,
+        zeroize::Zeroizing::new("test-passkey".to_owned()),
+    )
+    .unwrap();
+    opened
+        .save_sampling_preset(
+            DEFAULT_SAMPLING_PRESET_ID,
+            DEFAULT_SAMPLING_PRESET_NAME,
+            params,
+        )
+        .unwrap();
+    keys
+}
+
+#[tokio::test]
+async fn a_run_without_a_session_on_a_locked_directory_uses_built_in_sampling_and_saves_nothing() {
+    let data = tempfile::tempdir().unwrap();
+    let keys = encrypted_directory_with_default(
+        data.path(),
+        &SamplingParams {
+            temperature: 0.11,
+            ..SamplingParams::default()
+        },
+    );
+
+    let mut command = std::process::Command::new(common::client_bin());
+    command
+        .arg("-d")
+        .arg(data.path())
+        .args(["--top-k", "3"])
+        .env_remove("ADAMANTINE_PASSKEY")
+        .env_remove("ADAMANTINE_ASKPASS");
+    let (stderr, body) = send_one_message(command).await;
+
+    assert_eq!(temperature_and_top_k(&body), (0.8, 3));
+    assert_eq!(
+        stderr.matches(LOCKED_PRESET_NOTICE).count(),
+        1,
+        "stderr: {stderr}"
+    );
+    assert!(!stderr.contains("Session: "), "stderr: {stderr}");
+    assert!(
+        stderr.contains(
+            "Warning: the session was not saved because no passkey for the encrypted database \
+             was given."
+        ),
+        "stderr: {stderr}"
+    );
+    let db = Database::open_for_reading(&data.path().join("data.db"), Some(keys.db_key())).unwrap();
+    assert_eq!(db.list_sessions().unwrap().len(), 0);
+}
+
+/// `admc -m` without `--data`, sandboxed so that the platform default data directory is
+/// `<home>/adamantine`. Only Linux lets the environment move that directory.
+#[cfg(target_os = "linux")]
+fn default_directory_run(home: &std::path::Path) -> std::process::Command {
+    let mut command = std::process::Command::new(common::client_bin());
+    command
+        .env("XDG_DATA_HOME", home)
+        .env("ADAMANTINE_DEV_DEFAULT_DATA_DIR", "1")
+        .env_remove("ADAMANTINE_PASSKEY")
+        .env_remove("ADAMANTINE_ASKPASS");
+    command
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_plaintext_default_directory_names_the_flags_that_open_it() {
+    let home = tempfile::tempdir().unwrap();
+    let data = home.path().join("adamantine");
+    std::fs::create_dir(&data).unwrap();
+    drop(adamantine_app::data_dir::set_up_plaintext(&data).unwrap());
+    let card = home.path().join("card.json");
+    std::fs::write(&card, "{}").unwrap();
+    let card = card.to_str().unwrap();
+    let flags = format!("--data '{}' --no-encrypt", data.display());
+
+    for arguments in [
+        ["recover", "list"].as_slice(),
+        &["recover", "rebuild-index"],
+        &["db", "sql", "SELECT 1"],
+        &["db", "sql", "--write", "SELECT 1"],
+        &["search", "hello"],
+        &["preset", "list", "--kind", "sampling"],
+        &["import", card],
+    ] {
+        let output = default_directory_run(home.path())
+            .args(arguments)
+            .output()
+            .unwrap();
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!output.status.success(), "{arguments:?}");
+        assert!(stderr.contains(&flags), "{arguments:?}: {stderr}");
+        assert!(!stderr.contains("passkey"), "{arguments:?}: {stderr}");
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_run_without_a_session_reads_the_stored_default_and_leaves_the_directory_unchanged() {
+    let home = tempfile::tempdir().unwrap();
+    let data = home.path().join("adamantine");
+    std::fs::create_dir(&data).unwrap();
+    adamantine_app::data_dir::set_up_plaintext(&data)
+        .unwrap()
+        .save_sampling_preset(
+            DEFAULT_SAMPLING_PRESET_ID,
+            DEFAULT_SAMPLING_PRESET_NAME,
+            &SamplingParams {
+                temperature: 0.5,
+                ..SamplingParams::default()
+            },
+        )
+        .unwrap();
+    let database = std::fs::read(data.join("data.db")).unwrap();
+    let mut command = default_directory_run(home.path());
+    command.args(["--top-k", "7"]);
+    let (stderr, body) = send_one_message(command).await;
+
+    assert_eq!(temperature_and_top_k(&body), (0.5, 7));
+    assert!(!stderr.contains(LOCKED_PRESET_NOTICE), "stderr: {stderr}");
+    assert_eq!(std::fs::read(data.join("data.db")).unwrap(), database);
+    assert!(!data.join(".salt").exists());
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_run_without_a_session_resolves_presets_only_by_uuid() {
+    for has_database in [true, false] {
+        let home = tempfile::tempdir().unwrap();
+        let data = home.path().join("adamantine");
+        std::fs::create_dir(&data).unwrap();
+        if has_database {
+            drop(adamantine_app::data_dir::set_up_plaintext(&data).unwrap());
+        }
+        std::fs::write(data.join("config.toml"), "instruct_preset = \"chatml\"\n").unwrap();
+
+        let (stderr, body) = send_one_message(default_directory_run(home.path())).await;
+
+        assert_eq!(body["prompt"], "[INST]hello[/INST]", "{body}");
+        assert!(
+            stderr.contains(
+                "the preset \"chatml\" named by instruct_preset in config.toml is not available \
+                 to this run; using Mistral V3-Tekken."
+            ),
+            "stderr: {stderr}"
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_run_without_a_session_reads_the_encrypted_default_with_an_askpass_key() {
+    let home = tempfile::tempdir().unwrap();
+    let data = home.path().join("adamantine");
+    std::fs::create_dir(&data).unwrap();
+    encrypted_directory_with_default(
+        &data,
+        &SamplingParams {
+            temperature: 0.11,
+            top_k: 9,
+            ..SamplingParams::default()
+        },
+    );
+    let askpass = common::askpass_script(home.path(), "echo test-passkey");
+
+    let mut command = default_directory_run(home.path());
+    command.env("ADAMANTINE_ASKPASS", askpass);
+    let (stderr, body) = send_one_message(command).await;
+
+    assert_eq!(temperature_and_top_k(&body), (0.11, 9));
+    assert!(!stderr.contains(LOCKED_PRESET_NOTICE), "stderr: {stderr}");
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_run_without_a_session_survives_an_askpass_that_gives_no_key_and_says_so() {
+    for (script, reason) in [
+        ("echo not-the-passkey", "ADAMANTINE_ASKPASS does not open"),
+        ("echo vault-is-locked >&2; exit 1", "vault-is-locked"),
+    ] {
+        let home = tempfile::tempdir().unwrap();
+        let data = home.path().join("adamantine");
+        std::fs::create_dir(&data).unwrap();
+        encrypted_directory_with_default(
+            &data,
+            &SamplingParams {
+                temperature: 0.11,
+                ..SamplingParams::default()
+            },
+        );
+        let askpass = common::askpass_script(home.path(), script);
+
+        let mut command = default_directory_run(home.path());
+        command.env("ADAMANTINE_ASKPASS", askpass);
+        let (stderr, body) = send_one_message(command).await;
+
+        assert_eq!(temperature_and_top_k(&body), (0.8, 40), "{script}");
+        assert!(stderr.contains(reason), "{script}, stderr: {stderr}");
+        assert_eq!(
+            stderr.matches(LOCKED_PRESET_NOTICE).count(),
+            1,
+            "{script}, stderr: {stderr}"
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_run_without_a_session_survives_a_directory_it_cannot_read() {
+    type Damage = fn(&std::path::Path);
+    let cases: [(&str, Damage, &str); 3] = [
+        (
+            "a plaintext data.db that is not a database",
+            |data| std::fs::write(data.join("data.db"), [0x5a; 4096]).unwrap(),
+            "file is not a database",
+        ),
+        (
+            "a data.db that cannot be inspected",
+            |data| std::os::unix::fs::symlink("data.db", data.join("data.db")).unwrap(),
+            "failed to inspect",
+        ),
+        (
+            "a remembered device whose salt has the wrong length",
+            |data| {
+                std::fs::write(data.join("data.db"), [0x5a; 4096]).unwrap();
+                std::fs::write(data.join(".salt"), b"short").unwrap();
+                std::fs::write(
+                    data.join("config.toml"),
+                    "[unlock]\nremember_device = true\n",
+                )
+                .unwrap();
+            },
+            "salt",
+        ),
+    ];
+
+    for (case, damage, problem) in cases {
+        let home = tempfile::tempdir().unwrap();
+        let data = home.path().join("adamantine");
+        std::fs::create_dir(&data).unwrap();
+        damage(&data);
+
+        let (stderr, body) = send_one_message(default_directory_run(home.path())).await;
+
+        assert_eq!(temperature_and_top_k(&body), (0.8, 40), "{case}");
+        assert_eq!(
+            stderr.matches("Warning:").count(),
+            1,
+            "{case}, stderr: {stderr}"
+        );
+        assert!(stderr.contains(problem), "{case}, stderr: {stderr}");
+        assert!(
+            !stderr.contains(LOCKED_PRESET_NOTICE),
+            "{case}, stderr: {stderr}"
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_run_without_a_session_says_why_it_did_not_read_an_older_database() {
+    let home = tempfile::tempdir().unwrap();
+    let data = home.path().join("adamantine");
+    std::fs::create_dir(&data).unwrap();
+    let database = data.join("data.db");
+    drop(adamantine_storage::db::Database::open(&database, None).unwrap());
+    stamp_older_schema(&rusqlite::Connection::open(&database).unwrap()).unwrap();
+    let before = std::fs::read(&database).unwrap();
+
+    let (stderr, body) = send_one_message(default_directory_run(home.path())).await;
+
+    assert_eq!(temperature_and_top_k(&body), (0.8, 40));
+    assert!(
+        stderr.contains("was made by a version before 4.0.0 and cannot be opened"),
+        "stderr: {stderr}"
+    );
+    assert_eq!(std::fs::read(&database).unwrap(), before);
+    assert_eq!(std::fs::read_dir(&data).unwrap().count(), 1);
+}
+
+fn directory_with_my_template() -> tempfile::TempDir {
+    let data = tempfile::tempdir().unwrap();
+    adamantine_app::data_dir::set_up_plaintext(data.path())
+        .unwrap()
+        .insert_preset(
+            uuid::Uuid::new_v4(),
+            &InstructPreset {
+                name: "My Template".to_owned(),
+                input_sequence: "<mine>".to_owned(),
+                output_sequence: "<reply>".to_owned(),
+                ..InstructPreset::default()
+            },
+        )
+        .unwrap();
+    data
+}
+
+#[tokio::test]
+async fn the_template_flag_names_a_stored_preset() {
+    let data = directory_with_my_template();
+
+    let mut command = plaintext_run(data.path());
+    command.args(["-t", "My Template"]);
+    let (_stderr, body) = send_one_message(command).await;
+
+    let prompt = body["prompt"].as_str().unwrap();
+    assert!(
+        prompt.contains("<mine>hello") && prompt.ends_with("<reply>"),
+        "{prompt}"
+    );
+}
+
+#[test]
+fn an_unknown_persona_name_exits_with_2() {
+    let data = directory_with_my_template();
+
+    let output = plaintext_run(data.path())
+        .args(["-p", "ghost", "--api-url", "http://127.0.0.1:9/v1"])
+        .args(["-m", "hello"])
+        .output()
+        .expect("spawn client");
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "stderr: {stderr}");
+    assert_eq!(stderr, "error: persona not found: ghost\n");
+}
+
+#[test]
+fn an_unknown_template_name_fails_and_lists_the_valid_names() {
+    let data = directory_with_my_template();
+
+    let output = plaintext_run(data.path())
+        .args(["-t", "llama2", "--api-url", "http://127.0.0.1:9/v1"])
+        .args(["-m", "hello"])
+        .output()
+        .expect("spawn client");
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "stderr: {stderr}");
+    assert!(
+        stderr.contains(
+            "unknown instruct preset \"llama2\"; valid names: Alpaca, ChatML, Llama 3 Instruct, \
+             Mistral V3-Tekken, My Template, Phi, Raw"
+        ),
+        "stderr: {stderr}"
+    );
+}
+
+#[tokio::test]
+async fn unknown_settings_and_files_in_a_presets_folder_change_nothing_and_are_left_alone() {
+    let data = tempfile::tempdir().unwrap();
+    // An empty file is a database still to be created, in a directory marked as one of ours.
+    std::fs::write(data.path().join("data.db"), "").unwrap();
+    let config = data.path().join("config.toml");
+    let settings = "theme = \"dark\"\n\n[theme_colors]\ndimmed = \"gray\"\n\n\
+                    [files]\nsummarize_mode = \"eager\"\n\n[sampling]\ntemperature = 0.5\n\n\
+                    [[regex]]\nname = \"shout\"\npattern = \"hello\"\nreplacement = \"HELLO\"\n\
+                    scope = [\"prompt_send\"]\ntarget = [\"user\"]\n\n[macros]\ntwo = 2\n";
+    std::fs::write(&config, settings).unwrap();
+    let preset = data.path().join("presets/instruct/Mistral V3-Tekken.json");
+    let preset_json = r#"{"name":"Mistral V3-Tekken","input_sequence":"<mine>"}"#;
+    std::fs::create_dir_all(preset.parent().unwrap()).unwrap();
+    std::fs::write(&preset, preset_json).unwrap();
+
+    let (stderr, body) = send_one_message(plaintext_run(data.path())).await;
+
+    assert!(!stderr.contains("Warning"), "stderr: {stderr}");
+    assert_eq!(temperature_and_top_k(&body), (0.8, 40));
+    assert_eq!(body["prompt"], "[INST]hello[/INST]", "{body}");
+    assert_eq!(std::fs::read_to_string(&config).unwrap(), settings);
+    assert_eq!(std::fs::read_to_string(&preset).unwrap(), preset_json);
+}
+
+#[tokio::test]
+async fn a_configured_preset_that_is_not_stored_warns_and_the_run_uses_the_default() {
+    let data = tempfile::tempdir().unwrap();
+    drop(adamantine_app::data_dir::set_up_plaintext(data.path()).unwrap());
+    let gone = uuid::Uuid::new_v4();
+    std::fs::write(
+        data.path().join("config.toml"),
+        format!("instruct_preset = \"{gone}\"\n"),
+    )
+    .unwrap();
+
+    let (stderr, body) = send_one_message(plaintext_run(data.path())).await;
+
+    assert!(
+        stderr.contains(&format!(
+            "the preset \"{gone}\" named by instruct_preset in config.toml is not available to \
+             this run; using Mistral V3-Tekken."
+        )),
+        "stderr: {stderr}"
+    );
+    assert_eq!(body["prompt"], "[INST]hello[/INST]", "{body}");
+}
+
+#[tokio::test]
+async fn a_continued_one_shot_includes_world_book_entries_and_positions_the_authors_note() {
+    let data = tempfile::tempdir().unwrap();
+    let mut db = Database::open(&data.path().join("data.db"), None).unwrap();
+    let guide_id = db
+        .insert_character(&adamantine_core::character::CharacterCard {
+            name: "Guide".to_owned(),
+            ..Default::default()
+        })
+        .unwrap();
+    let lore = db
+        .insert_worldbook(&adamantine_core::worldinfo::WorldBook {
+            name: "Lore".to_owned(),
+            entries: vec![adamantine_core::worldinfo::Entry {
+                title: String::new(),
+                keys: vec!["hello".to_owned()],
+                content: "The forest is enchanted.".to_owned(),
+                secondary_keys: Vec::new(),
+                selective: false,
+                constant: false,
+                enabled: true,
+                order: 0,
+                depth: 2,
+                case_sensitive: false,
+            }],
+        })
+        .unwrap();
+    let mut session = Session {
+        characters: vec![CharacterAttachment::new(guide_id.clone())],
+        worldbooks: vec![lore],
+        author_note: Some(adamantine_core::author_note::AuthorNote {
+            text: "Write one sentence.".to_owned(),
+            depth: 1,
+        }),
+        ..Session::default()
+    };
+    session
+        .tree
+        .push(None, Message::new(Role::Assistant, "Welcome.".to_owned()));
+    db.insert_session("existing", &session, None).unwrap();
+    drop(db);
+
+    let mut command = plaintext_run(data.path());
+    command.args(["--continue", "existing"]);
+    let (_, body) = send_one_message(command).await;
+    let prompt = body["prompt"].as_str().unwrap();
+
+    let lore = prompt.find("The forest is enchanted.").unwrap();
+    let greeting = prompt.find("Welcome.").unwrap();
+    let note = prompt.find("Write one sentence.").unwrap();
+    let user = prompt.find("hello").unwrap();
+    assert!(
+        lore < greeting && greeting < note && note < user,
+        "{prompt}"
+    );
+}
+
+/// A server that answers a completion with `status` and `body` and, when dropped, fails unless it
+/// was asked exactly once.
+async fn answering_once(status: u16, body: &str) -> MockServer {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/completions"))
+        .respond_with(ResponseTemplate::new(status).set_body_string(body))
+        .expect(1)
+        .mount(&server)
+        .await;
+    server
+}
+
+#[tokio::test]
+async fn a_failed_one_shot_leaves_the_existing_branch_unchanged() {
+    let data = tempfile::tempdir().unwrap();
+    let db_path = data.path().join("data.db");
+    let mut db = Database::open(&db_path, None).unwrap();
+    let mut session = Session::default();
+    let head = session
+        .tree
+        .push(None, Message::new(Role::User, "Already here.".to_owned()));
+    db.insert_session("existing", &session, None).unwrap();
+    drop(db);
+
+    let server = answering_once(404, "model unavailable").await;
+    let mut command = plaintext_run(data.path());
+    command.args([
+        "--api-url",
+        &server.uri(),
+        "--continue",
+        "existing",
+        "-m",
+        "new message",
+    ]);
+    let output = output_of(command).await;
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(stderr.contains("model unavailable"), "{stderr}");
+    // `admc` has no Settings window to send its user to.
+    assert!(!stderr.contains("Settings"), "{stderr}");
+    assert!(
+        stderr.contains("(--api-url, ADAMANTINE_API_URL, or api_url in config.toml)"),
+        "{stderr}"
+    );
+    assert!(output.stdout.is_empty());
+    let db = Database::open_for_reading(&db_path, None).unwrap();
+    let stored = db.load_session("existing").unwrap();
+    assert_eq!(stored.tree.head(), Some(head));
+    assert_eq!(stored.tree.node_count(), 1);
+    assert_eq!(stored.tree.branch_path()[0].content, "Already here.");
+}
+
+#[tokio::test]
+async fn a_one_shot_reply_the_receive_rules_remove_says_so_without_saving_a_session() {
+    let data = tempfile::tempdir().unwrap();
+    let db = Database::open(&data.path().join("data.db"), None).unwrap();
+    db.append_regex_rule(
+        uuid::Uuid::new_v4(),
+        &RegexRule {
+            name: "Drop everything".to_owned(),
+            pattern: "(?s).*".to_owned(),
+            replacement: String::new(),
+            scopes: [Scope::PromptRecv].into(),
+            targets: [Target::Assistant].into(),
+            enabled: true,
+        },
+    )
+    .unwrap();
+    drop(db);
+    let server = answering_once(
+        200,
+        "data: {\"choices\":[{\"text\":\"reply-marker\"}]}\n\ndata: [DONE]\n\n",
+    )
+    .await;
+    let mut command = plaintext_run(data.path());
+    command.args(["--api-url", &server.uri(), "-m", "hello"]);
+    let output = output_of(command).await;
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(
+        stderr.contains("Your regex rules removed the whole reply"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("empty reply"), "{stderr}");
+    let db = Database::open_for_reading(&data.path().join("data.db"), None).unwrap();
+    assert!(db.list_sessions().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_empty_one_shot_exits_unsuccessfully_without_saving_a_session() -> anyhow::Result<()> {
+    check_unsaved_reply("data: [DONE]\n\n", b"", "The model returned an empty reply").await
+}
+
+#[tokio::test]
+async fn a_reply_that_breaks_off_fails_the_command_without_saving_what_arrived()
+-> anyhow::Result<()> {
+    const PARTIAL: &str = "data: {\"choices\":[{\"text\":\"partial\"}]}\n\n";
+    let server_error =
+        format!("{PARTIAL}data: {{\"error\":{{\"code\":500,\"message\":\"model failed\"}}}}\n\n");
+    check_unsaved_reply(
+        &server_error,
+        b"partial",
+        "The server stopped with an error: model failed.",
+    )
+    .await?;
+    check_unsaved_reply(PARTIAL, b"partial", "was lost before the reply ended").await
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_run_without_a_database_writes_no_file_and_leaves_out_what_only_a_database_holds()
+-> anyhow::Result<()> {
+    let home = tempfile::tempdir()?;
+    let data = home.path().join("adamantine");
+    std::fs::create_dir(&data)?;
+    encrypted_directory_with_default(&data, &SamplingParams::default());
+    let not_readable = uuid::Uuid::new_v4();
+    std::fs::write(
+        data.join("config.toml"),
+        format!("worldbooks = [\"{not_readable}\"]\ndefault_persona = \"{not_readable}\"\n"),
+    )?;
+    let before = common::files_below(home.path());
+    let mut command = default_directory_run(home.path());
+    command
+        .env("HOME", home.path())
+        .env("TMPDIR", home.path())
+        .current_dir(home.path());
+
+    let (stderr, body) = send_one_message(command).await;
+
+    assert!(!stderr.contains("Session:"), "{stderr}");
+    let prompt = body["prompt"].as_str().unwrap_or_default();
+    assert!(prompt.contains("hello"), "{prompt}");
+    let after = common::files_below(home.path());
+    assert!(after == before, "{:?}", after.keys());
+    Ok(())
+}
+
+/// A server on a port of its own that answers a completion request with `fragments`, each after
+/// that many milliseconds, and every other request with 404.
+async fn pacing(fragments: &'static [(u64, &str)]) -> std::io::Result<String> {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let url = format!("http://{}", listener.local_addr()?);
+    tokio::spawn(async move {
+        while let Ok((mut socket, _)) = listener.accept().await {
+            tokio::spawn(async move {
+                let mut request = vec![0; 1 << 16];
+                let read = socket.read(&mut request).await?;
+                if !request[..read].starts_with(b"POST /completions") {
+                    let missing =
+                        b"HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n";
+                    return socket.write_all(missing).await;
+                }
+                let accepted = b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n";
+                socket.write_all(accepted).await?;
+                for (pause, text) in fragments {
+                    tokio::time::sleep(std::time::Duration::from_millis(*pause)).await;
+                    let event = serde_json::json!({ "choices": [{ "text": text }] });
+                    socket
+                        .write_all(format!("data: {event}\n\n").as_bytes())
+                        .await?;
+                }
+                socket.write_all(b"data: [DONE]\n\n").await
+            });
+        }
+    });
+    Ok(url)
+}
+
+#[tokio::test]
+async fn thinking_with_only_a_closing_tag_is_printed_as_it_arrives_and_stored_apart_and_timed()
+-> anyhow::Result<()> {
+    let data = tempfile::tempdir()?;
+    let deepseek = adamantine_core::preset::DEEPSEEK_REASONING_PRESET_ID;
+    let config = format!("reasoning_preset = \"{deepseek}\"\n");
+    std::fs::write(data.path().join("config.toml"), config)?;
+    drop(Database::open(&data.path().join("data.db"), None)?);
+    let url = pacing(&[
+        (0, "\nA song"),
+        (1100, " it is.\n</think>\n\n"),
+        (0, "La la."),
+    ])
+    .await?;
+    let mut command = plaintext_run(data.path());
+    command.args(["--api-url", &url, "-m", "Sing"]);
+
+    let output = tokio::task::spawn_blocking(move || command.output()).await??;
+
+    assert_success(&output);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "\nA song it is.\n</think>\n\nLa la.\n"
+    );
+    let db = Database::open_for_reading(&data.path().join("data.db"), None)?;
+    let session = db.load_session(&db.list_sessions()?[0].id)?;
+    let reply = session.tree.branch_path()[1].clone();
+    assert_eq!(
+        reply.content,
+        "<think>\n\nA song it is.\n</think>\n\nLa la."
+    );
+    assert_eq!(reply.thought_seconds, Some(1));
+    Ok(())
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_reply_that_cannot_be_written_out_is_not_saved() -> anyhow::Result<()> {
+    let data = tempfile::tempdir()?;
+    let server = replying("reply-marker").await;
+    let (reader, writer) = std::io::pipe()?;
+    drop(reader);
+    let mut command = plaintext_run(data.path());
+    command
+        .args(["--api-url", &server.uri(), "-m", "hello"])
+        .stdout(writer);
+
+    let output = tokio::task::spawn_blocking(move || command.output()).await??;
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains("the reply could not be written"),
+        "{stderr}"
+    );
+    let db = Database::open_for_reading(&data.path().join("data.db"), None)?;
+    assert!(db.list_sessions()?.is_empty());
+    Ok(())
+}
+
+async fn check_unsaved_reply(body: &str, stdout: &[u8], error: &str) -> anyhow::Result<()> {
+    let data = tempfile::tempdir()?;
+    let server = answering_once(200, body).await;
+    let mut command = plaintext_run(data.path());
+    command.args(["--api-url", &server.uri(), "-m", "hello"]);
+    let output = output_of(command).await;
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(stderr.contains(error), "{stderr}");
+    assert_eq!(output.stdout, stdout);
+    let db = Database::open_for_reading(&data.path().join("data.db"), None)?;
+    assert!(db.list_sessions()?.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_continued_session_fills_the_deleted_persona_name_without_its_description() {
+    let data = tempfile::tempdir().unwrap();
+    let mut db = Database::open(&data.path().join("data.db"), None).unwrap();
+    let ada_lovelace_id = db
+        .insert_character(&adamantine_core::character::CharacterCard {
+            name: "Ada Lovelace".to_owned(),
+            description: "{{char}} writes to {{user}}.".to_owned(),
+            first_mes: "Greetings, {{user}}. I am {{char}}.".to_owned(),
+            ..Default::default()
+        })
+        .unwrap();
+    let charles_babbage_persona_id = db
+        .insert_persona(&adamantine_core::persona::PersonaFile {
+            name: "Charles Babbage".to_owned(),
+            persona: "Builds engines.".to_owned(),
+        })
+        .unwrap();
+    let session_id = adamantine_app::sessions_store::create_chat(
+        &mut db,
+        &NewChat {
+            character: &ada_lovelace_id,
+            persona: Some(&charles_babbage_persona_id),
+            sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
+        },
+    )
+    .unwrap();
+    db.delete_persona(&charles_babbage_persona_id).unwrap();
+    drop(db);
+
+    let mut command = plaintext_run(data.path());
+    command.args(["--continue", &session_id]);
+    let (_, body) = send_one_message(command).await;
+    let prompt = body["prompt"].as_str().unwrap();
+
+    assert!(!prompt.contains("Builds engines."), "{prompt}");
+    assert!(
+        prompt.contains("Ada Lovelace writes to Charles Babbage."),
+        "{prompt}"
+    );
+    assert!(
+        prompt.contains("Greetings, Charles Babbage. I am Ada Lovelace."),
+        "{prompt}"
+    );
+    assert!(
+        !prompt.contains("{{char}}") && !prompt.contains("{{user}}"),
+        "{prompt}"
+    );
+}
+
+/// The prompt one `admc -m hello` run in the plaintext directory `data` sends, with `args`
+/// added, and the id of the session the run stored.
+async fn sent_prompt(data: &std::path::Path, args: &[&str]) -> (String, String) {
+    let mut command = plaintext_run(data);
+    command.args(args);
+    let (stderr, body) = send_one_message(command).await;
+    let session = stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("Session: "))
+        .unwrap_or_else(|| panic!("the run names its session: {stderr}"))
+        .to_owned();
+    (body["prompt"].as_str().unwrap().to_owned(), session)
+}
+
+/// Stores a chat with the character Ada and, when `persona` is set, the persona Charles, and
+/// returns its id.
+fn chat_with_ada(data: &std::path::Path, persona: bool) -> anyhow::Result<String> {
+    let mut db = Database::open(&data.join("data.db"), None)?;
+    let ada = db.insert_character(&adamantine_core::character::CharacterCard {
+        name: "Ada".to_owned(),
+        ..Default::default()
+    })?;
+    db.insert_character(&adamantine_core::character::CharacterCard {
+        name: "Bob".to_owned(),
+        ..Default::default()
+    })?;
+    let charles = db.insert_persona(&adamantine_core::persona::PersonaFile {
+        name: "Charles".to_owned(),
+        persona: String::new(),
+    })?;
+    db.insert_persona(&adamantine_core::persona::PersonaFile {
+        name: "Babbage".to_owned(),
+        persona: String::new(),
+    })?;
+    adamantine_app::sessions_store::create_chat(
+        &mut db,
+        &NewChat {
+            character: &ada,
+            persona: persona.then_some(&charles),
+            sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
+        },
+    )
+    .map_err(Into::into)
+}
+
+#[tokio::test]
+async fn a_folder_with_the_name_of_a_stored_character_does_not_hide_it() -> anyhow::Result<()> {
+    let data = common::temp_dir();
+    chat_with_ada(data.path(), true)?;
+    let working_dir = common::temp_dir();
+    std::fs::create_dir(working_dir.path().join("ada"))?;
+    let mut command = plaintext_run(data.path());
+    command
+        .current_dir(working_dir.path())
+        .args(["-c", "ada", "-p", "charles"]);
+
+    let (stderr, _) = send_one_message(command).await;
+
+    assert!(stderr.contains("Session: "), "{stderr}");
+    Ok(())
+}
+
+/// Runs `admc --continue <id> -m hello` with `flags` and returns its output, which fails before
+/// any request is made.
+fn continue_with_flags(
+    data: &std::path::Path,
+    id: &str,
+    flags: &[&str],
+) -> std::io::Result<std::process::Output> {
+    plaintext_run(data)
+        .args([
+            "--continue",
+            id,
+            "-m",
+            "hello",
+            "--api-url",
+            "http://127.0.0.1:9/v1",
+        ])
+        .args(flags)
+        .output()
+}
+
+#[test]
+fn a_continued_chat_refuses_the_flags_of_another_character_or_persona() {
+    let data = tempfile::tempdir().unwrap();
+    let id = chat_with_ada(data.path(), true).unwrap();
+
+    for (flags, role, kept, requested) in [
+        (
+            &["-c", "Bob", "-p", "Charles"][..],
+            "character",
+            "\"Ada\"",
+            "\"Bob\"",
+        ),
+        (
+            &["-p", "Babbage"][..],
+            "persona",
+            "\"Charles\"",
+            "\"Babbage\"",
+        ),
+    ] {
+        let output = continue_with_flags(data.path(), &id, flags).unwrap();
+
+        assert_eq!(output.status.code(), Some(2), "{flags:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        for expected in [&format!("keeps its {role}, {kept}"), requested] {
+            assert!(stderr.contains(expected), "{flags:?}: {stderr}");
+        }
+    }
+    let db = Database::open_for_reading(&data.path().join("data.db"), None).unwrap();
+    assert_eq!(db.list_sessions().unwrap().len(), 1, "no session was added");
+    assert_eq!(db.load_session(&id).unwrap().tree.node_count(), 0);
+}
+
+#[test]
+fn a_deleted_persona_stays_locked_even_when_its_name_is_reused() {
+    let data = tempfile::tempdir().unwrap();
+    let id = chat_with_ada(data.path(), true).unwrap();
+    let mut db = Database::open(&data.path().join("data.db"), None).unwrap();
+    let original = db.load_session(&id).unwrap().persona.unwrap();
+    db.delete_persona(&original).unwrap();
+    db.insert_persona(&adamantine_core::persona::PersonaFile {
+        name: "CHARLES".to_owned(),
+        persona: String::new(),
+    })
+    .unwrap();
+    drop(db);
+    for name in ["Charles", "Babbage"] {
+        let output = continue_with_flags(data.path(), &id, &["-p", name]).unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("deleted persona \"Charles\""), "{stderr}");
+    }
+}
+
+#[test]
+fn a_continued_chat_created_without_a_persona_refuses_one() {
+    let data = tempfile::tempdir().unwrap();
+    let id = chat_with_ada(data.path(), false).unwrap();
+
+    let output = continue_with_flags(data.path(), &id, &["-p", "Charles"]).unwrap();
+
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("keeps its persona, none"), "{stderr}");
+    let db = Database::open_for_reading(&data.path().join("data.db"), None).unwrap();
+    assert_eq!(db.load_session(&id).unwrap().persona, None);
+}
+
+#[tokio::test]
+async fn a_continued_chat_accepts_the_flags_that_name_its_own_character_and_persona() {
+    let data = tempfile::tempdir().unwrap();
+    let id = chat_with_ada(data.path(), true).unwrap();
+
+    let (_, session) = sent_prompt(
+        data.path(),
+        &["--continue", &id, "-c", "ADA", "-p", "charles"],
+    )
+    .await;
+
+    assert_eq!(session, id, "the chat went on in place");
+    let db = Database::open_for_reading(&data.path().join("data.db"), None).unwrap();
+    assert_eq!(db.list_sessions().unwrap().len(), 1, "no session was added");
+    let stored = db.load_session(&id).unwrap();
+    assert_eq!(
+        stored.persona,
+        Some(db.find_persona("Charles").unwrap().unwrap().0)
+    );
+    assert_eq!(
+        stored.character(),
+        Some(&db.find_character("Ada").unwrap().unwrap().0)
+    );
+}
+
+#[tokio::test]
+async fn a_plain_session_without_a_persona_sends_its_linked_prompt_as_before() {
+    let data = tempfile::tempdir().unwrap();
+    let db = Database::open(&data.path().join("data.db"), None).unwrap();
+    db.update_system_prompt(ASSISTANT_SYSTEM_PROMPT_ID, "Assistant", "Be brief.")
+        .unwrap();
+    drop(db);
+
+    let (prompt, session) = sent_prompt(data.path(), &[]).await;
+
+    assert_eq!(prompt, "[INST]Be brief.\n\nhello[/INST]");
+    let db = Database::open_for_reading(&data.path().join("data.db"), None).unwrap();
+    assert_eq!(
+        db.session_system_prompt(&session).unwrap().id,
+        ASSISTANT_SYSTEM_PROMPT_ID
+    );
+}
+
+#[tokio::test]
+async fn a_persona_given_without_a_character_reaches_the_plain_session_prompt() {
+    let data = tempfile::tempdir().unwrap();
+    let db_path = data.path().join("data.db");
+    let db = Database::open(&db_path, None).unwrap();
+    db.update_system_prompt(ASSISTANT_SYSTEM_PROMPT_ID, "Assistant", "Be brief.")
+        .unwrap();
+    let charles_persona_id = db
+        .insert_persona(&adamantine_core::persona::PersonaFile {
+            name: "Charles".to_owned(),
+            persona: "Charles builds engines.".to_owned(),
+        })
+        .unwrap();
+    drop(db);
+
+    let (prompt, session) = sent_prompt(data.path(), &["-p", "Charles"]).await;
+
+    assert_eq!(
+        prompt,
+        "[INST]Be brief.\nCharles builds engines.\n\nhello[/INST]"
+    );
+    let db = Database::open_for_reading(&db_path, None).unwrap();
+    assert_eq!(
+        db.load_session(&session).unwrap().persona,
+        Some(charles_persona_id)
+    );
+}
+
+#[tokio::test]
+async fn a_run_note_at_the_cards_depth_follows_the_card_note_and_preserves_the_saved_note() {
+    let data = tempfile::tempdir().unwrap();
+    let db_path = data.path().join("data.db");
+    let mut db = Database::open(&db_path, None).unwrap();
+    let mut card = common::simple_character("Ada", "Counts numbers.");
+    card.author_note = Some(AuthorNote {
+        text: "Card note.".to_owned(),
+        depth: 1,
+    });
+    let ada_id = db.insert_character(&card).unwrap();
+    let saved_note = AuthorNote {
+        text: "Saved note.".to_owned(),
+        depth: 0,
+    };
+    let mut session = Session {
+        characters: vec![CharacterAttachment::new(ada_id.clone())],
+        author_note: Some(saved_note.clone()),
+        ..Session::default()
+    };
+    session
+        .tree
+        .push(None, Message::new(Role::Assistant, "Welcome.".to_owned()));
+    db.insert_session("existing", &session, None).unwrap();
+    drop(db);
+
+    let (prompt, _) = sent_prompt(
+        data.path(),
+        &[
+            "--continue",
+            "existing",
+            "-t",
+            "ChatML",
+            "--note",
+            "Run note.",
+            "--note-depth",
+            "1",
+        ],
+    )
+    .await;
+
+    assert!(
+        prompt.ends_with(
+            "<|im_start|>assistant\nWelcome.<|im_end|>\n\
+             <|im_start|>system\nCard note.<|im_end|>\n\
+             <|im_start|>system\nRun note.<|im_end|>\n\
+             <|im_start|>user\nhello<|im_end|>\n<|im_start|>assistant\n"
+        ),
+        "{prompt}"
+    );
+    assert!(!prompt.contains("Saved note."), "{prompt}");
+    let db = Database::open_for_reading(&db_path, None).unwrap();
+    assert_eq!(
+        db.load_session("existing").unwrap().author_note,
+        Some(saved_note)
+    );
+}
+
+#[tokio::test]
+async fn note_top_pins_the_run_note_below_the_system_prompt_without_saving_it() {
+    let data = tempfile::tempdir().unwrap();
+    let db_path = data.path().join("data.db");
+    let mut db = Database::open(&db_path, None).unwrap();
+    db.update_system_prompt(ASSISTANT_SYSTEM_PROMPT_ID, "Assistant", "Be brief.")
+        .unwrap();
+    let mut existing = Session::default();
+    existing
+        .tree
+        .push(None, Message::new(Role::Assistant, "Welcome.".to_owned()));
+    db.insert_session("existing", &existing, None).unwrap();
+    drop(db);
+
+    let (prompt, session) = sent_prompt(
+        data.path(),
+        &[
+            "--continue",
+            "existing",
+            "-t",
+            "ChatML",
+            "--note",
+            "Run note.",
+            "--note-depth",
+            "1",
+            "--note-top",
+        ],
+    )
+    .await;
+
+    assert_eq!(
+        prompt,
+        "<|im_start|>system\nBe brief.<|im_end|>\n\
+         <|im_start|>system\nRun note.<|im_end|>\n\
+         <|im_start|>assistant\nWelcome.<|im_end|>\n\
+         <|im_start|>user\nhello<|im_end|>\n<|im_start|>assistant\n"
+    );
+    let db = Database::open_for_reading(&db_path, None).unwrap();
+    assert_eq!(db.load_session(&session).unwrap().author_note, None);
+}
+
+#[tokio::test]
+async fn empty_and_whitespace_only_run_notes_clear_the_note_for_one_turn() {
+    let data = tempfile::tempdir().unwrap();
+    let db_path = data.path().join("data.db");
+    let mut db = Database::open(&db_path, None).unwrap();
+    db.update_system_prompt(ASSISTANT_SYSTEM_PROMPT_ID, "Assistant", "Be brief.")
+        .unwrap();
+    let saved_note = AuthorNote {
+        text: "Saved note.".to_owned(),
+        depth: 1,
+    };
+    let session = Session {
+        author_note: Some(saved_note.clone()),
+        ..Session::default()
+    };
+    for id in ["empty", "whitespace"] {
+        db.insert_session(id, &session, None).unwrap();
+    }
+    drop(db);
+
+    for (id, note) in [("empty", ""), ("whitespace", " \t\n")] {
+        let (prompt, _) = sent_prompt(data.path(), &["--continue", id, "--note", note]).await;
+        assert_eq!(prompt, "[INST]Be brief.\n\nhello[/INST]");
+        let db = Database::open_for_reading(&db_path, None).unwrap();
+        assert_eq!(
+            db.load_session(id).unwrap().author_note,
+            Some(saved_note.clone())
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_run_system_prompt_wins_over_the_card_and_preserves_the_linked_prompt() {
+    let data = tempfile::tempdir().unwrap();
+    let db_path = data.path().join("data.db");
+    let mut db = Database::open(&db_path, None).unwrap();
+    let mut card = common::simple_character("Ada", "Counts numbers.");
+    card.system_prompt = "{{original}} Stay Ada.".to_owned();
+    let ada_id = db.insert_character(&card).unwrap();
+    let session = Session {
+        characters: vec![CharacterAttachment::new(ada_id.clone())],
+        ..Session::default()
+    };
+    db.insert_session("existing", &session, None).unwrap();
+    let linked = uuid::Uuid::new_v4();
+    db.insert_system_prompt(linked, "Instructions", "Linked prompt.")
+        .unwrap();
+    db.set_session_system_prompt("existing", linked).unwrap();
+    let stored_prompts = db.list_system_prompts().unwrap();
+    drop(db);
+
+    let (prompt, _) = sent_prompt(
+        data.path(),
+        &["--continue", "existing", "--system-prompt", "Run prompt."],
+    )
+    .await;
+
+    assert_eq!(
+        prompt,
+        "[INST]Run prompt.\nYou are Ada.\nCounts numbers.\n\nhello[/INST]"
+    );
+    let db = Database::open_for_reading(&db_path, None).unwrap();
+    assert_eq!(db.session_system_prompt("existing").unwrap().id, linked);
+    assert_eq!(db.list_system_prompts().unwrap(), stored_prompts);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_character_session_links_roleplay_and_renders_the_card_at_every_turn() {
+    let data = tempfile::tempdir().unwrap();
+    let db = Database::open(&data.path().join("data.db"), None).unwrap();
+    db.update_system_prompt(ROLEPLAY_SYSTEM_PROMPT_ID, "Roleplay", "Be vivid.")
+        .unwrap();
+    db.insert_character(&adamantine_core::character::CharacterCard {
+        name: "Ada".to_owned(),
+        description: "Counts numbers.".to_owned(),
+        system_prompt: "{{original}} Stay {{char}}.".to_owned(),
+        ..Default::default()
+    })
+    .unwrap();
+    db.insert_persona(&adamantine_core::persona::PersonaFile {
+        name: "Charles".to_owned(),
+        persona: "{{user}} builds engines.".to_owned(),
+    })
+    .unwrap();
+    drop(db);
+
+    let (first, session) = sent_prompt(data.path(), &["-c", "ada", "-p", "charles"]).await;
+    let editor = common::executable_script(
+        data.path(),
+        "editor",
+        r#"sed -e 's/Counts numbers/Writes programs/' -e 's/{{original}} Stay/Only/' "$1" > "$1.tmp" && mv "$1.tmp" "$1""#,
+    );
+    let edited = plaintext_run(data.path())
+        .args(["edit", "character", "ada"])
+        .env("EDITOR", &editor)
+        .output()
+        .unwrap();
+    assert_success(&edited);
+    let (next, _) = sent_prompt(data.path(), &["--continue", &session]).await;
+
+    assert_eq!(
+        first,
+        "[INST]Be vivid. Stay Ada.\nYou are Ada.\nCounts numbers.\nCharles builds engines.\n\n\
+         hello[/INST]"
+    );
+    assert!(
+        next.starts_with(
+            "[INST]Only Ada.\nYou are Ada.\nWrites programs.\nCharles builds engines.\n\n\
+             hello[/INST]"
+        ),
+        "{next}"
+    );
+    let db = Database::open_for_reading(&data.path().join("data.db"), None).unwrap();
+    assert_eq!(
+        db.session_system_prompt(&session).unwrap().id,
+        ROLEPLAY_SYSTEM_PROMPT_ID
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn the_tls_warning_comes_before_the_passkey_is_asked_for() {
+    let dir = common::temp_dir();
+    encrypted_directory(dir.path());
+    std::fs::write(dir.path().join("config.toml"), "tls_skip_verify = true\n").unwrap();
+    let tools = common::temp_dir();
+    let askpass = common::askpass_script(tools.path(), "exit 1");
+
+    let output = std::process::Command::new(common::client_bin())
+        .arg("-d")
+        .arg(dir.path())
+        .args(["-m", "hello", "--api-url", "http://127.0.0.1:9/v1"])
+        .env_remove("ADAMANTINE_PASSKEY")
+        .env("ADAMANTINE_ASKPASS", askpass)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    let warning = stderr
+        .find("Warning: TLS certificate verification is disabled.")
+        .unwrap_or_else(|| panic!("no TLS warning: {stderr}"));
+    let failure = stderr
+        .find("askpass")
+        .unwrap_or_else(|| panic!("no askpass failure: {stderr}"));
+    assert!(warning < failure, "{stderr}");
+}

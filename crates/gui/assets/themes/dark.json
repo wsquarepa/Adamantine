@@ -1,0 +1,19 @@
+{
+  "name": "Adamantine Chat",
+  "themes": [
+    {
+      "name": "Dark",
+      "mode": "dark",
+      "font.family": "Noto Sans",
+      "font.size": 14,
+      "radius": 6,
+      "radius.lg": 8,
+      "colors": {
+        "danger.foreground": "#6c1212",
+        "drag.border": "#fafafaa6",
+        "button.danger.foreground": "#fa9292",
+        "table.head.foreground": "neutral-400"
+      }
+    }
+  ]
+}

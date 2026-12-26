@@ -1,0 +1,226 @@
+//! The backend probe: the loaded model's name, the server's context size and its tokenizer,
+//! delivered in order through the caller's bounded channel. The server's chat template is the
+//! template-match probe's, in [`crate::server_template`].
+
+use adamantine_protocol::client::ApiClient;
+use adamantine_protocol::error::{ApiError, user_text};
+use adamantine_protocol::tokenizer::TokenCounter;
+use tokio::sync::mpsc;
+
+use crate::chat::failure::{self, FailureKind};
+
+/// Results of the backend probe, consumed by the active interface.
+pub enum StartupEvent {
+    ModelFetched(Result<String, ApiError>),
+    ServerContextSize(usize),
+    TokenizerReloaded(TokenCounter),
+}
+
+/// Runs the backend probe, emitting its results into the caller's bounded channel and awaiting
+/// its capacity.
+pub async fn run_backend_probe(client: ApiClient, bg_tx: mpsc::Sender<StartupEvent>) {
+    let result = client.fetch_model_name().await;
+    let models_ok = result.is_ok();
+    let _ = bg_tx.send(StartupEvent::ModelFetched(result)).await;
+
+    if !models_ok {
+        return;
+    }
+
+    let token_counter = TokenCounter::new(client.clone()).await;
+    let _ = bg_tx
+        .send(StartupEvent::TokenizerReloaded(token_counter))
+        .await;
+
+    if let Some(server_ctx) = client.fetch_server_context_size().await {
+        let _ = bg_tx
+            .send(StartupEvent::ServerContextSize(server_ctx))
+            .await;
+    }
+}
+
+/// The outcome of asking a server for its model list with the current settings.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ConnectionReport {
+    Reachable {
+        model: String,
+    },
+    /// `url` is the request that failed, without its login and query; `reason` carries the HTTP
+    /// status with the server's whole answer, or the connection error.
+    Failed {
+        url: String,
+        reason: String,
+        kind: FailureKind,
+    },
+}
+
+/// Runs the model probe once against `client`. Unlike the startup probes it reports the failure,
+/// so the user can tell a down server from a rejected key.
+pub async fn test_connection(client: &ApiClient) -> ConnectionReport {
+    let error = match client.fetch_model_name().await {
+        Ok(model) => return ConnectionReport::Reachable { model },
+        Err(error) => error,
+    };
+    // The model list is read whole, so running out of time means that no answer came, and a body
+    // that does not decode is not the list.
+    let kind = match &error {
+        ApiError::Request(request) if request.is_timeout() => FailureKind::NoAnswer,
+        ApiError::Request(request) if request.is_decode() => FailureKind::Unreadable,
+        _ => failure::kind(&error),
+    };
+    ConnectionReport::Failed {
+        url: client.shown_models_url(),
+        reason: user_text(&error),
+        kind,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use adamantine_core::config::Auth;
+    use serde_json::json;
+    use wiremock::matchers::{header, method, path};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
+
+    use super::*;
+
+    fn client(server: &MockServer, auth: Auth) -> ApiClient {
+        ApiClient::new(&format!("{}/v1", server.uri()), false, auth)
+    }
+
+    #[tokio::test]
+    async fn a_reachable_server_reports_its_model() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/models"))
+            .and(header("authorization", "Bearer secret"))
+            .respond_with(
+                ResponseTemplate::new(200).set_body_json(json!({ "data": [{ "id": "tiny" }] })),
+            )
+            .mount(&server)
+            .await;
+
+        let report = test_connection(&client(
+            &server,
+            Auth::Bearer {
+                token: "secret".to_owned(),
+            },
+        ))
+        .await;
+
+        assert_eq!(
+            report,
+            ConnectionReport::Reachable {
+                model: "tiny".to_owned()
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refusing_server_reports_the_request_url_and_status() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/models"))
+            .respond_with(ResponseTemplate::new(401).set_body_string("no key"))
+            .mount(&server)
+            .await;
+
+        let report = test_connection(&client(&server, Auth::None)).await;
+
+        let ConnectionReport::Failed { url, reason, kind } = report else {
+            panic!("a 401 was reported as reachable");
+        };
+        assert_eq!(url, format!("{}/v1/models", server.uri()));
+        assert!(reason.contains("401"), "{reason}");
+        assert_eq!(
+            kind,
+            FailureKind::Refused {
+                status: 401,
+                said: "no key".to_owned()
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn a_refusal_gives_the_message_out_of_the_servers_json() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/v1/models"))
+            .respond_with(ResponseTemplate::new(500).set_body_json(
+                serde_json::json!({ "error": { "code": 500, "message": "Internal error" } }),
+            ))
+            .mount(&server)
+            .await;
+
+        let report = test_connection(&client(&server, Auth::None)).await;
+
+        let ConnectionReport::Failed { reason, kind, .. } = report else {
+            panic!("a 500 was reported as reachable");
+        };
+        assert!(reason.contains(r#""message":"Internal error""#), "{reason}");
+        assert!(
+            matches!(&kind, FailureKind::Refused { said, .. } if said == "Internal error"),
+            "{kind:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_names_no_model_is_said_to_be_unreadable() {
+        for body in ["<!doctype html>", r#"{"data":[]}"#] {
+            let server = MockServer::start().await;
+            Mock::given(method("GET"))
+                .and(path("/v1/models"))
+                .respond_with(ResponseTemplate::new(200).set_body_string(body))
+                .mount(&server)
+                .await;
+
+            let report = test_connection(&client(&server, Auth::None)).await;
+
+            assert!(
+                matches!(
+                    &report,
+                    ConnectionReport::Failed {
+                        kind: FailureKind::Unreadable,
+                        ..
+                    }
+                ),
+                "{body}: {report:?}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_server_reports_the_request_url_and_the_error() {
+        let client = ApiClient::new("http://127.0.0.1:9/v1", false, Auth::None);
+
+        let report = test_connection(&client).await;
+
+        let ConnectionReport::Failed { url, reason, kind } = report else {
+            panic!("a closed port was reported as reachable");
+        };
+        assert_eq!(url, "http://127.0.0.1:9/v1/models");
+        assert!(!reason.is_empty());
+        assert_eq!(kind, FailureKind::NothingListening);
+    }
+
+    #[tokio::test]
+    async fn a_server_that_never_answers_is_said_to_give_no_answer() {
+        // Its connections wait in the backlog, unanswered.
+        let silent = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        let address = silent.local_addr().expect("its address");
+        let client = ApiClient::new(&format!("http://{address}/v1"), false, Auth::None);
+
+        let report = test_connection(&client).await;
+
+        assert!(
+            matches!(
+                &report,
+                ConnectionReport::Failed {
+                    kind: FailureKind::NoAnswer,
+                    ..
+                }
+            ),
+            "{report:?}"
+        );
+    }
+}

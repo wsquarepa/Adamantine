@@ -1,0 +1,32 @@
+use serde::{Deserialize, Serialize};
+
+/// Message list settings, nested under `[messages]` in config.toml.
+///
+/// Defaults: `show_thinking` is `false`: a message's reasoning starts collapsed. When `true`, it
+/// starts expanded.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MessagesConfig {
+    pub show_thinking: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::config::Config;
+
+    #[test]
+    fn the_switch_round_trips_and_a_default_table_is_not_written() {
+        let on = toml::from_str::<Config>("[messages]\nshow_thinking = true\n").unwrap();
+        assert!(on.messages.show_thinking);
+        assert!(
+            toml::to_string(&on)
+                .unwrap()
+                .contains("show_thinking = true")
+        );
+        assert!(
+            !toml::to_string(&Config::default())
+                .unwrap()
+                .contains("messages")
+        );
+    }
+}

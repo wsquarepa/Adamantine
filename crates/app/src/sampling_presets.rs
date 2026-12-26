@@ -1,0 +1,101 @@
+//! Operations on the sampling preset library and per-session choice.
+
+use adamantine_core::sampling::{DEFAULT_SAMPLING_PRESET_ID, SamplingOverrides, SamplingParams};
+use adamantine_core::text::copy_name;
+use adamantine_storage::db::Database;
+use adamantine_storage::error::Result;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::export_file::{ExportError, ExportFile};
+use crate::preset_store::FALLBACK_EXPORT_STEM;
+
+/// A sampling preset as a JSON file holds it: one flat object of its `name` and its seven
+/// parameters, which is what `admc preset show` prints and an export writes.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SamplingDocument {
+    pub name: String,
+    #[serde(flatten)]
+    pub params: SamplingParams,
+}
+
+/// Preset `id` as the file the Library exports, as [`SamplingDocument`] writes it. Errors with
+/// `NotFound` or a serialization failure.
+pub fn export(db: &Database, id: Uuid) -> std::result::Result<ExportFile, ExportError> {
+    let preset = db.get_sampling_preset(id)?;
+    let json = serde_json::to_string_pretty(&SamplingDocument {
+        name: preset.name.clone(),
+        params: preset.params,
+    })?;
+    Ok(ExportFile::new(preset.name, json, FALLBACK_EXPORT_STEM))
+}
+
+/// Creates a preset under a new UUID, its name trimmed. Returns `BlankName`,
+/// `NameInUse` when another preset has the name in any case, or
+/// `NonFiniteSamplingParameter` for a nonfinite value.
+pub fn create(db: &Database, name: &str, params: &SamplingParams) -> Result<Uuid> {
+    let id = Uuid::new_v4();
+    db.insert_sampling_preset(id, name, params)?;
+    Ok(id)
+}
+
+/// The name and parameters a copy of the preset starts with: a copy of its name that no preset
+/// has yet, and its parameters. Stores nothing. Returns `NotFound` for a missing
+/// source.
+pub fn copy_of(db: &Database, id: Uuid) -> Result<(String, SamplingParams)> {
+    let source = db.get_sampling_preset(id)?;
+    let presets = db.list_sampling_presets()?;
+    let taken = presets.iter().map(|preset| preset.name.as_str());
+    Ok((copy_name(&source.name, taken), source.params))
+}
+
+/// Stores the copy [`copy_of`] describes and returns its UUID. Returns `NotFound`
+/// for a missing source.
+pub fn duplicate_as_copy(db: &Database, id: Uuid) -> Result<Uuid> {
+    let (name, params) = copy_of(db, id)?;
+    create(db, &name, &params)
+}
+
+/// Resolves a session's linked sampling, or Default for a new session. Applies the supplied
+/// per-run overrides without persisting them. Returns a missing-session or database error.
+pub fn resolve(
+    db: &Database,
+    session_id: Option<&str>,
+    overrides: &SamplingOverrides,
+) -> Result<SamplingParams> {
+    let preset = match session_id {
+        Some(id) => db.session_sampling_preset(id)?,
+        None => db.get_sampling_preset(DEFAULT_SAMPLING_PRESET_ID)?,
+    };
+    Ok(preset.params.with_overrides(overrides))
+}
+
+#[cfg(test)]
+mod tests {
+    use adamantine_core::sampling::{DEFAULT_SAMPLING_PRESET_ID, SamplingParams};
+    use adamantine_storage::db::Database;
+
+    use super::*;
+
+    #[test]
+    fn duplicating_as_a_copy_stores_the_parameters_under_a_free_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(&dir.path().join("data.db"), None).unwrap();
+
+        let first = duplicate_as_copy(&db, DEFAULT_SAMPLING_PRESET_ID).unwrap();
+        let second = duplicate_as_copy(&db, DEFAULT_SAMPLING_PRESET_ID).unwrap();
+
+        assert_eq!(
+            db.get_sampling_preset(first).unwrap().name,
+            "Default (copy)"
+        );
+        assert_eq!(
+            db.get_sampling_preset(second).unwrap().name,
+            "Default (copy 2)"
+        );
+        assert_eq!(
+            db.get_sampling_preset(second).unwrap().params,
+            SamplingParams::default()
+        );
+    }
+}

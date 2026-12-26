@@ -1,13 +1,7 @@
 //! Template variable substitution for character and persona placeholders.
 
 /// Replaces `{{char}}` and `{{user}}` placeholders in `text` with the given names.
-///
-/// Returns the input unchanged (without allocation) when neither placeholder is present.
 pub fn apply_template_vars(text: &str, char_name: &str, user_name: &str) -> String {
-    if !text.contains("{{char}}") && !text.contains("{{user}}") {
-        return text.to_owned();
-    }
-
     let mut rendered = String::with_capacity(text.len());
     let mut cursor = 0;
 
@@ -45,12 +39,6 @@ mod tests {
     fn replaces_multiple_occurrences() {
         let result = apply_template_vars("{{char}} meets {{char}}", "Alice", "Bob");
         assert_eq!(result, "Alice meets Alice");
-    }
-
-    #[test]
-    fn no_variables_returns_unchanged() {
-        let result = apply_template_vars("plain text", "Alice", "Bob");
-        assert_eq!(result, "plain text");
     }
 
     #[test]

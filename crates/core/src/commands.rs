@@ -1,158 +1,139 @@
-//! Slash command parsing and dispatch for the TUI chat interface.
+//! The slash commands of the chat, in one list that the command drawer and dispatch both read.
+//!
+//! A command exists to keep the user at the keyboard: it may repeat a control (`/retry`), but only
+//! when it completes the whole action from the composer. A command that would only open a picker
+//! or editor the user must then finish with the mouse does not belong here.
 
-/// Static metadata for a slash command: canonical name, aliases, argument pattern, and help text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Action {
+    OpenStartScreen,
+    Retry,
+    Continue,
+    Macro,
+    Next,
+}
+
+#[derive(Debug, PartialEq, Eq)]
 pub struct CommandInfo {
+    pub action: Action,
     pub name: &'static str,
     pub aliases: &'static [&'static str],
-    pub args: &'static str,
     pub description: &'static str,
 }
 
+pub const MACRO: CommandInfo = CommandInfo {
+    action: Action::Macro,
+    name: "/macro",
+    aliases: &["/m"],
+    description: "Run a macro",
+};
+
+/// Every command, in the order a bare slash lists them: the two that act on the last reply first.
 pub const COMMANDS: &[CommandInfo] = &[
     CommandInfo {
-        name: "/clear",
-        aliases: &["/new"],
-        args: "",
-        description: "Clear conversation history",
-    },
-    CommandInfo {
-        name: "/system",
-        aliases: &[],
-        args: "",
-        description: "Select or edit system prompt",
-    },
-    CommandInfo {
+        action: Action::Retry,
         name: "/retry",
         aliases: &[],
-        args: "",
-        description: "Regenerate last response (new branch)",
+        description: "Retry the last reply on a new branch",
     },
     CommandInfo {
+        action: Action::Continue,
         name: "/continue",
         aliases: &["/cont"],
-        args: "",
-        description: "Continue the last assistant response",
+        description: "Continue the last reply",
     },
     CommandInfo {
-        name: "/branch",
-        aliases: &[],
-        args: "",
-        description: "Browse branches at current position",
+        action: Action::OpenStartScreen,
+        name: "/clear",
+        aliases: &["/new"],
+        description: "Open the start screen",
     },
+    MACRO,
     CommandInfo {
-        name: "/character",
-        aliases: &[],
-        args: "",
-        description: "Select a character",
-    },
-    CommandInfo {
-        name: "/chat",
-        aliases: &[],
-        args: "",
-        description: "Open chat settings (talkativeness, policy)",
-    },
-    CommandInfo {
-        name: "/persona",
-        aliases: &["/self", "/user", "/me"],
-        args: "",
-        description: "Manage user personas",
-    },
-    CommandInfo {
-        name: "/note",
-        aliases: &["/an", "/authornote"],
-        args: "",
-        description: "View or edit author's note (sticky per-session text)",
-    },
-    CommandInfo {
-        name: "/worldbook",
-        aliases: &["/lore", "/world", "/lorebook"],
-        args: "",
-        description: "Toggle worldbooks for this session",
-    },
-    CommandInfo {
-        name: "/passkey",
-        aliases: &["/password", "/pass", "/auth"],
-        args: "",
-        description: "Set or change encryption passkey",
-    },
-    CommandInfo {
-        name: "/config",
-        aliases: &[],
-        args: "",
-        description: "Open configuration dialog",
-    },
-    CommandInfo {
-        name: "/theme",
-        aliases: &[],
-        args: "[name]",
-        description: "Switch color theme (dark, light)",
-    },
-    CommandInfo {
-        name: "/export",
-        aliases: &[],
-        args: "[md|html|jsonl]",
-        description: "Export current branch to file",
-    },
-    CommandInfo {
-        name: "/macro",
-        aliases: &["/m"],
-        args: "<name> <args...>",
-        description: "Run a user-defined macro",
-    },
-    CommandInfo {
+        action: Action::Next,
         name: "/next",
         aliases: &[],
-        args: "[name]",
-        description: "Force the next assistant turn (optional speaker)",
-    },
-    CommandInfo {
-        name: "/regex",
-        aliases: &[],
-        args: "",
-        description: "Manage regex find/replace rules",
-    },
-    CommandInfo {
-        name: "/report",
-        aliases: &[],
-        args: "",
-        description: "Copy current debug log to ./debug.log",
-    },
-    CommandInfo {
-        name: "/quit",
-        aliases: &["/exit"],
-        args: "",
-        description: "Exit the chat",
+        description: "Start a new round of replies",
     },
 ];
 
-/// Maps an alias (e.g. "/new") to its canonical command name (e.g. "/clear"), or returns the input unchanged.
-pub fn resolve_alias(input: &str) -> &str {
-    for cmd in COMMANDS {
-        if cmd.aliases.contains(&input) {
-            return cmd.name;
-        }
-    }
-    input
+/// Looks a command up by its canonical name or one of its aliases, both with the leading slash.
+pub fn find(name: &str) -> Option<&'static CommandInfo> {
+    COMMANDS
+        .iter()
+        .find(|command| command.name == name || command.aliases.contains(&name))
 }
 
-/// Returns all commands whose name or aliases start with `prefix`, excluding those in `hidden`, sorted by shortest match.
-pub fn matching_commands(prefix: &str, hidden: &[&str]) -> Vec<&'static CommandInfo> {
-    let mut matches: Vec<&'static CommandInfo> = COMMANDS
+/// The commands that the command drawer lists for `query`, the text typed after the slash.
+///
+/// `query` matches the start of a name or alias, or any part of a description, ignoring case. An
+/// empty query matches every command, in the order of [`COMMANDS`]. Otherwise name and alias
+/// matches come first, shortest matching name first, and commands matched only by their
+/// description follow in the order of [`COMMANDS`].
+pub fn matching_commands(query: &str) -> Vec<&'static CommandInfo> {
+    let query = query.to_lowercase();
+    if query.is_empty() {
+        return COMMANDS.iter().collect();
+    }
+    let mut matches: Vec<(usize, &'static CommandInfo)> = COMMANDS
         .iter()
-        .filter(|c| {
-            !hidden.contains(&c.name)
-                && (c.name.starts_with(prefix) || c.aliases.iter().any(|a| a.starts_with(prefix)))
+        .filter_map(|command| {
+            let by_description = || {
+                let description = command.description.to_lowercase();
+                description.contains(&query).then_some(usize::MAX)
+            };
+            shortest_name_starting_with(command, &query)
+                .or_else(by_description)
+                .map(|rank| (rank, command))
         })
         .collect();
-    matches.sort_by_key(|c| {
-        std::iter::once(c.name)
-            .chain(c.aliases.iter().copied())
-            .filter(|n| n.starts_with(prefix))
-            .map(|n| n.len())
-            .min()
-            .unwrap_or(usize::MAX)
-    });
-    matches
+    matches.sort_by_key(|&(rank, _)| rank);
+    matches.into_iter().map(|(_, command)| command).collect()
+}
+
+/// The length of the shortest name or alias of `command` that starts with `stem` after its slash.
+fn shortest_name_starting_with(command: &CommandInfo, stem: &str) -> Option<usize> {
+    std::iter::once(command.name)
+        .chain(command.aliases.iter().copied())
+        .filter(|name| {
+            name.strip_prefix('/')
+                .is_some_and(|rest| rest.starts_with(stem))
+        })
+        .map(str::len)
+        .min()
+}
+
+/// What a line typed into the composer is.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Input<'a> {
+    /// Text to send as a message. A line that starts with `//` is sent without its first slash,
+    /// so a message can begin with a slash.
+    Message(&'a str),
+    /// A known command and the text after its name, trimmed.
+    Command {
+        command: &'static CommandInfo,
+        args: &'a str,
+    },
+    /// A line that starts with a slash but names no command. `name` is the first word.
+    Unknown { name: &'a str },
+}
+
+/// Classifies `text` as typed in the composer: a message, a command or an unknown command. Only
+/// a slash in the very first position starts a command; leading whitespace makes it a message.
+pub fn parse_input(text: &str) -> Input<'_> {
+    if let Some(escaped) = text.strip_prefix('/').filter(|rest| rest.starts_with('/')) {
+        return Input::Message(escaped);
+    }
+    if !text.starts_with('/') {
+        return Input::Message(text);
+    }
+    let (name, args) = text
+        .split_once(char::is_whitespace)
+        .map_or((text, ""), |(name, rest)| (name, rest.trim()));
+    match find(name) {
+        Some(command) => Input::Command { command, args },
+        None => Input::Unknown { name },
+    }
 }
 
 #[cfg(test)]
@@ -160,60 +141,60 @@ mod tests {
     use super::*;
 
     #[test]
-    fn resolve_alias_maps_known() {
-        assert_eq!(resolve_alias("/new"), "/clear");
-    }
-
-    #[test]
-    fn resolve_alias_canonical_unchanged() {
-        assert_eq!(resolve_alias("/clear"), "/clear");
-    }
-
-    #[test]
-    fn resolve_alias_unknown_passthrough() {
-        assert_eq!(resolve_alias("/nonexistent"), "/nonexistent");
-    }
-
-    #[test]
-    fn matching_commands_prefix() {
-        let matches = matching_commands("/b", &[]);
-        assert!(
-            matches.iter().any(|c| c.name == "/branch"),
-            "expected /branch to match /b prefix"
-        );
-    }
-
-    #[test]
     fn matching_commands_empty_returns_all() {
-        let all = matching_commands("/", &[]);
+        let all = matching_commands("");
         assert_eq!(all.len(), COMMANDS.len());
+    }
+
+    /// The order of a bare slash decides the row that Enter takes first.
+    #[test]
+    fn a_bare_slash_lists_the_commands_in_their_own_order() {
+        assert_eq!(
+            matched_names(""),
+            ["/retry", "/continue", "/clear", "/macro", "/next"]
+        );
     }
 
     #[test]
     fn matching_commands_shorter_first() {
-        let matches = matching_commands("/m", &[]);
-        assert!(
-            matches.len() >= 2,
-            "expected at least /macro and /persona (via /me)"
-        );
         assert_eq!(
-            matches[0].name, "/macro",
-            "/macro (via /m alias) should rank before /persona (via /me)"
+            matched_names("c")[..2],
+            ["/continue", "/clear"],
+            "/cont (the alias) is shorter than /clear, so /continue ranks first"
+        );
+    }
+
+    fn matched_names(query: &str) -> Vec<&'static str> {
+        matching_commands(query).iter().map(|c| c.name).collect()
+    }
+
+    #[test]
+    fn a_query_matches_the_start_of_a_name_or_an_alias() {
+        assert_eq!(matched_names("cont"), ["/continue"]);
+        assert_eq!(matched_names("mac"), ["/macro"]);
+    }
+
+    #[test]
+    fn a_query_also_matches_descriptions_ignoring_case() {
+        assert_eq!(matched_names("START screen"), ["/clear"]);
+    }
+
+    /// Without its alias, `/new` would list only the descriptions that say "new", `/retry` first.
+    #[test]
+    fn new_lists_the_command_that_opens_the_start_screen_first() {
+        assert_eq!(matched_names("new").first(), Some(&"/clear"));
+    }
+
+    #[test]
+    fn name_matches_rank_before_description_matches() {
+        assert_eq!(
+            matched_names("re"),
+            ["/retry", "/continue", "/clear", "/next"]
         );
     }
 
     #[test]
-    fn matching_commands_excludes_hidden() {
-        let matches = matching_commands("/", &["/quit"]);
-        assert!(
-            !matches.iter().any(|c| c.name == "/quit"),
-            "/quit should be excluded"
-        );
-        assert!(matches.len() < COMMANDS.len());
-    }
-
-    #[test]
-    fn all_commands_have_slash_prefix() {
+    fn every_command_is_named_with_a_slash_and_described() {
         for cmd in COMMANDS {
             assert!(
                 cmd.name.starts_with('/'),
@@ -225,6 +206,60 @@ mod tests {
                 "command {} must have a description",
                 cmd.name
             );
+            for alias in cmd.aliases {
+                assert!(alias.starts_with('/'), "alias must start with /: {alias}");
+            }
         }
+    }
+
+    #[test]
+    fn no_name_or_alias_belongs_to_two_commands() {
+        let mut names: Vec<&str> = COMMANDS
+            .iter()
+            .flat_map(|c| std::iter::once(c.name).chain(c.aliases.iter().copied()))
+            .collect();
+        let total = names.len();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), total);
+    }
+
+    #[test]
+    fn plain_text_is_a_message() {
+        assert_eq!(parse_input("hello"), Input::Message("hello"));
+        assert_eq!(parse_input(" /clear"), Input::Message(" /clear"));
+        assert_eq!(parse_input(""), Input::Message(""));
+    }
+
+    #[test]
+    fn a_known_command_or_alias_is_a_command_with_its_arguments() {
+        let Input::Command { command, args } = parse_input("/cont") else {
+            panic!("/cont is a command");
+        };
+        assert_eq!((command.name, args), ("/continue", ""));
+
+        let Input::Command { command, args } = parse_input("/macro   greet  now  ") else {
+            panic!("/macro is a command");
+        };
+        assert_eq!((command.name, args), ("/macro", "greet  now"));
+    }
+
+    #[test]
+    fn a_slash_word_that_names_no_command_is_unknown() {
+        assert_eq!(
+            parse_input("/frobnicate now"),
+            Input::Unknown {
+                name: "/frobnicate"
+            }
+        );
+        assert_eq!(parse_input("/"), Input::Unknown { name: "/" });
+        assert_eq!(parse_input("/CLEAR"), Input::Unknown { name: "/CLEAR" });
+    }
+
+    #[test]
+    fn a_double_slash_sends_the_rest_with_one_slash() {
+        assert_eq!(parse_input("//new"), Input::Message("/new"));
+        assert_eq!(parse_input("//"), Input::Message("/"));
+        assert_eq!(parse_input("///x"), Input::Message("//x"));
     }
 }

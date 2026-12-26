@@ -1,0 +1,515 @@
+#![expect(
+    clippy::unwrap_used,
+    reason = "test helpers: a failed setup step should panic at its call site"
+)]
+
+use crate::common::{
+    self, assert_success, completion_prompts, output_of, plaintext_run, replying, streaming,
+};
+
+use std::process::Output;
+
+use adamantine_core::group_chat::{CharacterAttachment, ChatMode};
+use adamantine_core::session::{Message, Role, Session};
+use common::{store_character, store_persona, temp_dir};
+
+fn workspace_with(chars: &[&str], persona: Option<&str>) -> tempfile::TempDir {
+    let ws = temp_dir();
+    for name in chars {
+        store_character(ws.path(), name);
+    }
+    if let Some(name) = persona {
+        store_persona(ws.path(), name);
+    }
+    ws
+}
+
+/// Runs `admc` in the plaintext data directory `data` against `server` with `args`.
+async fn run(data: &std::path::Path, server: &wiremock::MockServer, args: &[&str]) -> Output {
+    let mut command = plaintext_run(data);
+    command.args(["--api-url", &server.uri()]).args(args);
+    output_of(command).await
+}
+
+/// [`run`] that starts a group of Alice and Bob under the persona "me", with `args` added.
+async fn start_group(
+    data: &std::path::Path,
+    server: &wiremock::MockServer,
+    args: &[&str],
+) -> Output {
+    let group = ["-c", "alice", "-c", "bob", "-p", "me"];
+    run(data, server, &[&group[..], args].concat()).await
+}
+
+/// The id of the session a successful run started, from its `Session:` line.
+#[track_caller]
+fn started_session(output: &Output) -> String {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "stderr: {stderr}");
+    stderr
+        .lines()
+        .find_map(|line| line.strip_prefix("Session: "))
+        .unwrap_or_else(|| panic!("no session line in: {stderr}"))
+        .to_owned()
+}
+
+#[tokio::test]
+async fn speaker_makes_that_member_reply_and_prints_the_reply_after_their_name() {
+    let ws = workspace_with(&["Alice", "Bob"], Some("me"));
+    let server = replying("Grr.").await;
+    let group = started_session(&start_group(ws.path(), &server, &["-m", "hello"]).await);
+
+    let forced = run(
+        ws.path(),
+        &server,
+        &["--continue", &group, "--speaker", "bob", "-m", "and you?"],
+    )
+    .await;
+
+    assert_success(&forced);
+    assert_eq!(String::from_utf8_lossy(&forced.stdout), "Bob: Grr.\n");
+}
+
+#[tokio::test]
+async fn speaker_outside_the_cast_or_in_a_solo_chat_exits_2() {
+    let ws = workspace_with(&["Alice", "Bob", "Carol"], Some("me"));
+    let server = replying("Hi.").await;
+    let group = started_session(&start_group(ws.path(), &server, &["-m", "hello"]).await);
+    let solo = started_session(
+        &run(
+            ws.path(),
+            &server,
+            &["-c", "alice", "-p", "me", "-m", "hello"],
+        )
+        .await,
+    );
+    let requests_to_start = server.received_requests().await.unwrap().len();
+
+    let outsider = run(
+        ws.path(),
+        &server,
+        &["--continue", &group, "--speaker", "carol", "-m", "and you?"],
+    )
+    .await;
+    let alone = run(
+        ws.path(),
+        &server,
+        &["--continue", &solo, "--speaker", "alice", "-m", "and you?"],
+    )
+    .await;
+
+    for (output, expected) in [
+        (&outsider, "not in this group's cast"),
+        (&alone, "group chat"),
+    ] {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "stderr: {stderr}");
+        assert!(stderr.contains(expected), "stderr: {stderr}");
+        assert!(output.stdout.is_empty());
+    }
+    assert_eq!(
+        server.received_requests().await.unwrap().len(),
+        requests_to_start,
+        "a refused speaker sends nothing to the server"
+    );
+}
+
+#[tokio::test]
+async fn a_setting_of_a_group_exits_2_in_a_chat_that_is_none_and_nothing_is_sent() {
+    let ws = workspace_with(&["Alice"], Some("me"));
+    let server = replying("Hi.").await;
+    let alone = ["-c", "alice", "-p", "me"];
+    let solo =
+        started_session(&run(ws.path(), &server, &[&alone[..], &["-m", "hello"]].concat()).await);
+    let sent = server.received_requests().await.unwrap().len();
+
+    for chat in [&alone[..], &["--continue", &solo], &[]] {
+        for [flag, value] in [
+            ["--chat-mode", "directed"],
+            ["--talkativeness", "alice=0.5"],
+            ["--talkativeness", ""],
+        ] {
+            let args = [chat, &[flag, value, "-m", "hello"]].concat();
+            let output = run(ws.path(), &server, &args).await;
+
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.code(), Some(2), "{args:?}: {stderr}");
+            assert!(stderr.contains(flag), "{args:?}: {stderr}");
+        }
+    }
+    assert_eq!(server.received_requests().await.unwrap().len(), sent);
+}
+
+#[tokio::test]
+async fn a_group_reply_is_sent_once_after_its_speakers_name_also_when_that_member_was_deleted() {
+    let ws = temp_dir();
+    let mut db = adamantine_storage::db::Database::open(&ws.path().join("data.db"), None).unwrap();
+    let [ada, gone] = ["Ada Lovelace", "Gone Away"].map(|name| {
+        db.insert_character(&common::simple_character(name, ""))
+            .unwrap()
+    });
+    let bob = db
+        .insert_character(&common::simple_character("Bob", ""))
+        .unwrap();
+    let mut session = Session {
+        characters: [&ada, &gone, &bob]
+            .map(|id| CharacterAttachment::new(id.clone()))
+            .to_vec(),
+        ..Session::default()
+    };
+    let mut last = session
+        .tree
+        .push(None, Message::new(Role::User, "Hello, all.".to_owned()));
+    for (speaker, reply) in [
+        (Some(&ada), "Hello there."),
+        (Some(&gone), "Farewell."),
+        (None, "Someone: Unattributed."),
+    ] {
+        last = session.tree.push(
+            Some(last),
+            Message {
+                speaker: speaker.cloned(),
+                ..Message::new(Role::Assistant, reply.to_owned())
+            },
+        );
+    }
+    db.insert_session("group", &session, None).unwrap();
+    db.delete_character(&gone).unwrap();
+    drop(db);
+    let server = replying("Grr.").await;
+
+    let forced = run(
+        ws.path(),
+        &server,
+        &["--continue", "group", "--speaker", "bob", "-m", "and you?"],
+    )
+    .await;
+
+    assert_success(&forced);
+    let prompt = &completion_prompts(&server).await[0];
+    for (name, reply) in [("Ada Lovelace", "Hello there."), ("Gone Away", "Farewell.")] {
+        assert!(prompt.contains(&format!("{name}: {reply}")), "{prompt}");
+        assert_eq!(prompt.matches(&format!("{name}: ")).count(), 1, "{prompt}");
+    }
+    assert_eq!(
+        prompt.matches("Someone: Unattributed.").count(),
+        1,
+        "{prompt}"
+    );
+}
+
+/// The stored session `id` of the plaintext data directory `data`.
+fn stored(data: &std::path::Path, id: &str) -> Session {
+    adamantine_storage::db::Database::open(&data.join("data.db"), None)
+        .unwrap()
+        .load_session(id)
+        .unwrap()
+}
+
+#[tokio::test]
+async fn a_message_to_a_new_group_runs_the_chain_and_prints_each_reply_after_its_speaker() {
+    let ws = workspace_with(&["Alice", "Bob"], Some("me"));
+    let server = replying("Grr.").await;
+
+    let output = start_group(
+        ws.path(),
+        &server,
+        &["--talkativeness", "alice=1,bob=0.5", "-m", "hello"],
+    )
+    .await;
+
+    let group = started_session(&output);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "Alice: Grr.\nBob: Grr.\n"
+    );
+    let session = stored(ws.path(), &group);
+    let path = session.tree.branch_path();
+    assert_eq!(
+        path.len(),
+        3,
+        "the message and two replies, with no greeting"
+    );
+    assert_eq!(path[0].content, "hello");
+}
+
+#[tokio::test]
+async fn an_empty_first_reply_in_a_new_group_names_the_session_that_keeps_the_message() {
+    let ws = workspace_with(&["Alice", "Bob"], Some("me"));
+    let server = replying("").await;
+
+    let output = start_group(ws.path(), &server, &["-m", "hello"]).await;
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    let sessions = adamantine_storage::db::Database::open(&ws.path().join("data.db"), None)
+        .unwrap()
+        .list_sessions()
+        .unwrap();
+    let [group] = sessions.as_slice() else {
+        panic!("one stored group, not {}", sessions.len());
+    };
+    assert!(stderr.contains(&group.id), "{stderr}");
+    assert!(stderr.contains("empty"), "{stderr}");
+    assert_eq!(
+        stored(ws.path(), &group.id).tree.branch_path()[0].content,
+        "hello"
+    );
+}
+
+#[tokio::test]
+async fn a_group_reply_that_breaks_off_is_stored_and_the_error_names_its_session() {
+    let ws = workspace_with(&["Alice", "Bob"], Some("me"));
+    let server = streaming("Half a", "{\"error\":{\"message\":\"model failed\"}}").await;
+
+    let output = start_group(ws.path(), &server, &["-m", "hello"]).await;
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success(), "{stderr}");
+    assert!(output.stdout.is_empty(), "{:?}", output.stdout);
+    let sessions = adamantine_storage::db::Database::open(&ws.path().join("data.db"), None)
+        .unwrap()
+        .list_sessions()
+        .unwrap();
+    let [group] = sessions.as_slice() else {
+        panic!("one stored group, not {}", sessions.len());
+    };
+    for part in [
+        group.id.as_str(),
+        "what arrived of it is stored",
+        "model failed",
+    ] {
+        assert!(stderr.contains(part), "{stderr}");
+    }
+    let session = stored(ws.path(), &group.id);
+    let contents: Vec<_> = session
+        .tree
+        .branch_path()
+        .iter()
+        .map(|message| message.content.as_str())
+        .collect();
+    assert_eq!(contents, ["hello", "Half a"]);
+}
+
+#[tokio::test]
+async fn continuing_a_round_robin_group_runs_the_chain_from_the_next_member() {
+    let ws = workspace_with(&["Alice", "Bob"], Some("me"));
+    let server = replying("Hi.").await;
+    let group = started_session(
+        &start_group(
+            ws.path(),
+            &server,
+            &["--chat-mode", "round-robin", "-m", "hello"],
+        )
+        .await,
+    );
+
+    let continued = run(
+        ws.path(),
+        &server,
+        &["--continue", &group, "-m", "and then?"],
+    )
+    .await;
+
+    assert_eq!(started_session(&continued), group);
+    assert_eq!(String::from_utf8_lossy(&continued.stdout), "Bob: Hi.\n");
+}
+
+#[tokio::test]
+async fn continuing_an_empty_group_uses_and_stores_the_default_persona() {
+    let ws = workspace_with(&["Alice", "Bob"], Some("me"));
+    let persona = {
+        let mut db =
+            adamantine_storage::db::Database::open(&ws.path().join("data.db"), None).unwrap();
+        let cast = ["Alice", "Bob"].map(|name| common::character_named(&db, name));
+        let session = Session {
+            characters: cast.into_iter().map(CharacterAttachment::new).collect(),
+            chat_mode: ChatMode::RoundRobin,
+            ..Session::default()
+        };
+        db.insert_session("empty", &session, None).unwrap();
+        common::persona_named(&db, "me")
+    };
+    std::fs::write(
+        ws.path().join("config.toml"),
+        format!("default_persona = \"{persona}\"\n"),
+    )
+    .unwrap();
+    let server = replying("Grr.").await;
+
+    let output = run(
+        ws.path(),
+        &server,
+        &["--continue", "empty", "-m", "I am {{user}}."],
+    )
+    .await;
+
+    assert_eq!(started_session(&output), "empty");
+    let sent = &completion_prompts(&server).await[0];
+    assert!(sent.contains("I am me."), "{sent}");
+    assert_eq!(stored(ws.path(), "empty").persona, Some(persona));
+}
+
+#[tokio::test]
+async fn speaker_on_a_newly_launched_group_forces_that_member() {
+    let ws = workspace_with(&["Alice", "Bob"], Some("me"));
+    let server = replying("Me first.").await;
+
+    let output = start_group(
+        ws.path(),
+        &server,
+        &["--speaker", "bob", "-m", "who speaks?"],
+    )
+    .await;
+
+    started_session(&output);
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "Bob: Me first.\n");
+}
+
+#[tokio::test]
+async fn directed_mode_without_a_speaker_posts_the_message_prints_no_reply_and_hints() {
+    let ws = workspace_with(&["Alice", "Bob"], Some("me"));
+    let server = replying("Hi.").await;
+
+    let output = start_group(
+        ws.path(),
+        &server,
+        &["--chat-mode", "directed", "-m", "hello"],
+    )
+    .await;
+
+    let group = started_session(&output);
+    assert!(output.stdout.is_empty(), "{:?}", output.stdout);
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("--speaker"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let session = stored(ws.path(), &group);
+    let contents: Vec<&str> = session
+        .tree
+        .branch_path()
+        .iter()
+        .map(|m| m.content.as_str())
+        .collect();
+    assert_eq!(contents, ["hello"]);
+    assert!(
+        completion_prompts(&server).await.is_empty(),
+        "no reply is asked for"
+    );
+}
+
+#[tokio::test]
+async fn continuing_a_group_with_another_cast_persona_or_setting_exits_2_and_changes_nothing() {
+    let ws = workspace_with(&["Alice", "Bob", "Carol"], Some("me"));
+    store_persona(ws.path(), "you");
+    let server = replying("Hi.").await;
+    let group = started_session(
+        &start_group(
+            ws.path(),
+            &server,
+            &["--chat-mode", "directed", "-m", "hello"],
+        )
+        .await,
+    );
+    let before = stored(ws.path(), &group).tree.node_count();
+
+    let recast = run(
+        ws.path(),
+        &server,
+        &[
+            "--continue",
+            &group,
+            "-c",
+            "alice",
+            "-c",
+            "carol",
+            "-p",
+            "me",
+            "-m",
+            "x",
+        ],
+    )
+    .await;
+    let repersona = run(
+        ws.path(),
+        &server,
+        &["--continue", &group, "-p", "you", "-m", "x"],
+    )
+    .await;
+    let mut refused = vec![recast, repersona];
+    for (flag, value, kept) in [
+        ("--scenario", "A cave.", "scenario"),
+        ("--chat-mode", "round-robin", "speaker mode"),
+        ("--talkativeness", "alice=0.9", "talkativeness"),
+    ] {
+        let output = run(
+            ws.path(),
+            &server,
+            &["--continue", &group, flag, value, "-m", "x"],
+        )
+        .await;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains(&format!("keeps the {kept} it was created with"))
+                && stderr.contains(flag),
+            "{flag}: {stderr}"
+        );
+        refused.push(output);
+    }
+
+    for output in &refused {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "stderr: {stderr}");
+        assert!(output.stdout.is_empty());
+    }
+    assert_eq!(stored(ws.path(), &group).tree.node_count(), before);
+}
+
+#[tokio::test]
+async fn an_invalid_group_cast_exits_2_naming_the_problem() {
+    let ws = workspace_with(&["Alice", "Bob"], Some("me"));
+    let server = replying("Hi.").await;
+    let group = |extra: &[&'static str]| {
+        let mut args = vec!["-p", "me", "-m", "hello"];
+        args.extend_from_slice(extra);
+        args
+    };
+
+    for (args, expected) in [
+        (group(&["-c", "alice", "-c", "ghost"]), "ghost"),
+        (group(&["-c", "alice", "-c", "ALICE"]), "Alice"),
+        (
+            group(&["-c", "alice", "-c", "bob", "--talkativeness", "bob=NaN"]),
+            "finite",
+        ),
+    ] {
+        let output = run(ws.path(), &server, &args).await;
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {stderr}");
+        assert!(stderr.contains(expected), "{args:?}: {stderr}");
+    }
+    assert!(server.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_run_system_prompt_and_note_reach_every_group_turn_and_the_note_is_not_stored() {
+    let ws = workspace_with(&["Alice", "Bob"], Some("me"));
+    let server = replying("Grr.").await;
+
+    let output = start_group(
+        ws.path(),
+        &server,
+        &["-r", "RUN-SYSTEM", "--note", "RUN-NOTE", "-m", "hello"],
+    )
+    .await;
+
+    let group = started_session(&output);
+    let sent = completion_prompts(&server).await;
+    assert_eq!(sent.len(), 2, "both members reply: {sent:?}");
+    for prompt in &sent {
+        assert!(prompt.contains("RUN-SYSTEM"), "{prompt}");
+        assert!(prompt.contains("RUN-NOTE"), "{prompt}");
+    }
+    assert_eq!(stored(ws.path(), &group).author_note, None);
+}

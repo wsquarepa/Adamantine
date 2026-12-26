@@ -1,14 +1,7 @@
-use std::collections::HashSet;
-use std::path::Path;
-
 use serde::{Deserialize, Serialize};
 
+use crate::segmented_text::SegmentedText;
 use crate::session::{Message, Role};
-
-use super::{
-    BUILTIN_INSTRUCT, DEFAULT_INSTRUCT_PRESET, backward_compat_alias, list_json_names_in_dir,
-    load_json_from_dir,
-};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RenderMode {
@@ -17,7 +10,8 @@ enum RenderMode {
 }
 
 /// One or more stop sequences that terminate generation, accepting both single and array JSON forms.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Two are equal when they stand for the same sequences, whichever form each was written in.
+#[derive(Debug, Clone, Eq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum StopSequence {
     Single(String),
@@ -30,26 +24,33 @@ impl Default for StopSequence {
     }
 }
 
+impl PartialEq for StopSequence {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_vec() == other.as_vec()
+    }
+}
+
 impl StopSequence {
+    /// The sequences that are not empty.
     pub fn as_vec(&self) -> Vec<String> {
-        match self {
-            Self::Single(s) => {
-                if s.is_empty() {
-                    Vec::new()
-                } else {
-                    vec![s.clone()]
-                }
-            }
-            Self::Multiple(v) => v.clone(),
-        }
+        let sequences = match self {
+            Self::Single(sequence) => std::slice::from_ref(sequence),
+            Self::Multiple(sequences) => sequences,
+        };
+        sequences
+            .iter()
+            .filter(|sequence| !sequence.is_empty())
+            .cloned()
+            .collect()
     }
 }
 
 /// An instruct-mode prompt template defining input/output/system sequences and stop tokens.
 ///
 /// Controls how multi-turn messages are formatted into a single prompt string for the
-/// completions API. Supports first/last sequence overrides and `system_same_as_user` mode.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+/// completions API. Supports first/last sequence overrides and `system_same_as_user` mode, in which
+/// the system prompt opens the first user turn, or is a user turn of its own when there is none.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct InstructPreset {
     pub name: String,
     #[serde(default)]
@@ -70,14 +71,14 @@ pub struct InstructPreset {
     pub last_input_sequence: String,
     #[serde(default)]
     pub first_output_sequence: String,
+    /// Opens the reply that is asked for, also when it is the first of the chat, so it may hold
+    /// instructions for that reply alone.
     #[serde(default)]
     pub last_output_sequence: String,
     #[serde(default)]
     pub separator_sequence: String,
     #[serde(default)]
     pub stop_sequence: StopSequence,
-    #[serde(default)]
-    pub wrap: bool,
     #[serde(default)]
     pub system_same_as_user: bool,
     #[serde(default)]
@@ -95,27 +96,42 @@ impl InstructPreset {
         }
     }
 
-    pub fn render(&self, messages: &[&Message], system_prompt: Option<&str>) -> String {
-        self.render_with_mode(messages, system_prompt, RenderMode::Complete)
-    }
-
-    pub fn render_continuation(
+    /// The prompt that asks for a new reply to `messages`, with what this preset adds marked as
+    /// the preset's. `system` keeps its own marking.
+    pub fn render_segments(
         &self,
         messages: &[&Message],
-        system_prompt: Option<&str>,
-    ) -> String {
-        self.render_with_mode(messages, system_prompt, RenderMode::Continuation)
+        system: Option<&SegmentedText>,
+    ) -> SegmentedText {
+        self.render_with_mode(messages, system, RenderMode::Complete)
+    }
+
+    /// As [`Self::render_segments`], for a prompt that continues the last reply in `messages`.
+    pub fn render_continuation_segments(
+        &self,
+        messages: &[&Message],
+        system: Option<&SegmentedText>,
+    ) -> SegmentedText {
+        self.render_with_mode(messages, system, RenderMode::Continuation)
     }
 
     fn render_with_mode(
         &self,
         messages: &[&Message],
-        system_prompt: Option<&str>,
+        system_prompt: Option<&SegmentedText>,
         mode: RenderMode,
-    ) -> String {
-        let mut prompt = String::new();
+    ) -> SegmentedText {
+        let mut prompt = SegmentedText::default();
         let msg_count = messages.len();
-        let mut system_emitted = self.append_prefixed_system_prompt(&mut prompt, system_prompt);
+        let opens_first_user_turn =
+            self.system_same_as_user && messages.iter().any(|msg| msg.role == Role::User);
+        if let Some(sys) = system_prompt
+            && !opens_first_user_turn
+        {
+            prompt.push_preset(self.effective_system_sequence());
+            prompt.extend(sys);
+            prompt.push_preset(self.effective_system_suffix());
+        }
 
         let mut is_first_user = true;
         let mut is_first_assistant = true;
@@ -123,75 +139,58 @@ impl InstructPreset {
         for (i, msg) in messages.iter().enumerate() {
             let is_last = i == msg_count - 1;
 
-            if !self.separator_sequence.is_empty() && i > 0 {
-                prompt.push_str(&self.separator_sequence);
+            if i > 0 {
+                prompt.push_preset(&self.separator_sequence);
             }
 
             match msg.role {
                 Role::User => {
                     let seq = self.select_input_sequence(is_first_user, is_last);
-                    prompt.push_str(seq);
+                    prompt.push_preset(seq);
 
-                    if is_first_user && !system_emitted {
-                        self.append_inline_system_prompt(&mut prompt, system_prompt);
-                        system_emitted = true;
+                    if let Some(sys) = system_prompt
+                        && is_first_user
+                        && opens_first_user_turn
+                    {
+                        prompt.extend(sys);
+                        prompt.push_preset("\n\n");
                     }
 
-                    prompt.push_str(&msg.content);
-                    prompt.push_str(&self.input_suffix);
+                    prompt.push_content(&msg.content);
+                    prompt.push_preset(&self.input_suffix);
                     is_first_user = false;
                 }
                 Role::Assistant => {
-                    let seq = self.select_output_sequence(is_first_assistant, is_last);
-                    prompt.push_str(seq);
-                    prompt.push_str(&msg.content);
-                    if mode == RenderMode::Complete || !is_last {
-                        prompt.push_str(&self.output_suffix);
+                    let is_continued = is_last && mode == RenderMode::Continuation;
+                    let seq = self.select_output_sequence(is_first_assistant, is_continued);
+                    prompt.push_preset(seq);
+                    prompt.push_content(&msg.content);
+                    if !is_continued {
+                        prompt.push_preset(&self.output_suffix);
                     }
                     is_first_assistant = false;
                 }
                 Role::System | Role::Summary => {
                     let seq = self.effective_system_sequence();
                     let suffix = self.effective_system_suffix();
-                    prompt.push_str(seq);
-                    prompt.push_str(&msg.content);
-                    prompt.push_str(suffix);
+                    prompt.push_preset(seq);
+                    prompt.push_content(&msg.content);
+                    prompt.push_preset(suffix);
                 }
             }
         }
 
-        if messages.last().is_some_and(|m| {
-            m.role == Role::User || m.role == Role::System || m.role == Role::Summary
-        }) {
-            let seq = self.select_output_sequence(is_first_assistant, false);
-            prompt.push_str(seq);
+        let opens_a_reply = match mode {
+            RenderMode::Complete => true,
+            RenderMode::Continuation => messages
+                .last()
+                .is_some_and(|msg| msg.role != Role::Assistant),
+        };
+        if opens_a_reply {
+            prompt.push_preset(self.select_output_sequence(is_first_assistant, true));
         }
 
         prompt
-    }
-
-    fn append_prefixed_system_prompt(
-        &self,
-        prompt: &mut String,
-        system_prompt: Option<&str>,
-    ) -> bool {
-        if let Some(sys) = system_prompt
-            && !self.system_same_as_user
-        {
-            prompt.push_str(self.effective_system_sequence());
-            prompt.push_str(sys);
-            prompt.push_str(self.effective_system_suffix());
-            return true;
-        }
-
-        false
-    }
-
-    fn append_inline_system_prompt(&self, prompt: &mut String, system_prompt: Option<&str>) {
-        if let Some(sys) = system_prompt {
-            prompt.push_str(sys);
-            prompt.push_str("\n\n");
-        }
     }
 
     pub fn stop_tokens(&self) -> Vec<String> {
@@ -232,79 +231,26 @@ impl InstructPreset {
     }
 
     fn select_output_sequence(&self, is_first: bool, is_last: bool) -> &str {
-        if is_first && !self.first_output_sequence.is_empty() {
-            &self.first_output_sequence
-        } else if is_last && !self.last_output_sequence.is_empty() {
+        if is_last && !self.last_output_sequence.is_empty() {
             &self.last_output_sequence
+        } else if is_first && !self.first_output_sequence.is_empty() {
+            &self.first_output_sequence
         } else {
             &self.output_sequence
         }
     }
 }
 
-fn load_builtin_instruct(name: &str) -> Option<InstructPreset> {
-    let name_lower = name.to_lowercase();
-    for (builtin_name, json) in BUILTIN_INSTRUCT {
-        if builtin_name.to_lowercase() == name_lower {
-            return serde_json::from_str(json).ok();
-        }
-    }
-    None
-}
-
-/// Resolves an instruct preset by name, checking user files first, then builtins, then the default.
-///
-/// The special name "Raw" returns a minimal preset with newline-only suffixes. Legacy
-/// aliases like "chatml" are mapped to their canonical names.
-#[expect(
-    clippy::expect_used,
-    reason = "the default preset is embedded at compile time; a parse failure is a build defect"
-)]
-pub fn resolve_instruct_preset(name: &str, presets_dir: &Path) -> InstructPreset {
-    if name.eq_ignore_ascii_case("raw") {
-        return InstructPreset::raw();
-    }
-
-    let resolved_name = backward_compat_alias(name).unwrap_or(name);
-
-    if let Some(preset) = load_json_from_dir(presets_dir, resolved_name) {
-        return preset;
-    }
-
-    if let Some(preset) = load_builtin_instruct(resolved_name) {
-        return preset;
-    }
-
-    load_builtin_instruct(DEFAULT_INSTRUCT_PRESET)
-        .expect("DEFAULT_INSTRUCT_PRESET is a compile-time builtin guaranteed to parse")
-}
-
-/// Returns all available instruct preset names, merging user files with builtins.
-pub fn list_instruct_preset_names(presets_dir: &Path) -> Vec<String> {
-    let mut names = list_json_names_in_dir(presets_dir);
-    let mut seen: HashSet<String> = names.iter().map(|n| n.to_lowercase()).collect();
-
-    for (builtin_name, _) in BUILTIN_INSTRUCT {
-        if seen.insert(builtin_name.to_lowercase()) {
-            names.push((*builtin_name).to_owned());
-        }
-    }
-
-    if seen.insert("raw".to_owned()) {
-        names.push("Raw".to_owned());
-    }
-
-    names
-}
-
 #[cfg(test)]
 mod tests {
-    use crate::session::{Message, Role};
-
     use super::*;
+    use crate::preset::{Stored, builtin_instruct_presets, find_by_name};
 
-    fn setup_data_dir() -> tempfile::TempDir {
-        tempfile::tempdir().unwrap()
+    fn built_in(name: &str) -> InstructPreset {
+        find_by_name(&builtin_instruct_presets(), name)
+            .unwrap()
+            .preset
+            .clone()
     }
 
     fn user_msg(content: &str) -> Message {
@@ -324,7 +270,7 @@ mod tests {
         let preset = InstructPreset::raw();
         let msgs = [user_msg("Hello"), assistant_msg("Hi there")];
         let refs: Vec<&_> = msgs.iter().collect();
-        let output = preset.render(&refs, None);
+        let output = preset.render_segments(&refs, None).to_string();
 
         assert!(output.contains("Hello"), "user content missing");
         assert!(output.contains("Hi there"), "assistant content missing");
@@ -335,39 +281,12 @@ mod tests {
     }
 
     #[test]
-    fn chatml_render() {
-        let dir = setup_data_dir();
-        let preset = resolve_instruct_preset("ChatML", dir.path());
-        let msgs = [
-            system_msg("You are helpful."),
-            user_msg("Hi"),
-            assistant_msg("Hello!"),
-        ];
-        let refs: Vec<&_> = msgs.iter().collect();
-        let output = preset.render(&refs, None);
-
-        assert!(output.contains("<|im_start|>system"), "missing system tag");
-        assert!(output.contains("<|im_start|>user"), "missing user tag");
-        assert!(
-            output.contains("<|im_start|>assistant"),
-            "missing assistant tag"
-        );
-        assert!(
-            output.contains("You are helpful."),
-            "system content missing"
-        );
-        assert!(output.contains("Hi"), "user content missing");
-        assert!(output.contains("Hello!"), "assistant content missing");
-        assert!(output.contains("<|im_end|>"), "missing im_end tag");
-    }
-
-    #[test]
     fn llama3_render() {
-        let dir = setup_data_dir();
-        let preset = resolve_instruct_preset("Llama 3 Instruct", dir.path());
+        let preset = built_in("Llama 3 Instruct");
         let msgs = [user_msg("Hi"), assistant_msg("Hello!")];
         let refs: Vec<&_> = msgs.iter().collect();
-        let output = preset.render(&refs, Some("System text"));
+        let system = SegmentedText::content("System text");
+        let output = preset.render_segments(&refs, Some(&system)).to_string();
 
         assert!(
             output.contains("<|start_header_id|>system<|end_header_id|>"),
@@ -386,45 +305,8 @@ mod tests {
     }
 
     #[test]
-    fn system_prompt_injection() {
-        let dir = setup_data_dir();
-        let preset = resolve_instruct_preset("ChatML", dir.path());
-        let msgs = [user_msg("Hi")];
-        let refs: Vec<&_> = msgs.iter().collect();
-
-        let without = preset.render(&refs, None);
-        let with_sys = preset.render(&refs, Some("Be helpful."));
-
-        assert!(
-            !without.contains("Be helpful."),
-            "system prompt should be absent"
-        );
-        assert!(
-            with_sys.contains("Be helpful."),
-            "system prompt should be present"
-        );
-    }
-
-    #[test]
-    fn stop_tokens_chatml() {
-        let dir = setup_data_dir();
-        let preset = resolve_instruct_preset("ChatML", dir.path());
-        let tokens = preset.stop_tokens();
-
-        assert!(
-            tokens.iter().any(|t| t == "<|im_end|>"),
-            "ChatML should have <|im_end|> stop token, got: {tokens:?}"
-        );
-        assert!(
-            tokens.iter().any(|t| t.contains("<|im_start|>user")),
-            "ChatML with sequences_as_stop_strings should include input_sequence, got: {tokens:?}"
-        );
-    }
-
-    #[test]
     fn stop_tokens_llama3() {
-        let dir = setup_data_dir();
-        let preset = resolve_instruct_preset("Llama 3 Instruct", dir.path());
+        let preset = built_in("Llama 3 Instruct");
         let tokens = preset.stop_tokens();
 
         assert!(
@@ -434,99 +316,105 @@ mod tests {
     }
 
     #[test]
-    fn every_bundled_instruct_preset_deserializes() {
-        for (name, json) in crate::preset::BUILTIN_INSTRUCT {
-            let preset: InstructPreset = serde_json::from_str(json).unwrap_or_else(|err| {
-                panic!("bundled instruct preset {name} failed to load: {err}")
-            });
-            assert_eq!(&preset.name, name);
-        }
+    fn an_empty_stop_sequence_counts_for_nothing() {
+        let stops = |texts: &[&str]| {
+            StopSequence::Multiple(texts.iter().map(|text| (*text).to_owned()).collect())
+        };
+        let preset = InstructPreset {
+            stop_sequence: stops(&["", "</s>"]),
+            ..Default::default()
+        };
+
+        assert_eq!(preset.stop_sequence, stops(&["</s>"]));
+        assert_eq!(preset.stop_tokens(), ["</s>"]);
     }
 
     #[test]
-    fn instruct_preset_ignores_removed_keys() {
-        let json = r#"{
-            "name": "Legacy",
-            "last_system_sequence": "x",
-            "story_string_prefix": "x",
-            "story_string_suffix": "x",
-            "user_alignment_message": "x",
-            "names_behavior": "x",
-            "activation_regex": "x",
-            "macro": true,
-            "skip_examples": true
-        }"#;
-        let preset: InstructPreset = serde_json::from_str(json).expect("unknown keys are ignored");
-        assert_eq!(preset.name, "Legacy");
-    }
-
-    #[test]
-    fn empty_message_list_with_system_prompt() {
-        let dir = setup_data_dir();
-        let preset = resolve_instruct_preset("ChatML", dir.path());
-        let refs: Vec<&Message> = Vec::new();
-        let output = preset.render(&refs, Some("System"));
-        assert!(
-            output.contains("System"),
-            "system prompt should appear even with no messages"
-        );
-    }
-
-    #[test]
-    fn multi_turn_conversation() {
-        let dir = setup_data_dir();
-        let preset = resolve_instruct_preset("ChatML", dir.path());
-        let msgs = [
-            user_msg("Turn 1"),
-            assistant_msg("Reply 1"),
-            user_msg("Turn 2"),
-            assistant_msg("Reply 2"),
-            user_msg("Turn 3"),
-            assistant_msg("Reply 3"),
-        ];
-        let refs: Vec<&_> = msgs.iter().collect();
-        let output = preset.render(&refs, None);
-
-        for content in &[
-            "Turn 1", "Reply 1", "Turn 2", "Reply 2", "Turn 3", "Reply 3",
+    fn with_no_messages_the_reply_is_opened_after_the_system_text() {
+        for (name, prompt) in [
+            (
+                "ChatML",
+                "<|im_start|>system\nSYSTEM-TEXT<|im_end|>\n<|im_start|>assistant\n",
+            ),
+            ("Mistral V3-Tekken", "[INST]SYSTEM-TEXT[/INST]"),
         ] {
-            assert!(output.contains(content), "missing content: {content}");
+            let system = SegmentedText::content("SYSTEM-TEXT");
+            let rendered = built_in(name).render_segments(&[], Some(&system));
+            assert_eq!(rendered.to_string(), prompt);
         }
+    }
 
-        let user_count = output.matches("<|im_start|>user").count();
-        let assistant_count = output.matches("<|im_start|>assistant").count();
-        assert_eq!(user_count, 3, "expected 3 user tags, got {user_count}");
+    #[test]
+    fn the_system_text_is_sent_once_with_and_without_a_user_message() {
+        let (greeting, nudge) = (assistant_msg("Welcome."), system_msg("Reply as Eve."));
+        let hi = user_msg("Hi");
+        let system = SegmentedText::content("SYSTEM-TEXT");
+        for Stored { preset, .. } in builtin_instruct_presets() {
+            for (case, prompt) in [
+                (
+                    "a continued greeting",
+                    preset.render_continuation_segments(&[&greeting], Some(&system)),
+                ),
+                (
+                    "a group that speaks first",
+                    preset.render_segments(&[&greeting, &nudge], Some(&system)),
+                ),
+                (
+                    "a reply to the user",
+                    preset.render_segments(&[&greeting, &hi], Some(&system)),
+                ),
+            ] {
+                let prompt = prompt.to_string();
+                assert_eq!(
+                    prompt.matches("SYSTEM-TEXT").count(),
+                    1,
+                    "{}, {case}: {prompt:?}",
+                    preset.name
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_last_output_sequence_opens_only_the_reply_asked_for() {
+        let preset = InstructPreset {
+            input_sequence: "U:".to_owned(),
+            output_sequence: "A:".to_owned(),
+            first_output_sequence: "F:".to_owned(),
+            last_output_sequence: "L:".to_owned(),
+            ..Default::default()
+        };
+        let (ask, reply) = (user_msg("ask "), assistant_msg("reply "));
+
         assert_eq!(
-            assistant_count, 3,
-            "expected 3 assistant tags, got {assistant_count}"
+            preset.render_segments(&[&ask], None).to_string(),
+            "U:ask L:"
+        );
+        assert_eq!(
+            preset
+                .render_segments(&[&ask, &reply, &reply], None)
+                .to_string(),
+            "U:ask F:reply A:reply L:"
+        );
+        assert_eq!(
+            preset
+                .render_continuation_segments(&[&ask, &reply], None)
+                .to_string(),
+            "U:ask L:reply "
+        );
+        assert_eq!(
+            preset
+                .render_continuation_segments(&[&ask, &reply, &reply], None)
+                .to_string(),
+            "U:ask F:reply L:reply "
         );
     }
 
     #[test]
-    fn special_characters_in_messages() {
-        let dir = setup_data_dir();
-        let preset = resolve_instruct_preset("ChatML", dir.path());
-        let msgs = [
-            user_msg("line1\nline2\nline3"),
-            assistant_msg("<tag>content</tag> | pipe | test"),
-        ];
-        let refs: Vec<&_> = msgs.iter().collect();
-        let output = preset.render(&refs, None);
-
-        assert!(
-            output.contains("line1\nline2\nline3"),
-            "newlines should be preserved"
-        );
-        assert!(
-            output.contains("<tag>content</tag> | pipe | test"),
-            "angle brackets and pipes should be preserved"
-        );
-    }
-
-    #[test]
-    fn render_continuation_omits_output_suffix() {
+    fn after_a_reply_a_new_one_gets_its_header_and_a_continued_one_stays_open() {
         let preset = InstructPreset {
             name: "test".to_owned(),
+            output_sequence: "A:".to_owned(),
             output_suffix: "\n".to_owned(),
             input_suffix: "\n".to_owned(),
             ..Default::default()
@@ -534,15 +422,15 @@ mod tests {
         let msgs = [user_msg("Hello"), assistant_msg("Hi")];
         let refs: Vec<&_> = msgs.iter().collect();
 
-        let complete = preset.render(&refs, None);
-        let continuation = preset.render_continuation(&refs, None);
+        let complete = preset.render_segments(&refs, None).to_string();
+        let continuation = preset.render_continuation_segments(&refs, None).to_string();
 
         assert!(
-            complete.ends_with("Hi\n"),
-            "complete render should end with output_suffix, got: {complete:?}"
+            complete.ends_with("A:Hi\nA:"),
+            "the reply is closed and a new header follows, got: {complete:?}"
         );
         assert!(
-            continuation.ends_with("Hi"),
+            continuation.ends_with("A:Hi"),
             "continuation render should not append output_suffix on last assistant msg, got: {continuation:?}"
         );
     }

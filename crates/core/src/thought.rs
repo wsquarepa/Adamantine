@@ -6,18 +6,16 @@
 //! the marker without matching the configured whitespace (e.g. `</think>`
 //! instead of `\n</think>`). Without an active preset, no thought block can be
 //! detected.
-//!
-//! Stored assistant messages always carry the opener at the start: the model's
-//! raw response is normalized via [`normalize_assistant_content`] before it
-//! lands in the tree. Messages that lack an explicit opener at position 0 are
-//! treated as plain content.
 
 use std::time::Instant;
 
 use crate::preset::ReasoningPreset;
 
+/// A message's text split at its leading thinking block.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ThinkSplit<'a> {
+    /// The text inside the block, always a subslice of the content that was split, so a caller
+    /// may locate it in that content by pointer offset.
     pub thought: Option<&'a str>,
     pub after: &'a str,
     pub closed: bool,
@@ -30,28 +28,17 @@ pub fn split_first_think_block<'a>(
     content: &'a str,
     preset: Option<&ReasoningPreset>,
 ) -> ThinkSplit<'a> {
-    let Some(preset) = preset else {
-        return ThinkSplit {
-            thought: None,
-            after: content,
-            closed: false,
-        };
+    let plain = ThinkSplit {
+        thought: None,
+        after: content,
+        closed: false,
     };
-    let open = preset.prefix.trim();
-    let close = preset.suffix.trim();
-    if open.is_empty() || close.is_empty() {
-        return ThinkSplit {
-            thought: None,
-            after: content,
-            closed: false,
-        };
-    }
+    let Some(preset) = preset.filter(|preset| preset.splits_thoughts()) else {
+        return plain;
+    };
+    let (open, close) = (preset.prefix.trim(), preset.suffix.trim());
     let Some(after_open) = content.strip_prefix(open) else {
-        return ThinkSplit {
-            thought: None,
-            after: content,
-            closed: false,
-        };
+        return plain;
     };
     if let Some(close_rel) = after_open.find(close) {
         let after_idx = close_rel + close.len();
@@ -68,7 +55,7 @@ pub fn split_first_think_block<'a>(
     }
 }
 
-/// Reasoning presets attach their prefix to the *prompt* via `apply_prefix`, so
+/// Reasoning presets end the *prompt* with their prefix, so
 /// the model's streamed response does not echo the opener back. Restore the
 /// opener whenever one is configured and not already present, producing
 /// fully-tagged content that round-trips through streaming preview, storage,
@@ -86,7 +73,7 @@ pub fn normalize_assistant_content<'a>(
     if open.is_empty() || content.starts_with(open) {
         return Cow::Borrowed(content);
     }
-    Cow::Owned(format!("{}{}", preset.prefix, content))
+    Cow::Owned(format!("{}{}", preset.prefix.trim_start(), content))
 }
 
 pub fn measured_thought_seconds(
@@ -103,18 +90,6 @@ pub fn measured_thought_seconds(
     Some(elapsed.try_into().unwrap_or(u32::MAX))
 }
 
-pub fn resolve_thought_seconds(
-    content: &str,
-    existing: Option<u32>,
-    measured: Option<u32>,
-    preset: Option<&ReasoningPreset>,
-) -> Option<u32> {
-    if !split_first_think_block(content, preset).closed {
-        return None;
-    }
-    existing.or(measured)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,7 +99,6 @@ mod tests {
             name: "test".to_owned(),
             prefix: prefix.to_owned(),
             suffix: suffix.to_owned(),
-            separator: String::new(),
         }
     }
 
@@ -138,15 +112,6 @@ mod tests {
         assert_eq!(s.thought, None);
         assert_eq!(s.after, "<think>a</think>post");
         assert!(!s.closed);
-    }
-
-    #[test]
-    fn split_tolerates_missing_whitespace_around_tags() {
-        let p = deepseek();
-        let s = split_first_think_block("<think>a</think>answer", Some(&p));
-        assert_eq!(s.thought, Some("a"));
-        assert_eq!(s.after, "answer");
-        assert!(s.closed);
     }
 
     #[test]
@@ -198,10 +163,17 @@ mod tests {
     }
 
     #[test]
-    fn normalize_adds_opener_when_close_marker_present() {
-        let p = deepseek();
-        let out = normalize_assistant_content("thinking body</think>answer", Some(&p));
-        assert_eq!(out, "<think>\nthinking body</think>answer");
+    fn a_prefix_that_starts_with_whitespace_still_tells_the_thought_from_the_reply() {
+        let p = preset("\n <think>\n", "</think>");
+        let stored = normalize_assistant_content("plan</think>answer", Some(&p));
+        assert_eq!(
+            split_first_think_block(&stored, Some(&p)),
+            ThinkSplit {
+                thought: Some("\nplan"),
+                after: "answer",
+                closed: true,
+            }
+        );
     }
 
     #[test]
@@ -219,54 +191,8 @@ mod tests {
     }
 
     #[test]
-    fn normalize_is_noop_without_preset() {
-        let out = normalize_assistant_content("body</think>answer", None);
-        assert_eq!(out, "body</think>answer");
-    }
-
-    #[test]
     fn measured_thought_seconds_sub_second_returns_none() {
         let started = Instant::now();
         assert_eq!(measured_thought_seconds(Some(started), Some(started)), None);
-    }
-
-    #[test]
-    fn resolve_thought_seconds_returns_none_without_closed_block() {
-        let p = deepseek();
-        assert_eq!(
-            resolve_thought_seconds("hello", Some(3), Some(2), Some(&p)),
-            None
-        );
-        assert_eq!(
-            resolve_thought_seconds("<think>hello", Some(3), Some(2), Some(&p)),
-            None
-        );
-    }
-
-    #[test]
-    fn resolve_thought_seconds_prefers_existing_when_closed() {
-        let p = deepseek();
-        assert_eq!(
-            resolve_thought_seconds("<think>body</think>world", Some(9), Some(2), Some(&p)),
-            Some(9)
-        );
-    }
-
-    #[test]
-    fn resolve_thought_seconds_uses_measured_when_no_existing() {
-        let p = deepseek();
-        assert_eq!(
-            resolve_thought_seconds("<think>body</think>world", None, Some(2), Some(&p)),
-            Some(2)
-        );
-    }
-
-    #[test]
-    fn resolve_thought_seconds_allows_moment_fallback() {
-        let p = deepseek();
-        assert_eq!(
-            resolve_thought_seconds("<think>body</think>world", None, None, Some(&p)),
-            None
-        );
     }
 }

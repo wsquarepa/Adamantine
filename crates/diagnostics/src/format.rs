@@ -12,16 +12,7 @@ use tracing_subscriber::Layer;
 use tracing_subscriber::layer::Context;
 
 const TARGET_WIDTH: usize = 28;
-const STRIP_PREFIXES: &[&str] = &[
-    "libllm_core::",
-    "libllm_storage::",
-    "libllm_protocol::",
-    "libllm_config::",
-    "libllm_diagnostics::",
-    "libllm_backup::",
-    "libllm_tui::",
-    "libllm_cli::",
-];
+const WORKSPACE_CRATE_PREFIX: &str = "adamantine_";
 
 pub(super) struct FileLayer {
     start: Instant,
@@ -63,18 +54,12 @@ impl<S: Subscriber> Layer<S> for FileLayer {
         let fields = visitor.fields;
 
         let mut line = String::with_capacity(128);
-        let _ = write!(&mut line, "[{offset}] {level} {target}  ");
+        let _ = write!(&mut line, "[{offset}] {level} {target} ");
         if !message.is_empty() {
-            let _ = write!(&mut line, "msg={}", quote_if_needed(&message));
+            let _ = write!(&mut line, " msg={}", quote_if_needed(&message));
         }
         for (k, v) in &fields {
-            if !line.ends_with("  ") {
-                line.push(' ');
-            }
-            let _ = write!(&mut line, "{}={}", k, quote_if_needed(v));
-        }
-        if line.ends_with("  ") {
-            line.truncate(line.len() - 1);
+            let _ = write!(&mut line, " {}={}", k, quote_if_needed(v));
         }
         self.write_line(&line);
     }
@@ -98,16 +83,12 @@ fn format_level(level: &tracing::Level) -> &'static str {
 }
 
 fn format_target(raw: &str) -> String {
-    let stripped = STRIP_PREFIXES
-        .iter()
-        .find_map(|p| raw.strip_prefix(p))
-        .unwrap_or(raw);
-    let stripped_len = stripped.chars().count();
-    if stripped_len <= TARGET_WIDTH {
-        let mut out = String::with_capacity(TARGET_WIDTH);
-        out.push_str(stripped);
-        out.extend(std::iter::repeat_n(' ', TARGET_WIDTH - stripped_len));
-        out
+    let stripped = raw
+        .strip_prefix(WORKSPACE_CRATE_PREFIX)
+        .and_then(|rest| rest.split_once("::"))
+        .map_or(raw, |(_, path)| path);
+    if stripped.chars().count() <= TARGET_WIDTH {
+        format!("{stripped:<TARGET_WIDTH$}")
     } else {
         let mut out: String = stripped.chars().take(TARGET_WIDTH - 1).collect();
         out.push('…');
@@ -140,9 +121,9 @@ fn quote_if_needed(value: &str) -> String {
 }
 
 #[derive(Default)]
-struct FieldVisitor {
+pub(super) struct FieldVisitor {
     message: String,
-    fields: Vec<(String, String)>,
+    pub(super) fields: Vec<(String, String)>,
 }
 
 impl Visit for FieldVisitor {
@@ -152,18 +133,6 @@ impl Visit for FieldVisitor {
 
     fn record_debug(&mut self, field: &Field, value: &dyn std::fmt::Debug) {
         self.push(field.name(), format!("{value:?}"));
-    }
-
-    fn record_i64(&mut self, field: &Field, value: i64) {
-        self.push(field.name(), value.to_string());
-    }
-
-    fn record_u64(&mut self, field: &Field, value: u64) {
-        self.push(field.name(), value.to_string());
-    }
-
-    fn record_bool(&mut self, field: &Field, value: bool) {
-        self.push(field.name(), value.to_string());
     }
 
     fn record_f64(&mut self, field: &Field, value: f64) {
@@ -207,25 +176,23 @@ mod tests {
     }
 
     #[test]
-    fn target_strips_libllm_prefix_and_pads() {
-        let rendered = format_target("libllm_storage::db::characters");
+    fn target_strips_adamantine_prefix_and_pads() {
+        let rendered = format_target("adamantine_storage::db::characters");
         assert_eq!(rendered.chars().count(), TARGET_WIDTH);
         assert!(rendered.starts_with("db::characters"));
     }
 
     #[test]
-    fn target_strips_client_prefix_and_pads() {
-        let rendered = format_target("libllm_tui::render");
+    fn target_truncates_with_ellipsis_when_too_long() {
+        let rendered = format_target("adamantine_cli::validation::resolve_derived_key");
         assert_eq!(rendered.chars().count(), TARGET_WIDTH);
-        assert!(rendered.starts_with("render"));
+        assert!(rendered.ends_with('…'));
+        assert!(rendered.starts_with("validation::resolve"));
     }
 
     #[test]
-    fn target_truncates_with_ellipsis_when_too_long() {
-        let rendered = format_target("libllm_tui::dialogs::delete_confirmation_panel");
-        assert_eq!(rendered.chars().count(), TARGET_WIDTH);
-        assert!(rendered.ends_with('…'));
-        assert!(rendered.starts_with("dialogs::delete_con"));
+    fn target_strips_any_workspace_crate_prefix() {
+        assert!(format_target("adamantine_future_crate::module").starts_with("module "));
     }
 
     #[test]

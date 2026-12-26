@@ -1,0 +1,247 @@
+//! Slash commands typed into the composer, their suggestions and the composer's keys with Send
+//! with Enter off.
+
+use std::collections::BTreeSet;
+
+use adamantine_core::config::{ComposerConfig, Config};
+use adamantine_core::files::build_snapshot_body;
+use adamantine_core::regex_rules::{RegexRule, Scope, Target as RuleTarget};
+use adamantine_core::session::Role;
+use adamantine_gui::chat_view::COMMAND_NOTE_SELECTOR;
+use adamantine_gui::sidebar::row_selector;
+use gpui::{InputEvent as _, KeyDownEvent, Keystroke, Modifiers, TestAppContext};
+
+use crate::fake_servers::*;
+use crate::support::*;
+
+#[gpui::test]
+async fn macro_commands_send_and_store_the_expansion(cx: &mut TestAppContext) {
+    let (runtime, server, _data_dir) = counting_fixture(&["ok", "ok"]);
+    let (view, mut visual, id) = open_chat_configured_with_rules(
+        cx,
+        Config::default(),
+        &mock_backend_url(&server),
+        &[],
+        &[RegexRule {
+            scopes: BTreeSet::from([Scope::Display, Scope::PromptSend]),
+            ..display_rule("colour", "color", RuleTarget::User)
+        }],
+    );
+    wait_for_strip_reading(&view, &mut visual, &format!("{BASE_TOKENS} / 8,192 tokens"));
+    store_macro("Greet", "colour {{char}} [{{}}] @draft.txt");
+    let (_files, paths) = files_on_disk(&[("notes.md", "MACRO ATTACHMENT TEXT")]);
+    attach(&mut visual, &paths);
+    wait_for_read_thumbnail(&view, &mut visual, 0);
+
+    for (invocation, stored_expansion, shown_expansion) in [
+        (
+            "/macro gReEt  two  words ",
+            "colour {{char}} [ two  words ] @draft.txt",
+            "color {{char}} [ two  words ] @draft.txt",
+        ),
+        (
+            "/m GREET\ta second time",
+            "colour {{char}} [a second time] @draft.txt",
+            "color {{char}} [a second time] @draft.txt",
+        ),
+    ] {
+        submit(&mut visual, invocation);
+        assert_eq!(chat_note(&view, &visual), None, "{invocation}");
+        wait_for_idle_chat(&view, &mut visual);
+        let prompts = completion_prompts(&runtime, &server);
+        let prompt = prompts.last().expect("the macro starts a reply");
+        assert!(prompt.contains(shown_expansion), "{prompt}");
+        assert!(!prompt.contains(invocation), "{prompt}");
+        assert_eq!(
+            shown_texts(&view, &visual).last().map(String::as_str),
+            Some("ok")
+        );
+        assert!(shown_texts(&view, &visual).contains(&shown_expansion.to_owned()));
+        assert!(stored_messages(&id).contains(&(Role::User, stored_expansion.to_owned())));
+        assert_eq!(composer_text(&view, &visual), "");
+    }
+
+    let prompts = completion_prompts(&runtime, &server);
+    assert_eq!(prompts.len(), 2);
+    assert!(
+        prompts[0].contains("MACRO ATTACHMENT TEXT"),
+        "{}",
+        prompts[0]
+    );
+    let stored = stored_messages(&id);
+    assert_eq!(
+        stored
+            .iter()
+            .filter(|(role, _)| *role == Role::User)
+            .count(),
+        2
+    );
+    assert!(thumbnails(&view, &visual).is_empty());
+    let snapshot = build_snapshot_body("notes.md", "MACRO ATTACHMENT TEXT");
+    assert_eq!(stored[0], (Role::System, snapshot));
+    assert_eq!(
+        stored
+            .iter()
+            .filter(|(role, _)| *role == Role::System)
+            .count(),
+        1
+    );
+}
+
+#[gpui::test]
+async fn an_unknown_or_invalid_macro_keeps_the_draft_and_sends_nothing(cx: &mut TestAppContext) {
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
+    let (view, mut visual, id) = open_chat_with_macros(
+        cx,
+        &mock_backend_url(&server),
+        &[("broken", "Hello {{typo}}"), ("empty", "{{1}}")],
+    );
+
+    for (invocation, note) in [
+        ("/macro absent  hello", "Unknown macro \"absent\"."),
+        (
+            "/m broken hello",
+            "{{typo}} is not a valid macro placeholder.",
+        ),
+        (
+            "/macro empty",
+            "Macro \"empty\" expanded to an empty message.",
+        ),
+    ] {
+        select_all_and_clear(&mut visual);
+        submit(&mut visual, invocation);
+
+        assert_eq!(chat_note(&view, &visual).as_deref(), Some(note));
+        assert!(rendered(&mut visual, COMMAND_NOTE_SELECTOR).is_some());
+        assert_eq!(composer_text(&view, &visual), invocation);
+        assert!(stored_messages(&id).is_empty());
+        assert!(completion_prompts(&runtime, &server).is_empty());
+    }
+}
+
+#[gpui::test]
+async fn changing_the_draft_drops_a_pending_macro_result(cx: &mut TestAppContext) {
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
+    let (view, mut visual, id) =
+        open_chat_with_macros(cx, &mock_backend_url(&server), &[("greet", "Hello {{1}}!")]);
+
+    for invocation in ["/macro greet Ada", "/macro missing"] {
+        select_all_and_clear(&mut visual);
+        paste_into_composer(&mut visual, invocation);
+        // Dispatch both inputs without pumping the foreground executor between them.
+        visual.update(|window, cx| {
+            let enter = KeyDownEvent {
+                keystroke: Keystroke::parse("enter").expect("the key parses"),
+                is_held: false,
+                prefer_character_input: false,
+            };
+            window.dispatch_event(enter.to_platform_input(), cx);
+        });
+        press_without_running_tasks(&mut visual, "x");
+        settle_stored_work(&mut visual);
+        wait_for_idle_chat(&view, &mut visual);
+
+        assert_eq!(composer_text(&view, &visual), format!("{invocation}x"));
+        assert_eq!(chat_note(&view, &visual), None);
+        assert!(stored_messages(&id).is_empty());
+        assert!(completion_prompts(&runtime, &server).is_empty());
+    }
+}
+
+#[gpui::test]
+async fn a_macro_looked_up_in_one_session_is_not_run_in_another(cx: &mut TestAppContext) {
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
+    let (startup, ids) = seeded_startup(&[("First", 0), ("Second", 0)]);
+    let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
+    store_macro("greet", "Hello {{1}}!");
+    click_row(&mut visual, &ids[0]);
+    let hold = view.update(&mut visual, |view, _| view.hold_macro_lookups());
+    let invocation = "/macro greet Ada";
+
+    paste_into_composer(&mut visual, invocation);
+    press_enter(&mut visual);
+    // A click that settled the view would wait for the held lookup.
+    let second_row = rendered(&mut visual, leak(row_selector(&ids[1]))).expect("the row is shown");
+    visual.simulate_click(second_row.center(), Modifiers::none());
+    wait_until(&mut visual, |visual| {
+        open_id(&view, visual).as_deref() == Some(ids[1].as_str())
+    });
+    drop(hold);
+    settle_stored_work(&mut visual);
+    wait_for_idle_chat(&view, &mut visual);
+
+    for id in &ids {
+        assert_eq!(stored_messages(id), Vec::new());
+    }
+    assert!(completion_prompts(&runtime, &server).is_empty());
+    assert_eq!(composer_text(&view, &visual), "");
+    click_row(&mut visual, &ids[0]);
+    assert_eq!(composer_text(&view, &visual), invocation);
+}
+
+#[gpui::test]
+async fn with_send_with_enter_off_enter_adds_a_line_and_shift_enter_sends(cx: &mut TestAppContext) {
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
+    let config = Config {
+        composer: ComposerConfig {
+            send_with_enter: false,
+        },
+        ..Config::default()
+    };
+    let (view, mut visual, id) = open_chat_configured(cx, config, &mock_backend_url(&server), &[]);
+    type_message(&mut visual, "first line");
+
+    press_enter(&mut visual);
+    type_text(&mut visual, "second line");
+    assert_eq!(composer_text(&view, &visual), "first line\nsecond line");
+    assert_eq!(stored_messages(&id), Vec::new(), "Enter does not send");
+
+    press_shift_enter(&mut visual);
+    wait_for_idle_chat(&view, &mut visual);
+
+    assert_eq!(
+        stored_messages(&id)[0],
+        (Role::User, "first line\nsecond line".to_owned()),
+        "Shift+Enter sends without adding a line of its own"
+    );
+    assert_eq!(composer_text(&view, &visual), "");
+}
+
+#[gpui::test]
+async fn one_enter_runs_the_highlighted_command_and_tab_only_completes_it(cx: &mut TestAppContext) {
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
+    let (view, mut visual, _id) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
+    paste_into_composer(&mut visual, "/cle");
+    press(&mut visual, "tab");
+    assert_eq!(composer_text(&view, &visual), "/clear");
+    assert_eq!(stored_sessions().len(), 1);
+
+    for typed in ["/clear", "/cle"] {
+        let before = stored_sessions().len();
+        select_all_and_clear(&mut visual);
+        paste_into_composer(&mut visual, typed);
+
+        assert_eq!(send_hint(&view, &visual), "Enter to open the start screen");
+        press_enter(&mut visual);
+        settle_stored_work(&mut visual);
+
+        assert_eq!(stored_sessions().len(), before, "{typed}");
+        assert_eq!(open_id(&view, &visual), None);
+        assert_eq!(composer_text(&view, &visual), "");
+        assert!(drawer_commands(&view, &visual).is_empty());
+    }
+}
+
+#[gpui::test]
+async fn escape_closes_the_suggestions_and_enter_then_submits_the_text(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual, _id) = open_chat(cx, "http://127.0.0.1:9/v1", &[]);
+    paste_into_composer(&mut visual, "/cl");
+
+    visual.simulate_keystrokes("escape");
+    assert!(drawer_commands(&view, &visual).is_empty());
+    assert_eq!(composer_text(&view, &visual), "/cl");
+
+    press_enter(&mut visual);
+    assert_said_by_the_hint(&view, &mut visual, "Unknown command /cl");
+}

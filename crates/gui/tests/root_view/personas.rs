@@ -1,0 +1,191 @@
+//! Personas in the Library: the editor, how it opens and what it stores.
+
+use adamantine_core::persona::{PersonaFile, PersonaId};
+use adamantine_gui::app_view::AppView;
+use adamantine_gui::keyboard::EXPAND_FIELD_KEYS;
+use adamantine_gui::library::Kind;
+use adamantine_gui::library::actions::Act;
+use adamantine_gui::library::persona_editor::PersonaEditor;
+use adamantine_gui::row_menu::ROW_MENU_SELECTOR;
+use gpui::{App, Entity, TestAppContext, VisualTestContext};
+
+use crate::support::*;
+
+const DANA_NAME: &str = "Dana";
+
+fn charles_card() -> &'static str {
+    leak(library_card(Kind::Persona, CHARLES))
+}
+
+fn in_editor<T>(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+    read: impl FnOnce(&PersonaEditor, &App) -> T,
+) -> T {
+    open_editor::<PersonaEditor>(view, visual).read_with(visual, read)
+}
+
+fn stored_persona(id: &PersonaId) -> PersonaFile {
+    stored_database()
+        .load_persona(id)
+        .expect("the persona is read")
+}
+
+fn stored_names() -> Vec<String> {
+    stored_database()
+        .list_personas()
+        .expect("the personas are listed")
+        .into_iter()
+        .map(|(_, name)| name)
+        .collect()
+}
+
+/// The Library's fixture with a second persona, Dana, and the Personas kind showing.
+fn open_personas(cx: &mut TestAppContext) -> (Entity<AppView>, VisualTestContext) {
+    let (startup, _) = library_startup();
+    import_persona(&stored_database(), DANA_NAME, "A reader.");
+    open_library_on(cx, startup, Kind::Persona)
+}
+
+fn edit_charles(visual: &mut VisualTestContext) {
+    click(visual, charles_card());
+    click(visual, action(Kind::Persona, Act::Edit));
+}
+
+#[gpui::test]
+async fn a_persona_is_edited_and_saved_entirely_by_keyboard(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual) = open_personas(cx);
+    let charles = persona_id(CHARLES);
+
+    click(&mut visual, charles_card());
+    press(&mut visual, "f2");
+
+    assert_eq!(
+        editor_breadcrumb(&view, &visual).as_deref(),
+        Some("Library / Personas / Charles")
+    );
+    assert_eq!(
+        in_editor(&view, &visual, |editor, cx| editor.description(cx)),
+        "An inventor of engines."
+    );
+    press(&mut visual, SELECT_ALL_KEYS);
+    type_text(&mut visual, "Charles Babbage");
+    assert_eq!(
+        editor_name(&view, &visual),
+        "Charles Babbage",
+        "F2 puts the focus in Name"
+    );
+
+    press(&mut visual, "tab");
+    let tokens_before = in_editor(&view, &visual, |editor, cx| editor.token_line(cx));
+    press(&mut visual, SELECT_ALL_KEYS);
+    type_text(
+        &mut visual,
+        "Designed the Analytical Engine, and wrote {{user}} into it.",
+    );
+    assert_ne!(
+        in_editor(&view, &visual, |editor, cx| editor.token_line(cx)),
+        tokens_before,
+        "the token count follows the text"
+    );
+    press(&mut visual, EXPAND_FIELD_KEYS);
+    assert!(in_editor(&view, &visual, |editor, cx| editor.description_expanded(cx)));
+    press(&mut visual, "escape");
+    assert!(!in_editor(&view, &visual, |editor, cx| editor.description_expanded(cx)));
+    assert!(editor_open(&view, &visual), "Esc returns to the form");
+    save(&mut visual);
+
+    assert!(!editor_open(&view, &visual));
+    let stored = stored_persona(&charles);
+    assert_eq!(stored.name, "Charles Babbage");
+    assert_eq!(
+        stored.persona,
+        "Designed the Analytical Engine, and wrote {{user}} into it."
+    );
+    assert_eq!(
+        card_labels(&view, &visual),
+        [
+            "Charles Babbage, Used by 1 session",
+            "Dana, Used by no sessions"
+        ]
+    );
+    assert_eq!(
+        library(&view, &visual).read_with(&visual, |library, _| library.about()),
+        Some("Designed the Analytical Engine, and wrote {{user}} into it.".to_owned()),
+        "the description is the persona's About"
+    );
+}
+
+#[gpui::test]
+async fn the_editor_opens_from_the_details_the_cards_menu_and_f2(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual) = open_personas(cx);
+    let breadcrumb = Some("Library / Personas / Charles".to_owned());
+
+    edit_charles(&mut visual);
+    assert_eq!(editor_breadcrumb(&view, &visual), breadcrumb, "Edit…");
+    press(&mut visual, "escape");
+    assert!(!editor_open(&view, &visual));
+
+    right_click(&mut visual, charles_card());
+    assert!(rendered(&mut visual, ROW_MENU_SELECTOR).is_some());
+    press(&mut visual, "down");
+    activate_focused(&mut visual);
+    assert_eq!(
+        editor_breadcrumb(&view, &visual),
+        breadcrumb,
+        "the pointer's menu"
+    );
+    press(&mut visual, "escape");
+
+    click(&mut visual, charles_card());
+    press(&mut visual, "shift-f10");
+    assert!(rendered(&mut visual, ROW_MENU_SELECTOR).is_some());
+    press(&mut visual, "down");
+    activate_focused(&mut visual);
+    assert_eq!(
+        editor_breadcrumb(&view, &visual),
+        breadcrumb,
+        "the keyboard's menu"
+    );
+    press(&mut visual, "escape");
+
+    click(&mut visual, charles_card());
+    press(&mut visual, "f2");
+    assert_eq!(editor_breadcrumb(&view, &visual), breadcrumb, "F2");
+}
+
+#[gpui::test]
+async fn a_duplicate_opens_as_an_unsaved_copy_with_the_picture(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (startup, _) = library_startup();
+    let charles = persona_id(CHARLES);
+    stored_database()
+        .set_persona_picture(&charles, ADA_PICTURE)
+        .expect("the picture is stored");
+    let (view, mut visual) = open_library_on(cx, startup, Kind::Persona);
+    let copy_breadcrumb = |name: &str| Some(format!("Library / Personas / {name}"));
+
+    click(&mut visual, charles_card());
+    click(&mut visual, action(Kind::Persona, Act::Duplicate));
+
+    assert_eq!(
+        editor_breadcrumb(&view, &visual),
+        copy_breadcrumb("Charles (copy)")
+    );
+    assert_eq!(editor_name(&view, &visual), "Charles (copy)");
+    assert_eq!(
+        in_editor(&view, &visual, |editor, cx| (
+            editor.description(cx),
+            editor.picture().is_some(),
+        )),
+        ("An inventor of engines.".to_owned(), true)
+    );
+    assert_eq!(stored_names(), [CHARLES], "nothing is stored yet");
+    press(&mut visual, "escape");
+    assert!(
+        !editor_open(&view, &visual),
+        "an untouched copy closes at once"
+    );
+}

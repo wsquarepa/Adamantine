@@ -6,437 +6,304 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use crate::error::{ApiError, Result};
+use adamantine_core::files::content_hash_hex;
+use adamantine_core::text::error_chain;
 use lru::LruCache;
-use tokio::sync::mpsc;
 use tokio::time::timeout;
 
 use crate::client::ApiClient;
 
-const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long one tokenize request, a probe's or a count's, may take before it counts as failed.
+pub const TOKENIZE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Identifies which backend a `TokenCounter` is using. Exposed for UI prefix logic.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TokenizerKind {
-    Server,
+/// Awaits `count`, failing with [`ApiError::Timeout`] naming `request` once
+/// [`TOKENIZE_TIMEOUT`] passes.
+async fn within_tokenize_timeout(
+    count: impl Future<Output = Result<usize>>,
+    request: &str,
+) -> Result<usize> {
+    timeout(TOKENIZE_TIMEOUT, count).await.unwrap_or_else(|_| {
+        Err(ApiError::Timeout(format!(
+            "{request} timed out after {TOKENIZE_TIMEOUT:?}"
+        )))
+    })
+}
+
+/// Tokens an estimate takes for every [`ESTIMATE_BYTES`] of text.
+const ESTIMATE_TOKENS: usize = 10;
+const ESTIMATE_BYTES: usize = 33;
+/// Tokens an estimate adds for the framing of each message.
+const ESTIMATE_TOKENS_PER_MESSAGE: usize = 2;
+
+/// The tokens of `text`, which holds `message_count` messages, estimated without a server: 3.3
+/// bytes a token, rounded up, and a fixed number for each message.
+pub fn estimate_tokens(text: &str, message_count: usize) -> usize {
+    (text.len() * ESTIMATE_TOKENS).div_ceil(ESTIMATE_BYTES)
+        + ESTIMATE_TOKENS_PER_MESSAGE * message_count
+}
+
+/// What a [`TokenCounter`] counts with.
+pub enum TokenizerBackend {
+    /// llama.cpp `POST /tokenize` with `{content, add_special}` returning `{tokens: [...]}`.
+    LlamaCpp(ApiClient),
+    /// KoboldCPP `POST /api/extra/tokencount` with `{prompt}` returning `{value, ids}`.
+    KoboldCpp(ApiClient),
+    /// [`estimate_tokens`], for when no server counts.
     Heuristic,
 }
 
-/// Which server-side tokenize endpoint a `ServerTokenizer` talks to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ServerTokenizeFlavor {
-    /// llama.cpp `POST /tokenize` with `{content, add_special}` returning `{tokens: [...]}`.
-    LlamaCpp,
-    /// KoboldCPP `POST /api/extra/tokencount` with `{prompt}` returning `{value, ids}`.
-    KoboldCpp,
-}
-
-impl ServerTokenizeFlavor {
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Self::LlamaCpp => "llama_cpp",
-            Self::KoboldCpp => "kobold_cpp",
-        }
-    }
-}
-
-/// Authoritative tokenizer that delegates to one of the supported server tokenize endpoints.
-#[derive(Clone)]
-pub struct ServerTokenizer {
-    client: ApiClient,
-    flavor: ServerTokenizeFlavor,
-}
-
-impl ServerTokenizer {
-    pub fn new(client: ApiClient, flavor: ServerTokenizeFlavor) -> Self {
-        Self { client, flavor }
-    }
-
-    pub fn flavor(&self) -> ServerTokenizeFlavor {
-        self.flavor
-    }
-
-    pub async fn count(&self, text: &str) -> Result<usize> {
-        match self.flavor {
-            ServerTokenizeFlavor::LlamaCpp => self.client.tokenize(text, true).await,
-            ServerTokenizeFlavor::KoboldCpp => self.client.tokenize_kobold(text).await,
-        }
-    }
-}
-
-/// Offline estimator using a fixed-point tokens-per-char ratio plus a per-message overhead.
-/// `chars_numerator / chars_denominator` is a tokens-per-char multiplier
-/// (e.g. 10/33 ≈ 0.303 tokens/char, equivalent to 3.3 chars/token).
-/// The formula is `ceil(text.len() * chars_numerator / chars_denominator) + overhead_per_message * message_count`.
-#[derive(Clone)]
-pub struct HeuristicTokenizer {
-    chars_numerator: u32,
-    chars_denominator: u32,
-    overhead_per_message: usize,
-}
-
-impl HeuristicTokenizer {
-    pub fn new(chars_numerator: u32, chars_denominator: u32, overhead_per_message: usize) -> Self {
-        assert!(chars_denominator > 0, "chars_denominator must be non-zero");
-        Self {
-            chars_numerator,
-            chars_denominator,
-            overhead_per_message,
-        }
-    }
-
-    /// 3.3 chars per token + 2 per-message overhead, ceiling-divided in integer arithmetic.
-    pub fn standard() -> Self {
-        Self::new(10, 33, 2)
-    }
-
-    pub fn count(&self, text: &str, message_count: usize) -> usize {
-        let chars = text.len() as u64;
-        let num = self.chars_numerator as u64;
-        let den = self.chars_denominator as u64;
-        let content = (chars * num).div_ceil(den) as usize;
-        content + self.overhead_per_message * message_count
-    }
-}
-
-/// Internal backend dispatch. Kept non-public; `TokenCounter` is the external surface.
-pub enum TokenizerBackend {
-    Server(ServerTokenizer),
-    Heuristic(HeuristicTokenizer),
-}
-
 impl TokenizerBackend {
-    pub fn kind(&self) -> TokenizerKind {
+    /// Counts the tokens of `text`, which an estimate takes as one message.
+    async fn count(&self, text: &str) -> Result<usize> {
         match self {
-            Self::Server(_) => TokenizerKind::Server,
-            Self::Heuristic(_) => TokenizerKind::Heuristic,
-        }
-    }
-
-    /// Counts tokens in `text` using the active backend.
-    ///
-    /// The heuristic branch passes `message_count = 1` because every caller of
-    /// `TokenCounter::count_authoritative` hands us a single already-assembled
-    /// prompt string, which we account for as one logical message for overhead
-    /// purposes. Multi-message heuristic estimates happen through `count_cached`
-    /// and `heuristic_count`, which take `message_count` directly.
-    pub async fn count(&self, text: &str) -> Result<usize> {
-        match self {
-            Self::Server(s) => s.count(text).await,
-            Self::Heuristic(h) => Ok(h.count(text, 1)),
+            Self::LlamaCpp(client) => client.tokenize(text).await,
+            Self::KoboldCpp(client) => client.tokenize_kobold(text).await,
+            Self::Heuristic => Ok(estimate_tokens(text, 1)),
         }
     }
 }
 
-/// A single result posted from the background refresh task.
-#[derive(Debug)]
-pub struct TokenCountUpdate {
-    pub key: u64,
-    pub result: Result<usize>,
-}
+const CACHE_CAPACITY: NonZeroUsize = NonZeroUsize::new(512).unwrap();
 
-/// Sync-readable token-count state for UI consumers.
-#[derive(Debug, Clone, Copy)]
-pub enum CountState {
-    /// Cached authoritative count for the given text.
-    Authoritative(usize),
-    /// Previous authoritative count for a text that has since changed; refresh is in flight.
-    Stale(usize),
-    /// No authoritative count yet; heuristic value for this frame.
-    Estimated(usize),
-}
-
-const DEFAULT_CACHE_CAPACITY: usize = 512;
-
-/// Facade over `TokenizerBackend` that exposes a sync read API and an async refresh pipeline.
-/// Lives on `App`; cloned refs are cheap (all internals are `Arc`-wrapped).
-/// A poisoned lock means another thread panicked while holding it. The cache, the
-/// pending set, and the last-authoritative slot have no cross-operation invariant a
-/// half-finished update could break, so recover the guard instead of cascading the panic.
+/// A poisoned lock means another thread panicked while holding it. The cache has no
+/// cross-operation invariant a half-finished update could break, so recover the guard instead
+/// of cascading the panic.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Facade over `TokenizerBackend` that caches authoritative counts by text. Clones are cheap
+/// and share the cache.
 #[derive(Clone)]
 pub struct TokenCounter {
     backend: Arc<TokenizerBackend>,
-    fallback: HeuristicTokenizer,
-    cache: Arc<Mutex<LruCache<u64, usize>>>,
-    pending: Arc<Mutex<std::collections::HashSet<u64>>>,
-    refresh_tx: mpsc::Sender<TokenCountUpdate>,
-    last_authoritative: Arc<Mutex<Option<usize>>>,
+    cache: Arc<Mutex<LruCache<String, usize>>>,
 }
 
 impl TokenCounter {
-    /// Construct directly from a chosen backend. Used by tests and by `TokenCounter::new` once
-    /// the startup probe decides which backend applies.
-    pub fn new_with_backend(
-        backend: TokenizerBackend,
-        refresh_tx: mpsc::Sender<TokenCountUpdate>,
-    ) -> Self {
-        #[expect(
-            clippy::expect_used,
-            reason = "DEFAULT_CACHE_CAPACITY is a non-zero constant"
-        )]
-        let capacity =
-            NonZeroUsize::new(DEFAULT_CACHE_CAPACITY).expect("cache capacity must be non-zero");
+    pub fn new_with_backend(backend: TokenizerBackend) -> Self {
         Self {
             backend: Arc::new(backend),
-            fallback: HeuristicTokenizer::standard(),
-            cache: Arc::new(Mutex::new(LruCache::new(capacity))),
-            pending: Arc::new(Mutex::new(std::collections::HashSet::new())),
-            refresh_tx,
-            last_authoritative: Arc::new(Mutex::new(None)),
+            cache: Arc::new(Mutex::new(LruCache::new(CACHE_CAPACITY))),
         }
     }
 
     /// Probes server tokenize endpoints and picks the first one that succeeds: llama.cpp
     /// `/tokenize` first, then KoboldCPP `/api/extra/tokencount`. Falls back to
-    /// `HeuristicTokenizer` when neither responds. Backend is fixed for the lifetime of
-    /// this counter.
-    pub async fn new(client: ApiClient, refresh_tx: mpsc::Sender<TokenCountUpdate>) -> Self {
-        let llama = ServerTokenizer::new(client.clone(), ServerTokenizeFlavor::LlamaCpp);
-        let llama_probe = match timeout(PROBE_TIMEOUT, llama.count("probe")).await {
-            Ok(result) => result,
-            Err(_) => Err(ApiError::Timeout(format!(
-                "llama.cpp /tokenize probe timed out after {PROBE_TIMEOUT:?}"
-            ))),
-        };
+    /// [`TokenizerBackend::Heuristic`] when neither responds. Backend is fixed for the lifetime
+    /// of this counter.
+    pub async fn new(client: ApiClient) -> Self {
+        let llama = TokenizerBackend::LlamaCpp(client.clone());
+        let llama_probe =
+            within_tokenize_timeout(llama.count("probe"), "llama.cpp /tokenize probe").await;
         let backend = match llama_probe {
             Ok(_) => {
                 tracing::info!(
                     phase = "probe",
                     result = "ok",
                     kind = "server",
-                    flavor = llama.flavor().as_str(),
+                    flavor = "llama_cpp",
                     "tokenizer.init"
                 );
-                TokenizerBackend::Server(llama)
+                llama
             }
             Err(llama_err) => {
-                let kobold = ServerTokenizer::new(client, ServerTokenizeFlavor::KoboldCpp);
-                let kobold_probe = match timeout(PROBE_TIMEOUT, kobold.count("probe")).await {
-                    Ok(result) => result,
-                    Err(_) => Err(ApiError::Timeout(format!(
-                        "KoboldCPP /api/extra/tokencount probe timed out after {PROBE_TIMEOUT:?}"
-                    ))),
-                };
+                let kobold = TokenizerBackend::KoboldCpp(client);
+                let kobold_probe = within_tokenize_timeout(
+                    kobold.count("probe"),
+                    "KoboldCPP /api/extra/tokencount probe",
+                )
+                .await;
                 match kobold_probe {
                     Ok(_) => {
                         tracing::info!(
                             phase = "probe",
                             result = "ok",
                             kind = "server",
-                            flavor = kobold.flavor().as_str(),
-                            llama_error = %llama_err,
+                            flavor = "kobold_cpp",
+                            llama_error = %error_chain(&llama_err),
                             "tokenizer.init"
                         );
-                        TokenizerBackend::Server(kobold)
+                        kobold
                     }
                     Err(kobold_err) => {
                         tracing::warn!(
                             phase = "probe",
                             result = "fallback",
                             kind = "heuristic",
-                            llama_error = %llama_err,
-                            kobold_error = %kobold_err,
+                            llama_error = %error_chain(&llama_err),
+                            kobold_error = %error_chain(&kobold_err),
                             "tokenizer.init"
                         );
-                        TokenizerBackend::Heuristic(HeuristicTokenizer::standard())
+                        TokenizerBackend::Heuristic
                     }
                 }
             }
         };
-        Self::new_with_backend(backend, refresh_tx)
+        Self::new_with_backend(backend)
     }
 
     pub fn is_heuristic(&self) -> bool {
-        self.backend.kind() == TokenizerKind::Heuristic
+        matches!(*self.backend, TokenizerBackend::Heuristic)
     }
 
-    pub fn kind(&self) -> TokenizerKind {
-        self.backend.kind()
-    }
-
-    /// When the active backend is a `ServerTokenizer`, returns which endpoint flavor it speaks.
-    /// Returns `None` for the heuristic backend.
-    pub fn server_flavor(&self) -> Option<ServerTokenizeFlavor> {
-        match self.backend.as_ref() {
-            TokenizerBackend::Server(s) => Some(s.flavor()),
-            TokenizerBackend::Heuristic(_) => None,
-        }
-    }
-
-    /// Returns a heuristic count for arbitrary text without touching the cache or backend.
-    /// Used by the input-box render path.
-    pub fn heuristic_count(&self, text: &str, message_count: usize) -> usize {
-        self.fallback.count(text, message_count)
-    }
-
-    fn hash_key(text: &str) -> u64 {
-        xxhash_rust::xxh3::xxh3_64(text.as_bytes())
-    }
-
-    /// Sync read. Never awaits. Enqueues a background refresh on miss.
-    pub fn count_cached(&self, text: &str, message_count: usize) -> CountState {
-        let key = Self::hash_key(text);
-
-        if let Some(&n) = lock(&self.cache).get(&key) {
-            return CountState::Authoritative(n);
-        }
-
-        let should_dispatch = {
-            let mut pending = lock(&self.pending);
-            pending.insert(key)
-        };
-
-        if should_dispatch {
-            self.spawn_refresh(key, text.to_owned());
-        }
-
-        let is_server_backend = !self.is_heuristic();
-        let last = *lock(&self.last_authoritative);
-        match (is_server_backend, last) {
-            (true, Some(n)) => CountState::Stale(n),
-            _ => CountState::Estimated(self.fallback.count(text, message_count)),
-        }
-    }
-
-    /// Async read used by pre-send. Awaits the backend directly on a miss, writes result to cache.
+    /// Counts `text`, from the cache when it was counted before and otherwise with the backend.
+    /// Fails with the backend's error, or with [`ApiError::Timeout`] when the backend has not
+    /// answered within [`TOKENIZE_TIMEOUT`]; a failed count is not cached.
     pub async fn count_authoritative(&self, text: &str) -> Result<usize> {
-        let key = Self::hash_key(text);
+        let key = content_hash_hex(text.as_bytes());
         if let Some(&n) = lock(&self.cache).get(&key) {
             return Ok(n);
         }
-        let n = self.backend.count(text).await?;
+        let n = within_tokenize_timeout(self.backend.count(text), "tokenize request").await?;
         lock(&self.cache).put(key, n);
-        *lock(&self.last_authoritative) = Some(n);
         Ok(n)
     }
 
-    /// Called by the main event loop when a `TokenCountUpdate` arrives from a background task.
-    /// Writes successful counts into the cache. Errors are already logged by the refresh task.
-    pub fn apply_update(&self, update: TokenCountUpdate) {
-        lock(&self.pending).remove(&update.key);
-        if let Ok(n) = update.result {
-            lock(&self.cache).put(update.key, n);
-            *lock(&self.last_authoritative) = Some(n);
+    /// Counts `text` with the server's tokenizer, as [`Self::count_authoritative`] does, for a
+    /// check that an estimate must not pass. Fails with [`ApiError::TokenizerUnavailable`]
+    /// when the startup probe found no server tokenizer and the counter only estimates.
+    pub async fn count_by_server(&self, text: &str) -> Result<usize> {
+        if self.is_heuristic() {
+            return Err(ApiError::TokenizerUnavailable);
+        }
+        self.count_authoritative(text).await
+    }
+}
+
+/// Whether `prompt` counts at most `budget` tokens. Fails as [`TokenCounter::count_authoritative`]
+/// does.
+pub async fn fits_within(counter: &TokenCounter, budget: usize, prompt: String) -> Result<bool> {
+    Ok(counter.count_authoritative(&prompt).await? <= budget)
+}
+
+/// The smallest `k` in `0..=max_drop` for which `fits(k)` holds, or `max_drop` when none does.
+/// `fits` must keep holding once it holds, as dropping more messages never makes a prompt longer.
+///
+/// A `likely_drop` of 0 asks about 0 and then bisects. Any other starts there and widens in
+/// doubling steps until the answer is bracketed, so a right guess takes two questions.
+pub async fn smallest_drop<F, Fut, E>(
+    max_drop: usize,
+    likely_drop: usize,
+    fits: F,
+) -> std::result::Result<usize, E>
+where
+    F: Fn(usize) -> Fut,
+    Fut: Future<Output = std::result::Result<bool, E>>,
+{
+    let start = likely_drop.min(max_drop);
+    // Nothing below `lo` fits, and `hi` either fits or is `max_drop`.
+    let (mut lo, mut hi) = (0, max_drop);
+    let mut step = 1;
+    if start == 0 {
+        if fits(0).await? {
+            return Ok(0);
+        }
+        lo = 1;
+    } else if fits(start).await? {
+        hi = start;
+        while lo < hi {
+            let probe = start.saturating_sub(step);
+            if !fits(probe).await? {
+                lo = probe + 1;
+                break;
+            }
+            hi = probe;
+            step *= 2;
+        }
+    } else {
+        lo = start + 1;
+        while lo < hi {
+            let probe = (start + step).min(hi - 1);
+            if fits(probe).await? {
+                hi = probe;
+                break;
+            }
+            lo = probe + 1;
+            step *= 2;
         }
     }
-
-    fn spawn_refresh(&self, key: u64, text: String) {
-        let backend = Arc::clone(&self.backend);
-        let pending = Arc::clone(&self.pending);
-        let tx = self.refresh_tx.clone();
-        tokio::spawn(async move {
-            let result = backend.count(&text).await;
-            if let Err(ref err) = result {
-                tracing::warn!(
-                    phase = "refresh",
-                    result = "error",
-                    text_bytes = text.len(),
-                    error = %err,
-                    "tokenizer.refresh"
-                );
-            }
-            if tx.send(TokenCountUpdate { key, result }).await.is_err() {
-                // Main loop is gone; clear pending so we don't leak the key.
-                lock(&pending).remove(&key);
-            }
-        });
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if fits(mid).await? {
+            hi = mid;
+        } else {
+            lo = mid + 1;
+        }
     }
+    Ok(hi)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::client::tests::server_answering;
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
+    async fn probed_paths(server: &MockServer) -> Vec<String> {
+        server
+            .received_requests()
+            .await
+            .unwrap()
+            .iter()
+            .map(|request| request.url.path().to_owned())
+            .collect()
+    }
+
     #[test]
     fn heuristic_matches_3_3_formula() {
-        let t = HeuristicTokenizer::standard();
         // ceil(0 * 10 / 33) + 2 * 0 = 0
-        assert_eq!(t.count("", 0), 0);
+        assert_eq!(estimate_tokens("", 0), 0);
         // ceil(0 * 10 / 33) + 2 * 1 = 2
-        assert_eq!(t.count("", 1), 2);
+        assert_eq!(estimate_tokens("", 1), 2);
         // ceil(3 * 10 / 33) + 2 * 0 = ceil(30/33) = 1
-        assert_eq!(t.count("abc", 0), 1);
+        assert_eq!(estimate_tokens("abc", 0), 1);
         // ceil(5 * 10 / 33) + 2 * 1 = ceil(50/33) + 2 = 2 + 2 = 4
-        assert_eq!(t.count("abcde", 1), 4);
+        assert_eq!(estimate_tokens("abcde", 1), 4);
         // ceil(33 * 10 / 33) + 2 * 0 = 10
-        assert_eq!(t.count(&"a".repeat(33), 0), 10);
+        assert_eq!(estimate_tokens(&"a".repeat(33), 0), 10);
         // ceil(34 * 10 / 33) + 2 * 0 = ceil(340/33) = 11
-        assert_eq!(t.count(&"a".repeat(34), 0), 11);
-    }
-
-    #[test]
-    fn heuristic_tunable_overhead() {
-        let t = HeuristicTokenizer::new(10, 33, 0);
-        // no overhead; ceil(33 * 10 / 33) = 10
-        assert_eq!(t.count(&"a".repeat(33), 1), 10);
+        assert_eq!(estimate_tokens(&"a".repeat(34), 0), 11);
     }
 
     #[tokio::test]
-    async fn counter_cache_miss_returns_estimate_and_enqueues() {
-        let (tx, mut rx) = tokio::sync::mpsc::channel::<TokenCountUpdate>(8);
-        let counter = TokenCounter::new_with_backend(
-            TokenizerBackend::Heuristic(HeuristicTokenizer::standard()),
-            tx,
-        );
-        // ceil(8 * 10 / 33) + 2 * 1 = 3 + 2 = 5
-        match counter.count_cached("abcdefgh", 1) {
-            CountState::Estimated(n) => assert_eq!(n, 5),
-            other => panic!("expected Estimated, got {other:?}"),
-        }
-        let update = tokio::time::timeout(std::time::Duration::from_millis(250), rx.recv())
-            .await
-            .expect("timed out waiting for refresh")
-            .expect("channel closed");
-        assert!(update.result.is_ok());
-    }
+    async fn the_drop_search_finds_the_same_answer_from_any_start() {
+        for max_drop in 0..=20 {
+            // A `first_fit` past `max_drop` is a prompt that never fits.
+            for first_fit in 0..=max_drop + 1 {
+                for likely_drop in 0..=max_drop + 2 {
+                    let asked = std::cell::Cell::new(0);
+                    let found = smallest_drop(max_drop, likely_drop, |k| {
+                        assert!(k <= max_drop, "asked about {k} of {max_drop}");
+                        asked.set(asked.get() + 1);
+                        std::future::ready(Ok::<_, std::convert::Infallible>(k >= first_fit))
+                    })
+                    .await
+                    .unwrap();
 
-    #[tokio::test]
-    async fn applied_refresh_makes_cached_count_authoritative() {
-        let (tx, mut rx) = tokio::sync::mpsc::channel::<TokenCountUpdate>(8);
-        let counter = TokenCounter::new_with_backend(
-            TokenizerBackend::Heuristic(HeuristicTokenizer::standard()),
-            tx,
-        );
-        let _ = counter.count_cached("abcdefgh", 1);
-        let update = tokio::time::timeout(std::time::Duration::from_millis(250), rx.recv())
-            .await
-            .expect("timed out waiting for refresh")
-            .expect("channel closed");
-        counter.apply_update(update);
-        // The backend counted with one message (5 tokens); an estimate for
-        // three messages would be ceil(8 * 10 / 33) + 2 * 3 = 9.
-        match counter.count_cached("abcdefgh", 3) {
-            CountState::Authoritative(n) => assert_eq!(n, 5),
-            other => panic!("expected Authoritative, got {other:?}"),
+                    let case =
+                        format!("max {max_drop}, first fit {first_fit}, start {likely_drop}");
+                    assert_eq!(found, first_fit.min(max_drop), "{case}");
+                    assert!(asked.get() <= 10, "{case} asked {}", asked.get());
+                    if likely_drop == first_fit && first_fit <= max_drop {
+                        assert!(asked.get() <= 2, "{case} asked {}", asked.get());
+                    }
+                }
+            }
         }
     }
 
     #[tokio::test]
     async fn new_probes_server_and_selects_server_backend() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/tokenize"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "tokens": [1, 2]
-            })))
-            .mount(&server)
-            .await;
+        let response = ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "tokens": [1, 2]
+        }));
+        let (server, client) = server_answering("POST", "/tokenize", response).await;
 
-        let base = format!("{}/v1", server.uri());
-        let client = ApiClient::new(&base, false, libllm_core::config::Auth::None);
-        let (tx, _rx) = tokio::sync::mpsc::channel(8);
-
-        let counter = TokenCounter::new(client, tx).await;
-        assert_eq!(counter.kind(), TokenizerKind::Server);
-        assert_eq!(
-            counter.server_flavor(),
-            Some(ServerTokenizeFlavor::LlamaCpp)
-        );
+        let counter = TokenCounter::new(client).await;
+        assert!(!counter.is_heuristic());
+        assert_eq!(probed_paths(&server).await, ["/tokenize"]);
     }
 
     #[tokio::test]
@@ -457,55 +324,48 @@ mod tests {
             .await;
 
         let base = format!("{}/v1", server.uri());
-        let client = ApiClient::new(&base, false, libllm_core::config::Auth::None);
-        let (tx, _rx) = tokio::sync::mpsc::channel(8);
+        let client = ApiClient::new(&base, false, adamantine_core::config::Auth::None);
 
-        let counter = TokenCounter::new(client, tx).await;
-        assert_eq!(counter.kind(), TokenizerKind::Server);
+        let counter = TokenCounter::new(client).await;
+        assert!(!counter.is_heuristic());
         assert_eq!(
-            counter.server_flavor(),
-            Some(ServerTokenizeFlavor::KoboldCpp)
+            probed_paths(&server).await,
+            ["/tokenize", "/api/extra/tokencount"]
         );
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn a_count_the_server_does_not_answer_times_out() {
+        let response = ResponseTemplate::new(200).set_delay(Duration::from_secs(3600));
+        let (_server, client) = server_answering("POST", "/tokenize", response).await;
+        let counter = TokenCounter::new_with_backend(TokenizerBackend::LlamaCpp(client));
+
+        // Paused time jumps to the next timer whenever the runtime waits on the server, so the
+        // count's own limit must fire before this longer one does.
+        let counted = timeout(TOKENIZE_TIMEOUT * 2, counter.count_authoritative("text"))
+            .await
+            .expect("the count gives up within its own limit");
+
+        assert!(matches!(counted, Err(ApiError::Timeout(_))), "{counted:?}");
+    }
+
     #[tokio::test]
-    async fn counter_returns_stale_after_first_authoritative_then_cache_miss() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/tokenize"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
-                "tokens": vec![0u32; 9]
-            })))
-            .mount(&server)
-            .await;
-        let base = format!("{}/v1", server.uri());
-        let client = ApiClient::new(&base, false, libllm_core::config::Auth::None);
-        let (tx, _rx) = tokio::sync::mpsc::channel(8);
-        let counter = TokenCounter::new(client, tx).await;
+    async fn counting_by_server_asks_the_server_tokenizer() {
+        let response = ResponseTemplate::new(200).set_body_json(serde_json::json!({
+            "tokens": [1, 2, 3]
+        }));
+        let (_server, client) = server_answering("POST", "/tokenize", response).await;
+        let counter = TokenCounter::new_with_backend(TokenizerBackend::LlamaCpp(client));
 
-        let n = counter.count_authoritative("first").await.unwrap();
-        assert_eq!(n, 9);
-
-        match counter.count_cached("different text", 1) {
-            CountState::Stale(prev) => assert_eq!(prev, 9),
-            other => panic!("expected Stale(9), got {other:?}"),
-        }
+        assert_eq!(counter.count_by_server("some text").await.unwrap(), 3);
     }
 
     #[tokio::test]
     async fn new_falls_back_to_heuristic_when_probe_fails() {
-        let server = MockServer::start().await;
-        Mock::given(method("POST"))
-            .and(path("/tokenize"))
-            .respond_with(ResponseTemplate::new(404))
-            .mount(&server)
-            .await;
+        let response = ResponseTemplate::new(404);
+        let (_server, client) = server_answering("POST", "/tokenize", response).await;
 
-        let base = format!("{}/v1", server.uri());
-        let client = ApiClient::new(&base, false, libllm_core::config::Auth::None);
-        let (tx, _rx) = tokio::sync::mpsc::channel(8);
-
-        let counter = TokenCounter::new(client, tx).await;
-        assert_eq!(counter.kind(), TokenizerKind::Heuristic);
+        let counter = TokenCounter::new(client).await;
+        assert!(counter.is_heuristic());
     }
 }

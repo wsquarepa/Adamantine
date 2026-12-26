@@ -1,188 +1,251 @@
 //! Retention thinning policy for pruning old backup snapshots.
 
+use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
-use chrono::{Datelike, Duration, IsoWeek, Utc};
+use adamantine_core::config::BackupConfig;
+use adamantine_core::text::error_chain;
+use chrono::{DateTime, Datelike, Duration, IsoWeek, Utc};
 
-use crate::BackupConfig;
-use crate::error::{BackupError, Result};
-use crate::index::{BackupEntry, BackupIndex, BackupType};
+use crate::error::Result;
+use crate::index::{BackupEntry, BackupIndex, FileState, Point, save_index};
+use crate::verify::{VerifyError, check_point_file};
 
 /// Returns IDs of entries that should be pruned based on the thinning schedule.
 ///
-/// Thinning tiers (all thresholds measured in days from now):
+/// The schedule chooses among the points whose chain resolves and that `is_usable` accepts (all
+/// thresholds measured in days from now):
 /// - Age < keep_all_days: keep everything.
 /// - keep_all_days <= age < keep_daily_days: keep the most recent entry per calendar day.
 /// - keep_daily_days <= age < keep_weekly_days: keep the most recent entry per ISO week.
 /// - age >= keep_weekly_days: keep the most recent entry per year-month.
 ///
-/// A base entry is never pruned if it is the only base in the index.
-/// When a base is pruned, all diffs that reference it are pruned as well.
-/// Bases referenced by surviving diffs are preserved even if they would otherwise be pruned.
-pub fn compute_prunable_entries(index: &BackupIndex, config: &BackupConfig) -> Vec<String> {
+/// Every entry in the chain of a chosen entry is kept as well, so a base is pruned only when the
+/// schedule chooses neither it nor any diff built on it.
+///
+/// Any other entry is kept, since a good copy of its file or of its base may be put back, but it
+/// never takes a period from a point that can be restored. `is_usable` may read whole files, so it
+/// is asked only about points `is_known_lost` does not name, in a period that would lose one if all
+/// of them were usable: a point found lost only ever adds to what is kept, so no other period can
+/// lose any.
+fn compute_prunable_entries(
+    index: &BackupIndex,
+    config: &BackupConfig,
+    is_known_lost: impl Fn(Point<'_>) -> bool,
+    mut is_usable: impl FnMut(Point<'_>) -> bool,
+) -> Vec<String> {
     let now = Utc::now();
-    let keep_all_cutoff = now - Duration::days(config.keep_all_days as i64);
-    let keep_daily_cutoff = now - Duration::days(config.keep_daily_days as i64);
-    let keep_weekly_cutoff = now - Duration::days(config.keep_weekly_days as i64);
+    // More days than there are before `now` reach back to the first moment there is.
+    let days_ago = |days: u32| {
+        now.checked_sub_signed(Duration::days(i64::from(days)))
+            .unwrap_or(DateTime::<Utc>::MIN_UTC)
+    };
+    let keep_all_cutoff = days_ago(config.keep_all_days);
+    let keep_daily_cutoff = days_ago(config.keep_daily_days);
+    let keep_weekly_cutoff = days_ago(config.keep_weekly_days);
 
     #[derive(PartialEq, Eq, Hash)]
     enum PeriodKey {
-        Daily(i32, u32),      // (year, ordinal day)
-        Weekly(i32, IsoWeek), // (iso_year, iso_week)
-        Monthly(i32, u32),    // (year, month)
+        Daily(i32, u32), // (year, ordinal day)
+        Weekly(IsoWeek),
+        Monthly(i32, u32), // (year, month)
     }
+    let thinned_period = |created_at: DateTime<Utc>| {
+        if created_at >= keep_all_cutoff {
+            None
+        } else if created_at >= keep_daily_cutoff {
+            Some(PeriodKey::Daily(created_at.year(), created_at.ordinal()))
+        } else if created_at >= keep_weekly_cutoff {
+            Some(PeriodKey::Weekly(created_at.iso_week()))
+        } else {
+            Some(PeriodKey::Monthly(created_at.year(), created_at.month()))
+        }
+    };
 
-    let mut period_winners: HashMap<PeriodKey, &BackupEntry> = HashMap::new();
+    let mut newest_first: Vec<(&BackupEntry, Option<Point<'_>>)> = index
+        .entries
+        .iter()
+        .map(|entry| (entry, index.point(&entry.id).ok()))
+        .collect();
+    newest_first.sort_by_key(|(entry, _)| Reverse(entry.created_at));
 
-    for entry in &index.entries {
-        let age_date = entry.created_at;
+    let prunable = |is_lost: &mut dyn FnMut(Point<'_>) -> bool| -> Vec<&BackupEntry> {
+        let mut covered_periods: HashSet<PeriodKey> = HashSet::new();
+        let mut kept: HashSet<&str> = HashSet::new();
+        for &(entry, point) in &newest_first {
+            let Some(point) = point else {
+                kept.insert(&entry.id);
+                continue;
+            };
+            let chosen = thinned_period(entry.created_at)
+                .is_none_or(|period| is_lost(point) || covered_periods.insert(period));
+            if chosen {
+                kept.extend(point.entries().map(|needed| needed.id.as_str()));
+            }
+        }
+        index
+            .entries
+            .iter()
+            .filter(|entry| !kept.contains(entry.id.as_str()))
+            .collect()
+    };
 
-        if age_date >= keep_all_cutoff {
+    let at_stake: HashSet<PeriodKey> = prunable(&mut |point| is_known_lost(point))
+        .into_iter()
+        .filter_map(|entry| thinned_period(entry.created_at))
+        .collect();
+    let is_at_stake = |point: Point<'_>| {
+        thinned_period(point.entry().created_at).is_some_and(|period| at_stake.contains(&period))
+    };
+    prunable(&mut |point| is_known_lost(point) || (is_at_stake(point) && !is_usable(point)))
+        .into_iter()
+        .map(|entry| entry.id.clone())
+        .collect()
+}
+
+/// Saves the index in `backups_dir` without the entries of `prunable_ids`, then deletes their files, so
+/// an interrupted pass can only leave orphans.
+///
+/// The folder is flushed to disk in between. So the files of a new point outlive a power cut before
+/// anything is changed that they are the way back from, and no file is deleted that an index on
+/// disk still lists.
+///
+/// The index is saved again with an entry whose file could not be deleted, and with the base that
+/// entry needs, so that a later pass tries again. That is logged and is no error: the points that are
+/// kept are safe either way.
+fn apply_prune(mut index: BackupIndex, prunable_ids: &[String], backups_dir: &Path) -> Result<()> {
+    let index_path = &backups_dir.join("index.json");
+    let prunable: HashSet<&str> = prunable_ids.iter().map(String::as_str).collect();
+    let before = index.entries.clone();
+    index
+        .entries
+        .retain(|entry| !prunable.contains(entry.id.as_str()));
+    save_index(index_path, &index)?;
+    crate::kill_point::reached("backup point index");
+    crate::restore::sync(backups_dir)?;
+
+    let mut undeleted: HashSet<&str> = HashSet::new();
+    // A point is listed after its base, so the reverse order meets the points that need a base first.
+    for entry in before.iter().rev() {
+        let id = entry.id.as_str();
+        if !prunable.contains(id) {
             continue;
         }
-
-        let key = if age_date >= keep_daily_cutoff {
-            PeriodKey::Daily(age_date.year(), age_date.ordinal())
-        } else if age_date >= keep_weekly_cutoff {
-            let iso = age_date.iso_week();
-            PeriodKey::Weekly(iso.year(), iso)
-        } else {
-            PeriodKey::Monthly(age_date.year(), age_date.month())
-        };
-
-        period_winners
-            .entry(key)
-            .and_modify(|winner| {
-                if entry.created_at > winner.created_at {
-                    *winner = entry;
-                }
-            })
-            .or_insert(entry);
+        if undeleted.contains(id) || !delete_backup_file(&backups_dir.join(&entry.filename)) {
+            undeleted.insert(id);
+            undeleted.extend(entry.base_id.as_deref());
+        }
+    }
+    if undeleted.is_empty() {
+        return Ok(());
     }
 
-    let surviving_ids: HashSet<&str> = period_winners.values().map(|e| e.id.as_str()).collect();
-
-    let base_ids: Vec<&str> = index
-        .entries
+    index.entries = before
         .iter()
-        .filter(|e| e.entry_type == BackupType::Base)
-        .map(|e| e.id.as_str())
-        .collect();
-
-    let mut prunable: HashSet<&str> = index
-        .entries
-        .iter()
-        .filter(|e| {
-            let age_date = e.created_at;
-            age_date < keep_all_cutoff && !surviving_ids.contains(e.id.as_str())
+        .filter(|entry| {
+            let id = entry.id.as_str();
+            !prunable.contains(id) || undeleted.contains(id)
         })
-        .map(|e| e.id.as_str())
+        .cloned()
         .collect();
-
-    if base_ids.len() == 1 {
-        let sole_base_id = base_ids[0];
-        prunable.remove(sole_base_id);
+    if let Err(error) = save_index(index_path, &index) {
+        tracing::warn!(error = %error_chain(&error), "backup.retention.undeleted_files_not_listed");
     }
-
-    let mut changed = true;
-    while changed {
-        changed = false;
-
-        for entry in &index.entries {
-            if entry.entry_type != BackupType::Diff {
-                continue;
-            }
-
-            let base_id = match entry.base_id.as_deref() {
-                Some(id) => id,
-                None => continue,
-            };
-
-            if prunable.contains(base_id) && !prunable.contains(entry.id.as_str()) {
-                prunable.insert(entry.id.as_str());
-                changed = true;
-            }
-
-            if !prunable.contains(entry.id.as_str()) && prunable.contains(base_id) {
-                prunable.remove(base_id);
-                changed = true;
-            }
-        }
-    }
-
-    prunable.iter().map(|id| id.to_string()).collect()
+    Ok(())
 }
 
-/// Removes entries from the index and deletes their backing files from disk.
-///
-/// For each prunable entry, the disk file is deleted first. Only after the delete succeeds
-/// is the entry removed from the in-memory index, keeping the on-disk and in-memory views
-/// aligned. Missing files (NotFound) are treated as already deleted and the entry is still
-/// removed from the index.
-///
-/// On `Err`, the in-memory index reflects all deletions that completed before the failure.
-pub fn apply_prune(
-    index: &mut BackupIndex,
-    prunable_ids: &[String],
-    backups_dir: &Path,
-) -> Result<()> {
-    let id_set: HashSet<&str> = prunable_ids.iter().map(String::as_str).collect();
-    let prunable: Vec<(String, String)> = index
-        .entries
-        .iter()
-        .filter(|e| id_set.contains(e.id.as_str()))
-        .map(|e| (e.id.clone(), e.filename.clone()))
-        .collect();
-    let mut removed_ids: HashSet<String> = HashSet::new();
-    let mut failure = None;
-    for (id, filename) in prunable {
-        let file_path = backups_dir.join(&filename);
-        match std::fs::remove_file(&file_path) {
-            Ok(()) => {
-                removed_ids.insert(id);
-            }
-            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                removed_ids.insert(id);
-            }
-            Err(source) => {
-                failure = Some(BackupError::DeleteBackupFile {
-                    path: file_path,
-                    source,
-                });
-                break;
-            }
+/// Deletes the file at `path` and returns whether it is gone. A failure is logged.
+pub(crate) fn delete_backup_file(path: &Path) -> bool {
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+            tracing::warn!(path = %path.display(), error = %error, "backup.retention.file_not_deleted");
+            false
         }
+        _ => true,
     }
-    index.entries.retain(|e| !removed_ids.contains(&e.id));
-    failure.map_or(Ok(()), Err)
 }
 
-/// Computes prunable entries and removes them from the index and disk in one step.
-pub fn run_retention(
-    index: &mut BackupIndex,
+/// Prunes `index` as [`compute_prunable_entries`] says and saves it in `backups_dir`. A point is
+/// usable when the files it is restored from hash to what the index recorded.
+///
+/// A file found damaged is remembered in its entry, and is not read again while [`FileState`] sees no
+/// change of it. A good one is not remembered: it is read each time a point would be pruned for it,
+/// since one that broke without a visible change must not take the place of a good one. Nor is one
+/// that could not be read, because the cause may pass without a change of the file.
+pub(crate) fn run_retention(
+    mut index: BackupIndex,
     config: &BackupConfig,
     backups_dir: &Path,
 ) -> Result<()> {
-    let prunable = compute_prunable_entries(index, config);
+    let lost: HashSet<String> = index
+        .entries
+        .iter()
+        .filter(|entry| is_known_lost(backups_dir, entry))
+        .map(|entry| entry.id.clone())
+        .collect();
+    let mut checked: HashMap<String, std::result::Result<(), Option<FileState>>> = HashMap::new();
+    let prunable = compute_prunable_entries(
+        &index,
+        config,
+        |point| point.entries().any(|entry| lost.contains(&entry.id)),
+        |point| {
+            point.entries().all(|entry| {
+                checked
+                    .entry(entry.id.clone())
+                    .or_insert_with(|| check(backups_dir, entry))
+                    .is_ok()
+            })
+        },
+    );
+    for entry in &mut index.entries {
+        if let Some(found) = checked.remove(&entry.id) {
+            entry.found_damaged = found.err().flatten();
+        }
+    }
     apply_prune(index, &prunable, backups_dir)
+}
+
+/// Whether the file of `entry` is missing, or has not changed since it was found damaged.
+fn is_known_lost(backups_dir: &Path, entry: &BackupEntry) -> bool {
+    match FileState::of(&backups_dir.join(&entry.filename)) {
+        Ok(state) => entry.found_damaged == Some(state),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            tracing::debug!(id = %entry.id, "backup.retention.file_missing");
+            true
+        }
+        Err(_) => false,
+    }
+}
+
+/// Reads the file of `entry`. Errors when it is not what the index recorded, with the state it has if
+/// it could be read and is damaged.
+fn check(backups_dir: &Path, entry: &BackupEntry) -> std::result::Result<(), Option<FileState>> {
+    // Taken before the file is read, so that a change while it is read is seen the next time.
+    let state = FileState::of(&backups_dir.join(&entry.filename));
+    check_point_file(backups_dir, entry).map_err(|error| {
+        tracing::warn!(id = %entry.id, error = %error_chain(&error), "backup.retention.point_unusable");
+        match error {
+            VerifyError::FileHashMismatch { .. } => state.ok(),
+            _ => None,
+        }
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use chrono::{DateTime, Duration, Utc};
+    use rand::rngs::StdRng;
+    use rand::{RngExt, SeedableRng};
     use tempfile::TempDir;
 
-    fn make_entry(
-        id: &str,
-        entry_type: BackupType,
-        base_id: Option<&str>,
-        created_at: DateTime<Utc>,
-    ) -> BackupEntry {
-        let filename = match entry_type {
-            BackupType::Base => format!("{id}-base.bak"),
-            BackupType::Diff => format!("{id}-diff.bak"),
+    use crate::index::{BackupType, load_index};
+
+    /// A base when `base_id` is `None`, otherwise a diff.
+    fn make_entry(id: &str, base_id: Option<&str>, created_at: DateTime<Utc>) -> BackupEntry {
+        let (entry_type, filename) = match base_id {
+            None => (BackupType::Base, format!("{id}-base.bak")),
+            Some(base) => (BackupType::Diff, format!("{id}-diff-{base}.bak")),
         };
         BackupEntry {
             id: id.to_string(),
@@ -197,409 +260,374 @@ mod tests {
             created_at,
             wrapped_dek: None,
             kek_fingerprint: None,
+            found_damaged: None,
         }
     }
 
-    fn default_config() -> BackupConfig {
-        BackupConfig {
-            enabled: true,
-            keep_all_days: 7,
-            keep_daily_days: 30,
-            keep_weekly_days: 90,
-            rebase_threshold_percent: 50,
-            rebase_hard_ceiling: 10,
+    /// An index of `(id, base_id, created_at)` points.
+    fn index_of(points: &[(&str, Option<&str>, DateTime<Utc>)]) -> BackupIndex {
+        let mut index = BackupIndex::new();
+        for &(id, base_id, created_at) in points {
+            index.entries.push(make_entry(id, base_id, created_at));
+        }
+        index
+    }
+
+    #[test]
+    fn a_tier_of_any_length_reaches_back_to_every_older_point() {
+        let day = Utc::now() - Duration::days(3000);
+        let monday = day - Duration::days(i64::from(day.weekday().num_days_from_monday()));
+        let index = index_of(&[
+            ("monday", None, monday),
+            ("tuesday", None, monday + Duration::days(1)),
+        ]);
+        let ever = u32::MAX;
+
+        for (tiers, prunable) in [
+            ([ever, 30, 90], &[][..]),
+            ([7, ever, 90], &[]),
+            ([7, 30, ever], &["monday"]),
+        ] {
+            let [keep_all_days, keep_daily_days, keep_weekly_days] = tiers;
+            let config = BackupConfig {
+                keep_all_days,
+                keep_daily_days,
+                keep_weekly_days,
+                ..BackupConfig::default()
+            };
+            let found = compute_prunable_entries(&index, &config, |_| false, |_| true);
+            assert_eq!(found, prunable, "{tiers:?}");
         }
     }
 
     #[test]
-    fn keeps_all_recent_backups() {
-        let config = default_config();
+    fn prunes_only_points_no_kept_point_needs() {
         let now = Utc::now();
+        let days_ago = |days| now - Duration::days(days);
+        let at_hour = |days, hour| {
+            days_ago(days)
+                .date_naive()
+                .and_hms_opt(hour, 0, 0)
+                .unwrap()
+                .and_utc()
+        };
+        let ten_days_ago = |hour| at_hour(10, hour);
+        let monday_before = |days| {
+            let day = days_ago(days);
+            day - Duration::days(i64::from(day.weekday().num_days_from_monday()))
+        };
+        let old_month = |day| days_ago(200).with_day(day).unwrap();
+        let monday = monday_before(60);
 
-        let mut index = BackupIndex::new();
-        // Two base entries within keep_all_days -- neither should be pruned.
-        index.entries.push(make_entry(
-            "b1",
-            BackupType::Base,
-            None,
-            now - Duration::days(1),
-        ));
-        index.entries.push(make_entry(
-            "b2",
-            BackupType::Base,
-            None,
-            now - Duration::hours(6),
-        ));
-
-        let prunable = compute_prunable_entries(&index, &config);
-        assert!(
-            prunable.is_empty(),
-            "recent entries should not be pruned: {prunable:?}"
-        );
-    }
-
-    #[test]
-    fn thins_daily_tier() {
-        let config = default_config();
-        let now = Utc::now();
-
-        let day_15_ago = (now - Duration::days(15))
-            .date_naive()
-            .and_hms_opt(1, 0, 0)
-            .unwrap()
-            .and_utc();
-        let day_15_ago_later = day_15_ago + Duration::hours(2);
-
-        let mut index = BackupIndex::new();
-        // Older entry on that day.
-        index
-            .entries
-            .push(make_entry("older", BackupType::Base, None, day_15_ago));
-        // More recent entry on the same day -- this should survive.
-        index.entries.push(make_entry(
-            "newer",
-            BackupType::Base,
-            None,
-            day_15_ago_later,
-        ));
-
-        let prunable = compute_prunable_entries(&index, &config);
-        assert!(
-            prunable.contains(&"older".to_string()),
-            "older same-day entry should be pruned"
-        );
-        assert!(
-            !prunable.contains(&"newer".to_string()),
-            "newer same-day entry should survive"
-        );
-    }
-
-    #[test]
-    fn thins_weekly_tier() {
-        let config = default_config();
-        let now = Utc::now();
-
-        // Three entries in the same ISO week, in the weekly tier (between keep_daily and keep_weekly).
-        // Pick a Monday in that range so all three days fall in the same ISO week.
-        let week_base = now - Duration::days(60);
-        // Find the Monday of that week.
-        let weekday_offset = week_base.weekday().num_days_from_monday() as i64;
-        let monday = week_base - Duration::days(weekday_offset);
-
-        let e1 = monday;
-        let e2 = monday + Duration::days(1);
-        let e3 = monday + Duration::days(2);
-
-        let mut index = BackupIndex::new();
-        index
-            .entries
-            .push(make_entry("e1", BackupType::Base, None, e1));
-        index
-            .entries
-            .push(make_entry("e2", BackupType::Base, None, e2));
-        index
-            .entries
-            .push(make_entry("e3", BackupType::Base, None, e3));
-
-        let prunable = compute_prunable_entries(&index, &config);
-
-        assert!(prunable.contains(&"e1".to_string()), "e1 should be pruned");
-        assert!(prunable.contains(&"e2".to_string()), "e2 should be pruned");
-        assert!(
-            !prunable.contains(&"e3".to_string()),
-            "e3 (most recent) should survive"
-        );
-    }
-
-    #[test]
-    fn never_prunes_sole_base() {
-        let config = default_config();
-        let now = Utc::now();
-
-        // Single base entry that is very old -- should be protected.
-        let ancient = now - Duration::days(365);
-
-        let mut index = BackupIndex::new();
-        index
-            .entries
-            .push(make_entry("sole_base", BackupType::Base, None, ancient));
-
-        let prunable = compute_prunable_entries(&index, &config);
-        assert!(
-            !prunable.contains(&"sole_base".to_string()),
-            "sole base must never be pruned"
-        );
-    }
-
-    #[test]
-    fn prunes_orphaned_diffs_when_base_pruned() {
-        let config = default_config();
-        let now = Utc::now();
-
-        // Two bases, old and new. Old base has a diff. The old base should be pruned
-        // (it loses the daily-tier election to the new base on the same day -- actually
-        // put them in different months so the old one is in monthly tier and clearly prunable).
-        let old_time = now - Duration::days(200);
-        let new_time = now - Duration::days(1);
-
-        let mut index = BackupIndex::new();
-        // old base and its diff -- both should be pruned.
-        index
-            .entries
-            .push(make_entry("old_base", BackupType::Base, None, old_time));
-        index.entries.push(make_entry(
-            "old_diff",
-            BackupType::Diff,
-            Some("old_base"),
-            old_time + Duration::hours(1),
-        ));
-        // new base (sole recent backup) -- must survive.
-        index
-            .entries
-            .push(make_entry("new_base", BackupType::Base, None, new_time));
-
-        let prunable = compute_prunable_entries(&index, &config);
-
-        assert!(
-            prunable.contains(&"old_base".to_string()),
-            "old base should be pruned"
-        );
-        assert!(
-            prunable.contains(&"old_diff".to_string()),
-            "diff of pruned base should also be pruned"
-        );
-        assert!(
-            !prunable.contains(&"new_base".to_string()),
-            "new base should survive"
-        );
-    }
-
-    #[test]
-    fn apply_prune_removes_files_and_entries() {
-        let dir = TempDir::new().unwrap();
-        let backups_dir = dir.path();
-        let config = default_config();
-        let now = Utc::now();
-
-        // Place both old entries in the same month within the monthly tier so old_base loses
-        // the period election to old_base_newer and becomes prunable. Anchor to day 15 so the
-        // +1d neighbor never crosses a month boundary regardless of when the test runs.
-        let old_base_time = (now - Duration::days(200))
-            .date_naive()
-            .with_day(15)
-            .unwrap()
-            .and_hms_opt(1, 0, 0)
-            .unwrap()
-            .and_utc();
-        let old_base_newer_time = old_base_time + Duration::days(1);
-        // new_base is in the keep-all tier.
-        let new_time = now - Duration::days(1);
-
-        let mut index = BackupIndex::new();
-        index.entries.push(make_entry(
-            "old_base",
-            BackupType::Base,
-            None,
-            old_base_time,
-        ));
-        index.entries.push(make_entry(
-            "old_base_newer",
-            BackupType::Base,
-            None,
-            old_base_newer_time,
-        ));
-        index
-            .entries
-            .push(make_entry("new_base", BackupType::Base, None, new_time));
-
-        // Write dummy files to disk.
-        std::fs::write(backups_dir.join("old_base-base.bak"), b"data").unwrap();
-        std::fs::write(backups_dir.join("old_base_newer-base.bak"), b"data").unwrap();
-        std::fs::write(backups_dir.join("new_base-base.bak"), b"data").unwrap();
-
-        let prunable = compute_prunable_entries(&index, &config);
-        assert!(
-            prunable.contains(&"old_base".to_string()),
-            "old_base should be prunable"
-        );
-        assert!(
-            !prunable.contains(&"old_base_newer".to_string()),
-            "old_base_newer should survive as monthly winner"
-        );
-        assert!(
-            !prunable.contains(&"new_base".to_string()),
-            "new_base should survive (keep-all tier)"
-        );
-
-        apply_prune(&mut index, &prunable, backups_dir).unwrap();
-
-        assert!(
-            !backups_dir.join("old_base-base.bak").exists(),
-            "old file should be deleted"
-        );
-        assert!(
-            backups_dir.join("old_base_newer-base.bak").exists(),
-            "monthly winner file should remain"
-        );
-        assert!(
-            backups_dir.join("new_base-base.bak").exists(),
-            "new file should remain"
-        );
-        assert_eq!(index.entries.len(), 2);
-        let remaining_ids: Vec<&str> = index.entries.iter().map(|e| e.id.as_str()).collect();
-        assert!(
-            remaining_ids.contains(&"old_base_newer"),
-            "old_base_newer must remain in index"
-        );
-        assert!(
-            remaining_ids.contains(&"new_base"),
-            "new_base must remain in index"
-        );
-    }
-
-    #[test]
-    fn apply_prune_partial_failure_removes_succeeded_entries_from_index() {
-        let dir = TempDir::new().unwrap();
-        let backups_dir = dir.path();
-        let now = Utc::now();
-        let old_time = now - Duration::days(200);
-
-        let mut index = BackupIndex::new();
-        index
-            .entries
-            .push(make_entry("first", BackupType::Base, None, old_time));
-        index.entries.push(make_entry(
-            "fails",
-            BackupType::Base,
-            None,
-            old_time + Duration::hours(1),
-        ));
-        index.entries.push(make_entry(
-            "third",
-            BackupType::Base,
-            None,
-            old_time + Duration::hours(2),
-        ));
-
-        // Write "first" as a normal file that will be successfully deleted.
-        std::fs::write(backups_dir.join("first-base.bak"), b"data").unwrap();
-        // Write "fails" as a directory so remove_file returns EISDIR, not NotFound.
-        std::fs::create_dir(backups_dir.join("fails-base.bak")).unwrap();
-        // Write "third" as a normal file.
-        std::fs::write(backups_dir.join("third-base.bak"), b"data").unwrap();
-
-        let prunable = vec![
-            "first".to_string(),
-            "fails".to_string(),
-            "third".to_string(),
+        let cases = [
+            (
+                "every recent point is kept, several a day included",
+                vec![
+                    ("first", None, at_hour(3, 1)),
+                    ("second", None, at_hour(3, 3)),
+                ],
+                vec![],
+            ),
+            (
+                "two days of one week each keep a point in the daily tier",
+                vec![
+                    ("monday", None, monday_before(14)),
+                    ("tuesday", None, monday_before(14) + Duration::days(1)),
+                ],
+                vec![],
+            ),
+            (
+                "two weeks of one month each keep a point in the weekly tier",
+                vec![
+                    ("tenth", None, days_ago(60).with_day(10).unwrap()),
+                    ("twentieth", None, days_ago(60).with_day(20).unwrap()),
+                ],
+                vec![],
+            ),
+            (
+                "the newest point of a day is kept",
+                vec![
+                    ("older", None, ten_days_ago(1)),
+                    ("newer", None, ten_days_ago(3)),
+                ],
+                vec!["older"],
+            ),
+            (
+                "the newest point of a week is kept",
+                vec![
+                    ("monday", None, monday),
+                    ("tuesday", None, monday + Duration::days(1)),
+                    ("wednesday", None, monday + Duration::days(2)),
+                ],
+                vec!["monday", "tuesday"],
+            ),
+            (
+                "a base that lost its day is kept for its diffs",
+                vec![
+                    ("older_base", None, days_ago(40)),
+                    ("base", None, ten_days_ago(1)),
+                    ("same_day", Some("base"), ten_days_ago(3)),
+                    ("d6", Some("base"), days_ago(6)),
+                    ("d5", Some("base"), days_ago(5)),
+                    ("d4", Some("base"), days_ago(4)),
+                    ("d3", Some("base"), days_ago(3)),
+                    ("d2", Some("base"), days_ago(2)),
+                    ("d1", Some("base"), days_ago(1)),
+                ],
+                vec![],
+            ),
+            (
+                "a chain with no kept point goes whole",
+                vec![
+                    ("base_1", None, old_month(10)),
+                    ("diff_1", Some("base_1"), old_month(11)),
+                    ("base_2", None, old_month(12)),
+                    ("diff_2", Some("base_2"), old_month(13)),
+                ],
+                vec!["base_1", "diff_1"],
+            ),
+            (
+                "a diff without its base does not displace a restorable point",
+                vec![
+                    ("base", None, ten_days_ago(1)),
+                    ("broken", Some("missing"), ten_days_ago(3)),
+                    ("new_base", None, days_ago(2)),
+                    ("new_diff", Some("new_base"), days_ago(1)),
+                ],
+                vec![],
+            ),
         ];
 
-        let result = apply_prune(&mut index, &prunable, backups_dir);
-
-        assert!(
-            result.is_err(),
-            "apply_prune must return Err when a deletion fails"
-        );
-
-        // The first file was successfully deleted before the error.
-        assert!(
-            !backups_dir.join("first-base.bak").exists(),
-            "first file must be gone from disk"
-        );
-        // The in-memory index must not contain the entry whose file was already deleted.
-        let remaining_ids: Vec<&str> = index.entries.iter().map(|e| e.id.as_str()).collect();
-        assert!(
-            !remaining_ids.contains(&"first"),
-            "first entry must be removed from index after its file was deleted; remaining: {remaining_ids:?}"
-        );
-        // The entry that caused the error and anything after it must remain in the index.
-        assert!(
-            remaining_ids.contains(&"fails"),
-            "fails entry must remain in index; remaining: {remaining_ids:?}"
-        );
-        assert!(
-            remaining_ids.contains(&"third"),
-            "third entry must remain in index; remaining: {remaining_ids:?}"
-        );
-        assert!(
-            backups_dir.join("third-base.bak").exists(),
-            "third file must survive on disk after the failure stopped the pass"
-        );
+        let wrong: Vec<_> = cases
+            .iter()
+            .map(|(rule, points, expected)| {
+                let prunable = compute_prunable_entries(
+                    &index_of(points),
+                    &BackupConfig::default(),
+                    |_| false,
+                    |_| true,
+                );
+                (rule, prunable, expected)
+            })
+            .filter(|(_, prunable, expected)| prunable != *expected)
+            .collect();
+        assert!(wrong.is_empty(), "(rule, pruned, expected): {wrong:#?}");
     }
 
     #[test]
-    fn apply_prune_tolerates_missing_files() {
-        let dir = TempDir::new().unwrap();
-        let backups_dir = dir.path();
-        let config = default_config();
-        let now = Utc::now();
+    fn an_unusable_point_is_kept_with_its_base_and_takes_no_period() {
+        let day = (Utc::now() - Duration::days(10)).date_naive();
+        let at_hour = |hour| day.and_hms_opt(hour, 0, 0).unwrap().and_utc();
+        let index = index_of(&[
+            ("oldest", None, at_hour(1)),
+            ("base", None, at_hour(2)),
+            ("good", None, at_hour(3)),
+            ("damaged", Some("base"), at_hour(4)),
+        ]);
 
-        // Same time-placement strategy as apply_prune_removes_files_and_entries:
-        // anchor to day 15 so the +1d neighbor never crosses a month boundary.
-        let old_base_time = (now - Duration::days(200))
-            .date_naive()
-            .with_day(15)
-            .unwrap()
-            .and_hms_opt(1, 0, 0)
-            .unwrap()
-            .and_utc();
-        let old_base_newer_time = old_base_time + Duration::days(1);
-        let new_time = now - Duration::days(1);
+        let prunable = compute_prunable_entries(
+            &index,
+            &BackupConfig::default(),
+            |_| false,
+            |point| point.entry().id != "damaged",
+        );
+
+        assert_eq!(prunable, ["oldest"]);
+    }
+
+    #[test]
+    fn only_points_of_a_period_that_would_lose_one_are_checked() {
+        let day = |ago| {
+            let date = (Utc::now() - Duration::days(ago)).date_naive();
+            date.and_hms_opt(12, 0, 0).unwrap().and_utc()
+        };
+        let index = index_of(&[
+            ("damaged", None, day(14)),
+            ("beside_it", None, day(14) + Duration::hours(1)),
+            ("alone", None, day(12)),
+            ("base", None, day(11)),
+            ("its_diff", Some("base"), day(11) + Duration::hours(1)),
+            ("earlier", None, day(10)),
+            ("later", None, day(10) + Duration::hours(1)),
+            ("recent", None, day(1)),
+        ]);
+        let mut checked = Vec::new();
+
+        let prunable = compute_prunable_entries(
+            &index,
+            &BackupConfig::default(),
+            |point| point.entry().id == "damaged",
+            |point| {
+                checked.push(point.entry().id.clone());
+                true
+            },
+        );
+
+        assert_eq!(prunable, ["earlier"]);
+        assert_eq!(checked, ["later", "earlier"]);
+    }
+
+    /// 1 to 20 points over 400 days, oldest first. About 1 in 5 is a base, 1 in 10 a diff whose
+    /// base is missing, and the rest diffs of any earlier point.
+    fn random_index(rng: &mut StdRng) -> BackupIndex {
+        let now = Utc::now();
+        let mut hours_ago: Vec<i64> = (0..rng.random_range(1..=20))
+            .map(|_| rng.random_range(0..400 * 24))
+            .collect();
+        hours_ago.sort_unstable_by(|a, b| b.cmp(a));
 
         let mut index = BackupIndex::new();
-        index.entries.push(make_entry(
-            "old_base",
-            BackupType::Base,
-            None,
-            old_base_time,
-        ));
-        index.entries.push(make_entry(
-            "old_base_newer",
-            BackupType::Base,
-            None,
-            old_base_newer_time,
-        ));
+        for (position, hours) in hours_ago.into_iter().enumerate() {
+            let base_id = match rng.random_range(0..10) {
+                0 => Some("missing".to_string()),
+                1 | 2 => None,
+                _ if position == 0 => None,
+                _ => Some(format!("p{}", rng.random_range(0..position))),
+            };
+            // Half an hour off the whole day keeps each point clear of a tier boundary.
+            let created_at = now - Duration::hours(hours) - Duration::minutes(30);
+            index.entries.push(make_entry(
+                &format!("p{position}"),
+                base_id.as_deref(),
+                created_at,
+            ));
+        }
         index
-            .entries
-            .push(make_entry("new_base", BackupType::Base, None, new_time));
+    }
 
-        // Write both non-prunable files to disk; intentionally omit old_base's file.
-        std::fs::write(backups_dir.join("old_base_newer-base.bak"), b"data").unwrap();
-        std::fs::write(backups_dir.join("new_base-base.bak"), b"data").unwrap();
+    #[test]
+    fn any_index_keeps_recent_and_newest_points_and_stays_restorable() {
+        let config = BackupConfig::default();
+        let keep_all_cutoff = Utc::now() - Duration::days(i64::from(config.keep_all_days));
 
-        let prunable = compute_prunable_entries(&index, &config);
-        assert!(
-            prunable.contains(&"old_base".to_string()),
-            "old_base must be in prunable set for this test to be meaningful"
-        );
+        for seed in 0..200 {
+            let before = random_index(&mut StdRng::seed_from_u64(seed));
+            let prunable = compute_prunable_entries(&before, &config, |_| false, |_| true);
+            let mut after = BackupIndex::new();
+            let survives = |entry: &&BackupEntry| !prunable.contains(&entry.id);
+            after
+                .entries
+                .extend(before.entries.iter().filter(survives).cloned());
+            let restorable = |entry: &&BackupEntry| before.point(&entry.id).is_ok();
 
-        // apply_prune must succeed even though old_base's backing file does not exist.
-        apply_prune(&mut index, &prunable, backups_dir).unwrap();
+            let recent = before
+                .entries
+                .iter()
+                .filter(|entry| entry.created_at >= keep_all_cutoff);
+            let newest = before.entries.last();
+            let newest_restorable = before.entries.iter().rev().find(restorable);
+            for wanted in recent.chain(newest).chain(newest_restorable) {
+                assert!(
+                    after.find_entry(&wanted.id).is_some(),
+                    "seed {seed}: {} was pruned",
+                    wanted.id
+                );
+            }
+            for kept in after.entries.iter().filter(restorable) {
+                assert!(
+                    after.point(&kept.id).is_ok(),
+                    "seed {seed}: {} lost part of its chain",
+                    kept.id
+                );
+            }
+        }
+    }
 
-        // The surviving file remains intact.
-        assert!(
-            backups_dir.join("old_base_newer-base.bak").exists(),
-            "monthly winner file should remain"
-        );
-        assert!(
-            backups_dir.join("new_base-base.bak").exists(),
-            "new file should remain"
-        );
+    #[test]
+    fn checking_fewer_points_prunes_what_knowing_every_damaged_one_would() {
+        for seed in 0..200 {
+            let mut rng = StdRng::seed_from_u64(seed);
+            let index = random_index(&mut rng);
+            let damaged: HashSet<&str> = index
+                .entries
+                .iter()
+                .filter(|_| rng.random_bool(0.3))
+                .map(|entry| entry.id.as_str())
+                .collect();
+            let is_lost = |point: Point<'_>| {
+                point
+                    .entries()
+                    .any(|entry| damaged.contains(entry.id.as_str()))
+            };
+            let prunable = |is_known_lost: &dyn Fn(Point<'_>) -> bool| {
+                compute_prunable_entries(&index, &BackupConfig::default(), is_known_lost, |point| {
+                    !is_lost(point)
+                })
+            };
 
-        // Both prunable entries are removed from the index even though one had no file.
-        assert_eq!(index.entries.len(), 2);
-        let remaining_ids: Vec<&str> = index.entries.iter().map(|e| e.id.as_str()).collect();
-        assert!(
-            !remaining_ids.contains(&"old_base"),
-            "old_base must be removed from index"
-        );
-        assert!(
-            remaining_ids.contains(&"old_base_newer"),
-            "old_base_newer must remain in index"
-        );
-        assert!(
-            remaining_ids.contains(&"new_base"),
-            "new_base must remain in index"
-        );
+            assert_eq!(prunable(&|_| false), prunable(&is_lost), "seed {seed}");
+        }
+    }
+
+    #[test]
+    fn apply_prune_removes_entries_and_the_files_that_exist() {
+        let dir = TempDir::new().unwrap();
+        let index_path = dir.path().join("index.json");
+        let now = Utc::now();
+        let index = index_of(&[
+            ("missing_file", None, now),
+            ("pruned", None, now),
+            ("kept", None, now),
+        ]);
+        let pruned = dir.path().join("pruned-base.bak");
+        let kept = dir.path().join("kept-base.bak");
+        std::fs::write(&pruned, b"data").unwrap();
+        std::fs::write(&kept, b"data").unwrap();
+
+        let prunable = ["missing_file", "pruned"].map(String::from);
+        apply_prune(index, &prunable, dir.path()).unwrap();
+
+        assert!(!pruned.exists());
+        assert!(kept.exists());
+        let remaining = load_index(&index_path).unwrap().entries;
+        assert_eq!(remaining.len(), 1);
+        assert_eq!(remaining[0].id, "kept");
+    }
+
+    /// A folder stands in for a file that cannot be deleted.
+    #[test]
+    fn a_file_that_cannot_be_deleted_stays_listed_with_its_base_and_the_others_are_pruned() {
+        let dir = TempDir::new().unwrap();
+        let index_path = dir.path().join("index.json");
+        let now = Utc::now();
+        let index = index_of(&[
+            ("first", None, now),
+            ("base", None, now),
+            ("held", Some("base"), now),
+            ("kept", None, now),
+            ("last", Some("base"), now),
+        ]);
+        let deletable = ["first-base.bak", "last-diff-base.bak"].map(|name| dir.path().join(name));
+        for file in &deletable {
+            std::fs::write(file, b"data").unwrap();
+        }
+        let base = dir.path().join("base-base.bak");
+        std::fs::write(&base, b"data").unwrap();
+        std::fs::create_dir(dir.path().join("held-diff-base.bak")).unwrap();
+
+        let prunable = ["first", "base", "held", "last"].map(String::from);
+        let pruned = apply_prune(index, &prunable, dir.path());
+
+        assert!(pruned.is_ok(), "{pruned:?}");
+        assert!(deletable.iter().all(|file| !file.exists()));
+        assert!(base.exists());
+        let listed = load_index(&index_path).unwrap().entries;
+        let listed: Vec<_> = listed.iter().map(|entry| entry.id.as_str()).collect();
+        assert_eq!(listed, ["base", "held", "kept"]);
+    }
+
+    #[test]
+    fn no_file_is_deleted_while_the_index_that_lists_it_is_not_replaced() {
+        let dir = TempDir::new().unwrap();
+        let index_path = dir.path().join("index.json");
+        std::fs::create_dir(&index_path).unwrap();
+        let pruned = dir.path().join("pruned-base.bak");
+        std::fs::write(&pruned, b"data").unwrap();
+
+        let index = index_of(&[("pruned", None, Utc::now())]);
+        let result = apply_prune(index, &["pruned".to_owned()], dir.path());
+
+        assert!(result.is_err());
+        assert!(pruned.exists());
     }
 }

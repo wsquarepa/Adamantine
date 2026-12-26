@@ -1,116 +1,33 @@
-use std::collections::HashSet;
-use std::path::Path;
-
 use serde::{Deserialize, Serialize};
 
-use super::{BUILTIN_REASONING, REASONING_OFF, list_json_names_in_dir, load_json_from_dir};
+use super::Diagnostic;
+
+const ONE_SIDED_WARNING: &str = "Thinking is recognised only with both Prefix and Suffix.";
 
 /// A reasoning-mode wrapper that adds think-aloud prefix/suffix around assistant output.
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct ReasoningPreset {
     pub name: String,
     #[serde(default)]
     pub prefix: String,
     #[serde(default)]
     pub suffix: String,
-    #[serde(default)]
-    pub separator: String,
 }
 
 impl ReasoningPreset {
-    pub fn apply_prefix(&self, prompt: &str) -> String {
-        let mut prefixed = prompt.to_owned();
-        prefixed.push_str(&self.prefix);
-        prefixed
-    }
-}
-
-fn load_builtin_reasoning(name: &str) -> Option<ReasoningPreset> {
-    let name_lower = name.to_lowercase();
-    for (builtin_name, json) in BUILTIN_REASONING {
-        if builtin_name.to_lowercase() == name_lower {
-            return serde_json::from_str(json).ok();
-        }
-    }
-    None
-}
-
-/// Resolves a reasoning preset by name, returning `None` for "OFF" or an empty string.
-pub fn resolve_reasoning_preset(name: &str, presets_dir: &Path) -> Option<ReasoningPreset> {
-    if name.eq_ignore_ascii_case(REASONING_OFF) || name.is_empty() {
-        return None;
-    }
-    if let Some(preset) = load_json_from_dir(presets_dir, name) {
-        return Some(preset);
-    }
-    load_builtin_reasoning(name)
-}
-
-/// Returns all available reasoning preset names, always starting with "OFF".
-pub fn list_reasoning_preset_names(presets_dir: &Path) -> Vec<String> {
-    let mut names = vec![REASONING_OFF.to_owned()];
-    let mut seen: HashSet<String> = HashSet::from([REASONING_OFF.to_lowercase()]);
-
-    for dir_name in list_json_names_in_dir(presets_dir) {
-        if seen.insert(dir_name.to_lowercase()) {
-            names.push(dir_name);
-        }
+    /// Whether a reply's thinking block can be recognised: both the prefix and the suffix hold
+    /// something besides whitespace, as they are compared after trimming.
+    pub fn splits_thoughts(&self) -> bool {
+        !self.prefix.trim().is_empty() && !self.suffix.trim().is_empty()
     }
 
-    for (builtin_name, _) in BUILTIN_REASONING {
-        if seen.insert(builtin_name.to_lowercase()) {
-            names.push((*builtin_name).to_owned());
-        }
-    }
-
-    names
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn setup_data_dir() -> tempfile::TempDir {
-        tempfile::tempdir().unwrap()
-    }
-
-    #[test]
-    fn resolve_reasoning_preset_off() {
-        let dir = setup_data_dir();
-        let result = resolve_reasoning_preset("OFF", dir.path());
-        assert!(result.is_none(), "\"OFF\" should resolve to None");
-    }
-
-    #[test]
-    fn resolve_reasoning_preset_empty() {
-        let dir = setup_data_dir();
-        let result = resolve_reasoning_preset("", dir.path());
-        assert!(result.is_none(), "empty string should resolve to None");
-    }
-
-    #[test]
-    fn list_reasoning_preset_names_includes_off() {
-        let dir = setup_data_dir();
-        let names = list_reasoning_preset_names(dir.path());
-        assert!(
-            !names.is_empty(),
-            "reasoning preset list should not be empty"
-        );
-        assert_eq!(
-            names[0], "OFF",
-            "first reasoning preset name should be \"OFF\", got: {names:?}"
-        );
-    }
-
-    #[test]
-    fn apply_prefix_appends_reasoning_prefix() {
-        let preset = ReasoningPreset {
-            name: "DeepSeek".to_owned(),
-            prefix: "<think>\n".to_owned(),
-            suffix: "\n</think>".to_owned(),
-            separator: "\n\n".to_owned(),
-        };
-
-        assert_eq!(preset.apply_prefix("assistant:"), "assistant:<think>\n");
+    /// A warning when exactly one of the prefix and the suffix is set, as no thinking block is
+    /// then recognised. Neither set is Off, which is meant.
+    pub(super) fn thinking_block_diagnostics(&self) -> Vec<Diagnostic> {
+        let one_sided = self.prefix.trim().is_empty() != self.suffix.trim().is_empty();
+        one_sided
+            .then(|| Diagnostic::warning(ONE_SIDED_WARNING))
+            .into_iter()
+            .collect()
     }
 }

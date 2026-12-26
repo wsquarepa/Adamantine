@@ -1,59 +1,21 @@
-//! Configuration sub-sections: summarization, backup, file-ingestion, and group-chat settings.
+//! A section written without some of its keys takes those from its `Default`.
 
 use serde::{Deserialize, Serialize};
 
-const DEFAULT_SUMMARIZATION_PROMPT: &str = "Summarize the following conversation. Preserve key decisions, important details, character information, and narrative developments. Be concise but comprehensive.";
-
-pub const MAX_SUMMARIZATION_CONTEXT_SIZE: usize = 131_072;
-const DEFAULT_CONTEXT_SIZE: usize = MAX_SUMMARIZATION_CONTEXT_SIZE;
-
-const DEFAULT_TRIGGER_PERCENT: u8 = 90;
-const DEFAULT_KEEP_LAST: usize = 4;
-
-const DEFAULT_BACKUP_ENABLED: bool = true;
-const DEFAULT_BACKUP_KEEP_ALL_DAYS: u32 = 7;
-const DEFAULT_BACKUP_KEEP_DAILY_DAYS: u32 = 30;
-const DEFAULT_BACKUP_KEEP_WEEKLY_DAYS: u32 = 90;
-const DEFAULT_BACKUP_REBASE_THRESHOLD_PERCENT: u32 = 50;
-const DEFAULT_BACKUP_REBASE_HARD_CEILING: u32 = 10;
-
-fn default_summarization_enabled() -> bool {
-    true
-}
-
-fn default_context_size() -> usize {
-    DEFAULT_CONTEXT_SIZE
-}
-
-fn default_trigger_percent() -> u8 {
-    DEFAULT_TRIGGER_PERCENT
-}
-
-fn default_keep_last() -> usize {
-    DEFAULT_KEEP_LAST
-}
-
-fn default_summarization_prompt() -> String {
-    DEFAULT_SUMMARIZATION_PROMPT.to_owned()
-}
-
-/// Auto-summarization settings, nested under `[summarization]` in config.toml.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Auto-summarization settings, nested under `[summarization]` in config.toml. They have no
+/// `Debug`, since the URL can hold a password.
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct SummarizationConfig {
-    #[serde(default = "default_summarization_enabled")]
     pub enabled: bool,
-    #[serde(skip_serializing_if = "Option::is_none", default)]
     pub api_url: Option<String>,
-    #[serde(default = "default_context_size")]
     pub context_size: usize,
-    #[serde(default = "default_trigger_percent")]
     pub trigger_percent: u8,
-    /// Number of most-recent non-Summary messages preserved verbatim after a summary
-    /// fires. Once the trigger fires, the summary collapses every older non-Summary
-    /// message so subsequent turns do not re-summarize after just a message or two.
-    #[serde(default = "default_keep_last")]
+    /// Number of most-recent units kept verbatim when condensing, where a unit is a user
+    /// message with the file snapshots above it, or any other single message. Everything
+    /// older since the last Summary is condensed, so later turns do not condense again after
+    /// just a message or two. At least one unit is always kept.
     pub keep_last: usize,
-    #[serde(default = "default_summarization_prompt")]
     pub prompt: String,
 }
 
@@ -62,18 +24,18 @@ impl Default for SummarizationConfig {
         Self {
             enabled: true,
             api_url: None,
-            context_size: DEFAULT_CONTEXT_SIZE,
-            trigger_percent: DEFAULT_TRIGGER_PERCENT,
-            keep_last: DEFAULT_KEEP_LAST,
-            prompt: DEFAULT_SUMMARIZATION_PROMPT.to_owned(),
+            context_size: 131_072,
+            trigger_percent: 90,
+            keep_last: 4,
+            prompt: "Summarize the following conversation. Preserve key decisions, important details, character information, and narrative developments. Be concise but comprehensive.".to_owned(),
         }
     }
 }
 
 impl SummarizationConfig {
-    /// Clamp `trigger_percent` into `[1, 100]` at read time. Emits a one-shot warn when
-    /// the stored value is out of range. Called at each use site instead of at load to
-    /// avoid the loader's current "return defaults on parse error" contract.
+    /// `trigger_percent` clamped into 1 to 100, with a warning in the log on every read of a
+    /// stored value out of range. Called at each use site instead of at load, so a save keeps
+    /// the value as the file has it.
     pub fn effective_trigger_percent(&self) -> u8 {
         if !(1..=100).contains(&self.trigger_percent) {
             tracing::warn!(
@@ -86,159 +48,89 @@ impl SummarizationConfig {
 }
 
 /// Backup retention and rebase policy settings, nested under `[backup]` in config.toml.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
 pub struct BackupConfig {
-    #[serde(default = "BackupConfig::default_enabled")]
     pub enabled: bool,
-    #[serde(default = "BackupConfig::default_keep_all_days")]
     pub keep_all_days: u32,
-    #[serde(default = "BackupConfig::default_keep_daily_days")]
     pub keep_daily_days: u32,
-    #[serde(default = "BackupConfig::default_keep_weekly_days")]
     pub keep_weekly_days: u32,
-    #[serde(default = "BackupConfig::default_rebase_threshold_percent")]
     pub rebase_threshold_percent: u32,
-    #[serde(default = "BackupConfig::default_rebase_hard_ceiling")]
     pub rebase_hard_ceiling: u32,
-}
-
-impl BackupConfig {
-    fn default_enabled() -> bool {
-        DEFAULT_BACKUP_ENABLED
-    }
-    fn default_keep_all_days() -> u32 {
-        DEFAULT_BACKUP_KEEP_ALL_DAYS
-    }
-    fn default_keep_daily_days() -> u32 {
-        DEFAULT_BACKUP_KEEP_DAILY_DAYS
-    }
-    fn default_keep_weekly_days() -> u32 {
-        DEFAULT_BACKUP_KEEP_WEEKLY_DAYS
-    }
-    fn default_rebase_threshold_percent() -> u32 {
-        DEFAULT_BACKUP_REBASE_THRESHOLD_PERCENT
-    }
-    fn default_rebase_hard_ceiling() -> u32 {
-        DEFAULT_BACKUP_REBASE_HARD_CEILING
-    }
 }
 
 impl Default for BackupConfig {
     fn default() -> Self {
         Self {
-            enabled: DEFAULT_BACKUP_ENABLED,
-            keep_all_days: DEFAULT_BACKUP_KEEP_ALL_DAYS,
-            keep_daily_days: DEFAULT_BACKUP_KEEP_DAILY_DAYS,
-            keep_weekly_days: DEFAULT_BACKUP_KEEP_WEEKLY_DAYS,
-            rebase_threshold_percent: DEFAULT_BACKUP_REBASE_THRESHOLD_PERCENT,
-            rebase_hard_ceiling: DEFAULT_BACKUP_REBASE_HARD_CEILING,
+            enabled: true,
+            keep_all_days: 7,
+            keep_daily_days: 30,
+            keep_weekly_days: 90,
+            rebase_threshold_percent: 50,
+            rebase_hard_ceiling: 10,
         }
     }
 }
 
-const DEFAULT_FILES_ENABLED: bool = true;
-const DEFAULT_FILES_PER_FILE_BYTES: usize = 524_288;
-const DEFAULT_FILES_PER_MESSAGE_BYTES: usize = 4_194_304;
-
-fn default_files_enabled() -> bool {
-    DEFAULT_FILES_ENABLED
-}
-
-fn default_files_per_file_bytes() -> usize {
-    DEFAULT_FILES_PER_FILE_BYTES
-}
-
-fn default_files_per_message_bytes() -> usize {
-    DEFAULT_FILES_PER_MESSAGE_BYTES
-}
-
-const DEFAULT_FILES_SUMMARY_PROMPT: &str = "Summarize this file. Focus on its purpose, structure, and key facts useful for answering questions about its contents. Be concise.";
-
-fn default_files_summarize_mode() -> FileSummarizeMode {
-    FileSummarizeMode::Eager
-}
-
-fn default_files_summary_prompt() -> String {
-    DEFAULT_FILES_SUMMARY_PROMPT.to_owned()
-}
-
-/// When the file-summary cache generates summaries.
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "lowercase")]
-pub enum FileSummarizeMode {
-    Eager,
-    Lazy,
-}
-
 /// File-ingestion size caps and feature toggle, nested under `[files]` in config.toml.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct FilesConfig {
-    #[serde(default = "default_files_enabled")]
     pub enabled: bool,
-    #[serde(default = "default_files_per_file_bytes")]
     pub per_file_bytes: usize,
-    #[serde(default = "default_files_per_message_bytes")]
     pub per_message_bytes: usize,
-    #[serde(default = "default_files_summarize_mode")]
-    pub summarize_mode: FileSummarizeMode,
-    #[serde(default = "default_files_summary_prompt")]
     pub summary_prompt: String,
 }
 
 impl Default for FilesConfig {
     fn default() -> Self {
         Self {
-            enabled: DEFAULT_FILES_ENABLED,
-            per_file_bytes: DEFAULT_FILES_PER_FILE_BYTES,
-            per_message_bytes: DEFAULT_FILES_PER_MESSAGE_BYTES,
-            summarize_mode: FileSummarizeMode::Eager,
-            summary_prompt: DEFAULT_FILES_SUMMARY_PROMPT.to_owned(),
+            enabled: true,
+            per_file_bytes: 524_288,
+            per_message_bytes: 4_194_304,
+            summary_prompt: "Summarize this file. Focus on its purpose, structure, and key facts useful for answering questions about its contents. Be concise.".to_owned(),
         }
     }
 }
 
-fn default_max_consecutive_turns() -> u32 {
-    6
-}
-
 /// Group-chat orchestration settings, nested under `[group_chat]` in config.toml.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
 pub struct GroupChatConfig {
-    #[serde(default = "default_max_consecutive_turns")]
     pub max_consecutive_turns: u32,
     /// Short system message injected just before the assistant turn opens, naming the
     /// active speaker. Mirrors SillyTavern's `group_nudge_prompt` (default
     /// `[Write the next reply only as {{char}}.]`). Empty string disables.
     /// `{{char}}` and `{{user}}` macros are substituted at prompt-build time.
-    #[serde(default = "default_group_nudge_prompt")]
     pub nudge_prompt: String,
 }
 
 impl Default for GroupChatConfig {
     fn default() -> Self {
         Self {
-            max_consecutive_turns: default_max_consecutive_turns(),
-            nudge_prompt: default_group_nudge_prompt(),
+            max_consecutive_turns: 6,
+            nudge_prompt: "[Write the next reply only as {{char}}.]".to_owned(),
         }
     }
 }
 
-fn default_group_nudge_prompt() -> String {
-    "[Write the next reply only as {{char}}.]".to_owned()
-}
-
 impl GroupChatConfig {
-    /// Clamp `max_consecutive_turns` into `[1, 50]` at read time. Emits a warn when
-    /// the stored value is out of range. Called at each use site instead of at load to
-    /// avoid the loader's current "return defaults on parse error" contract.
+    /// The largest `max_consecutive_turns`. The smallest is 1.
+    pub const MAX_CONSECUTIVE_TURNS_LIMIT: u32 = 50;
+
+    /// `max_consecutive_turns` clamped into 1 to [`Self::MAX_CONSECUTIVE_TURNS_LIMIT`], with a
+    /// warning in the log when the stored value is out of range.
     pub fn effective_max_consecutive_turns(&self) -> u32 {
-        if !(1..=50).contains(&self.max_consecutive_turns) {
+        if !(1..=Self::MAX_CONSECUTIVE_TURNS_LIMIT).contains(&self.max_consecutive_turns) {
             tracing::warn!(
                 value = self.max_consecutive_turns,
-                "group_chat.max_consecutive_turns out of range [1, 50]; clamping",
+                min = 1,
+                max = Self::MAX_CONSECUTIVE_TURNS_LIMIT,
+                "group_chat.max_consecutive_turns out of range; clamping",
             );
         }
-        self.max_consecutive_turns.clamp(1, 50)
+        self.max_consecutive_turns
+            .clamp(1, Self::MAX_CONSECUTIVE_TURNS_LIMIT)
     }
 }
 
@@ -248,137 +140,94 @@ mod tests {
     use crate::config::Config;
 
     #[test]
-    fn backup_config_defaults_when_missing() {
-        let toml_str = r#"
-            api_url = "http://localhost:5001/v1"
-        "#;
-        let cfg: Config = toml::from_str(toml_str).unwrap();
-        assert!(cfg.backup.enabled);
-        assert_eq!(cfg.backup.keep_all_days, 7);
-        assert_eq!(cfg.backup.keep_daily_days, 30);
-        assert_eq!(cfg.backup.keep_weekly_days, 90);
-        assert_eq!(cfg.backup.rebase_threshold_percent, 50);
-        assert_eq!(cfg.backup.rebase_hard_ceiling, 10);
-    }
-
-    #[test]
-    fn backup_config_round_trips_through_toml() {
-        let toml_str = r#"
+    fn a_partly_filled_section_takes_the_default_of_each_key_left_out() {
+        let config: Config = toml::from_str(
+            r#"
+            [summarization]
+            keep_last = 9
             [backup]
-            enabled = false
             keep_all_days = 14
-            keep_daily_days = 60
-            keep_weekly_days = 180
-            rebase_threshold_percent = 30
-            rebase_hard_ceiling = 5
-        "#;
-        let cfg: Config = toml::from_str(toml_str).unwrap();
-        assert!(!cfg.backup.enabled);
-        assert_eq!(cfg.backup.keep_all_days, 14);
-        assert_eq!(cfg.backup.rebase_hard_ceiling, 5);
-    }
+            [files]
+            per_file_bytes = 1024
+            [group_chat]
+            max_consecutive_turns = 12
+            "#,
+        )
+        .unwrap();
 
-    #[test]
-    fn files_config_defaults() {
-        let config = Config::default();
+        let summarization = config.summarization;
+        assert!(summarization.enabled);
+        assert_eq!(summarization.api_url, None);
+        assert_eq!(summarization.context_size, 131_072);
+        assert_eq!(summarization.trigger_percent, 90);
+        assert_eq!(summarization.keep_last, 9);
+        assert_eq!(
+            summarization.prompt,
+            "Summarize the following conversation. Preserve key decisions, important details, \
+             character information, and narrative developments. Be concise but comprehensive."
+        );
+        assert_eq!(
+            config.backup,
+            BackupConfig {
+                enabled: true,
+                keep_all_days: 14,
+                keep_daily_days: 30,
+                keep_weekly_days: 90,
+                rebase_threshold_percent: 50,
+                rebase_hard_ceiling: 10,
+            }
+        );
         assert!(config.files.enabled);
-        assert_eq!(config.files.per_file_bytes, 524_288);
+        assert_eq!(config.files.per_file_bytes, 1024);
         assert_eq!(config.files.per_message_bytes, 4_194_304);
         assert_eq!(
-            config.files.summarize_mode,
-            crate::config::FileSummarizeMode::Eager
+            config.files.summary_prompt,
+            "Summarize this file. Focus on its purpose, structure, and key facts useful for \
+             answering questions about its contents. Be concise."
         );
-        assert!(config.files.summary_prompt.contains("Summarize this file"));
-    }
-
-    #[test]
-    fn files_config_round_trips_toml() {
-        let toml_text =
-            "[files]\nenabled = false\nper_file_bytes = 1024\nper_message_bytes = 4096\n";
-        let config: Config = toml::from_str(toml_text).expect("parse");
-        assert!(!config.files.enabled);
-        assert_eq!(config.files.per_file_bytes, 1024);
-        assert_eq!(config.files.per_message_bytes, 4096);
-    }
-
-    #[test]
-    fn files_config_parses_summarize_fields() {
-        let toml_text = r#"
-[files]
-enabled = true
-per_file_bytes = 1024
-per_message_bytes = 4096
-summarize_mode = "lazy"
-summary_prompt = "custom prompt"
-"#;
-        let config: Config = toml::from_str(toml_text).unwrap();
+        assert_eq!(config.group_chat.max_consecutive_turns, 12);
         assert_eq!(
-            config.files.summarize_mode,
-            crate::config::FileSummarizeMode::Lazy
+            config.group_chat.nudge_prompt,
+            "[Write the next reply only as {{char}}.]"
         );
-        assert_eq!(config.files.summary_prompt, "custom prompt");
-    }
 
-    #[test]
-    fn files_config_summarize_mode_only_keeps_other_defaults() {
-        let toml_text = "[files]\nsummarize_mode = \"eager\"\n";
-        let config: Config = toml::from_str(toml_text).unwrap();
-        let defaults = crate::config::FilesConfig::default();
-        assert_eq!(
-            config.files.summarize_mode,
-            crate::config::FileSummarizeMode::Eager
-        );
-        assert_eq!(config.files.enabled, defaults.enabled);
-        assert_eq!(config.files.per_file_bytes, defaults.per_file_bytes);
-        assert_eq!(config.files.per_message_bytes, defaults.per_message_bytes);
-        assert_eq!(config.files.summary_prompt, defaults.summary_prompt);
-    }
-
-    #[test]
-    fn effective_max_consecutive_turns_clamps_zero_to_one() {
-        let cfg = GroupChatConfig {
-            max_consecutive_turns: 0,
-            ..Default::default()
-        };
-        assert_eq!(cfg.effective_max_consecutive_turns(), 1);
-    }
-
-    #[test]
-    fn effective_max_consecutive_turns_clamps_over_max() {
-        let cfg = GroupChatConfig {
-            max_consecutive_turns: 51,
-            ..Default::default()
-        };
-        assert_eq!(cfg.effective_max_consecutive_turns(), 50);
-        let cfg = GroupChatConfig {
-            max_consecutive_turns: u32::MAX,
-            ..Default::default()
-        };
-        assert_eq!(cfg.effective_max_consecutive_turns(), 50);
-    }
-
-    #[test]
-    fn effective_max_consecutive_turns_in_range_passthrough() {
-        for v in [1u32, 2, 6, 25, 50] {
-            let cfg = GroupChatConfig {
-                max_consecutive_turns: v,
-                ..Default::default()
-            };
-            assert_eq!(cfg.effective_max_consecutive_turns(), v);
+        for empty in [
+            "",
+            "[summarization]\n[backup]\n[files]\n[group_chat]\n[composer]\n[messages]\n[unlock]\n",
+        ] {
+            let config: Config = toml::from_str(empty).unwrap();
+            assert_eq!(config.summarization.keep_last, 4, "{empty:?}");
+            assert_eq!(config.backup.keep_all_days, 7, "{empty:?}");
+            assert_eq!(config.files.per_file_bytes, 524_288, "{empty:?}");
+            assert_eq!(config.group_chat.max_consecutive_turns, 6, "{empty:?}");
+            assert!(config.composer.send_with_enter, "{empty:?}");
         }
     }
 
     #[test]
-    fn group_chat_config_defaults_when_missing() {
-        let toml_str = r#"api_url = "http://localhost:5001/v1""#;
-        let cfg: Config = toml::from_str(toml_str).unwrap();
-        assert_eq!(cfg.group_chat.max_consecutive_turns, 6);
+    fn the_trigger_percent_is_read_as_stored_and_clamped_into_1_to_100() {
+        for (stored, effective) in [(0, 1), (1, 1), (100, 100), (250, 100)] {
+            let config: SummarizationConfig =
+                toml::from_str(&format!("trigger_percent = {stored}")).unwrap();
+            assert_eq!(
+                (config.trigger_percent, config.effective_trigger_percent()),
+                (stored, effective)
+            );
+        }
     }
 
     #[test]
-    fn group_chat_config_round_trips_through_toml() {
-        let toml_str = "[group_chat]\nmax_consecutive_turns = 12\n";
-        let cfg: Config = toml::from_str(toml_str).unwrap();
-        assert_eq!(cfg.group_chat.max_consecutive_turns, 12);
+    fn the_consecutive_replies_cap_is_clamped_into_1_to_50() {
+        for (stored, effective) in [(0, 1), (1, 1), (25, 25), (50, 50), (51, 50), (u32::MAX, 50)] {
+            let config = GroupChatConfig {
+                max_consecutive_turns: stored,
+                ..Default::default()
+            };
+            assert_eq!(
+                config.effective_max_consecutive_turns(),
+                effective,
+                "{stored}"
+            );
+        }
     }
 }

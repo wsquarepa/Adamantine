@@ -1,0 +1,1316 @@
+//! System prompt assembly, worldbook hydration and injection, template substitution, and the
+//! chat turn's prompt fitted to the context.
+
+use std::collections::HashMap;
+
+use adamantine_core::author_note::{AuthorNote, inject_author_notes};
+use adamantine_core::character::{CharacterCard, CharacterId};
+use adamantine_core::config::FilesConfig;
+use adamantine_core::context::{drop_oldest_non_summary, droppable_count, summary_aware_path};
+use adamantine_core::files::{rewrite_user_message, snapshot_file};
+use adamantine_core::persona::{PersonaFile, PersonaId};
+use adamantine_core::preset::{ContextPreset, InstructPreset, ReasoningPreset};
+use adamantine_core::regex_rules::{self, CompiledRule, RegexRule, Scope};
+use adamantine_core::sample_conversation::{
+    SAMPLE_SYSTEM_PROMPT, sample_character, sample_persona, sample_session,
+};
+use adamantine_core::segmented_text::SegmentedText;
+use adamantine_core::session::{Message, Role, Session};
+use adamantine_core::system_block::{SystemBlockInputs, render_system_block};
+use adamantine_core::template::apply_template_vars;
+use adamantine_core::text::error_chain;
+use adamantine_core::worldinfo::{ActivatedEntry, RuntimeWorldBook, WorldBook};
+use adamantine_protocol::tokenizer::{TokenCounter, fits_within, smallest_drop};
+use adamantine_storage::DbError;
+use adamantine_storage::db::Database;
+use adamantine_storage::error::optional;
+use uuid::Uuid;
+
+use crate::message_header::role_name;
+use crate::sessions::load_active_persona;
+
+/// The card of the session's single character, live or deleted: a deleted character's card
+/// carries its name and no content. `None` for a session without a single character. Errors when
+/// the card cannot be read.
+pub fn session_card(session: &Session, db: &Database) -> Result<Option<CharacterCard>, DbError> {
+    session
+        .character()
+        .map(|character| db.load_character(character))
+        .transpose()
+}
+
+const CHAR_PLACEHOLDER: &str = "{{char}}";
+
+/// The character and persona names that fill `{{char}}` and `{{user}}` in a session's
+/// messages. They are read when the messages are shown or sent, so a greeting stored as the card
+/// wrote it reads right and follows a later change of persona.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RoleNames {
+    /// `None` leaves `{{char}}` as typed, as a group does where no character is speaking.
+    pub(crate) character: Option<String>,
+    user: String,
+}
+
+impl RoleNames {
+    pub fn new(character: impl Into<String>, user: impl Into<String>) -> Self {
+        Self {
+            character: Some(character.into()),
+            user: user.into(),
+        }
+    }
+
+    /// The names of a message no character speaks in a group: `{{user}}` is `user` and
+    /// `{{char}}` is left as typed.
+    pub fn without_character(user: impl Into<String>) -> Self {
+        Self {
+            character: None,
+            user: user.into(),
+        }
+    }
+
+    /// The names of the sample conversation's character and persona.
+    pub(crate) fn sample() -> Self {
+        Self::new(sample_character().name, sample_persona().name)
+    }
+
+    /// The names of `session`'s current persona and its character, the first member in a group, or
+    /// `None` for a session with no character, whose messages keep their placeholders raw. The
+    /// character, live or deleted, is named by the name stored for it, and a persona that no longer
+    /// exists as the unnamed user. Errors when either cannot be read.
+    pub fn of(session: &Session, db: &Database) -> Result<Option<Self>, DbError> {
+        let Some(character) = session.characters.first() else {
+            return Ok(None);
+        };
+        let character = db.load_character_name(&character.id)?;
+        let user = persona_name(session.persona.as_ref(), db)?;
+        Ok(Some(Self::new(character, user)))
+    }
+
+    pub fn fill(&self, text: &str) -> String {
+        // Filling `{{char}}` with itself leaves it as typed: the fill never rescans what it wrote.
+        let character = self.character.as_deref().unwrap_or(CHAR_PLACEHOLDER);
+        apply_template_vars(text, character, &self.user)
+    }
+}
+
+/// The name of the persona `id`, or the unnamed user's for `None` or one that is not stored.
+pub(crate) fn persona_name(id: Option<&PersonaId>, db: &Database) -> Result<String, DbError> {
+    Ok(user_name(load_active_persona(id, db)?.as_ref()))
+}
+
+/// The name of `persona`, or the unnamed user's for none or one without a name.
+pub(crate) fn user_name(persona: Option<&PersonaFile>) -> String {
+    persona
+        .map(|persona| persona.name.as_str())
+        .filter(|name| !name.is_empty())
+        .unwrap_or(role_name(Role::User))
+        .to_owned()
+}
+
+/// The global World books the `config.toml` `worldbooks` `entries` name, each once, in order. An
+/// entry that is not a UUID is skipped with a warning naming it.
+pub fn global_worldbook_ids(entries: &[String]) -> Vec<Uuid> {
+    let mut ids = Vec::new();
+    for entry in entries {
+        match Uuid::parse_str(entry) {
+            Ok(id) if ids.contains(&id) => {}
+            Ok(id) => ids.push(id),
+            Err(_) => tracing::warn!(entry, "worldbook.unresolved_name"),
+        }
+    }
+    ids
+}
+
+/// A World book that applies to a turn: its UUID, its scan-ready form, and the name and entry
+/// labels that name its Active entries in the app.
+struct LoadedWorldBook {
+    id: Uuid,
+    name: String,
+    /// Each entry's title and keys, in the book's list order.
+    labels: Vec<(String, Vec<String>)>,
+    runtime: RuntimeWorldBook,
+}
+
+impl LoadedWorldBook {
+    fn new(id: Uuid, book: WorldBook) -> Self {
+        let runtime = RuntimeWorldBook::from_worldbook(&book);
+        Self {
+            id,
+            name: book.name,
+            labels: book
+                .entries
+                .into_iter()
+                .map(|entry| (entry.title, entry.keys))
+                .collect(),
+            runtime,
+        }
+    }
+
+    /// The Active entry that entry `index` of the book is reported as.
+    fn activation(&self, index: usize) -> Activation {
+        let (title, keys) = &self.labels[index];
+        Activation {
+            book: self.id,
+            book_name: self.name.clone(),
+            entry: index,
+            title: title.clone(),
+            keys: keys.clone(),
+        }
+    }
+}
+
+/// An Active entry: a World book entry that a turn prompt injected, with what names it in the
+/// app. None of it reaches the model.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Activation {
+    pub book: Uuid,
+    pub book_name: String,
+    /// The entry's position in its book's list.
+    pub entry: usize,
+    pub title: String,
+    pub keys: Vec<String>,
+}
+
+/// A rendered turn prompt: the text to send and its Active entries in injection order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RenderedPrompt {
+    pub text: String,
+    pub activations: Vec<Activation>,
+}
+
+/// The World books a turn prompt applies, read from the database.
+struct RuntimeWorldBooks {
+    /// The books that exist, in order, ready to scan.
+    loaded: Vec<LoadedWorldBook>,
+    /// The UUIDs with no book, which only a global entry of the config can hold.
+    missing: Vec<Uuid>,
+}
+
+/// What a turn prompt reads from the database besides the session.
+struct TurnReads {
+    persona: Option<PersonaFile>,
+    names: Option<RoleNames>,
+    worldbooks: RuntimeWorldBooks,
+    card_note: Option<AuthorNote>,
+    /// The name of each character whose replies on the branch are sent after it.
+    named_speakers: HashMap<CharacterId, String>,
+}
+
+/// The World books `ids`, in order, ready to scan, and the UUIDs among them that name no book.
+/// A book that exists but cannot be read is the error.
+fn load_runtime_worldbooks(ids: &[Uuid], db: &Database) -> Result<RuntimeWorldBooks, DbError> {
+    let _span = tracing::info_span!(
+        "worldbook.runtime",
+        phase = "hydrate",
+        enabled_count = ids.len()
+    )
+    .entered();
+    let mut books = RuntimeWorldBooks {
+        loaded: Vec::new(),
+        missing: Vec::new(),
+    };
+    for &id in ids {
+        match optional(db.get_worldbook(id))? {
+            Some(book) => books.loaded.push(LoadedWorldBook::new(id, book)),
+            None => books.missing.push(id),
+        }
+    }
+    Ok(books)
+}
+
+/// Scans all loaded worldbooks against recent messages and injects activated entries as system
+/// messages at the appropriate depth positions in the message list. The keys are matched against
+/// `scanned`, each message's text as the prompt sends it, with its names filled. Entries are
+/// injected as stored: the turn prompt's name pass fills their `{{char}}` and `{{user}}` with
+/// every other message's. Returns the messages with the entries injected, and the entries as
+/// Active entries in injection order: by order, ties in book order and then each book's list
+/// order.
+fn inject_loaded_worldbook_entries(
+    messages: &[&Message],
+    scanned: &[String],
+    worldbooks: &[LoadedWorldBook],
+) -> (Vec<Message>, Vec<Activation>) {
+    let msg_texts: Vec<&str> = scanned.iter().map(String::as_str).collect();
+
+    let mut all_activated: Vec<(&LoadedWorldBook, ActivatedEntry)> = worldbooks
+        .iter()
+        .flat_map(|wb| {
+            adamantine_core::worldinfo::scan_runtime_entries(&wb.runtime, &msg_texts)
+                .into_iter()
+                .map(move |entry| (wb, entry))
+        })
+        .collect();
+
+    let mut result: Vec<Message> = messages.iter().map(|m| (*m).clone()).collect();
+    all_activated.sort_by_key(|(_, e)| e.order);
+    let activations = all_activated
+        .iter()
+        .map(|(wb, entry)| wb.activation(entry.index))
+        .collect();
+
+    let len = result.len();
+
+    let mut insertions: Vec<(usize, usize, Message)> = all_activated
+        .into_iter()
+        .enumerate()
+        .map(|(i, (_, entry))| {
+            let pos = if entry.depth == 0 || entry.depth >= len {
+                0
+            } else {
+                len - entry.depth
+            };
+            (pos, i, Message::new(Role::System, entry.content))
+        })
+        .collect();
+
+    insertions.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.cmp(&a.1)));
+
+    for (pos, _, msg) in insertions {
+        result.insert(pos, msg);
+    }
+
+    (result, activations)
+}
+
+/// The presets a turn's prompt is rendered with: the instruct preset frames it, the reasoning
+/// preset, if any, ends it, and the Context preset's story string is its system block.
+#[derive(Clone, Copy)]
+pub struct TurnPresets<'a> {
+    pub instruct: &'a InstructPreset,
+    pub reasoning: Option<&'a ReasoningPreset>,
+    pub context: &'a ContextPreset,
+}
+
+enum PromptEnd {
+    NewReply,
+    ContinueReply,
+}
+
+/// What the prompt of one chat turn is built from, read from the database once so it can be
+/// rendered again with fewer messages while it is fitted to the context.
+///
+/// It is the visible branch from its last summary on, with the activated World book entries and the
+/// card's and session's author's notes placed at their depths, then the speaking character's
+/// post-history instructions, the names filled in, the regex rules for what is sent to the model
+/// applied, and, once [`Self::with_files`] allows it, `@` tokens that name a user message's own
+/// attachments rewritten.
+pub struct TurnPrompt {
+    /// The visible branch from its last summary on, as stored.
+    messages: Vec<Message>,
+    system_prompt: Option<SegmentedText>,
+    names: Option<RoleNames>,
+    worldbooks: Vec<LoadedWorldBook>,
+    /// The applying World book UUIDs that name no book, reported when the prompt is sent.
+    missing_worldbooks: Vec<Uuid>,
+    card_note: Option<AuthorNote>,
+    session_note: Option<AuthorNote>,
+    /// The speaking character's post-history instructions with `{{char}}` and `{{user}}` filled,
+    /// sent after the branch path and before the reply prefix. `None` when they are blank.
+    post_history: Option<String>,
+    /// The name of each character whose replies are sent after it: every one who recorded a reply
+    /// in a group turn, and outside a group each but the session's character.
+    named_speakers: HashMap<CharacterId, String>,
+    /// What a group turn adds. `None` outside a group.
+    group: Option<GroupVoices>,
+    rules: Vec<CompiledRule>,
+    instruct_preset: InstructPreset,
+    reasoning_preset: Option<ReasoningPreset>,
+    end: PromptEnd,
+    /// Whether a user message's `@` tokens that name its own attachments are sent as
+    /// `[basename]`.
+    rewrites_file_references: bool,
+}
+
+impl TurnPrompt {
+    /// Reads what the turn's prompt needs for `session` from `db`. `global_worldbooks` are the
+    /// World books the config applies to every session, and `regex` the stored rules. A World
+    /// book UUID that names no book is skipped, and [`Self::fitted`] warns about it.
+    /// The system block is rendered from `presets.context` and `system`, whose `persona` is
+    /// replaced by the session's Persona, and its `{{char}}` and `{{user}}` are filled like the
+    /// messages'. `system.card` is the session's own card, as [`session_card`] reads it: its name
+    /// fills `{{char}}` and its author's note applies. Errors when a card, persona or World book
+    /// the prompt names exists but cannot be read.
+    ///
+    /// When `system.group` is set the prompt is a group turn's, spoken by `system.card`:
+    /// `{{char}}` is the speaker's name except in the cast's descriptions, personalities and
+    /// examples, where it is the described member's. Each reply on the branch that records its
+    /// speaker is sent after that speaker's name and `: `, and the prompt ends with the speaker's
+    /// name and `: `, which opens the reply. Outside a group only the replies of the members who
+    /// left one are sent after their names: any other reply is the session's character's.
+    pub fn load(
+        session: &Session,
+        db: &Database,
+        global_worldbooks: &[Uuid],
+        regex: &[RegexRule],
+        presets: &TurnPresets<'_>,
+        system: &SystemBlockInputs<'_>,
+    ) -> Result<Self, DbError> {
+        let persona = load_active_persona(session.persona.as_ref(), db)?;
+        let user = user_name(persona.as_ref());
+        let applying = crate::worldbooks::applying_ids(global_worldbooks, &session.worldbooks);
+        let worldbooks = load_runtime_worldbooks(&applying, db)?;
+        let mut named_speakers = reply_speakers(session, db)?;
+        // A group has no single character, so all of its replies are named.
+        named_speakers.retain(|id, _| Some(id) != session.character());
+        let read = TurnReads {
+            names: system.card.map(|card| RoleNames::new(&card.name, user)),
+            card_note: system.card.and_then(|card| card.author_note.clone()),
+            named_speakers,
+            persona,
+            worldbooks,
+        };
+        Ok(Self::assemble(session, read, regex, presets, system))
+    }
+
+    /// The prompt of the sample conversation's waiting turn, which names the sample character and
+    /// persona and is read from nothing stored. `regex` are the stored rules.
+    pub(crate) fn sample(regex: &[RegexRule], presets: &TurnPresets<'_>) -> Self {
+        let card = sample_character();
+        let persona = sample_persona();
+        let read = TurnReads {
+            persona: Some(persona),
+            names: Some(RoleNames::sample()),
+            worldbooks: RuntimeWorldBooks {
+                loaded: Vec::new(),
+                missing: Vec::new(),
+            },
+            card_note: None,
+            named_speakers: HashMap::new(),
+        };
+        let system = SystemBlockInputs {
+            linked_prompt: SAMPLE_SYSTEM_PROMPT,
+            card: Some(&card),
+            group: None,
+            persona: None,
+            run_override: None,
+        };
+        Self::assemble(&sample_session(), read, regex, presets, &system)
+    }
+
+    /// The prompt of `session` from what was read for it, with its system block rendered as
+    /// [`Self::load`] says from `read`'s Persona.
+    fn assemble(
+        session: &Session,
+        read: TurnReads,
+        regex: &[RegexRule],
+        presets: &TurnPresets<'_>,
+        system: &SystemBlockInputs<'_>,
+    ) -> Self {
+        let branch = session.tree.branch_path();
+        let user = user_name(read.persona.as_ref());
+        let block = render_system_block(
+            presets.context,
+            &SystemBlockInputs {
+                persona: read
+                    .persona
+                    .as_ref()
+                    .map(|persona| persona.persona.as_str()),
+                ..*system
+            },
+        );
+        let system_prompt = match &read.names {
+            Some(names) => block.map(|block| block.map_text(|text| names.fill(text))),
+            None => block,
+        };
+        let group = system
+            .group
+            .map(|group| GroupVoices::new(group.members, system.card, &user));
+        Self {
+            messages: summary_aware_path(&branch)
+                .iter()
+                .map(|&message| message.clone())
+                .collect(),
+            system_prompt,
+            names: read.names,
+            worldbooks: read.worldbooks.loaded,
+            missing_worldbooks: read.worldbooks.missing,
+            card_note: read.card_note,
+            session_note: session.author_note.clone(),
+            post_history: system
+                .card
+                .and_then(|card| post_history_instructions(card, &user)),
+            named_speakers: read.named_speakers,
+            group,
+            rules: crate::regex_rules::compile(regex),
+            instruct_preset: presets.instruct.clone(),
+            reasoning_preset: presets.reasoning.cloned(),
+            end: PromptEnd::NewReply,
+            rewrites_file_references: false,
+        }
+    }
+
+    /// The prompt under the `[files]` settings `files`. While attachments are enabled, a user
+    /// message's `@` token whose basename matches one of the file snapshots directly above that
+    /// message is sent as `[basename]`; otherwise, and until this is called, every message is
+    /// sent with its `@` text as stored.
+    pub fn with_files(mut self, files: &FilesConfig) -> Self {
+        self.rewrites_file_references = files.enabled;
+        self
+    }
+
+    /// Replaces the session note for this turn. `None` clears it for the turn.
+    pub(crate) fn with_session_note(mut self, note: Option<AuthorNote>) -> Self {
+        self.session_note = note;
+        self
+    }
+
+    /// The prompt with the group nudge `template`, `{{char}}` and `{{user}}` filled, sent after the
+    /// post-history instructions. A blank template sends none, and outside a group turn it changes
+    /// nothing.
+    pub(crate) fn with_nudge(mut self, template: &str) -> Self {
+        let nudge = (!template.trim().is_empty()).then(|| self.named(template));
+        if let Some(group) = &mut self.group {
+            group.nudge = nudge;
+        }
+        self
+    }
+
+    /// The text that opens the reply in the prompt, and that the reply is shown after: the
+    /// speaker's name and `: ` in a group turn, else nothing.
+    pub(crate) fn reply_prefix(&self) -> &str {
+        self.group
+            .as_ref()
+            .map_or("", |group| group.reply_prefix.as_str())
+    }
+
+    /// What ends the reply: the instruct preset's stop strings and, in a group turn, each other
+    /// member's name and the Persona's, each as `Name:` and `[Name]:` at the start of a line.
+    pub(crate) fn stop_sequences(&self) -> Vec<String> {
+        let mut stops = self.instruct_preset.stop_tokens();
+        if let Some(group) = &self.group {
+            stops.extend(
+                group
+                    .stop_names
+                    .iter()
+                    .flat_map(|name| [format!("\n{name}:"), format!("\n[{name}]:")]),
+            );
+        }
+        stops
+    }
+
+    pub(crate) fn continuing(mut self) -> Self {
+        self.end = PromptEnd::ContinueReply;
+        self
+    }
+
+    /// The prompt with as few of the oldest messages left out as makes it fit in `token_limit`
+    /// tokens counted by `counter`. A summary is never left out, nor the newest message, so the
+    /// prompt can still be over the limit. When the tokens cannot be counted the whole prompt is
+    /// sent, and the failure is logged. Its Active entries are those of this render, never of the
+    /// renders tried while fitting it.
+    ///
+    /// This is the render a turn sends, so each applying World book UUID that names no book is
+    /// warned about here: loading a prompt to count it or to decide on condensing warns nothing.
+    pub async fn fitted(&self, counter: &TokenCounter, token_limit: usize) -> RenderedPrompt {
+        for id in &self.missing_worldbooks {
+            tracing::warn!(%id, "worldbook.missing");
+        }
+        let dropped = match self.drop_to_fit(counter, token_limit, 0).await {
+            Ok(dropped) => dropped,
+            Err(error) => {
+                tracing::warn!(result = "fallback_untrimmed", error = %error_chain(&error), "chat.prompt.fit");
+                0
+            }
+        };
+        tracing::info!(
+            branch_len = self.messages.len(),
+            dropped,
+            worldbook_count = self.worldbooks.len(),
+            token_limit,
+            "chat.prompt.fit"
+        );
+        self.render(dropped)
+    }
+
+    /// How many of the oldest messages [`Self::fitted`] leaves out. `likely_drop` is where the
+    /// search starts, such as the answer for an earlier draft of the same prompt; it changes how
+    /// many tokenize requests are made, never the answer. Pass 0 when there is none.
+    pub(crate) async fn drop_to_fit(
+        &self,
+        counter: &TokenCounter,
+        token_limit: usize,
+        likely_drop: usize,
+    ) -> adamantine_protocol::error::Result<usize> {
+        let max_drop = self.droppable().saturating_sub(1);
+        smallest_drop(max_drop, likely_drop, |k| {
+            fits_within(counter, token_limit, self.render(k).text)
+        })
+        .await
+    }
+
+    fn droppable(&self) -> usize {
+        let refs: Vec<&Message> = self.messages.iter().collect();
+        droppable_count(&refs)
+    }
+
+    /// The prompt with the `dropped` oldest messages other than summaries left out, and the
+    /// World book entries it injects.
+    pub fn render(&self, dropped: usize) -> RenderedPrompt {
+        let (segments, activations) = self.render_segments(dropped);
+        RenderedPrompt {
+            text: segments.to_string(),
+            activations,
+        }
+    }
+
+    /// As [`Self::render`], with the text the presets contribute marked as theirs.
+    pub fn render_segments(&self, dropped: usize) -> (SegmentedText, Vec<Activation>) {
+        let refs: Vec<&Message> = self.messages.iter().collect();
+        let kept = drop_oldest_non_summary(&refs, dropped);
+        let mut attachments = attached_basenames(&kept).into_iter();
+        let scanned: Vec<String> = kept
+            .iter()
+            .map(|message| self.named(&message.content))
+            .collect();
+        let (mut injected, activations) =
+            inject_loaded_worldbook_entries(&kept, &scanned, &self.worldbooks);
+        inject_author_notes(
+            &mut injected,
+            self.card_note.as_ref(),
+            self.session_note.as_ref(),
+        );
+        let mut named: Vec<Message> = injected
+            .into_iter()
+            .map(|message| Message {
+                content: self.named(&message.content),
+                ..message
+            })
+            .collect();
+        if let Some(instructions) = &self.post_history {
+            let at = match self.end {
+                PromptEnd::NewReply => named.len(),
+                // The reply being continued is the reply prefix, so the instructions go before it.
+                PromptEnd::ContinueReply => named.len().saturating_sub(1),
+            };
+            named.insert(at, Message::new(Role::System, instructions.clone()));
+        }
+        if let (PromptEnd::NewReply, Some(nudge)) = (
+            &self.end,
+            self.group.as_ref().and_then(|group| group.nudge.as_ref()),
+        ) {
+            named.push(Message::new(Role::System, nudge.clone()));
+        }
+        // World book entries, author's notes and post-history instructions are system messages,
+        // so the user messages keep their order and pair up with `attachments`.
+        let outgoing: Vec<Message> = named
+            .into_iter()
+            .map(|message| {
+                let attached = match message.role {
+                    Role::User => attachments.next().unwrap_or_default(),
+                    _ => Vec::new(),
+                };
+                self.named_reply(self.outgoing(message, &attached))
+            })
+            .collect();
+        let outgoing_refs: Vec<&Message> = outgoing.iter().collect();
+        let segments = match self.end {
+            PromptEnd::NewReply => {
+                let mut rendered = self
+                    .instruct_preset
+                    .render_segments(&outgoing_refs, self.system_prompt.as_ref());
+                rendered.push_content(self.reply_prefix());
+                if let Some(preset) = &self.reasoning_preset {
+                    rendered.push_preset(&preset.prefix);
+                }
+                rendered
+            }
+            PromptEnd::ContinueReply => self
+                .instruct_preset
+                .render_continuation_segments(&outgoing_refs, self.system_prompt.as_ref()),
+        };
+        (segments, activations)
+    }
+
+    /// `text` with `{{char}}` and `{{user}}` filled, or as it is in a session whose placeholders
+    /// stay raw.
+    fn named(&self, text: &str) -> String {
+        match &self.names {
+            Some(names) => names.fill(text),
+            None => text.to_owned(),
+        }
+    }
+
+    /// `reply`, the whole text of an assistant reply, as it is stored: rewritten by the rules for
+    /// replies before saving, past the first `continued` bytes, which are those of the stored
+    /// reply it continues (see [`regex_rules::apply_past`]). Every path that stores a reply calls
+    /// this once, so stored text is never rewritten again.
+    pub(crate) fn received_reply<'a>(
+        &self,
+        reply: &'a str,
+        continued: usize,
+    ) -> std::borrow::Cow<'a, str> {
+        let (scope, role) = (Scope::PromptRecv, Role::Assistant);
+        regex_rules::apply_past(&self.rules, scope, role, reply, continued)
+    }
+
+    /// `message` as it is sent: rewritten by the rules for what is sent and, for a user message whose
+    /// own attachments are `attached`, with the `@` tokens that name them rewritten.
+    fn outgoing(&self, message: Message, attached: &[String]) -> Message {
+        let ruled = regex_rules::apply(
+            &self.rules,
+            Scope::PromptSend,
+            message.role,
+            &message.content,
+        )
+        .into_owned();
+        let content = match message.role {
+            Role::User if self.rewrites_file_references => rewrite_user_message(&ruled, attached),
+            _ => ruled,
+        };
+        Message { content, ..message }
+    }
+
+    /// `message` as the prompt's history sends it: a reply of one of the named speakers after the
+    /// speaker's name and `: `, which the stored reply leaves out.
+    fn named_reply(&self, message: Message) -> Message {
+        match message
+            .speaker
+            .as_ref()
+            .and_then(|id| self.named_speakers.get(id))
+        {
+            Some(name) if message.role == Role::Assistant => Message {
+                content: format!("{name}: {}", message.content),
+                ..message
+            },
+            _ => message,
+        }
+    }
+}
+
+/// What a group turn's prompt adds to a solo turn's: the nudge, the reply prefix, and the names
+/// that end the reply.
+struct GroupVoices {
+    /// The filled nudge, `None` when it is blank.
+    nudge: Option<String>,
+    /// The speaker's name and `: `.
+    reply_prefix: String,
+    /// Every other member's name and the Persona's.
+    stop_names: Vec<String>,
+}
+
+impl GroupVoices {
+    /// The voices of a group turn of the cast `members` spoken by `speaker` to `user`. The speaker
+    /// is told from the other members by name, which the cast keeps unique.
+    fn new(members: &[CharacterCard], speaker: Option<&CharacterCard>, user: &str) -> Self {
+        let speaker = speaker.map_or("", |card| card.name.as_str());
+        Self {
+            nudge: None,
+            reply_prefix: format!("{speaker}: "),
+            stop_names: members
+                .iter()
+                .map(|card| card.name.clone())
+                .filter(|name| name != speaker)
+                .chain([user.to_owned()])
+                .collect(),
+        }
+    }
+}
+
+/// The stored name of each character who recorded a reply on `session`'s branch, live or deleted.
+/// Errors when one cannot be read.
+pub(crate) fn reply_speakers(
+    session: &Session,
+    db: &Database,
+) -> Result<HashMap<CharacterId, String>, DbError> {
+    let mut names = HashMap::new();
+    for message in session.tree.branch_path() {
+        if let Some(id) = &message.speaker
+            && !names.contains_key(id)
+        {
+            names.insert(id.clone(), db.load_character_name(id)?);
+        }
+    }
+    Ok(names)
+}
+
+/// `card`'s post-history instructions as `card`'s character says them to `user`, or `None` when
+/// they hold nothing but whitespace.
+fn post_history_instructions(card: &CharacterCard, user: &str) -> Option<String> {
+    (!card.post_history_instructions.trim().is_empty())
+        .then(|| apply_template_vars(&card.post_history_instructions, &card.name, user))
+}
+
+/// The basenames of the file snapshots directly above each user message in `messages`, one
+/// entry per user message in order. A snapshot left out of `messages` is not counted, so a
+/// token never names a file the model was not sent.
+fn attached_basenames(messages: &[&Message]) -> Vec<Vec<String>> {
+    let mut per_user_message = Vec::new();
+    let mut run = Vec::new();
+    for message in messages {
+        match message.role {
+            Role::User => per_user_message.push(std::mem::take(&mut run)),
+            role => match snapshot_file(role, &message.content) {
+                Some(file) => run.push(file.name.to_owned()),
+                None => run.clear(),
+            },
+        }
+    }
+    per_user_message
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use adamantine_core::files::build_snapshot_body;
+    use adamantine_core::group_chat::CharacterAttachment;
+    use adamantine_core::preset::builtin_context_presets;
+    use adamantine_core::worldinfo::{Entry, parse_worldbook_json};
+
+    use crate::characters::tests::database;
+
+    #[test]
+    fn the_global_books_are_the_configured_uuids_each_once_in_order() {
+        let [first, second] = [
+            "0b9e4c2a-6f1d-4e8b-9a35-2c7d1f0e8b64",
+            "fd7dae52-4fb3-539a-b7fa-9b366a903f04",
+        ];
+        let entries = [first, "My Lore", second, &first.to_uppercase()].map(str::to_owned);
+
+        let ids = global_worldbook_ids(&entries)
+            .iter()
+            .map(Uuid::to_string)
+            .collect::<Vec<_>>();
+
+        assert_eq!(ids, [first, second]);
+    }
+
+    fn session_with_user_message(content: &str) -> Session {
+        let mut session = Session::default();
+        session
+            .tree
+            .push(None, Message::new(Role::User, content.to_owned()));
+        session
+    }
+
+    fn default_context() -> ContextPreset {
+        builtin_context_presets().remove(0).preset
+    }
+
+    /// `session`'s prompt with the default presets and no books, rules or system block inputs.
+    fn load_default(session: &Session, db: &Database) -> Result<TurnPrompt, DbError> {
+        TurnPrompt::load(
+            session,
+            db,
+            &[],
+            &[],
+            &TurnPresets {
+                instruct: &InstructPreset::default(),
+                reasoning: None,
+                context: &default_context(),
+            },
+            &SystemBlockInputs::default(),
+        )
+    }
+
+    /// A file snapshot of notes.md under a user message that names it, a reply, and a second
+    /// user message, with no attachments, that names it again.
+    fn session_with_an_attachment(first: &str, second: &str) -> Session {
+        let mut session = Session::default();
+        for message in [
+            Message::new(Role::System, build_snapshot_body("notes.md", "the notes")),
+            Message::new(Role::User, first.to_owned()),
+            Message::new(Role::Assistant, "Read them.".to_owned()),
+            Message::new(Role::User, second.to_owned()),
+        ] {
+            session.tree.push(session.tree.head(), message);
+        }
+        session
+    }
+
+    fn rendered_with(session: &Session, files: &FilesConfig) -> String {
+        load_default(session, &Database::open_in_memory().unwrap())
+            .expect("prompt loads")
+            .with_files(files)
+            .render(0)
+            .text
+    }
+
+    #[test]
+    fn only_a_token_naming_one_of_its_own_messages_attachments_is_sent_as_the_basename() {
+        let session = session_with_an_attachment(
+            "read @./notes.md not @other.md me@notes.md \\@notes.md",
+            "again @notes.md",
+        );
+
+        let prompt = rendered_with(&session, &FilesConfig::default());
+
+        assert!(
+            prompt.contains("read [notes.md] not @other.md me@notes.md \\@notes.md"),
+            "{prompt}"
+        );
+        assert!(prompt.contains("again @notes.md"), "{prompt}");
+    }
+
+    #[test]
+    fn with_attachments_disabled_every_token_is_sent_as_stored() {
+        let session = session_with_an_attachment("read @./notes.md", "again @notes.md");
+        let disabled = FilesConfig {
+            enabled: false,
+            ..FilesConfig::default()
+        };
+
+        let prompt = rendered_with(&session, &disabled);
+
+        assert!(prompt.contains("read @./notes.md"), "{prompt}");
+        assert!(prompt.contains("<<<FILE notes.md>>>"), "{prompt}");
+        assert!(!prompt.contains("[notes.md]"), "{prompt}");
+    }
+
+    #[test]
+    fn a_token_whose_snapshot_was_left_out_to_fit_is_sent_as_typed() {
+        let session = session_with_an_attachment("read @notes.md", "again");
+        let prompt = load_default(&session, &Database::open_in_memory().unwrap())
+            .expect("prompt loads")
+            .with_files(&FilesConfig::default());
+
+        let fitted = prompt.render(1).text;
+
+        assert!(!fitted.contains("<<<FILE notes.md>>>"), "{fitted}");
+        assert!(fitted.contains("read @notes.md"), "{fitted}");
+    }
+
+    fn character_session(character: &CharacterId, persona: Option<&PersonaId>) -> Session {
+        Session {
+            characters: vec![CharacterAttachment::new(character.clone())],
+            persona: persona.cloned(),
+            ..Session::default()
+        }
+    }
+
+    fn store_card(db: &Database, card: &CharacterCard) -> CharacterId {
+        db.insert_character(card).expect("card is stored")
+    }
+
+    fn named_card(name: &str) -> CharacterCard {
+        CharacterCard {
+            name: name.to_owned(),
+            ..CharacterCard::default()
+        }
+    }
+
+    #[test]
+    fn a_persona_that_is_not_stored_falls_back_to_the_unnamed_user() {
+        let (_dir, db) = database();
+        let ada = store_card(&db, &named_card("Ada"));
+        let session = character_session(&ada, Some(&PersonaId::generate()));
+
+        let names = RoleNames::of(&session, &db)
+            .expect("a missing persona is not an error")
+            .expect("a character session has names");
+
+        assert_eq!(names.fill("{{char}} and {{user}}"), "Ada and User");
+    }
+
+    #[test]
+    fn the_message_authors_name_the_roles_as_role_names_does() {
+        let (_dir, db) = database();
+        let ada = store_card(&db, &named_card("Ada Lovelace"));
+        let charles = db
+            .insert_persona(&adamantine_core::persona::PersonaFile {
+                name: "Charles".to_owned(),
+                persona: String::new(),
+            })
+            .expect("persona is stored");
+
+        for session in [
+            Session::default(),
+            character_session(&ada, None),
+            character_session(&ada, Some(&charles)),
+            character_session(&ada, Some(&PersonaId::generate())),
+        ] {
+            let authors = crate::message_header::MessageAuthors::of(&session, &db)
+                .expect("the authors are read");
+
+            assert_eq!(
+                authors.role_names(Role::Assistant, None),
+                RoleNames::of(&session, &db).expect("the names are read"),
+                "{session:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_deleted_character_leaves_the_name_placeholders_raw() {
+        let (_dir, mut db) = database();
+        let ada = store_card(&db, &named_card("Ada"));
+        db.delete_character(&ada).expect("the card is deleted");
+        let session = character_session(&ada, None);
+
+        assert_eq!(
+            crate::message_header::MessageAuthors::of(&session, &db)
+                .expect("the authors are read")
+                .role_names(Role::Assistant, None),
+            None
+        );
+    }
+
+    #[test]
+    fn a_card_whose_content_cannot_be_read_is_still_named_by_its_stored_name() {
+        let (_dir, db) = database();
+        let ada = store_card(&db, &named_card("Ada"));
+        db.execute_batch("UPDATE characters SET alternate_greetings = 'not json'")
+            .expect("card is corrupted");
+        let session = character_session(&ada, None);
+
+        let names = RoleNames::of(&session, &db)
+            .expect("the name is read")
+            .expect("a character session has names");
+
+        assert_eq!(names.fill("{{char}}"), "Ada");
+    }
+
+    #[test]
+    fn a_persona_that_cannot_be_read_is_reported_instead_of_left_out() {
+        let (_dir, db) = database();
+        let ada = store_card(&db, &named_card("Ada"));
+        db.execute_batch("PRAGMA foreign_keys = OFF; DROP TABLE personas;")
+            .expect("personas table is dropped");
+        let session = character_session(&ada, Some(&PersonaId::generate()));
+
+        let error = load_default(&session, &db)
+            .err()
+            .expect("the unreadable persona is reported");
+
+        assert!(matches!(error, DbError::Query { .. }), "{error:?}");
+    }
+
+    #[test]
+    fn the_system_block_names_the_roles_only_in_a_character_session() {
+        let (_dir, db) = database();
+        let card = CharacterCard {
+            name: "Ada".to_owned(),
+            personality: "Curious".to_owned(),
+            ..CharacterCard::default()
+        };
+        let ada = store_card(&db, &card);
+        let context = ContextPreset {
+            story_string: "{{char}}'s personality: {{personality}}. Talk to {{user}}.".to_owned(),
+            ..ContextPreset::default()
+        };
+        let prompt = |session: &Session, card| {
+            TurnPrompt::load(
+                session,
+                &db,
+                &[],
+                &[],
+                &TurnPresets {
+                    instruct: &InstructPreset::default(),
+                    reasoning: None,
+                    context: &context,
+                },
+                &SystemBlockInputs {
+                    card,
+                    ..SystemBlockInputs::default()
+                },
+            )
+            .expect("prompt loads")
+            .render(0)
+            .text
+        };
+
+        let named = prompt(&character_session(&ada, None), Some(&card));
+        let plain = prompt(&Session::default(), None);
+
+        assert!(
+            named.contains("Ada's personality: Curious. Talk to User."),
+            "{named}"
+        );
+        assert!(
+            plain.contains("{{char}}'s personality: . Talk to {{user}}."),
+            "{plain}"
+        );
+    }
+
+    fn constant(title: &str, order: i64, enabled: bool) -> Entry {
+        Entry {
+            title: title.to_owned(),
+            content: format!("{title}-LORE"),
+            constant: true,
+            enabled,
+            order,
+            ..Entry::blank()
+        }
+    }
+
+    #[test]
+    fn the_active_entries_are_listed_in_injection_order_by_their_place_in_the_book() {
+        let (_dir, db) = database();
+        let global = db
+            .insert_worldbook(&WorldBook {
+                name: "Global".to_owned(),
+                entries: vec![
+                    constant("Off", 1, false),
+                    constant("Tie in global", 5, true),
+                    constant("First", 1, true),
+                ],
+            })
+            .expect("book is stored");
+        let own = db
+            .insert_worldbook(&WorldBook {
+                name: "Own".to_owned(),
+                entries: vec![constant("Tie in own", 5, true)],
+            })
+            .expect("book is stored");
+        let session = Session {
+            worldbooks: vec![own],
+            ..session_with_user_message("hello")
+        };
+
+        let rendered = TurnPrompt::load(
+            &session,
+            &db,
+            &[global],
+            &[],
+            &TurnPresets {
+                instruct: &InstructPreset::default(),
+                reasoning: None,
+                context: &default_context(),
+            },
+            &SystemBlockInputs::default(),
+        )
+        .expect("prompt loads")
+        .render(0);
+
+        let listed: Vec<(&str, Uuid, usize)> = rendered
+            .activations
+            .iter()
+            .map(|active| (active.title.as_str(), active.book, active.entry))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("First", global, 2),
+                ("Tie in global", global, 1),
+                ("Tie in own", own, 0)
+            ]
+        );
+        assert!(!rendered.text.contains("Off-LORE"), "{}", rendered.text);
+    }
+
+    #[test]
+    fn injected_entries_and_notes_never_shift_which_files_a_user_message_names() {
+        let (_dir, db) = database();
+        let lore = Entry {
+            depth: 1,
+            ..constant("Between", 1, true)
+        };
+        let book = db
+            .insert_worldbook(&WorldBook {
+                name: "Book".to_owned(),
+                entries: vec![lore],
+            })
+            .expect("book is stored");
+        let mut session = Session {
+            worldbooks: vec![book],
+            author_note: Some(AuthorNote {
+                text: "NOTE".to_owned(),
+                depth: 3,
+            }),
+            ..Session::default()
+        };
+        for message in [
+            Message::new(Role::System, build_snapshot_body("notes.md", "the notes")),
+            Message::new(Role::User, "first @notes.md @plan.md".to_owned()),
+            Message::new(Role::Assistant, "Read them.".to_owned()),
+            Message::new(Role::System, build_snapshot_body("plan.md", "the plan")),
+            Message::new(Role::User, "second @notes.md @plan.md".to_owned()),
+        ] {
+            session.tree.push(session.tree.head(), message);
+        }
+
+        let prompt = load_default(&session, &db)
+            .expect("prompt loads")
+            .with_files(&FilesConfig::default())
+            .render(0)
+            .text;
+
+        let note = prompt.find("NOTE").expect("the note is injected");
+        let lore = prompt.find("Between-LORE").expect("the entry is injected");
+        let plan = prompt.find("<<<FILE plan.md>>>").expect("the plan is sent");
+        let second = prompt.find("second").expect("the second message is sent");
+        assert!(note < plan && plan < lore && lore < second, "{prompt}");
+        assert!(prompt.contains("first [notes.md] @plan.md"), "{prompt}");
+        assert!(prompt.contains("second @notes.md [plan.md]"), "{prompt}");
+    }
+
+    fn framed_instruct() -> InstructPreset {
+        InstructPreset {
+            input_sequence: "<U>".to_owned(),
+            input_suffix: "</U>".to_owned(),
+            output_sequence: "<A>".to_owned(),
+            output_suffix: "</A>".to_owned(),
+            system_sequence: "<S>".to_owned(),
+            system_suffix: "</S>".to_owned(),
+            ..InstructPreset::default()
+        }
+    }
+
+    fn card_with_instructions(name: &str, instructions: &str) -> CharacterCard {
+        CharacterCard {
+            post_history_instructions: instructions.to_owned(),
+            ..named_card(name)
+        }
+    }
+
+    /// The prompt for `session` as a turn builds it, with the reply prefix `<think>` and no system
+    /// block, so only what follows the branch path is left.
+    fn turn_prompt(session: &Session, db: &Database, card: Option<&CharacterCard>) -> TurnPrompt {
+        let context = ContextPreset {
+            story_string: String::new(),
+            ..ContextPreset::default()
+        };
+        let reasoning = ReasoningPreset {
+            name: "test".to_owned(),
+            prefix: "<think>".to_owned(),
+            suffix: String::new(),
+        };
+        TurnPrompt::load(
+            session,
+            db,
+            &[],
+            &[],
+            &TurnPresets {
+                instruct: &framed_instruct(),
+                reasoning: Some(&reasoning),
+                context: &context,
+            },
+            &SystemBlockInputs {
+                card,
+                ..SystemBlockInputs::default()
+            },
+        )
+        .expect("prompt loads")
+    }
+
+    fn solo_session(character: &CharacterId) -> Session {
+        Session {
+            characters: vec![CharacterAttachment::new(character.clone())],
+            ..session_with_user_message("hello")
+        }
+    }
+
+    #[test]
+    fn post_history_instructions_sit_between_the_branch_path_and_the_reply_prefix() {
+        let (_dir, db) = database();
+        let ada = store_card(
+            &db,
+            &card_with_instructions("Ada", "Stay in character as {{char}}, talking to {{user}}."),
+        );
+        let session = solo_session(&ada);
+        let card = session_card(&session, &db).expect("card is read");
+
+        let text = turn_prompt(&session, &db, card.as_ref()).render(0).text;
+
+        assert_eq!(
+            text,
+            "<U>hello</U><S>Stay in character as Ada, talking to User.</S><A><think>"
+        );
+    }
+
+    #[test]
+    fn a_sillytavern_entry_at_depth_0_is_sent_just_before_the_last_message() {
+        let (_dir, db) = database();
+        let file = r#"{"scan_depth": 0, "entries": {
+            "0": {"content": "LORE", "constant": true, "depth": 0},
+            "1": {"content": "OF THE BOOK", "constant": true}}}"#;
+        let book = parse_worldbook_json(file, "Atlas").expect("the file is read");
+        let mut session = session_with_user_message("one");
+        session.worldbooks = vec![db.insert_worldbook(&book.book).expect("book is stored")];
+        session.tree.push(
+            session.tree.head(),
+            Message::new(Role::User, "two".to_owned()),
+        );
+
+        let text = turn_prompt(&session, &db, None).render(0).text;
+
+        assert_eq!(
+            text,
+            "<U>one</U><S>LORE</S><S>OF THE BOOK</S><U>two</U><A><think>"
+        );
+    }
+
+    #[test]
+    fn a_group_shrunk_to_one_member_names_the_replies_of_those_who_left() {
+        let (_dir, mut db) = database();
+        let ada = store_card(&db, &named_card("Ada"));
+        let bob = store_card(&db, &named_card("Bob"));
+        let mut session = solo_session(&ada);
+        for (speaker, text) in [(&ada, "Hers."), (&bob, "His.")] {
+            let reply = Message {
+                speaker: Some(speaker.clone()),
+                ..Message::new(Role::Assistant, text.to_owned())
+            };
+            session.tree.push(session.tree.head(), reply);
+        }
+        db.delete_character(&bob).expect("the card is deleted");
+        let card = session_card(&session, &db).expect("card is read");
+
+        let text = turn_prompt(&session, &db, card.as_ref()).render(0).text;
+
+        assert_eq!(text, "<U>hello</U><A>Hers.</A><A>Bob: His.</A><A><think>");
+    }
+
+    #[test]
+    fn a_continued_reply_follows_the_instructions_as_the_reply_prefix() {
+        let (_dir, db) = database();
+        let ada = store_card(&db, &card_with_instructions("Ada", "Stay in character."));
+        let mut session = solo_session(&ada);
+        session.tree.push(
+            session.tree.head(),
+            Message::new(Role::Assistant, "Hi, I".to_owned()),
+        );
+        let card = session_card(&session, &db).expect("card is read");
+
+        let text = turn_prompt(&session, &db, card.as_ref())
+            .continuing()
+            .render(0)
+            .text;
+
+        assert_eq!(text, "<U>hello</U><S>Stay in character.</S><A>Hi, I");
+    }
+
+    #[test]
+    fn both_author_notes_are_sent_with_the_names_filled() {
+        let (_dir, db) = database();
+        let note = |text: &str| {
+            Some(AuthorNote {
+                text: text.to_owned(),
+                depth: 1,
+            })
+        };
+        let ada = store_card(
+            &db,
+            &CharacterCard {
+                author_note: note("{{char}} is wary of {{user}}."),
+                ..named_card("Ada")
+            },
+        );
+        let mut session = solo_session(&ada);
+        session.author_note = note("{{user}} bores {{char}}.");
+        let card = session_card(&session, &db).expect("card is read");
+
+        let text = turn_prompt(&session, &db, card.as_ref()).render(0).text;
+
+        assert_eq!(
+            text,
+            "<S>Ada is wary of User.</S><S>User bores Ada.</S><U>hello</U><A><think>"
+        );
+    }
+
+    #[test]
+    fn blank_post_history_instructions_leave_the_prompt_as_it_was() {
+        let (_dir, db) = database();
+        let render = |name: &str, instructions: &str| {
+            let ada = store_card(&db, &card_with_instructions(name, instructions));
+            let session = solo_session(&ada);
+            let card = session_card(&session, &db).expect("card is read");
+            turn_prompt(&session, &db, card.as_ref()).render(0).text
+        };
+
+        let empty = render("Ada", "");
+        let whitespace = render("Bea", " \n\t");
+
+        assert_eq!(empty, "<U>hello</U><A><think>");
+        assert_eq!(whitespace, empty);
+    }
+}

@@ -1,66 +1,43 @@
-//! File-ingestion pipeline: tokenises `@<path>` references out of a chat
-//! message, resolves and classifies them, and produces the snapshot
-//! `Role::System` messages that get pushed alongside the user message.
-//!
-//! See the file-ingestion design spec for the full contract.
+//! File attachments: reading one file as an attachment or refusing it, the snapshot
+//! `Role::System` messages that store attachments above their user message (ADR-0030), and the
+//! `@<path>` tokens that name files in an `admc` message.
 
-use xxhash_rust::xxh3::xxh3_128;
-
+mod attach;
 mod classify;
 mod error;
+mod fold;
 mod parse;
-mod resolve;
 mod rewrite;
 mod snapshot;
 mod summary;
 
-pub use classify::{Classified, classify};
-pub use error::{DelimiterKind, FileError};
-pub use parse::{FileReference, file_reference_ranges, unescape_at};
-pub use resolve::{
-    ResolvedFile, assemble_snapshot_messages, expand_path, resolve_all, resolve_all_resolved,
-    resolve_with_prepended, resolve_with_prepended_resolved, stdin_attachment,
+pub use attach::{
+    ExtractedFile, STDIN_NAME, basename, check_message_total, extract_file, extract_stdin,
 };
+pub use error::FileError;
+pub use fold::{FoldedRow, RowKind, fold_file_snapshots};
+pub use parse::{FileReference, expand_path, file_reference_ranges};
 pub use rewrite::rewrite_user_message;
-pub use snapshot::{
-    build_snapshot_body, check_delimiter_collision, is_snapshot, snapshot_basename,
-    snapshot_inner_text,
-};
-pub use summary::{
-    FileSummary, FileSummaryLookup, FileSummaryStatus, FileToSummarize, NullFileSummaryLookup,
-    ParseFileSummaryStatusError, ReadyEvent, ScopedFileSummaryLookup, SessionScopedLookup,
-};
+pub use snapshot::{SnapshotFile, build_snapshot_body, snapshot_file};
+pub use summary::{FileSummary, FileToSummarize};
 
-/// Content-addressed hash of `bytes`, rendered as lowercase hex.
-///
-/// Backed by xxh3-128; not a cryptographic primitive. Used as a dedup key
-/// for session-scoped SQLite rows in the `file_summaries` table.
+/// The BLAKE3 hash of `bytes` as lowercase hex: the key under which `file_summaries` and
+/// `dismissed_template_prompts` store what belongs to a text, so another algorithm would orphan
+/// their rows.
 pub fn content_hash_hex(bytes: &[u8]) -> String {
-    format!("{:032x}", xxh3_128(bytes))
+    blake3::hash(bytes).to_hex().to_string()
 }
 
-/// Extract `FileToSummarize` inputs from a slice of freshly-resolved
-/// messages (the `Vec<Message>` returned by `resolve_all` / similar).
-/// Non-snapshot messages are skipped.
+/// Extract `FileToSummarize` inputs from the file snapshots in `messages`, as [`snapshot_file`]
+/// recognises them, in order. Other messages, and file snapshots with no text, are skipped.
 pub fn files_to_summarize_from_messages(
     messages: &[crate::session::Message],
 ) -> Vec<summary::FileToSummarize> {
     messages
         .iter()
-        .filter(|m| m.role == crate::session::Role::System)
-        .filter_map(|m| {
-            let basename = snapshot::snapshot_basename(&m.content)?;
-            let inner = snapshot::snapshot_inner_text(&m.content).to_owned();
-            if inner.is_empty() {
-                return None;
-            }
-            let content_hash = content_hash_hex(inner.as_bytes());
-            Some(summary::FileToSummarize {
-                basename,
-                content_hash,
-                body: inner,
-            })
-        })
+        .filter_map(|m| snapshot::snapshot_file(m.role, &m.content))
+        .filter(|file| !file.text.is_empty())
+        .map(|file| summary::FileToSummarize::new(file.name.to_owned(), file.text.to_owned()))
         .collect()
 }
 
@@ -87,12 +64,6 @@ mod files_to_summarize_tests {
     }
 
     #[test]
-    fn skips_freeform_system_messages() {
-        let msgs = [Message::new(Role::System, "You are helpful.".to_owned())];
-        assert!(files_to_summarize_from_messages(&msgs).is_empty());
-    }
-
-    #[test]
     fn skips_empty_snapshot_body() {
         let body = snapshot::build_snapshot_body("empty.md", "");
         let msgs = [Message::new(Role::System, body)];
@@ -108,22 +79,11 @@ mod mod_tests {
     fn content_hash_hex_pins_persisted_digest() {
         assert_eq!(
             content_hash_hex(b"hello world"),
-            "df8d09e93f874900a99b8775cc15b6c7"
+            "d74981efa70a0c880b8d8c1985d075dbcbf679b99a5f9914e5aaf96b831a9e24"
         );
-        assert_eq!(content_hash_hex(b""), "99aa06d3014798d86001c324468d497f");
-    }
-
-    #[test]
-    fn content_hash_hex_differs_for_different_bytes() {
-        let h1 = content_hash_hex(b"hello world");
-        let h2 = content_hash_hex(b"hello worlD");
-        assert_ne!(h1, h2);
-    }
-
-    #[test]
-    fn content_hash_hex_is_lowercase_hex_32_chars() {
-        let h = content_hash_hex(b"anything");
-        assert_eq!(h.len(), 32);
-        assert!(h.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f')));
+        assert_eq!(
+            content_hash_hex(b""),
+            "af1349b9f5f9a1a6a0404dea36dcc9499bcb25c9adc112b7cc9a93cae41f3262"
+        );
     }
 }

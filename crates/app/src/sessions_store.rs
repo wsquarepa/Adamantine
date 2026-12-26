@@ -1,0 +1,1293 @@
+//! Listing, creating, forking, renaming, deleting and opening stored sessions. Every operation is
+//! persisted before it returns.
+
+use std::collections::HashMap;
+use std::time::SystemTime;
+
+use ::markdown::mdast::Node;
+use adamantine_core::character::{CharacterCard, CharacterId};
+use adamantine_core::group_chat::{CharacterAttachment, ChatMode};
+use adamantine_core::markdown::{self, MarkdownError};
+use adamantine_core::persona::PersonaId;
+use adamantine_core::session::{NodeId, Role, Session, generate_session_id};
+use adamantine_core::text::error_chain;
+use adamantine_storage::db::{Database, LastMessage};
+use adamantine_storage::{DbError, ObjectKind};
+use chrono::{DateTime, Datelike as _, FixedOffset, Local, TimeZone};
+use thiserror::Error;
+use uuid::Uuid;
+
+use crate::characters::{require_character, start_with_greetings};
+use crate::display::DisplaySettings;
+use crate::group_cast::{CastError, validate_cast};
+use crate::message_header::UNNAMED_USER;
+use crate::prompt::{RoleNames, persona_name};
+
+/// The most of a preview that is kept, which is more than a row can show and spares it laying
+/// out a long unbroken reply.
+const PREVIEW_CHARS: usize = 200;
+
+const LONGEST_AGE_DAYS: i64 = 7;
+
+/// Who a preview names as the speaker of a group reply whose card cannot be read.
+const UNREADABLE_SPEAKER: &str = "Assistant";
+
+#[derive(Debug, Error)]
+pub enum SessionStoreError {
+    #[error("a session name cannot be empty")]
+    EmptyName,
+    #[error("session not found: {id}")]
+    NotFound { id: String },
+    #[error("message {node_id} does not exist in session {session_id}")]
+    MessageNotFound { session_id: String, node_id: NodeId },
+    #[error("character not found: {id}")]
+    CharacterNotFound { id: CharacterId },
+    #[error("persona not found: {id}")]
+    PersonaNotFound { id: PersonaId },
+    #[error(
+        "the {role} of session {id} is chosen when the session is created and still exists, so it \
+         cannot be changed; start a new session to use another {role}"
+    )]
+    RoleLocked { id: String, role: ObjectKind },
+    #[error(transparent)]
+    Cast(#[from] CastError),
+    #[error("the session's data could not be read or saved")]
+    Storage(#[source] DbError),
+}
+
+impl From<DbError> for SessionStoreError {
+    fn from(error: DbError) -> Self {
+        match error {
+            DbError::SessionNotFound { id } => Self::NotFound { id },
+            DbError::MessageNotFound {
+                session_id,
+                node_id,
+            } => Self::MessageNotFound {
+                session_id,
+                node_id,
+            },
+            DbError::NotFound {
+                kind: ObjectKind::Character,
+                id,
+            } => Self::CharacterNotFound {
+                id: CharacterId::from_uuid(id),
+            },
+            DbError::NotFound {
+                kind: ObjectKind::Persona,
+                id,
+            } => Self::PersonaNotFound {
+                id: PersonaId::from_uuid(id),
+            },
+            other => Self::Storage(other),
+        }
+    }
+}
+
+/// A cast member as the session list shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListedMember {
+    pub id: CharacterId,
+    /// `None` when even the stored name cannot be read.
+    pub name: Option<String>,
+    /// A content key for the member's picture, if present.
+    pub picture_key: Option<String>,
+}
+
+/// One row of the session list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionSummary {
+    pub id: String,
+    pub name: String,
+    /// The name stored for the solo character. `None` for a session with no character or a
+    /// group, or when the name cannot be read.
+    pub character: Option<String>,
+    /// The solo character.
+    pub character_id: Option<CharacterId>,
+    /// A content key for the solo character's picture, if present.
+    pub character_picture_key: Option<String>,
+    /// The first two members of a group, in cast order. `None` for any other session.
+    pub cast: Option<[ListedMember; 2]>,
+    /// The first line of the last message as the chat shows it, without the Markdown formatting
+    /// marks, after who sent it: `You: Then I flip the table.` or, in a group, `Mira: The lamp
+    /// flickers.` A reply in any other session names nobody. `None` for a session with no
+    /// message, or one whose last message shows no text.
+    pub preview: Option<String>,
+    /// Whether the session's Branch path holds a message, so there is a conversation to export.
+    pub has_branch_path: bool,
+    age_timestamp: Option<DateTime<FixedOffset>>,
+}
+
+impl SessionSummary {
+    /// How long ago the last message was sent, or the session last changed where it has no
+    /// message: `now`, `5m`, `2h` or `3d`. After a week its date, `Nov 10`, or `Nov 10, 2025` in
+    /// another year. `?` when the stored timestamp cannot be read.
+    pub fn age_label(&self) -> String {
+        self.age_label_at(&Local::now())
+    }
+
+    fn age_label_at<Tz: TimeZone>(&self, now: &DateTime<Tz>) -> String {
+        self.age_timestamp.as_ref().map_or_else(
+            || "?".to_owned(),
+            |sent| age_or_date(&sent.with_timezone(&now.timezone()), now),
+        )
+    }
+}
+
+/// How long ago `sent` was, in the format of [`SessionSummary::age_label`].
+pub fn age_label_since(sent: SystemTime) -> String {
+    age_or_date(&DateTime::<Local>::from(sent), &Local::now())
+}
+
+fn age_or_date<Tz: TimeZone>(sent: &DateTime<Tz>, now: &DateTime<Tz>) -> String {
+    age_between(sent, now).unwrap_or_else(|| {
+        let (sent, now) = (sent.date_naive(), now.date_naive());
+        let format = if sent.year() == now.year() {
+            "%b %-d"
+        } else {
+            "%b %-d, %Y"
+        };
+        sent.format(format).to_string()
+    })
+}
+
+/// The age at `now` of `sent`: `now` under a minute (including future times), then `5m`,
+/// `2h`, or from a full day on the number of local dates between them, as `3d`. `None` once
+/// that is more than [`LONGEST_AGE_DAYS`], from when on a date says more.
+pub(crate) fn age_between<Tz: TimeZone>(sent: &DateTime<Tz>, now: &DateTime<Tz>) -> Option<String> {
+    let elapsed = now.clone().signed_duration_since(sent);
+    if elapsed.num_days() > 0 {
+        let dates = now.date_naive().signed_duration_since(sent.date_naive());
+        // A date lasts 25 hours when the clocks fall back, so a full day can pass within one.
+        let days = dates.num_days().max(1);
+        (days <= LONGEST_AGE_DAYS).then(|| format!("{days}d"))
+    } else if elapsed.num_hours() > 0 {
+        Some(format!("{}h", elapsed.num_hours()))
+    } else if elapsed.num_minutes() > 0 {
+        Some(format!("{}m", elapsed.num_minutes()))
+    } else {
+        Some("now".to_owned())
+    }
+}
+
+/// The first line of `text` with anything on it, trimmed and cut at [`PREVIEW_CHARS`].
+fn preview_line(text: &str) -> Option<String> {
+    let line = text.lines().map(str::trim).find(|line| !line.is_empty())?;
+    Some(line.chars().take(PREVIEW_CHARS).collect())
+}
+
+/// `text` read as the chat reads it, with the formatting marks dropped and each block on a line
+/// of its own.
+fn without_markdown(text: &str) -> Result<String, MarkdownError> {
+    let root = markdown::parse(text)?;
+    let mut plain = String::new();
+    push_blocks(&root, &mut plain);
+    Ok(plain)
+}
+
+/// Appends the text of each block under `container`, each followed by a line break.
+fn push_blocks(container: &Node, plain: &mut String) {
+    for block in container.children().into_iter().flatten() {
+        match block {
+            Node::Blockquote(_) | Node::List(_) | Node::ListItem(_) | Node::Table(_) => {
+                push_blocks(block, plain);
+            }
+            _ => {
+                push_inline(block, plain);
+                plain.push('\n');
+            }
+        }
+    }
+}
+
+/// Appends the text `node` shows, without its formatting marks.
+fn push_inline(node: &Node, plain: &mut String) {
+    match node {
+        Node::Text(text) => plain.push_str(&text.value),
+        Node::InlineCode(code) => plain.push_str(&code.value),
+        Node::Code(code) => plain.push_str(&code.value),
+        Node::InlineMath(math) => plain.push_str(&math.value),
+        Node::Math(math) => plain.push_str(&math.value),
+        Node::Html(html) => plain.push_str(&html.value),
+        Node::Image(image) => plain.push_str(&image.alt),
+        Node::Break(_) => plain.push('\n'),
+        Node::TableCell(_) => {
+            push_children(node, plain);
+            plain.push(' ');
+        }
+        _ => push_children(node, plain),
+    }
+}
+
+fn push_children(node: &Node, plain: &mut String) {
+    for child in node.children().into_iter().flatten() {
+        push_inline(child, plain);
+    }
+}
+
+/// The first line of `text` as the chat shows it, cut at [`PREVIEW_CHARS`].
+///
+/// Parsing whole messages is most of a listing's time, so only the text up to the first blank
+/// line after some text is parsed. The whole text is parsed when it may hold a link or footnote
+/// definition (`]:`), which can change a line above it, or when the opening shows nothing or the
+/// parser cannot read it alone. A whole text the parser cannot read is logged and kept as written,
+/// as the chat shows it.
+fn shown_line(text: &str) -> Option<String> {
+    const BLANK_LINE: &str = "\n\n";
+    let start = text.len() - text.trim_start().len();
+    let opening = text[start..]
+        .find(BLANK_LINE)
+        .filter(|_| !text.contains("]:"))
+        // The parser reads a last line without its line break differently, so the cut keeps it.
+        .map(|end| &text[..start + end + BLANK_LINE.len()]);
+    opening
+        .and_then(|opening| preview_line(&without_markdown(opening).ok()?))
+        .or_else(|| {
+            let plain = without_markdown(text).unwrap_or_else(|error| {
+                tracing::warn!(%error, "sessions_store.preview_unparsed");
+                text.to_owned()
+            });
+            preview_line(&plain)
+        })
+}
+
+/// The preview of `message`. `member` is who spoke when it is a reply in a group; a reply in any
+/// other session names nobody, because the session has one speaker.
+fn preview_of(
+    message: &LastMessage,
+    member: Option<&str>,
+    names: Option<&RoleNames>,
+    display: &DisplaySettings,
+) -> Option<String> {
+    let shown = display.shown(message.role, &message.content, names).text;
+    let line = shown_line(&shown)?;
+    let speaker = match message.role {
+        Role::User => Some(UNNAMED_USER),
+        Role::Assistant => member,
+        Role::System => Some("System"),
+        Role::Summary => Some("Summary"),
+    };
+    Some(match speaker {
+        Some(speaker) => format!("{speaker}: {line}"),
+        None => line,
+    })
+}
+
+/// What the session list takes from one character card.
+struct ListedCard {
+    /// The name stored for the character, live or deleted.
+    name: String,
+    /// Whether `name` may fill `{{char}}`. A deleted character, or a card whose content cannot
+    /// be read, may not, which leaves the macros as stored, as the chat does.
+    fills_macros: bool,
+    picture_key: Option<String>,
+}
+
+/// Reads the card `id`, or `None` when even its name cannot be read. What cannot be read is
+/// logged and left out.
+fn listed_card(db: &Database, id: &CharacterId) -> Option<ListedCard> {
+    let resolved = db
+        .resolve_character(id)
+        .inspect_err(|error| {
+            tracing::warn!(%id, error = %error_chain(&error), "sessions_store.character_name_unreadable");
+        })
+        .ok()?;
+    let name = resolved.name;
+    if resolved.deleted {
+        return Some(ListedCard {
+            name,
+            fills_macros: false,
+            picture_key: None,
+        });
+    }
+    if let Err(error) = db.load_character(id) {
+        tracing::warn!(%id, error = %error_chain(&error), "sessions_store.character_unreadable");
+        return Some(ListedCard {
+            name,
+            fills_macros: false,
+            picture_key: None,
+        });
+    }
+    let picture_key = db.load_character_picture_key(id).unwrap_or_else(|error| {
+        tracing::warn!(%id, error = %error_chain(&error), "sessions_store.character_picture_unreadable");
+        None
+    });
+    Some(ListedCard {
+        name,
+        fills_macros: true,
+        picture_key,
+    })
+}
+
+/// The name that fills `{{user}}` under the persona `id`. One that cannot be read is logged and
+/// leaves the macros as stored.
+fn user_name(db: &Database, id: Option<&PersonaId>) -> Option<String> {
+    persona_name(id, db)
+        .inspect_err(|error| {
+            tracing::warn!(persona = id.map(tracing::field::display), error = %error_chain(&error), "sessions_store.persona_unreadable");
+        })
+        .ok()
+}
+
+/// Every stored session, most recently active first, each with the first line of its last
+/// message as `display` shows it.
+pub fn list_sessions(
+    db: &Database,
+    display: &DisplaySettings,
+) -> Result<Vec<SessionSummary>, SessionStoreError> {
+    let mut cards: HashMap<CharacterId, Option<ListedCard>> = HashMap::new();
+    let mut users: HashMap<Option<PersonaId>, Option<String>> = HashMap::new();
+    Ok(db
+        .list_sessions()?
+        .into_iter()
+        .map(|entry| {
+            let (character, cast) = match entry.characters.as_slice() {
+                [] => (None, None),
+                [only] => (Some(only), None),
+                [first, second, ..] => (
+                    None,
+                    Some([first, second].map(|id| {
+                        let card = cached_card(&mut cards, db, id);
+                        ListedMember {
+                            id: id.clone(),
+                            name: card.map(|card| card.name.clone()),
+                            picture_key: card.and_then(|card| card.picture_key.clone()),
+                        }
+                    })),
+                ),
+            };
+            // A one-character chat's messages are all filled with its character's name; in a group
+            // a reply is its own speaker's, and `{{char}}` in any other message stays as typed.
+            let in_group = cast.is_some();
+            let author_id = match &entry.last_message {
+                Some(message) if in_group && message.role == Role::Assistant => {
+                    message.speaker.as_ref()
+                }
+                Some(_) if in_group => None,
+                _ => character,
+            };
+            for id in [character, author_id].into_iter().flatten() {
+                cached_card(&mut cards, db, id);
+            }
+            let listed = |id: Option<&CharacterId>| id.and_then(|id| cards.get(id)?.as_ref());
+            let card = listed(character);
+            let author = listed(author_id);
+            let preview = entry.last_message.as_ref().and_then(|message| {
+                let user = users
+                    .entry(entry.persona.clone())
+                    .or_insert_with_key(|id| user_name(db, id.as_ref()))
+                    .as_deref();
+                let named = author.filter(|author| author.fills_macros);
+                let names = match (in_group, named, user) {
+                    (_, Some(author), Some(user)) => Some(RoleNames::new(&author.name, user)),
+                    (true, None, Some(user)) => Some(RoleNames::without_character(user)),
+                    _ => None,
+                };
+                let member = in_group
+                    .then(|| author.map_or(UNREADABLE_SPEAKER, |author| author.name.as_str()));
+                preview_of(message, member, names.as_ref(), display)
+            });
+            let has_branch_path = entry.last_message.is_some();
+            let last_message_at = entry.last_message.map(|message| message.timestamp);
+            let timestamp = last_message_at.as_deref().unwrap_or(&entry.updated_at);
+            let age_timestamp = DateTime::parse_from_rfc3339(timestamp)
+                .inspect_err(|error| {
+                    tracing::warn!(
+                        session_id = %entry.id,
+                        timestamp,
+                        error = %error_chain(&error),
+                        "sessions_store.unparseable_timestamp"
+                    );
+                })
+                .ok();
+            SessionSummary {
+                id: entry.id,
+                name: entry.name,
+                character: card.map(|card| card.name.clone()),
+                character_picture_key: card.and_then(|card| card.picture_key.clone()),
+                character_id: character.cloned(),
+                cast,
+                preview,
+                has_branch_path,
+                age_timestamp,
+            }
+        })
+        .collect())
+}
+
+/// The card `id` from `cards`, read into it by [`listed_card`] the first time it is asked for.
+fn cached_card<'a>(
+    cards: &'a mut HashMap<CharacterId, Option<ListedCard>>,
+    db: &Database,
+    id: &CharacterId,
+) -> Option<&'a ListedCard> {
+    cards
+        .entry(id.clone())
+        .or_insert_with(|| listed_card(db, id))
+        .as_ref()
+}
+
+/// Stores a blank session with an optional persona and returns its id.
+///
+/// Errors with [`SessionStoreError::PersonaNotFound`] for an unknown persona, or
+/// [`SessionStoreError::Storage`] if the session cannot be stored.
+pub fn create_session_with(
+    db: &mut Database,
+    persona: Option<&PersonaId>,
+) -> Result<String, SessionStoreError> {
+    if let Some(persona) = persona {
+        db.load_persona(persona)?;
+    }
+    let id = generate_session_id();
+    let session = Session {
+        persona: persona.cloned(),
+        ..Session::default()
+    };
+    db.insert_session(&id, &session, None)?;
+    Ok(id)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NewChat<'a> {
+    pub character: &'a CharacterId,
+    pub persona: Option<&'a PersonaId>,
+    pub sampling_preset: Uuid,
+}
+
+/// Stores a one-character session linked to its sampling preset and to the Roleplay system
+/// prompt, and returns its id. It starts from the card's greeting as written and is listed under
+/// the card's name.
+///
+/// Errors with [`SessionStoreError::CharacterNotFound`] or [`SessionStoreError::PersonaNotFound`]
+/// for an unknown id, and with [`SessionStoreError::Storage`] for an unknown sampling preset.
+/// Nothing is stored on any error.
+pub fn create_chat(db: &mut Database, chat: &NewChat<'_>) -> Result<String, SessionStoreError> {
+    if let Some(persona) = chat.persona {
+        db.load_persona(persona)?;
+    }
+    let card = require_character(db, chat.character)?;
+    let session = character_session(chat.character, &card, chat.persona);
+    let id = generate_session_id();
+    db.insert_session(&id, &session, Some(chat.sampling_preset))?;
+    Ok(id)
+}
+
+fn character_session(
+    character: &CharacterId,
+    card: &CharacterCard,
+    persona: Option<&PersonaId>,
+) -> Session {
+    let mut session = Session {
+        characters: vec![CharacterAttachment::new(character.clone())],
+        persona: persona.cloned(),
+        ..Session::default()
+    };
+    start_with_greetings(&mut session.tree, card);
+    session
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct NewGroup<'a> {
+    /// The cast, in order.
+    pub members: &'a [CharacterId],
+    /// Talkativeness by member name, as [`validate_cast`] takes it.
+    pub talkativeness: &'a HashMap<String, f32>,
+    pub chat_mode: ChatMode,
+    /// The shared situation. A blank one is stored as none.
+    pub scenario: Option<&'a str>,
+    pub persona: Option<&'a PersonaId>,
+    pub sampling_preset: Uuid,
+}
+
+/// Stores a group session linked to its sampling preset and to the Roleplay system prompt, and
+/// returns its id. It has no messages and is listed under its members' names.
+///
+/// Errors with [`SessionStoreError::Cast`] for a cast [`validate_cast`] refuses, with
+/// [`SessionStoreError::PersonaNotFound`] for an unknown persona, and with
+/// [`SessionStoreError::Storage`] for an unknown sampling preset. Nothing is stored on any error.
+pub fn create_group(db: &mut Database, group: &NewGroup<'_>) -> Result<String, SessionStoreError> {
+    if let Some(persona) = group.persona {
+        db.load_persona(persona)?;
+    }
+    let session = Session {
+        characters: validate_cast(db, group.members, group.talkativeness)?,
+        chat_mode: group.chat_mode,
+        scenario: stored_scenario(group.scenario).map(str::to_owned),
+        persona: group.persona.cloned(),
+        ..Session::default()
+    };
+    let id = generate_session_id();
+    db.insert_session(&id, &session, Some(group.sampling_preset))?;
+    Ok(id)
+}
+
+/// A scenario as it is stored: a blank one is none.
+fn stored_scenario(scenario: Option<&str>) -> Option<&str> {
+    scenario.filter(|scenario| !scenario.trim().is_empty())
+}
+
+/// Stores a new session holding the branch path from the first message down to `node_id` of the
+/// session `id`, and returns its id. The fork has the original's character, persona, presets and
+/// other settings, and is named "<the original's name> (fork)". The original is not changed.
+///
+/// Errors with [`SessionStoreError::NotFound`] for an unknown session and
+/// [`SessionStoreError::MessageNotFound`] for a message it does not hold, in which cases nothing
+/// is stored.
+pub fn fork_session(
+    db: &mut Database,
+    id: &str,
+    node_id: NodeId,
+) -> Result<String, SessionStoreError> {
+    let fork = generate_session_id();
+    db.fork_session(id, &fork, node_id, |name| format!("{name} (fork)"))?;
+    Ok(fork)
+}
+
+/// Renames the session to `name` with surrounding whitespace removed.
+pub fn rename_session(db: &Database, id: &str, name: &str) -> Result<(), SessionStoreError> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err(SessionStoreError::EmptyName);
+    }
+    db.rename_session(id, name)?;
+    Ok(())
+}
+
+pub fn open_session(db: &Database, id: &str) -> Result<Session, SessionStoreError> {
+    Ok(db.load_session(id)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use adamantine_core::character::CharacterId;
+    use adamantine_core::group_chat::{CharacterAttachment, ChatMode};
+    use adamantine_core::persona::PersonaId;
+    use adamantine_core::preset::{DEEPSEEK_REASONING_PRESET_ID, builtin_reasoning_presets};
+    use adamantine_core::sampling::{DEFAULT_SAMPLING_PRESET_ID, SamplingParams};
+    use adamantine_core::session::{Message, Role};
+    use adamantine_core::system_prompt::{ASSISTANT_SYSTEM_PROMPT_ID, ROLEPLAY_SYSTEM_PROMPT_ID};
+    use chrono::{MappedLocalTime, NaiveDate, NaiveDateTime};
+    use tracing::{Event, Level, Subscriber};
+    use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::characters::tests::{database, import_card, import_persona};
+    use crate::sampling_presets;
+
+    /// Display settings with no rules and no reasoning preset.
+    fn plain() -> DisplaySettings {
+        DisplaySettings::new(&[], None)
+    }
+
+    #[test]
+    fn a_session_with_a_character_starts_from_its_greeting_and_is_named_after_it() {
+        let (_dir, mut db) = database();
+        let slug = import_card(
+            &db,
+            "Ada Lovelace",
+            "A mathematician.",
+            "I am {{char}}. Welcome, {{user}}!",
+        );
+        let persona = import_persona(&db, "Charles", "A friend.");
+        let preset = sampling_presets::create(&db, "Warm", &SamplingParams::default())
+            .expect("the preset is stored");
+
+        let id = create_chat(
+            &mut db,
+            &NewChat {
+                character: &slug,
+                persona: Some(&persona),
+                sampling_preset: preset,
+            },
+        )
+        .expect("session is created");
+
+        let stored = open_session(&db, &id).expect("session opens");
+        let messages: Vec<(Role, String)> = stored
+            .tree
+            .branch_path()
+            .into_iter()
+            .map(|m| (m.role, m.content.clone()))
+            .collect();
+        assert_eq!(
+            messages,
+            [(
+                Role::Assistant,
+                "I am {{char}}. Welcome, {{user}}!".to_owned()
+            )]
+        );
+        assert_eq!(stored.character(), Some(&slug));
+        assert_eq!(stored.persona, Some(persona));
+        assert_eq!(
+            db.session_system_prompt(&id).expect("the link is read").id,
+            ROLEPLAY_SYSTEM_PROMPT_ID
+        );
+        assert_eq!(
+            db.session_sampling_preset(&id).expect("the link reads").id,
+            preset
+        );
+        let listed = list_sessions(&db, &plain()).expect("listing works");
+        assert_eq!(listed[0].name, "Ada Lovelace");
+        assert_eq!(listed[0].character.as_deref(), Some("Ada Lovelace"));
+    }
+
+    /// Starts a chat with a card holding `first_message` and `alternate_greetings`, and returns
+    /// the texts of its first replies in order and the one the chat opens on.
+    fn first_replies(
+        first_message: &str,
+        alternate_greetings: &[&str],
+    ) -> (Vec<String>, Option<String>) {
+        let (_dir, mut db) = database();
+        let card = CharacterCard {
+            name: "Ada".to_owned(),
+            first_mes: first_message.to_owned(),
+            alternate_greetings: alternate_greetings
+                .iter()
+                .map(|greeting| (*greeting).to_owned())
+                .collect(),
+            ..CharacterCard::default()
+        };
+        let character = db.insert_character(&card).expect("card is stored");
+        let id = create_chat(
+            &mut db,
+            &NewChat {
+                character: &character,
+                persona: None,
+                sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
+            },
+        )
+        .expect("session is created");
+
+        let stored = open_session(&db, &id).expect("session opens");
+        let shown: Vec<_> = stored
+            .tree
+            .branch_path()
+            .into_iter()
+            .map(|message| message.content.clone())
+            .collect();
+        assert!(shown.len() <= 1, "the chat opens on one reply: {shown:?}");
+        let replies = match stored.tree.current_branch_ids().first() {
+            Some(&reply) => stored
+                .tree
+                .siblings_of(reply)
+                .into_iter()
+                .map(|id| {
+                    let message = &stored.tree.node(id).expect("a sibling is stored").message;
+                    assert_eq!(message.role, Role::Assistant);
+                    message.content.clone()
+                })
+                .collect(),
+            None => Vec::new(),
+        };
+        (replies, shown.into_iter().next())
+    }
+
+    #[test]
+    fn a_new_chat_offers_every_greeting_as_a_first_reply_in_order_and_opens_on_the_first_message() {
+        let (replies, shown) = first_replies(
+            "Good day, {{user}}.",
+            &["Hello again.", " \n", "", "Welcome back, {{user}}."],
+        );
+
+        assert_eq!(
+            replies,
+            [
+                "Good day, {{user}}.",
+                "Hello again.",
+                "Welcome back, {{user}}."
+            ]
+        );
+        assert_eq!(shown.as_deref(), Some("Good day, {{user}}."));
+    }
+
+    #[test]
+    fn a_new_chat_from_a_card_with_a_blank_first_message_opens_on_its_first_alternate_greeting() {
+        let (replies, shown) = first_replies("  ", &["", "Hello again.", "Welcome back."]);
+
+        assert_eq!(replies, ["Hello again.", "Welcome back."]);
+        assert_eq!(shown.as_deref(), Some("Hello again."));
+    }
+
+    #[test]
+    fn a_new_chat_from_a_card_with_only_blank_greetings_starts_empty() {
+        assert_eq!(first_replies("", &["", "\t"]), (Vec::new(), None));
+    }
+
+    #[test]
+    fn a_session_with_neither_character_nor_persona_is_blank() {
+        let (_dir, mut db) = database();
+
+        let id = create_session_with(&mut db, None).expect("session is created");
+
+        let stored = open_session(&db, &id).expect("session opens");
+        assert_eq!(stored.tree.node_count(), 0);
+        assert_eq!(stored.character(), None);
+        assert_eq!(
+            list_sessions(&db, &plain()).expect("listing works")[0].name,
+            "Assistant"
+        );
+        assert_eq!(
+            db.session_system_prompt(&id).expect("the link is read").id,
+            ASSISTANT_SYSTEM_PROMPT_ID
+        );
+    }
+
+    #[test]
+    fn a_new_group_is_stored_empty_with_its_cast_mode_scenario_persona_and_preset() {
+        let (_dir, mut db) = database();
+        let ada = import_card(&db, "Ada", "", "Hi from Ada");
+        let bob = import_card(&db, "Bob", "", "Hi from Bob");
+        let persona = import_persona(&db, "Charles", "A friend.");
+        let warm = sampling_presets::create(&db, "Warm", &SamplingParams::default()).unwrap();
+
+        let id = create_group(
+            &mut db,
+            &NewGroup {
+                members: &[bob.clone(), ada.clone()],
+                talkativeness: &HashMap::from([("Ada".to_owned(), 0.25)]),
+                chat_mode: ChatMode::WeightedRandom,
+                scenario: Some("A shared workshop."),
+                persona: Some(&persona),
+                sampling_preset: warm,
+            },
+        )
+        .expect("the group is created");
+
+        let stored = open_session(&db, &id).expect("session opens");
+        let cast: Vec<(CharacterId, f32, f32)> = stored
+            .characters
+            .iter()
+            .map(|member| {
+                (
+                    member.id.clone(),
+                    member.talkativeness,
+                    member.action_points,
+                )
+            })
+            .collect();
+        assert_eq!(cast, [(bob, 0.5, 2.0), (ada, 0.25, 4.0)]);
+        assert_eq!(stored.character(), None);
+        assert_eq!(stored.chat_mode, ChatMode::WeightedRandom);
+        assert_eq!(stored.scenario.as_deref(), Some("A shared workshop."));
+        assert_eq!(stored.persona, Some(persona));
+        assert_eq!(stored.tree.node_count(), 0, "a group posts no greetings");
+        assert_eq!(db.session_sampling_preset(&id).unwrap().id, warm);
+        assert_eq!(
+            db.session_system_prompt(&id).unwrap().id,
+            ROLEPLAY_SYSTEM_PROMPT_ID
+        );
+        let listed = &list_sessions(&db, &plain()).unwrap()[0];
+        assert_eq!(listed.name, "Bob, Ada");
+        let cast = listed
+            .cast
+            .as_ref()
+            .expect("a group is listed with its cast");
+        assert_eq!(
+            cast.each_ref().map(|member| member.name.as_deref()),
+            [Some("Bob"), Some("Ada")]
+        );
+    }
+
+    #[test]
+    fn a_blank_scenario_is_none_and_a_refused_group_stores_nothing() {
+        let (_dir, mut db) = database();
+        let ada = import_card(&db, "Ada", "", "");
+        let bob = import_card(&db, "Bob", "", "");
+        let talkativeness = HashMap::new();
+        let group = |members| NewGroup {
+            members,
+            talkativeness: &talkativeness,
+            chat_mode: ChatMode::default(),
+            scenario: Some("  \n"),
+            persona: None,
+            sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
+        };
+
+        let twice = [ada.clone(), ada.clone()];
+        let pair = [ada.clone(), bob];
+
+        let refused = create_group(&mut db, &group(&twice))
+            .expect_err("two members with one name are refused");
+        let unlisted = list_sessions(&db, &plain()).unwrap();
+        let id = create_group(&mut db, &group(&pair)).unwrap();
+
+        assert!(
+            matches!(
+                &refused,
+                SessionStoreError::Cast(CastError::DuplicateName { name }) if name == "Ada"
+            ),
+            "{refused:?}"
+        );
+        assert_eq!(unlisted, Vec::new());
+        assert_eq!(open_session(&db, &id).unwrap().scenario, None);
+    }
+
+    #[test]
+    fn an_unknown_character_or_persona_creates_no_session() {
+        let (_dir, mut db) = database();
+        let slug = import_card(&db, "Ada", "", "Hi");
+
+        let character = create_chat(
+            &mut db,
+            &NewChat {
+                character: &CharacterId::generate(),
+                persona: None,
+                sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
+            },
+        )
+        .expect_err("an unknown card is refused");
+        let persona = create_chat(
+            &mut db,
+            &NewChat {
+                character: &slug,
+                persona: Some(&PersonaId::generate()),
+                sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
+            },
+        )
+        .expect_err("an unknown persona is refused");
+
+        assert!(matches!(
+            character,
+            SessionStoreError::CharacterNotFound { .. }
+        ));
+        assert!(matches!(persona, SessionStoreError::PersonaNotFound { .. }));
+        assert!(
+            list_sessions(&db, &plain())
+                .expect("listing works")
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn a_new_chat_naming_a_missing_sampling_preset_stores_nothing() {
+        let (_dir, mut db) = database();
+        let slug = import_card(&db, "Ada", "", "Hi");
+        let chat = NewChat {
+            character: &slug,
+            persona: None,
+            sampling_preset: Uuid::new_v4(),
+        };
+
+        let error = create_chat(&mut db, &chat).expect_err("the preset is unknown");
+
+        assert!(
+            matches!(
+                error,
+                SessionStoreError::Storage(DbError::NotFound {
+                    kind: ObjectKind::SamplingPreset,
+                    ..
+                })
+            ),
+            "{error:?}"
+        );
+        assert!(
+            list_sessions(&db, &plain())
+                .expect("listing works")
+                .is_empty()
+        );
+    }
+
+    fn two_hours_east(timestamp: &str) -> DateTime<FixedOffset> {
+        DateTime::parse_from_rfc3339(timestamp)
+            .expect("the time reads")
+            .with_timezone(&FixedOffset::east_opt(2 * 60 * 60).expect("a real offset"))
+    }
+
+    #[test]
+    fn an_age_counts_in_its_largest_whole_unit_and_is_a_date_after_a_week() {
+        let now = two_hours_east("2026-03-04T12:00:00Z");
+
+        for (sent, age) in [
+            ("2026-03-04T12:00:00Z", "now"),
+            ("2026-03-04T11:59:01Z", "now"),
+            ("2026-03-04T11:59:00Z", "1m"),
+            ("2026-03-04T11:00:01Z", "59m"),
+            ("2026-03-04T11:00:00Z", "1h"),
+            ("2026-03-03T12:00:01Z", "23h"),
+            ("2026-03-03T12:00:00Z", "1d"),
+            ("2026-02-25T12:00:00Z", "7d"),
+            ("2026-02-24T12:00:00Z", "Feb 24"),
+            ("2025-11-10T12:00:00Z", "Nov 10, 2025"),
+            ("2026-03-04T12:05:00Z", "now"),
+        ] {
+            assert_eq!(age_or_date(&two_hours_east(sent), &now), age, "{sent}");
+        }
+    }
+
+    #[test]
+    fn days_of_age_are_counted_between_local_dates() {
+        // 00:30 on the 4th, locally. The message was sent late on the 2nd, 26 hours before,
+        // which is one date back in UTC and two locally.
+        let now = two_hours_east("2026-03-03T22:30:00Z");
+
+        assert_eq!(
+            age_or_date(&two_hours_east("2026-03-02T20:15:00Z"), &now),
+            "2d"
+        );
+    }
+
+    /// Two hours east of UTC until 01:00 UTC on 25 October 2026 and one hour east from then on,
+    /// so that the local day of the change lasts 25 hours.
+    #[derive(Clone, Copy)]
+    struct ClocksFallBack;
+
+    impl TimeZone for ClocksFallBack {
+        type Offset = FixedOffset;
+
+        fn from_offset(_: &FixedOffset) -> Self {
+            Self
+        }
+
+        fn offset_from_utc_datetime(&self, utc: &NaiveDateTime) -> FixedOffset {
+            let change = DateTime::parse_from_rfc3339("2026-10-25T01:00:00Z")
+                .expect("the time reads")
+                .naive_utc();
+            let hours = if *utc < change { 2 } else { 1 };
+            FixedOffset::east_opt(hours * 60 * 60).expect("a real offset")
+        }
+
+        fn offset_from_utc_date(&self, _: &NaiveDate) -> FixedOffset {
+            unreachable!("an age is read from instants")
+        }
+
+        fn offset_from_local_date(&self, _: &NaiveDate) -> MappedLocalTime<FixedOffset> {
+            unreachable!("an age is read from instants")
+        }
+
+        fn offset_from_local_datetime(&self, _: &NaiveDateTime) -> MappedLocalTime<FixedOffset> {
+            unreachable!("an age is read from instants")
+        }
+    }
+
+    #[test]
+    fn a_full_day_old_is_one_day_even_within_a_date_that_lasts_longer() {
+        // 00:10 to 23:20 on the 25th, locally, which is 24 hours and 10 minutes.
+        let now = DateTime::parse_from_rfc3339("2026-10-25T22:20:00Z")
+            .expect("the time reads")
+            .with_timezone(&ClocksFallBack);
+
+        assert_eq!(
+            age_or_date(
+                &two_hours_east("2026-10-24T22:10:00Z").with_timezone(&ClocksFallBack),
+                &now
+            ),
+            "1d"
+        );
+    }
+
+    #[test]
+    fn a_row_is_as_old_as_its_last_message_and_without_one_as_its_last_activity() {
+        let now = two_hours_east("2026-04-22T12:00:00Z");
+        let (_dir, mut db) = database();
+        db.insert_session("blank", &Session::default(), None)
+            .unwrap();
+        let mut talked = Session::default();
+        let mut message = Message::new(Role::User, "hello".to_owned());
+        message.timestamp = "2026-04-20T12:00:00Z".to_owned();
+        talked.tree.push(None, message);
+        db.insert_session("talked", &talked, None).unwrap();
+        db.execute_batch("UPDATE sessions SET updated_at = '2026-04-22T09:30:00Z'")
+            .unwrap();
+
+        let rows = list_sessions(&db, &plain()).unwrap();
+
+        for row in rows {
+            let expected = if row.id == "blank" { "2h" } else { "2d" };
+            assert_eq!(row.age_label_at(&now), expected);
+        }
+    }
+
+    struct CountSessionWarnings(Arc<AtomicUsize>);
+
+    impl<S: Subscriber> Layer<S> for CountSessionWarnings {
+        fn on_event(&self, event: &Event<'_>, _: Context<'_, S>) {
+            let metadata = event.metadata();
+            if metadata.target() == module_path!().trim_end_matches("::tests")
+                && *metadata.level() == Level::WARN
+            {
+                self.0.fetch_add(1, Ordering::Relaxed);
+            }
+        }
+    }
+
+    #[test]
+    fn age_label_marks_an_unreadable_timestamp() {
+        let (_dir, mut db) = database();
+        create_session_with(&mut db, None).unwrap();
+        db.execute_batch("UPDATE sessions SET updated_at = 'garbage'")
+            .unwrap();
+        let warnings = Arc::new(AtomicUsize::new(0));
+        let subscriber =
+            tracing_subscriber::registry().with(CountSessionWarnings(Arc::clone(&warnings)));
+        tracing::subscriber::with_default(subscriber, || {
+            let rows = list_sessions(&db, &plain()).unwrap();
+            assert_eq!(warnings.load(Ordering::Relaxed), 1);
+            assert_eq!(rows[0].age_label(), "?");
+            assert_eq!(rows[0].age_label(), "?");
+            assert_eq!(warnings.load(Ordering::Relaxed), 1);
+        });
+    }
+
+    #[test]
+    fn a_session_is_listed_with_the_first_line_of_its_last_message_as_the_chat_shows_it() {
+        let (_dir, mut db) = database();
+        let slug = import_card(&db, "Ada", "", "");
+        let persona = import_persona(&db, "Charles", "A friend.");
+        let mut talked = Session {
+            characters: vec![CharacterAttachment::new(slug)],
+            persona: Some(persona),
+            ..Session::default()
+        };
+        let asked = talked
+            .tree
+            .push(None, Message::new(Role::User, "Tell me".to_owned()));
+        let reply = Message::new(
+            Role::Assistant,
+            "<think>Who asks?</think>\n\n  Of course, {{user}}. I am {{char}}.  \nMore.".to_owned(),
+        );
+        talked.tree.push(Some(asked), reply);
+        db.insert_session("talked", &talked, None)
+            .expect("the session is stored");
+        let reasoning = builtin_reasoning_presets()
+            .into_iter()
+            .find(|seed| seed.id == DEEPSEEK_REASONING_PRESET_ID)
+            .map(|seed| seed.preset);
+
+        let listed =
+            list_sessions(&db, &DisplaySettings::new(&[], reasoning)).expect("listing works");
+
+        assert_eq!(
+            listed[0].preview.as_deref(),
+            Some("Of course, Charles. I am Ada.")
+        );
+    }
+
+    #[test]
+    fn only_a_session_with_a_message_on_its_branch_path_is_listed_as_having_one() {
+        let (_dir, mut db) = database();
+        let mut silent = Session::default();
+        silent
+            .tree
+            .push(None, Message::new(Role::Assistant, String::new()));
+        db.insert_session("a-blank", &Session::default(), None)
+            .unwrap();
+        db.insert_session("b-silent", &silent, None).unwrap();
+
+        let mut listed = list_sessions(&db, &plain()).expect("listing works");
+        listed.sort_by(|a, b| a.id.cmp(&b.id));
+
+        assert!(!listed[0].has_branch_path);
+        assert!(
+            listed[1].has_branch_path && listed[1].preview.is_none(),
+            "a message that shows no text is still on the Branch path: {:?}",
+            listed[1]
+        );
+    }
+
+    #[test]
+    fn a_group_reply_is_previewed_as_its_speakers_and_a_message_keeps_char_as_typed() {
+        let (_dir, mut db) = database();
+        let ada = import_card(&db, "Ada", "", "");
+        let bob = import_card(&db, "Bob", "", "");
+        let persona = import_persona(&db, "Charles", "A friend.");
+        let group = |last: Message| {
+            let mut session = Session {
+                characters: vec![
+                    CharacterAttachment::new(ada.clone()),
+                    CharacterAttachment::new(bob.clone()),
+                ],
+                persona: Some(persona.clone()),
+                ..Session::default()
+            };
+            session.tree.push(None, last);
+            session
+        };
+        let reply = Message {
+            speaker: Some(bob.clone()),
+            ..Message::new(Role::Assistant, "I am {{char}}, {{user}}.".to_owned())
+        };
+        let asked = Message::new(Role::User, "Are you {{char}}, {{user}}?".to_owned());
+        db.insert_session("a-replied", &group(reply), None).unwrap();
+        db.insert_session("b-asked", &group(asked), None).unwrap();
+
+        let mut listed = list_sessions(&db, &plain()).expect("listing works");
+        listed.sort_by(|a, b| a.id.cmp(&b.id));
+
+        let previews: Vec<_> = listed.iter().map(|row| row.preview.as_deref()).collect();
+        assert_eq!(
+            previews,
+            [
+                Some("Bob: I am Bob, Charles."),
+                Some("You: Are you {{char}}, Charles?"),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_unreadable_card_is_listed_by_its_stored_name_with_the_macros_as_stored() {
+        let (_dir, mut db) = database();
+        let damaged = import_card(&db, "Ada", "", "");
+        let mut talked = Session {
+            characters: vec![CharacterAttachment::new(damaged)],
+            ..Session::default()
+        };
+        talked.tree.push(
+            None,
+            Message::new(Role::Assistant, "I am {{char}}, {{user}}.".to_owned()),
+        );
+        db.insert_session("damaged", &talked, None)
+            .expect("the session is stored");
+        db.execute_batch("UPDATE characters SET alternate_greetings = 'not json'")
+            .expect("the card is corrupted");
+
+        let listed = list_sessions(&db, &plain()).expect("listing works");
+
+        let rows: Vec<_> = listed
+            .iter()
+            .map(|row| {
+                (
+                    row.character.as_deref(),
+                    row.character_picture_key.as_deref(),
+                    row.preview.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [(Some("Ada"), None, Some("I am {{char}}, {{user}}."))]
+        );
+    }
+
+    #[test]
+    fn a_deleted_characters_session_is_listed_by_its_name_with_the_macros_as_stored() {
+        let (_dir, mut db) = database();
+        let ada = import_card(&db, "Ada", "", "");
+        let mut talked = Session {
+            characters: vec![CharacterAttachment::new(ada.clone())],
+            ..Session::default()
+        };
+        talked.tree.push(
+            None,
+            Message::new(Role::Assistant, "I am {{char}}, {{user}}.".to_owned()),
+        );
+        db.insert_session("deleted", &talked, None)
+            .expect("the session is stored");
+        db.delete_character(&ada).expect("the card is deleted");
+
+        let listed = list_sessions(&db, &plain()).expect("listing works");
+
+        let rows: Vec<_> = listed
+            .iter()
+            .map(|row| (row.character.as_deref(), row.preview.as_deref()))
+            .collect();
+        assert_eq!(rows, [(Some("Ada"), Some("I am {{char}}, {{user}}."))]);
+    }
+
+    #[test]
+    fn a_preview_names_the_user_but_not_the_one_who_replies_and_drops_the_markdown_marks() {
+        let (_dir, mut db) = database();
+        let slug = import_card(&db, "Mira", "", "");
+        let mut replied = Session {
+            characters: vec![CharacterAttachment::new(slug)],
+            ..Session::default()
+        };
+        replied.tree.push(
+            None,
+            Message::new(
+                Role::Assistant,
+                "*She stares at the **empty** room.*\nThe lamp flickers.".to_owned(),
+            ),
+        );
+        let mut answered = Session::default();
+        answered.tree.push(
+            None,
+            Message::new(
+                Role::User,
+                "> Then I flip the `table`, [loudly](https://example.com).".to_owned(),
+            ),
+        );
+        db.insert_session("replied", &replied, None)
+            .expect("the session is stored");
+        db.insert_session("answered", &answered, None)
+            .expect("the session is stored");
+
+        let mut listed = list_sessions(&db, &plain()).expect("listing works");
+        listed.sort_by(|a, b| a.id.cmp(&b.id));
+
+        let previews: Vec<_> = listed.iter().map(|row| row.preview.as_deref()).collect();
+        assert_eq!(
+            previews,
+            [
+                Some("You: Then I flip the table, loudly."),
+                Some("She stares at the empty room."),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_message_of_only_formatting_marks_has_no_preview() {
+        let message = LastMessage {
+            role: Role::User,
+            content: "***\n\n**  **".to_owned(),
+            timestamp: String::new(),
+            speaker: None,
+        };
+
+        assert_eq!(preview_of(&message, None, None, &plain()), None);
+    }
+
+    #[test]
+    fn the_shown_line_is_the_first_one_of_the_whole_text() {
+        for (text, shown) in [
+            (
+                "See [the log][1].\n\n[1]: https://example.com",
+                "See the log.",
+            ),
+            ("Noted[^1] here.\n\n[^1]: A note.", "Noted here."),
+            ("```\n\nlet a = 1;\n```", "let a = 1;"),
+            ("***\n\nThe *lamp* flickers.", "The lamp flickers."),
+            ("$$\nx^2\n$$", "x^2"),
+            ("$$\n\nx^2\n\ny\n$$\n\nBody", "x^2"),
+            ("Title\n===\n\nBody", "Title"),
+            ("- one\n\n- two", "one"),
+            ("\n\n    *code*\n\nBody", "*code*"),
+            ("*She stares\nat it.*\n\nBody", "She stares"),
+            // The parser panics on this text's opening alone.
+            ("\n\n+ ```\n1. \n\n+ ===\n", "==="),
+        ] {
+            assert_eq!(shown_line(text).as_deref(), Some(shown), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn marks_nested_deeper_than_the_stack_could_follow_are_shown_as_written() {
+        const LEVELS: usize = 2000;
+        const STACK_BYTES: usize = 256 * 1024;
+        let text = format!("{}b{}", "*a ".repeat(LEVELS), " c*".repeat(LEVELS));
+
+        let shown = std::thread::Builder::new()
+            .stack_size(STACK_BYTES)
+            .spawn({
+                let text = text.clone();
+                move || shown_line(&text)
+            })
+            .expect("the thread starts")
+            .join()
+            .expect("the text is read");
+
+        assert_eq!(shown.as_deref(), text.get(..PREVIEW_CHARS));
+    }
+
+    #[test]
+    fn a_preview_stops_at_its_character_limit() {
+        let long = "\u{e9}".repeat(PREVIEW_CHARS + 50);
+
+        assert_eq!(
+            preview_line(&long).map(|line| line.chars().count()),
+            Some(PREVIEW_CHARS)
+        );
+    }
+}

@@ -1,0 +1,463 @@
+//! What the answer of background work finds once the user has closed or reopened what asked for it.
+
+#[cfg(unix)]
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+#[cfg(unix)]
+use adamantine_app::characters::encode_picture;
+use adamantine_core::crypto::DerivedKey;
+use adamantine_core::group_chat::CharacterAttachment;
+use adamantine_core::sampling::DEFAULT_SAMPLING_PRESET_ID;
+use adamantine_core::session::{Session, generate_session_id};
+use adamantine_gui::app_view::AppView;
+use adamantine_gui::chat_view::START_CHARACTER_SELECTOR;
+use adamantine_gui::composer_chips::{
+    SAMPLING_CHIP_SELECTOR, WORLD_BOOKS_CHIP_SELECTOR, sampling_duplicate_selector,
+    sampling_edit_selector, world_book_edit_selector, world_book_option_selector,
+};
+use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
+#[cfg(unix)]
+use adamantine_gui::confirm::UNSAVED_DISCARD_SELECTOR;
+#[cfg(unix)]
+use adamantine_gui::keyboard::SAVE_DRAFT_KEYS;
+use adamantine_gui::keyboard::{DUPLICATE_ITEM_KEYS, NEW_ITEM_KEYS};
+#[cfg(unix)]
+use adamantine_gui::library::CHANGE_PICTURE_SELECTOR as LIBRARY_CHANGE_PICTURE_SELECTOR;
+#[cfg(unix)]
+use adamantine_gui::library::character_editor::CharacterEditor;
+#[cfg(unix)]
+use adamantine_gui::library::editor::{EDITOR_NAME_ERROR_SELECTOR, EDITOR_PICTURE_SELECTOR};
+use adamantine_gui::library::{
+    CLOSE_SELECTOR as LIBRARY_CLOSE_SELECTOR, Kind, object_selector, rail_selector,
+};
+use adamantine_gui::new_chat::NEW_CHAT_WIZARD_SELECTOR;
+use adamantine_gui::sidebar::LIBRARY_BUTTON_SELECTOR;
+use adamantine_storage::db::Database;
+use gpui::{Entity, TestAppContext, VisualTestContext};
+use uuid::Uuid;
+
+use crate::library_editors::show_section;
+use crate::presets::open_preset_library;
+use crate::support::*;
+use crate::world_books::store_book;
+
+const PROMPT_ID: Uuid = Uuid::from_u128(0x5a);
+
+/// Opens the app on an encrypted directory that `prepare` has filled, with the remembered-device
+/// toast shown, whose button opens Settings in place of every dialog. Returns the database's key.
+pub(crate) fn open_app_with_settings_toast(
+    cx: &mut TestAppContext,
+    prepare: impl FnOnce(&mut Database),
+) -> (Entity<AppView>, VisualTestContext, DerivedKey) {
+    let startup = encrypted_dir_startup();
+    let key = derived_keys(PASSKEY).db_key().clone();
+    let mut db = Database::open(&adamantine_config::data_dir().join("data.db"), Some(&key))
+        .expect("the encrypted database opens");
+    prepare(&mut db);
+    drop(db);
+    let (view, mut visual) = open_visual_app_with_config(cx, remembering_config(), startup);
+    unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
+    advance_feedback_clock(&visual, Duration::from_secs(1));
+    (view, visual, key)
+}
+
+#[gpui::test]
+async fn a_library_reopened_before_a_system_prompt_is_deleted_lists_the_prompts(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
+    let (startup, _, _) = startup_with_preset();
+    let db = stored_database();
+    let kept = Uuid::from_u128(0x5b);
+    for (id, name) in [(PROMPT_ID, "Alpha"), (kept, "Beta")] {
+        db.insert_system_prompt(id, name, "Talk.")
+            .expect("the system prompt is stored");
+    }
+    let (_view, mut visual) = open_library_on(cx, startup, Kind::SystemPrompt);
+    click(&mut visual, system_prompt_row(PROMPT_ID));
+    press(&mut visual, "delete");
+    let held = hold_write_lock();
+    click_unsettled(&mut visual, CONFIRM_ACCEPT_SELECTOR);
+
+    press_unsettled(&mut visual, "escape");
+    click_unsettled(&mut visual, LIBRARY_BUTTON_SELECTOR);
+    store_what_waits(held, &mut visual);
+    show_section(&mut visual, Kind::SystemPrompt);
+
+    assert_eq!(rendered(&mut visual, system_prompt_row(PROMPT_ID)), None);
+    assert!(rendered(&mut visual, system_prompt_row(kept)).is_some());
+}
+
+/// Stores a group of Ada and Bob, as the session the app opens on.
+pub(crate) fn store_group(db: &mut Database) {
+    let members = [ADA_CARD, BOB_CARD].map(|card| CharacterAttachment::new(import_card(db, card)));
+    let group = Session {
+        characters: members.to_vec(),
+        ..Session::default()
+    };
+    db.insert_session(&generate_session_id(), &group, None)
+        .expect("the group is stored");
+}
+
+#[gpui::test]
+async fn a_created_session_closes_the_wizard_and_not_a_dialog_opened_over_it(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
+    let startup = startup_after(|db| {
+        import_card(db, BOB_CARD);
+    });
+    let (view, mut visual) = open_visual_app_with(cx, startup);
+    open_wizard(&view, &mut visual);
+    click(&mut visual, leak(new_chat_card(BOB)));
+    press(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
+    let held = hold_write_lock();
+    press_unsettled(&mut visual, primary_enter());
+
+    open_dialog_on_top(&mut visual);
+    store_what_waits(held, &mut visual);
+
+    assert!(rendered(&mut visual, OPENED_SINCE_SELECTOR).is_some());
+    assert_eq!(rendered(&mut visual, NEW_CHAT_WIZARD_SELECTOR), None);
+}
+
+/// Opens the Library on the preset "Creative" and asks for `first` as its name, then, with that
+/// still waiting for the write lock, gives up and types `second` into a new rename of the row.
+fn rename_twice(
+    cx: &mut TestAppContext,
+    first: &str,
+    second: &str,
+) -> (Entity<AppView>, VisualTestContext) {
+    let (view, mut visual, _, creative) = open_preset_library(cx, WIDE_WINDOW);
+    click(&mut visual, preset_row(creative));
+    let held = hold_write_lock();
+    press_unsettled(&mut visual, "f2 ctrl-a");
+    type_text(&mut visual, first);
+    press_unsettled(&mut visual, "enter escape f2 ctrl-a");
+    type_text(&mut visual, second);
+    store_what_waits(held, &mut visual);
+    (view, visual)
+}
+
+#[gpui::test]
+async fn a_stored_rename_leaves_the_name_typed_since_into_the_same_row(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+
+    let (_view, mut visual) = rename_twice(cx, "Wild", "Second!");
+    press(&mut visual, "enter");
+
+    assert_eq!(stored_preset_names(), ["Default", "Second!"]);
+}
+
+#[gpui::test]
+async fn a_refused_rename_says_so_in_a_toast_and_not_at_the_name_typed_since(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
+    let shown = capture_feedback(cx);
+
+    let (view, visual) = rename_twice(cx, "default", "Second!");
+
+    let refusal = rename_error(&view, &visual);
+    assert_eq!(refusal, None);
+    assert_toast_text(&shown, "Could not rename the preset");
+}
+
+#[gpui::test]
+async fn the_last_row_an_editor_is_asked_for_is_the_one_it_opens_on(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual, _, creative) = open_preset_library(cx, WIDE_WINDOW);
+    click(&mut visual, preset_row(creative));
+    let held = hold_write_lock();
+    press_unsettled(&mut visual, DUPLICATE_ITEM_KEYS);
+
+    for id in [creative, DEFAULT_SAMPLING_PRESET_ID] {
+        click_unsettled(&mut visual, preset_row(id));
+        press_unsettled(&mut visual, "enter");
+    }
+    store_what_waits(held, &mut visual);
+
+    assert_eq!(editor_name(&view, &visual), "Default");
+}
+
+#[gpui::test]
+async fn an_editor_asked_for_in_a_section_left_since_does_not_open(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (startup, _, creative) = startup_with_preset();
+    let ada = import_card(&stored_database(), ADA_CARD);
+    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let character = leak(object_selector(Kind::Character, ada.uuid()));
+    for (kind, row, edit) in [
+        (Kind::SamplingPreset, preset_row(creative), "enter"),
+        (Kind::Character, character, "f2"),
+    ] {
+        show_section(&mut visual, Kind::SamplingPreset);
+        click(&mut visual, preset_row(creative));
+        let held = hold_write_lock();
+        press_unsettled(&mut visual, DUPLICATE_ITEM_KEYS);
+        click_unsettled(&mut visual, leak(rail_selector(kind)));
+        click_unsettled(&mut visual, row);
+        press_unsettled(&mut visual, edit);
+
+        click_unsettled(&mut visual, leak(rail_selector(Kind::Macro)));
+        store_what_waits(held, &mut visual);
+
+        let shown = library(&view, &visual).read_with(&visual, |library, cx| {
+            (library.kind(), library.breadcrumb(cx))
+        });
+        assert_eq!(shown, (Kind::Macro, None), "from {kind:?}");
+    }
+}
+
+#[gpui::test]
+async fn a_question_that_waited_does_not_open_over_an_editor_opened_meanwhile(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual, _, creative) = open_preset_library(cx, WIDE_WINDOW);
+    click(&mut visual, preset_row(creative));
+    let held = hold_write_lock();
+    press_unsettled(&mut visual, DUPLICATE_ITEM_KEYS);
+
+    press_unsettled(&mut visual, "delete");
+    press_unsettled(&mut visual, NEW_ITEM_KEYS);
+    store_what_waits(held, &mut visual);
+
+    assert_eq!(rendered(&mut visual, CONFIRM_ACCEPT_SELECTOR), None);
+    assert_eq!(
+        editor_breadcrumb(&view, &visual).as_deref(),
+        Some("Library / Sampling presets / New preset")
+    );
+}
+
+#[gpui::test]
+async fn an_editor_that_cannot_open_opens_no_library_nor_the_editor_asked_for_before(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
+    let (startup, _, creative) = startup_with_preset();
+    let book = store_book(&stored_database(), "Lore", Vec::new());
+    let shown = capture_feedback(cx);
+    let (view, mut visual) = open_visual_app_with(cx, startup);
+    click(&mut visual, WORLD_BOOKS_CHIP_SELECTOR);
+    let held = hold_write_lock_then(format!(
+        "DELETE FROM sampling_presets WHERE id = '{creative}'"
+    ));
+    click_unsettled(&mut visual, leak(world_book_option_selector(book)));
+
+    click_unsettled(&mut visual, leak(world_book_edit_selector(book)));
+    click_unsettled(&mut visual, SAMPLING_CHIP_SELECTOR);
+    click_unsettled(&mut visual, leak(sampling_duplicate_selector(creative)));
+    store_what_waits(held, &mut visual);
+
+    assert_toast_text(&shown, "Could not duplicate the preset");
+    assert!(library_closed(&view, &visual));
+}
+
+#[gpui::test]
+async fn of_the_library_and_the_wizard_the_last_one_asked_for_opens(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
+    activate_window(&mut visual);
+    let library = LIBRARY_BUTTON_SELECTOR;
+    let wizard = START_CHARACTER_SELECTOR;
+
+    let opened = [(library, wizard), (wizard, library)].map(|(first, last)| {
+        click_without_running_tasks(&mut visual, first);
+        click_without_running_tasks(&mut visual, last);
+        settle_stored_work(&mut visual);
+        let open = view.read_with(&visual, |view, _| {
+            (view.library().is_some(), view.new_chat_wizard().is_some())
+        });
+        while dialog_open(&mut visual) {
+            press(&mut visual, "escape");
+        }
+        open
+    });
+    assert_eq!(opened, [(false, true), (true, false)]);
+}
+
+#[gpui::test]
+async fn edit_in_the_sampling_menu_says_when_its_preset_was_deleted_since(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (startup, _, creative) = startup_with_preset();
+    let shown = capture_feedback(cx);
+    let (_view, mut visual) = open_visual_app_with(cx, startup);
+    click(&mut visual, SAMPLING_CHIP_SELECTOR);
+    stored_database()
+        .delete_sampling_preset(creative)
+        .expect("the preset is deleted behind the app");
+
+    click(&mut visual, leak(sampling_edit_selector(creative)));
+
+    assert_toast_text(&shown, "The preset no longer exists");
+}
+
+#[gpui::test]
+async fn closing_the_library_drops_the_editor_or_question_that_waits_to_open(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
+    let (startup, _, creative) = startup_with_preset();
+    let ada = import_card(&stored_database(), ADA_CARD);
+    let (view, mut visual) = open_visual_app_with(cx, startup);
+
+    let after_each = ["f2", "delete"].map(|asks| {
+        press_library_button(&mut visual);
+        show_section(&mut visual, Kind::SamplingPreset);
+        click(&mut visual, preset_row(creative));
+        let held = hold_write_lock();
+        press_unsettled(&mut visual, DUPLICATE_ITEM_KEYS);
+        click_unsettled(&mut visual, leak(rail_selector(Kind::Character)));
+        click_unsettled(
+            &mut visual,
+            leak(object_selector(Kind::Character, ada.uuid())),
+        );
+        press_unsettled(&mut visual, asks);
+
+        click_unsettled(&mut visual, LIBRARY_CLOSE_SELECTOR);
+        store_what_waits(held, &mut visual);
+
+        type_text(&mut visual, asks);
+        (dialog_open(&mut visual), composer_text(&view, &visual))
+    });
+
+    assert_eq!(
+        after_each,
+        [(false, "f2".to_owned()), (false, "f2delete".to_owned())]
+    );
+}
+
+#[cfg(unix)]
+fn picture_of_ada() -> Option<Vec<u8>> {
+    stored_database()
+        .load_character_picture(&character_id(ADA))
+        .expect("the picture is read")
+}
+
+/// Opens the Library on Ada and chooses a picture for her whose file is read only once the hold
+/// is released.
+#[cfg(unix)]
+fn convert_a_held_picture(
+    cx: &mut TestAppContext,
+    directory: &Path,
+) -> (Entity<AppView>, VisualTestContext, HeldFile) {
+    let (startup, _) = library_startup();
+    let picture = directory.join("ada.png");
+    std::fs::write(&picture, ADA_PICTURE).expect("the picture file is written");
+    let held = HeldFile::new(picture.clone());
+    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    click(&mut visual, leak(library_card(Kind::Character, ADA)));
+    click(&mut visual, LIBRARY_CHANGE_PICTURE_SELECTOR);
+    visual.simulate_path_prompt_response(|_| Some(vec![picture]));
+    wait_until(&mut visual, |_| held.has_reader());
+    (view, visual, held)
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn a_picture_being_converted_holds_up_a_close_and_no_write(cx: &mut TestAppContext) {
+    let data_dir = isolated_data_dir();
+    let (_view, mut visual, mut held) = convert_a_held_picture(cx, data_dir.path());
+
+    click_unsettled(&mut visual, leak(library_card(Kind::Character, BOB)));
+    press_unsettled(&mut visual, "delete");
+    wait_for_confirmation(&mut visual);
+    click_unsettled(&mut visual, CONFIRM_ACCEPT_SELECTOR);
+    let bob_is_stored = || stored_database().find_character(BOB).unwrap().is_some();
+    wait_until(&mut visual, |_| !bob_is_stored());
+
+    assert!(!visual.simulate_close(), "the picture is not stored yet");
+    held.release();
+    wait_until(&mut visual, |_| cx.update(|cx| cx.windows().is_empty()));
+    assert!(picture_of_ada().is_some());
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn a_cancelled_choice_leaves_the_picture_being_converted(cx: &mut TestAppContext) {
+    let data_dir = isolated_data_dir();
+    let (_view, mut visual, mut held) = convert_a_held_picture(cx, data_dir.path());
+    let ada = leak(library_card(Kind::Character, ADA));
+    click_unsettled(&mut visual, LIBRARY_CLOSE_SELECTOR);
+    click_unsettled(&mut visual, LIBRARY_BUTTON_SELECTOR);
+    wait_until(&mut visual, |visual| rendered(visual, ada).is_some());
+    click_unsettled(&mut visual, ada);
+    click_unsettled(&mut visual, LIBRARY_CHANGE_PICTURE_SELECTOR);
+
+    visual.simulate_path_prompt_response(|_| None);
+    visual.run_until_parked();
+    held.release();
+    settle_stored_work(&mut visual);
+
+    assert!(picture_of_ada().is_some());
+}
+
+/// Opens Ada's editor while her chosen picture is still being converted, names her `name` there,
+/// chooses `later` as her picture and saves.
+#[cfg(unix)]
+fn save_a_later_picture(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    name: &str,
+    later: PathBuf,
+) {
+    press_unsettled(visual, "f2");
+    let has_picture = |visual: &mut VisualTestContext| {
+        library(view, visual).read_with(visual, |library, cx| {
+            let editor = library.editor::<CharacterEditor>()?.read(cx);
+            Some(editor.picture().is_some())
+        })
+    };
+    wait_until(visual, |visual| has_picture(visual).is_some());
+    press_unsettled(visual, SELECT_ALL_KEYS);
+    type_text(visual, name);
+    click_unsettled(visual, EDITOR_PICTURE_SELECTOR);
+    visual.simulate_path_prompt_response(|_| Some(vec![later]));
+    wait_until(visual, |visual| has_picture(visual) == Some(true));
+    press_unsettled(visual, SAVE_DRAFT_KEYS);
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn a_picture_saved_in_the_editor_replaces_the_one_still_being_converted(
+    cx: &mut TestAppContext,
+) {
+    let data_dir = isolated_data_dir();
+    let (view, mut visual, mut held) = convert_a_held_picture(cx, data_dir.path());
+    let later = data_dir.path().join("later.png");
+    let bytes = include_bytes!("../../../../packaging/icons/dev.wsquarepa.Adamantine-256.png");
+    std::fs::write(&later, bytes).expect("the picture file is written");
+
+    save_a_later_picture(&view, &mut visual, ADA, later);
+    wait_until(&mut visual, |_| picture_of_ada().is_some());
+    held.release();
+    settle_stored_work(&mut visual);
+
+    let saved = encode_picture(bytes).expect("the picture converts");
+    assert!(
+        picture_of_ada() == Some(saved),
+        "the earlier choice came last"
+    );
+}
+
+#[cfg(unix)]
+#[gpui::test]
+async fn a_refused_save_of_a_later_picture_lets_another_be_chosen(cx: &mut TestAppContext) {
+    let data_dir = isolated_data_dir();
+    let (view, mut visual, _held) = convert_a_held_picture(cx, data_dir.path());
+    let later = data_dir.path().join("later.png");
+    std::fs::write(&later, ADA_PICTURE).expect("the picture file is written");
+
+    save_a_later_picture(&view, &mut visual, BOB, later);
+    wait_until(&mut visual, |visual| {
+        rendered(visual, EDITOR_NAME_ERROR_SELECTOR).is_some()
+    });
+    press_unsettled(&mut visual, "escape");
+    click_unsettled(&mut visual, UNSAVED_DISCARD_SELECTOR);
+    click_unsettled(&mut visual, LIBRARY_CHANGE_PICTURE_SELECTOR);
+
+    assert!(visual.did_prompt_for_paths());
+}

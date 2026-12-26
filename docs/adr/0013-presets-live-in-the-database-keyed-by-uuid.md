@@ -1,0 +1,18 @@
+# Presets live in the database, keyed by UUID
+
+Supersedes v4-cleanup decision D-1 (sampling stays global). Name uniqueness is refined by ADR-0018 (case-insensitive across every authored kind).
+
+Every preset kind (sampling, instruct, context, reasoning) is stored in the encrypted database, one table per kind, and identified only by a UUID primary key. A preset's name is free text (spaces allowed) and unique within its kind; renaming changes the name and nothing else. Every stored reference is a UUID: the `config.toml` defaults for new sessions and every session link. A `config.toml` value that is not a stored preset's UUID gives the kind's default with a warning, and stays in the file. Names are resolved to UUIDs only at input boundaries, such as `admc -t <name>`.
+
+Built-in presets are seeded rows with fixed, well-known UUIDs. Each kind has one default that can never be deleted: Default (sampling), Mistral V3-Tekken (instruct), Default (context), and Off (reasoning). Raw (instruct) and Off (reasoning) are seeded rows too, so "no template" and "no reasoning split" are ordinary references instead of magic strings. Deleting a preset that is in use moves its sessions to the kind's default and deletes it in one transaction, after a confirmation naming the count.
+
+Every session links to a sampling preset through `sessions.sampling_preset_id`, NOT NULL, a foreign key, so the database enforces the link. An explicit default row was chosen over "null means default" so there is one resolution path. `admc` resolves a session's sampling through the link, and its command-line flags still override per run (D-11).
+
+The migration that creates the database (ADR-0002) creates the tables and seeds the built-ins. Nothing outside the database is imported: files in a `presets/` directory and a `[sampling]` table in `config.toml` are ignored and left as they are.
+
+## Consequences
+
+- Backups snapshot only `data.db`, so presets are covered by backups.
+- Server-template matching returns preset UUIDs instead of names. `dismissed_template_prompts` is keyed by the server template's hash and is unaffected.
+- Sharing goes through Library export and import: an exported preset is a file, and importing one always assigns a new UUID.
+- Files keyed by name were rejected because a rename would have to rewrite every reference, and because loose files would sit outside encryption and backups.

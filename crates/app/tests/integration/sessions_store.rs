@@ -1,0 +1,242 @@
+#![expect(
+    clippy::unwrap_used,
+    reason = "test helpers: a failed setup step should panic at its call site"
+)]
+
+use std::collections::BTreeMap;
+
+use adamantine_app::display::DisplaySettings;
+use adamantine_app::sessions_store::{
+    SessionStoreError, create_session_with, fork_session, list_sessions, open_session,
+    rename_session,
+};
+use adamantine_core::character::CharacterId;
+use adamantine_core::files::build_snapshot_body;
+use adamantine_core::session::{Message, Role, Session};
+use adamantine_storage::DbError;
+use adamantine_storage::db::Database;
+
+use crate::conversation_export::{card, database};
+
+/// Display settings with no rules and no reasoning preset.
+fn plain() -> DisplaySettings {
+    DisplaySettings::new(&[], None)
+}
+
+fn session_with(messages: &[&str]) -> Session {
+    let mut session = Session::default();
+    let mut parent = None;
+    for text in messages {
+        parent = Some(
+            session
+                .tree
+                .push(parent, Message::new(Role::User, (*text).to_owned())),
+        );
+    }
+    session
+}
+
+#[test]
+fn renaming_to_nothing_is_refused_and_changes_nothing() {
+    let (_dir, mut db) = database();
+    let id = create_session_with(&mut db, None).unwrap();
+    let before = list_sessions(&db, &plain()).unwrap()[0].name.clone();
+
+    for blank in ["", "   ", "\t\n"] {
+        let error = rename_session(&db, &id, blank).unwrap_err();
+        assert!(matches!(error, SessionStoreError::EmptyName), "{error:?}");
+    }
+
+    assert_eq!(list_sessions(&db, &plain()).unwrap()[0].name, before);
+}
+
+#[test]
+fn renaming_a_missing_session_names_the_id() {
+    let (_dir, db) = database();
+
+    let error = rename_session(&db, "missing", "Name").unwrap_err();
+
+    assert!(
+        matches!(&error, SessionStoreError::NotFound { id } if id == "missing"),
+        "{error:?}"
+    );
+    assert!(error.to_string().contains("missing"));
+}
+
+#[test]
+fn deleting_a_missing_session_names_the_id() {
+    let (_dir, db) = database();
+
+    let error = db.delete_session("missing").unwrap_err();
+
+    assert!(
+        matches!(&error, DbError::SessionNotFound { id } if id == "missing"),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn opening_a_missing_session_names_the_id() {
+    let (_dir, db) = database();
+
+    let error = open_session(&db, "missing").unwrap_err();
+
+    assert!(
+        matches!(&error, SessionStoreError::NotFound { id } if id == "missing"),
+        "{error:?}"
+    );
+}
+
+/// A message of `role`, whose replies `speaker` writes.
+fn said(role: Role, content: &str, second: u32, speaker: &CharacterId) -> Message {
+    Message {
+        role,
+        content: content.to_owned(),
+        timestamp: format!("2020-03-04T12:00:{second:02}Z"),
+        thought_seconds: (role == Role::Assistant).then_some(second),
+        speaker: (role == Role::Assistant).then(|| speaker.clone()),
+        pre_turn_action_points: (role == Role::Assistant)
+            .then(|| format!("{{\"{speaker}\":{second}}}")),
+    }
+}
+
+/// Stores `branched`, whose messages are, by id: 0 an attached file; 1 and 2 two replies to it,
+/// the second with its thinking; 3 a follow-up to reply 2; 4 the reply to the follow-up; 5 a
+/// follow-up to reply 1, which is the head.
+fn store_branched_session(db: &mut Database) {
+    let alice = db.insert_character(&card("Alice")).unwrap();
+    let said = |role, content, second| said(role, content, second, &alice);
+    let mut session = Session::default();
+    let attached = build_snapshot_body("notes.md", "notes");
+    let file = session.tree.push(None, said(Role::System, &attached, 0));
+    let first = session
+        .tree
+        .push(Some(file), said(Role::Assistant, "first reply", 1));
+    let second = session.tree.push(
+        Some(file),
+        said(Role::Assistant, "<think>hm</think>second reply", 2),
+    );
+    let follow_up = session
+        .tree
+        .push(Some(second), said(Role::User, "follow-up", 3));
+    session
+        .tree
+        .push(Some(follow_up), said(Role::Assistant, "later reply", 4));
+    session
+        .tree
+        .push(Some(first), said(Role::User, "other branch", 5));
+    db.insert_session("branched", &session, None).unwrap();
+}
+
+#[test]
+fn a_fork_holds_only_the_branch_path_to_the_message_as_stored() {
+    let (_dir, mut db) = database();
+    store_branched_session(&mut db);
+    let original = open_session(&db, "branched").unwrap();
+
+    let fork = fork_session(&mut db, "branched", 3).unwrap();
+
+    let forked = open_session(&db, &fork).unwrap();
+    let expected = [0, 2, 3].map(|id| &original.tree.node(id).unwrap().message);
+    assert_eq!(forked.tree.branch_path(), expected);
+    assert_eq!(forked.tree.node_count(), 3, "no sibling and nothing later");
+    assert_eq!(forked.tree.head(), Some(2));
+}
+
+/// Everything of a session but its messages.
+fn settings_of(session: &Session) -> String {
+    let Session {
+        tree: _,
+        worldbooks,
+        persona,
+        scenario,
+        characters,
+        chat_mode,
+        author_note,
+    } = session;
+    format!(
+        "{:?}",
+        (
+            worldbooks,
+            persona,
+            scenario,
+            characters,
+            chat_mode,
+            author_note,
+        )
+    )
+}
+
+#[test]
+fn a_fork_of_a_session_the_user_never_named_is_named_after_its_listed_name() {
+    let (_dir, mut db) = database();
+    db.insert_session("unnamed", &session_with(&["hi"]), None)
+        .unwrap();
+
+    let fork = fork_session(&mut db, "unnamed", 0).unwrap();
+
+    let listed = list_sessions(&db, &plain()).unwrap();
+    assert_eq!(
+        (listed[0].id.as_str(), listed[0].name.as_str()),
+        (fork.as_str(), "Assistant (fork)")
+    );
+}
+
+/// The stored session as a whole: its settings, links, messages, head and branch choices.
+fn whole_session(db: &Database, id: &str) -> (String, String, String) {
+    let session = open_session(db, id).unwrap();
+    let choices: BTreeMap<_, _> = session.tree.preferred_child_map().iter().collect();
+    (
+        settings_of(&session),
+        format!(
+            "{:?} {:?} {choices:?}",
+            session.tree.nodes(),
+            session.tree.head()
+        ),
+        db.session_sampling_preset(id).unwrap().name,
+    )
+}
+
+#[test]
+fn forking_leaves_the_original_unchanged() {
+    let (_dir, mut db) = database();
+    store_branched_session(&mut db);
+    let before = whole_session(&db, "branched");
+    let listed_before = list_sessions(&db, &plain()).unwrap();
+    let changed_at = |db: &Database| {
+        let mut stored = db.list_sessions().unwrap().into_iter();
+        stored.find(|it| it.id == "branched").unwrap().updated_at
+    };
+    let changed_before = changed_at(&db);
+
+    fork_session(&mut db, "branched", 2).unwrap();
+
+    assert_eq!(whole_session(&db, "branched"), before);
+    assert_eq!(changed_at(&db), changed_before);
+    let listed_after = list_sessions(&db, &plain()).unwrap();
+    assert_eq!(listed_after.len(), 2);
+    assert!(listed_after.contains(&listed_before[0]));
+}
+
+#[test]
+fn forking_from_something_that_is_not_stored_names_it_and_stores_nothing() {
+    let (_dir, mut db) = database();
+    store_branched_session(&mut db);
+
+    let session = fork_session(&mut db, "missing", 0).unwrap_err();
+    let message = fork_session(&mut db, "branched", 6).unwrap_err();
+
+    assert!(
+        matches!(&session, SessionStoreError::NotFound { id } if id == "missing"),
+        "{session:?}"
+    );
+    assert!(
+        matches!(
+            &message,
+            SessionStoreError::MessageNotFound { session_id, node_id: 6 }
+                if session_id == "branched"
+        ),
+        "{message:?}"
+    );
+    assert_eq!(list_sessions(&db, &plain()).unwrap().len(), 1);
+}

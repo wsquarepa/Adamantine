@@ -1,0 +1,177 @@
+//! The persona editor's form: a Picture, a Name and a Description, and the draft they spell. The
+//! description is both the persona's About in the detail panel and the text the model reads. A
+//! picture chosen here is part of the draft, which only a save stores.
+
+use std::sync::Arc;
+
+use adamantine_core::persona::{PersonaFile, PersonaId};
+use gpui::{
+    App, Context, Entity, EventEmitter, Image, SharedString, Subscription, Window, prelude::*,
+};
+use gpui_component::v_flex;
+
+use super::draft_identity::{DraftPicture, RoleSave, RoleStart, identity_header};
+use super::editor::{
+    DraftHead, EditorEvent, EditorId, LibraryEditor, Refusal, editor_page, long_text,
+};
+use super::request::{Draft, LibraryRequest};
+use super::{Kind, LibraryEvent, PADDING};
+use crate::dialog_controls::room;
+use crate::long_text::{LongTextField, LongTextSelectors};
+
+const PERSONA_EDITOR_DESCRIPTION_SELECTOR: &str = "persona-editor-description";
+const DESCRIPTION_EXPAND_SELECTOR: &str = "persona-editor-description-expand";
+const DESCRIPTION_SELECTORS: LongTextSelectors = LongTextSelectors::new(
+    PERSONA_EDITOR_DESCRIPTION_SELECTOR,
+    DESCRIPTION_EXPAND_SELECTOR,
+);
+const NEW_PERSONA_TITLE: &str = "New persona";
+
+pub(crate) type PersonaSave = RoleSave<PersonaId>;
+
+pub struct PersonaEditor {
+    id: Option<PersonaId>,
+    original: PersonaFile,
+    picture: DraftPicture,
+    head: DraftHead,
+    description: Entity<LongTextField>,
+    _description_changes: Subscription,
+}
+
+impl EventEmitter<EditorEvent> for PersonaEditor {}
+
+impl PersonaEditor {
+    pub(super) fn new(
+        draft: RoleStart<PersonaId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let RoleStart {
+            id,
+            document: persona,
+            picture,
+        } = draft;
+        let head = DraftHead::new(&persona.name, NEW_PERSONA_TITLE, window, cx);
+        let (description, description_changes) = long_text(
+            &persona.persona,
+            "Description",
+            DESCRIPTION_SELECTORS,
+            window,
+            cx,
+        );
+        Self {
+            id,
+            original: persona,
+            picture: DraftPicture::new(picture),
+            head,
+            description,
+            _description_changes: description_changes,
+        }
+    }
+
+    pub fn description(&self, cx: &App) -> String {
+        self.description.read(cx).value(cx)
+    }
+
+    /// The live token count under the Description field.
+    pub fn token_line(&self, cx: &App) -> Option<String> {
+        self.description.read(cx).token_line(cx)
+    }
+
+    /// Whether the Description field fills the editor.
+    pub fn description_expanded(&self, cx: &App) -> bool {
+        self.description.read(cx).is_expanded()
+    }
+
+    /// The picture the draft shows: the one chosen in the editor, else the stored one.
+    pub fn picture(&self) -> Option<&Arc<Image>> {
+        self.picture.shown()
+    }
+
+    /// Why the last picture chosen in the editor could not be used.
+    pub fn picture_error(&self) -> Option<&str> {
+        self.picture.error().map(SharedString::as_ref)
+    }
+
+    fn draft(&self, cx: &App) -> PersonaSave {
+        PersonaSave {
+            id: self.id.clone(),
+            document: PersonaFile {
+                name: self.head.name(cx),
+                persona: self.description(cx),
+            },
+            picture_png: self.picture.png_to_store(),
+        }
+    }
+
+    /// Shows the picture chosen for the draft: `Ok(None)` when the user chose no file, or why
+    /// the file could not be used.
+    pub(super) fn picture_chosen(
+        &mut self,
+        chosen: Result<Option<Vec<u8>>, String>,
+        cx: &mut Context<Self>,
+    ) {
+        self.picture.chosen(chosen);
+        cx.notify();
+    }
+}
+
+impl LibraryEditor for PersonaEditor {
+    const KIND: Kind = Kind::Persona;
+
+    type Stored = PersonaSave;
+
+    fn head(&self) -> &DraftHead {
+        &self.head
+    }
+
+    fn head_mut(&mut self) -> &mut DraftHead {
+        &mut self.head
+    }
+
+    fn is_dirty(&self, cx: &App) -> bool {
+        self.head.name(cx) != self.original.name
+            || self.description(cx) != self.original.persona
+            || self.picture.is_changed()
+    }
+
+    fn waits_for_picture(&self) -> bool {
+        self.picture.is_being_chosen()
+    }
+
+    fn request(&self, editor: EditorId, cx: &App) -> Result<LibraryEvent, Refusal> {
+        let draft = Draft::Persona(self.draft(cx));
+        Ok(LibraryRequest::save(editor, draft).into())
+    }
+
+    fn continue_on(&mut self, stored: PersonaSave) {
+        self.head.stored_as(&stored.document.name);
+        self.id = stored.id;
+        self.original = stored.document;
+        self.picture.continue_on(stored.picture_png);
+    }
+
+    fn collapse(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.description
+            .update(cx, |field, cx| field.collapse(window, cx))
+    }
+}
+
+impl Render for PersonaEditor {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let body = if self.description_expanded(cx) {
+            room().p(PADDING).child(self.description.clone())
+        } else {
+            let identity = identity_header(
+                &self.original.name,
+                &self.head,
+                &self.picture,
+                |editor| &mut editor.picture,
+                cx,
+            );
+            let fields = v_flex().child(identity).child(self.description.clone());
+            self.head.form(fields)
+        };
+        editor_page(&self.head, body, None, None, cx)
+    }
+}

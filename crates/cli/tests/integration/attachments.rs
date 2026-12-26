@@ -1,0 +1,395 @@
+//! `admc` attaching the files its message names with `@<path>` and piped stdin: every refusal,
+//! and which `@` text the server is sent as `[basename]`.
+
+use std::io::Write as _;
+use std::panic::Location;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+
+use adamantine_core::session::{Message, Role, Session};
+use adamantine_storage::db::Database;
+use tempfile::TempDir;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+use crate::common::{self, completion_prompts, replying};
+
+const SESSION: &str = "existing";
+
+/// The cases' files live in `files`; the session `existing` in `data` is what each run continues.
+struct Fixture {
+    files: TempDir,
+    data: TempDir,
+}
+
+struct Outcome {
+    code: Option<i32>,
+    stderr: String,
+}
+
+#[expect(
+    clippy::unwrap_used,
+    reason = "a test helper fails the test when its fixture cannot be built or observed"
+)]
+impl Fixture {
+    /// A data directory holding the session `existing`, whose earlier messages are `history`.
+    fn new(history: &[(Role, &str)]) -> Self {
+        let data = tempfile::tempdir().unwrap();
+        let mut session = Session::default();
+        for (role, text) in history {
+            session
+                .tree
+                .push(session.tree.head(), Message::new(*role, (*text).to_owned()));
+        }
+        Database::open(&data.path().join("data.db"), None)
+            .unwrap()
+            .insert_session(SESSION, &session, None)
+            .unwrap();
+        Self {
+            files: tempfile::tempdir().unwrap(),
+            data,
+        }
+    }
+
+    fn file(&self, name: &str, bytes: &[u8]) -> PathBuf {
+        let path = self.files.path().join(name);
+        std::fs::write(&path, bytes).unwrap();
+        path
+    }
+
+    fn configure(&self, config: &str) {
+        std::fs::write(self.data.path().join("config.toml"), config).unwrap();
+    }
+
+    /// Sends `message` to `server` from the files directory, continuing `existing`, with
+    /// `stdin` piped in when given.
+    async fn send(&self, server: &MockServer, message: &str, stdin: Option<&[u8]>) -> Outcome {
+        self.send_from_home(server, message, stdin, None).await
+    }
+
+    /// [`Self::send`], with `HOME` set to `home` for `admc` when given.
+    async fn send_from_home(
+        &self,
+        server: &MockServer,
+        message: &str,
+        stdin: Option<&[u8]>,
+        home: Option<&Path>,
+    ) -> Outcome {
+        let mut command = common::plaintext_run(self.data.path());
+        if let Some(home) = home {
+            command.env("HOME", home);
+        }
+        command
+            .current_dir(self.files.path())
+            .args(["--api-url", &server.uri()])
+            .args(["--continue", SESSION, "-m", message])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        if stdin.is_some() {
+            command.stdin(Stdio::piped());
+        }
+        let stdin = stdin.map(<[u8]>::to_vec);
+        let output = tokio::task::spawn_blocking(move || {
+            let mut child = command.spawn().unwrap();
+            if let Some(bytes) = stdin {
+                child.stdin.take().unwrap().write_all(&bytes).unwrap();
+            }
+            child.wait_with_output().unwrap()
+        })
+        .await
+        .unwrap();
+        Outcome {
+            code: output.status.code(),
+            stderr: String::from_utf8(output.stderr).unwrap(),
+        }
+    }
+
+    fn stored_messages(&self) -> Vec<(Role, String)> {
+        common::stored_branch(self.data.path(), SESSION)
+    }
+
+    /// Sends like [`Self::send`] to a new server that counts one token per text, in a run that
+    /// must succeed, and returns the prompt the server got.
+    #[track_caller]
+    fn prompt_sent(&self, message: &str, stdin: Option<&[u8]>) -> impl Future<Output = String> {
+        let caller = Location::caller();
+        async move {
+            let server = server(1).await;
+            let outcome = self.send(&server, message, stdin).await;
+            assert_eq!(outcome.code, Some(0), "{caller}: {}", outcome.stderr);
+            let mut prompts = completion_prompts(&server).await;
+            assert!(!prompts.is_empty(), "{caller}: no prompt was sent");
+            prompts.remove(0)
+        }
+    }
+}
+
+/// A server that answers every completion and counts every text as `tokens` tokens.
+async fn server(tokens: usize) -> MockServer {
+    let server = replying("reply-marker").await;
+    Mock::given(method("POST"))
+        .and(path("/tokenize"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(serde_json::json!({ "tokens": vec![0; tokens] })),
+        )
+        .mount(&server)
+        .await;
+    server
+}
+
+fn png() -> Vec<u8> {
+    let mut png = vec![0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+    png.extend_from_slice(&[0u8; 32]);
+    png
+}
+
+#[tokio::test]
+async fn each_refusal_prints_its_reason_exits_1_and_stores_nothing() {
+    let fixture = Fixture::new(&[]);
+    let server = server(50).await;
+    fixture.file("big.md", &[b'x'; 11]);
+    fixture.file("six-a.md", b"aaaaaa");
+    fixture.file("six-b.md", b"bbbbbb");
+    fixture.file("long.md", b"long enough");
+    let cases: [(&str, &str, Option<&[u8]>, &str); 6] = [
+        ("", "read @nope.md", None, "nope.md not found"),
+        (
+            "[files]\nper_file_bytes = 10\n",
+            "read @big.md",
+            None,
+            "big.md is 11 B; the limit per file is 10 B",
+        ),
+        (
+            "[files]\nper_message_bytes = 10\n",
+            "cmp @six-a.md @six-b.md",
+            None,
+            "Attachments would total 12 B; the limit per message is 10 B",
+        ),
+        (
+            "[summarization]\ncontext_size = 40\n",
+            "read @long.md",
+            None,
+            "long.md is 50 tokens; the context limit is 40",
+        ),
+        ("", "summarise", Some(&png()), "stdin is not text or a PDF"),
+        (
+            "[files]\nper_message_bytes = 10\n",
+            "summarise",
+            Some(b"hello world"),
+            "Attachments would total 11 B; the limit per message is 10 B",
+        ),
+    ];
+
+    for (config, message, stdin, reason) in cases {
+        fixture.configure(config);
+        let outcome = fixture.send(&server, message, stdin).await;
+
+        assert_eq!(outcome.code, Some(1), "{message}: {}", outcome.stderr);
+        assert!(
+            outcome.stderr.contains(reason),
+            "{message}: {}",
+            outcome.stderr
+        );
+    }
+    assert_eq!(completion_prompts(&server).await, Vec::<String>::new());
+    assert_eq!(fixture.stored_messages(), []);
+}
+
+#[tokio::test]
+async fn a_file_is_refused_when_the_server_tokenizer_is_unavailable() {
+    let fixture = Fixture::new(&[]);
+    // Neither tokenize endpoint answers, so only an estimate could count the file.
+    let server = MockServer::start().await;
+    fixture.file("notes.md", b"some notes");
+
+    let outcome = fixture.send(&server, "read @notes.md", None).await;
+
+    assert_eq!(outcome.code, Some(1), "{}", outcome.stderr);
+    assert!(
+        outcome.stderr.contains(
+            "The tokens of notes.md cannot be counted: the server tokenizer is unavailable"
+        ),
+        "{}",
+        outcome.stderr
+    );
+    assert_eq!(fixture.stored_messages(), []);
+}
+
+#[tokio::test]
+async fn a_file_exactly_at_every_limit_is_accepted_though_a_summary_of_it_would_not_fit() {
+    let fixture = Fixture::new(&[]);
+    // Every text counts 50 tokens: the whole context, leaving no room for a summary request.
+    let server = server(50).await;
+    fixture.configure(
+        "[files]\nper_file_bytes = 10\nper_message_bytes = 10\n\n\
+         [summarization]\ncontext_size = 50\n",
+    );
+    fixture.file("edge.md", b"0123456789");
+
+    let outcome = fixture.send(&server, "read @edge.md", None).await;
+
+    assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
+    let prompts = completion_prompts(&server).await;
+    assert!(prompts[0].contains("<<<FILE edge.md>>>\n0123456789\n<<<END edge.md>>>"));
+}
+
+#[tokio::test]
+async fn files_are_sent_as_snapshots_in_order_and_only_their_own_tokens_become_basenames() {
+    let fixture = Fixture::new(&[(Role::User, "earlier @a.md"), (Role::Assistant, "ok")]);
+    fixture.file("a.md", b"alpha-body");
+    fixture.file("b notes.md", b"beta-body");
+
+    let prompt = fixture
+        .prompt_sent(
+            r#"cmp @./a.md and @"b notes.md" then mail email@example.com, keep \@name and @stdin and @"stdin""#,
+            None,
+        )
+        .await;
+
+    let a = prompt.find("<<<FILE a.md>>>\nalpha-body").expect(&prompt);
+    let b = prompt
+        .find("<<<FILE b notes.md>>>\nbeta-body")
+        .expect(&prompt);
+    assert!(a < b, "snapshots keep the order of their tokens: {prompt}");
+    assert!(
+        prompt
+            .contains(r#"cmp [a.md] and [b notes.md] then mail email@example.com, keep \@name and @stdin and @"stdin""#),
+        "{prompt}"
+    );
+    assert!(
+        prompt.contains("earlier @a.md"),
+        "a message without attachments is sent as typed: {prompt}"
+    );
+    let stored = fixture.stored_messages();
+    assert_eq!(
+        stored[4],
+        (
+            Role::User,
+            r#"cmp @./a.md and @"b notes.md" then mail email@example.com, keep \@name and @stdin and @"stdin""#.to_owned()
+        ),
+        "the message is stored as typed"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_tilde_path_is_read_from_the_home_directory() {
+    let fixture = Fixture::new(&[]);
+    let server = server(1).await;
+    let home = tempfile::tempdir().unwrap();
+    std::fs::create_dir(home.path().join("notes")).unwrap();
+    std::fs::write(home.path().join("notes/plan.md"), b"home-body").unwrap();
+    fixture.file("plan.md", b"working-directory-body");
+
+    let outcome = fixture
+        .send_from_home(&server, "read @~/notes/plan.md", None, Some(home.path()))
+        .await;
+
+    assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
+    let prompt = &completion_prompts(&server).await[0];
+    assert!(
+        prompt.contains("<<<FILE plan.md>>>\nhome-body\n<<<END plan.md>>>"),
+        "{prompt}"
+    );
+    assert!(prompt.contains("read [plan.md]"), "{prompt}");
+}
+
+#[tokio::test]
+async fn a_dash_message_is_read_from_stdin_and_attaches_nothing() {
+    let fixture = Fixture::new(&[]);
+    let server = server(1).await;
+
+    let outcome = fixture.send(&server, "-", Some(b"prompt text")).await;
+
+    assert_eq!(outcome.code, Some(0), "{}", outcome.stderr);
+    assert_eq!(
+        fixture.stored_messages(),
+        [
+            (Role::User, "prompt text".to_owned()),
+            (Role::Assistant, "reply-marker".to_owned())
+        ]
+    );
+}
+
+#[tokio::test]
+async fn piped_stdin_is_attached_as_stdin() {
+    let fixture = Fixture::new(&[]);
+
+    let prompt = fixture
+        .prompt_sent("summarise this", Some(b"piped content"))
+        .await;
+
+    assert!(
+        prompt.contains("<<<FILE stdin>>>\npiped content\n<<<END stdin>>>"),
+        "{prompt}"
+    );
+    assert!(prompt.contains("summarise this [stdin]"), "{prompt}");
+}
+
+#[tokio::test]
+async fn with_attachments_disabled_at_text_is_neither_attached_nor_rewritten() {
+    let fixture = Fixture::new(&[]);
+    fixture.configure("[files]\nenabled = false\n");
+    fixture.file("notes.md", b"the notes");
+
+    let prompt = fixture
+        .prompt_sent("read @notes.md and @nope.md", Some(b"piped content"))
+        .await;
+
+    assert!(prompt.contains("read @notes.md and @nope.md"), "{prompt}");
+    assert!(!prompt.contains("<<<FILE"), "{prompt}");
+    assert!(!prompt.contains("piped content"), "{prompt}");
+    assert_eq!(
+        fixture.stored_messages(),
+        [
+            (Role::User, "read @notes.md and @nope.md".to_owned()),
+            (Role::Assistant, "reply-marker".to_owned())
+        ]
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_symlink_is_attached_under_its_own_name_with_its_target_text() {
+    let fixture = Fixture::new(&[]);
+    let target = fixture.file("target.md", b"target-body");
+    std::os::unix::fs::symlink(&target, fixture.files.path().join("link.md")).unwrap();
+
+    let prompt = fixture.prompt_sent("read @link.md", None).await;
+
+    assert!(
+        prompt.contains("<<<FILE link.md>>>\ntarget-body\n<<<END link.md>>>"),
+        "{prompt}"
+    );
+    assert!(!prompt.contains("target.md"), "{prompt}");
+    assert!(prompt.contains("read [link.md]"), "{prompt}");
+}
+
+#[tokio::test]
+async fn the_same_path_named_twice_is_attached_twice() {
+    let fixture = Fixture::new(&[]);
+    fixture.file("notes.md", b"notes-body");
+
+    let prompt = fixture
+        .prompt_sent("compare @notes.md with @notes.md", None)
+        .await;
+
+    assert_eq!(
+        prompt
+            .matches("<<<FILE notes.md>>>\nnotes-body\n<<<END notes.md>>>")
+            .count(),
+        2,
+        "{prompt}"
+    );
+    assert!(
+        prompt.contains("compare [notes.md] with [notes.md]"),
+        "{prompt}"
+    );
+    let snapshots = fixture
+        .stored_messages()
+        .into_iter()
+        .filter(|(role, _)| *role == Role::System)
+        .count();
+    assert_eq!(snapshots, 2);
+}

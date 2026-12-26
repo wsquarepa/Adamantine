@@ -1,133 +1,126 @@
 # Troubleshooting
 
+The `admc` commands below work on the default data directory. For another one, put `-d <dir>` before the subcommand. A plaintext directory, also the default one, needs `-d <dir> --no-encrypt`.
+
 ## Cannot Connect To The API
 
-LibLLM expects a llama.cpp-compatible text completions server at the configured base URL. The default is `http://localhost:5001/v1`, and LibLLM sends requests to `/v1/completions`.
+Adamantine Chat sends requests to `/v1/completions` of a llama.cpp-compatible server. The default base URL is `http://localhost:5001/v1`.
 
 Check:
 
 - The server is running.
-- The port and host match `--api-url`, `LIBLLM_API_URL`, or `api_url` in `config.toml`.
+- The port and host match `--api-url`, `ADAMANTINE_API_URL`, or `api_url` in `config.toml`. In the app, Settings › Connection has **Test connection**.
 - The server supports `/v1/completions`, not only `/v1/chat/completions`.
-- TLS settings are correct if you use HTTPS.
-
-For a self-signed HTTPS server, use:
-
-```sh
-libllm --tls-skip-verify
-```
+- For a self-signed HTTPS certificate, `admc --tls-skip-verify` or "Skip TLS certificate verification" in Settings accepts it.
 
 ## Forgot Passkey
 
-There is no passkey recovery. Without the passkey, encrypted data cannot be opened.
-
-You can start over with a new data directory:
-
-```sh
-libllm -d ./new-data --no-encrypt
-```
-
-If you intentionally want a fresh default profile, move the old default data directory out of the way first so you still have a copy.
+Nothing opens encrypted data [without its passkey](usage.md#passkey). You can start over with a new data directory (`--data ./new-data`). For a fresh default directory, move the old one out of the way first, so you still have a copy.
 
 ## Sessions Appear Missing
 
-Make sure you are using the same data directory and encryption mode as before:
-
-```sh
-libllm -d ./project-data
-libllm -d ./project-data --no-encrypt
-```
-
-Encrypted sessions also require the same passkey.
+Make sure you use the same data directory as before. `admc -m` saves nothing without `--data`, or when an encrypted directory gets no passkey. A directory that does not exist yet is created empty.
 
 ## Plaintext And Encrypted Modes Are Mixed
 
-LibLLM rejects unsafe combinations:
+A data directory [stays encrypted or plaintext](configuration.md#encryption). A plaintext directory, also the default one, opened by `admc` without `--no-encrypt` fails with:
 
-- `--no-encrypt` on an encrypted data directory.
-- `--passkey` on a plaintext data directory.
-- Creating a new encrypted salt beside an existing database without `.salt`.
-
-Use a different `--data` directory if you want a separate encryption mode.
-
-## A Character, Persona, Worldbook, Or Session Is Stuck
-
-Use `libllm db` to inspect or repair rows directly:
-
-```sh
-libllm db sql "SELECT slug, name FROM personas;"
-libllm db shell --write
+```text
+the data directory has data.db but no .salt
 ```
 
-Before making manual edits, create or verify a backup:
+Pass `-d <dir> --no-encrypt` if the directory is plaintext. If it is encrypted, its `.salt` file is lost: put it back from a copy of the directory, because nothing encrypted opens without it.
+
+## A Character, Persona, World Book, Or Session Is Stuck
+
+Use `admc db` to inspect or repair rows directly. Take a copy before you change anything; the copy is **not encrypted**:
 
 ```sh
-libllm recover list
-libllm db dump backup.db
+admc db dump backup.db
+admc db sql "SELECT id, name FROM characters WHERE deleted_at IS NULL;"
+admc db shell --write
 ```
+
+The shell starts read-only: type `.write on` before the statement that repairs the row.
+
+## Another Process Is Writing
+
+A write command exits with code `4` when another process, usually the desktop app, holds the data directory's [writer lock](cli.md#writer-lock):
+
+```text
+another process (pid 1234) is writing to /path/to/data
+```
+
+Close the app or wait for that process to finish. Commands that only read remain available.
+
+The lock is held on the empty file `<data_dir>/.lock`, and its holder's pid is in `<data_dir>/.lock.pid`. **Do not delete `.lock`**: removing it can let two writers use different lock files. The operating system releases the lock when a process exits, so a file left behind never blocks a new writer.
+
+## Database Was Made Before 4.0.0
+
+The desktop app and `admc` refuse a database that a version before 4.0.0 made, and leave the directory as it was. `admc` exits with code `3`:
+
+```text
+the database /path/to/data/data.db was made by a version before 4.0.0 and cannot be opened
+```
+
+Nothing converts such a database. Read it with the version that made it, and start with this version in another, empty data directory. A backup or a copy of such a database, and a backup index from such a version, are refused in the same way.
+
+## Database Needs An Upgrade First
+
+A read-only command exits with code `5` when the database is empty or needs an upgrade, because only a command that holds the writer lock may write to it. Run any writing `admc` command or open the desktop app once, then retry.
+
+## Database Schema Is Newer Than This Build
+
+The desktop app and `admc` refuse a database that a newer version wrote, with "update the app to open it", and leave it as it was. This happens after going back to an earlier version. Update to at least the version that last opened the database, or restore a backup made before that update with `admc recover restore <id>`. If the newer version changed the backup index too, `recover` refuses that index, and only the update helps.
 
 ## Update Problems
 
-Check the installed version:
-
-```sh
-libllm --version
-```
-
-Try updating a known channel:
-
-```sh
-libllm update stable
-libllm update preview
-```
-
-For private repository access, set `GITHUB_TOKEN` or `GH_TOKEN`.
+Check the installed version with `admc --version`, then name a channel: `admc update stable` or `admc update preview`. For private repository access, set `GITHUB_TOKEN` or `GH_TOKEN`.
 
 ## Recover From A Backup
 
 ```sh
-libllm recover list
-libllm recover verify
-libllm recover restore <id>
+admc recover list
+admc recover verify
+admc recover restore <id>
 ```
 
-For encrypted backups from an older passkey, use `--archived-passkey` or `LIBLLM_ARCHIVED_PASSKEY`.
+This also works when `data.db` is missing or damaged. Keep the directory's `.salt` file: no encrypted backup opens without it. If it is lost, put it back from a copy of the directory; without a copy, start fresh in another, empty data directory, or move everything, the `backups` folder included, out of this one first. For a backup made under an earlier passkey, use `--archived-passkey`; see [`recover`](cli.md#recover).
 
 ## Debug Logs
 
-Create a debug log for a run:
-
 ```sh
-libllm --debug ./libllm-debug.log
-libllm -m "hello" --debug ./single-run.log
+admc --debug ./adamantine-debug.log -m "hello"
+admc --debug ./adamantine-debug.log --log-filter info,adamantine_storage::db=debug -m "hello"
 ```
 
-Set the log filter:
+`--log-filter` can also come from `ADAMANTINE_LOG`, which `admc` ignores without `--debug`. `admc --cleanup` removes the temporary logs.
+
+The desktop app writes its log to stderr. It logs only warnings and errors unless `ADAMANTINE_LOG` sets a filter, and refuses to start when that is not a valid one. On Linux and macOS, start it from a terminal to see the log:
 
 ```sh
-libllm --debug ./libllm-debug.log --log-filter debug
-LIBLLM_LOG=info,libllm_storage::db=debug libllm --debug ./libllm-debug.log
+ADAMANTINE_LOG=debug adamantine
 ```
 
-`LIBLLM_LOG` is ignored unless `--debug` is set. Inside the TUI, `/report` copies the active debug log to `./debug.log`.
+On Windows the app shows nothing in a terminal, not even why it could not start. Send the log to a file instead, in PowerShell in the folder of `adamantine.exe`:
 
-Clean up temporary logs:
-
-```sh
-libllm --cleanup
+```powershell
+$env:ADAMANTINE_LOG = "debug"
+Start-Process .\adamantine.exe -RedirectStandardError adamantine.log
 ```
+
+Each start this way replaces the file.
 
 ## Dev Build Requires `--data`
 
-A local development build may print:
+A program from a local `cargo build` refuses to use the default data directory, so that testing leaves your sessions alone:
 
 ```text
 You are running a dev build. Use --data/-d to specify a data directory.
 ```
 
-Run it with an explicit data directory:
-
 ```sh
-./target/release/client --data ./dev-data
-./target/debug/client --data ./dev-data --no-encrypt
+./target/debug/admc --data ./dev-data --no-encrypt -m "hello"
 ```
+
+To run it against your default data directory on purpose, set `ADAMANTINE_DEV_DEFAULT_DATA_DIR=1`.

@@ -1,5 +1,5 @@
 [package]
-name = "libllm-core"
+name = "adamantine-core"
 version.workspace = true
 edition.workspace = true
 
@@ -9,27 +9,25 @@ chrono.workspace = true
 dirs.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-toml.workspace = true
 uuid.workspace = true
 argon2.workspace = true
+blake3.workspace = true
 rand.workspace = true
 zeroize = { workspace = true, features = ["derive"] }
 infer.workspace = true
+markdown.workspace = true
 pdf-extract.workspace = true
 regex.workspace = true
-xxhash-rust.workspace = true
 tracing.workspace = true
 minijinja.workspace = true
-sha2.workspace = true
+minijinja-contrib.workspace = true
 strsim.workspace = true
-tar.workspace = true
 thiserror.workspace = true
 unicode-normalization.workspace = true
-walkdir.workspace = true
-zstd.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+toml.workspace = true
 
 [features]
 test-support = []

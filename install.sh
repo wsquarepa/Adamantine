@@ -1,12 +1,18 @@
 #!/bin/sh
 set -e
 
-REPO="wsquarepa/LibLLM"
-BINARY_NAME="libllm"
+REPO="wsquarepa/Adamantine"
+BINARY_NAME="admc"
 
 main() {
     detect_existing_install
     detect_fetcher
+    AUTH=$(auth_header)
+    JSON=$(mktemp)
+    TMPFILE=$(mktemp)
+    trap 'rm -f "$JSON" "$TMPFILE"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
     select_channel
     detect_platform
     resolve_install_dir
@@ -34,28 +40,15 @@ select_channel() {
 }
 
 select_branch() {
-    AUTH=$(auth_header)
-
-    RELEASES_JSON=$(mktemp)
-    trap 'rm -f "$RELEASES_JSON"' EXIT
-
-    API_URL="https://api.github.com/repos/${REPO}/releases?per_page=100"
-    if [ "$FETCHER" = "curl" ]; then
-        curl -sL ${AUTH:+-H "$AUTH"} -o "$RELEASES_JSON" "$API_URL"
-    else
-        wget -q ${AUTH:+--header="$AUTH"} -O "$RELEASES_JSON" "$API_URL"
-    fi
-
+    fetch_json "releases?per_page=100"
     BRANCHES=$(awk '
         /"tag_name":/ { gsub(/.*"tag_name": *"|".*/, "", $0); tag = $0 }
         /"prerelease":/ { gsub(/.*"prerelease": *|,.*/, "", $0); if ($0 == "true" && tag != "preview") print tag }
-    ' "$RELEASES_JSON")
-    rm -f "$RELEASES_JSON"
+    ' "$JSON")
 
     if [ -z "$BRANCHES" ]; then
-        printf "No branch builds available. Falling back to stable.\n"
-        CHANNEL="stable"
-        return
+        echo "Error: no branch builds available. Run the installer again and choose stable or preview." >&2
+        exit 1
     fi
 
     printf "\nAvailable branches:\n"
@@ -68,6 +61,12 @@ select_branch() {
     while true; do
         printf "Select branch number: "
         read -r num < /dev/tty
+        case "$num" in
+            '' | 0* | *[!0-9]*)
+                printf "Invalid selection.\n"
+                continue
+                ;;
+        esac
         SELECTED=$(echo "$BRANCHES" | sed -n "${num}p")
         if [ -n "$SELECTED" ]; then
             CHANNEL="$SELECTED"
@@ -106,7 +105,7 @@ resolve_install_dir() {
         BIN_DIR="$INSTALL_DIR"
     elif [ -n "$EXISTING_BINARY" ]; then
         BIN_DIR=${EXISTING_BINARY%/*}
-        echo "libllm is already installed at ${EXISTING_BINARY}. Reinstalling in place."
+        echo "admc is already installed at ${EXISTING_BINARY}. Reinstalling in place."
     elif [ "$(id -u)" = "0" ]; then
         BIN_DIR="/usr/local/bin"
     else
@@ -134,74 +133,53 @@ detect_fetcher() {
     fi
 }
 
-download_binary() {
-    AUTH=$(auth_header)
+# Writes the answer to a request for "$1" under the repository's API address to the file $JSON.
+fetch_json() {
+    URL="https://api.github.com/repos/${REPO}/$1"
+    if [ "$FETCHER" = "curl" ]; then
+        HTTP_CODE=$(curl -sSL -w "%{http_code}" -o "$JSON" ${AUTH:+-H "$AUTH"} "$URL") || HTTP_CODE=""
+    else
+        HTTP_CODE=$(wget -q --server-response -O "$JSON" ${AUTH:+--header="$AUTH"} "$URL" 2>&1 | awk '/HTTP\//{print $2}' | tail -1)
+    fi
 
-    if [ "$CHANNEL" = "stable" ]; then
-        RELEASES_JSON=$(mktemp)
-        trap 'rm -f "$RELEASES_JSON"' EXIT
-
-        RELEASES_URL="https://api.github.com/repos/${REPO}/releases?per_page=100"
-        if [ "$FETCHER" = "curl" ]; then
-            HTTP_CODE=$(curl -sL -w "%{http_code}" -o "$RELEASES_JSON" ${AUTH:+-H "$AUTH"} "$RELEASES_URL")
+    if [ -z "$HTTP_CODE" ]; then
+        echo "Error: could not reach $URL" >&2
+        exit 1
+    fi
+    if [ "$HTTP_CODE" != "200" ]; then
+        if [ -z "$AUTH" ]; then
+            echo "Error: GitHub API returned $HTTP_CODE." >&2
+            echo "If the repository is private, set GITHUB_TOKEN or GH_TOKEN." >&2
         else
-            HTTP_CODE=$(wget -q --server-response -O "$RELEASES_JSON" ${AUTH:+--header="$AUTH"} "$RELEASES_URL" 2>&1 | awk '/HTTP\//{print $2}' | tail -1)
+            echo "Error: GitHub API returned $HTTP_CODE. Check that your token has repository access." >&2
         fi
+        exit 1
+    fi
+}
 
-        if [ "$HTTP_CODE" != "200" ]; then
-            if [ -z "${GITHUB_TOKEN:-$GH_TOKEN}" ]; then
-                echo "Error: GitHub API returned $HTTP_CODE." >&2
-                echo "If the repository is private, set GITHUB_TOKEN or GH_TOKEN." >&2
-            else
-                echo "Error: GitHub API returned $HTTP_CODE. Check that your token has repository access." >&2
-            fi
-            rm -f "$RELEASES_JSON"
-            exit 1
-        fi
-
+download_binary() {
+    if [ "$CHANNEL" = "stable" ]; then
+        fetch_json "releases?per_page=100"
         STABLE_TAG=$(awk '
             /"tag_name":/ { gsub(/.*"tag_name": *"|".*/, "", $0); tag = $0 }
             /"prerelease":/ { gsub(/.*"prerelease": *|,.*/, "", $0); if ($0 == "false") print tag }
-        ' "$RELEASES_JSON" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
-        rm -f "$RELEASES_JSON"
+        ' "$JSON" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
 
         if [ -z "$STABLE_TAG" ]; then
             echo "Error: no stable release found." >&2
             echo "Available platforms can be checked at: https://github.com/${REPO}/releases" >&2
             exit 1
         fi
-        API_URL="https://api.github.com/repos/${REPO}/releases/tags/${STABLE_TAG}"
-        DISPLAY_CHANNEL="$STABLE_TAG"
+        RELEASE_TAG="$STABLE_TAG"
     else
-        API_URL="https://api.github.com/repos/${REPO}/releases/tags/${CHANNEL}"
-        DISPLAY_CHANNEL="$CHANNEL"
+        RELEASE_TAG="$CHANNEL"
     fi
 
-    RELEASE_JSON=$(mktemp)
-    trap 'rm -f "$RELEASE_JSON"' EXIT
+    fetch_json "releases/tags/${RELEASE_TAG}"
 
-    if [ "$FETCHER" = "curl" ]; then
-        HTTP_CODE=$(curl -sL -w "%{http_code}" -o "$RELEASE_JSON" ${AUTH:+-H "$AUTH"} "$API_URL")
-    else
-        HTTP_CODE=$(wget -q --server-response -O "$RELEASE_JSON" ${AUTH:+--header="$AUTH"} "$API_URL" 2>&1 | awk '/HTTP\//{print $2}' | tail -1)
-    fi
-
-    if [ "$HTTP_CODE" != "200" ]; then
-        if [ -z "${GITHUB_TOKEN:-$GH_TOKEN}" ]; then
-            echo "Error: GitHub API returned $HTTP_CODE." >&2
-            echo "If the repository is private, set GITHUB_TOKEN or GH_TOKEN." >&2
-        else
-            echo "Error: GitHub API returned $HTTP_CODE. Check that your token has repository access." >&2
-        fi
-        rm -f "$RELEASE_JSON"
-        exit 1
-    fi
-
-    ASSET_API_URL=$(grep -B3 "\"name\": *\"${ASSET_NAME}\"" "$RELEASE_JSON" \
+    ASSET_API_URL=$(grep -B3 "\"name\": *\"${ASSET_NAME}\"" "$JSON" \
         | grep -o "https://api.github.com/repos/${REPO}/releases/assets/[0-9]*" \
         | head -1)
-
-    rm -f "$RELEASE_JSON"
 
     if [ -z "$ASSET_API_URL" ]; then
         echo "Error: no release asset found for ${ASSET_NAME}." >&2
@@ -209,26 +187,25 @@ download_binary() {
         exit 1
     fi
 
-    TMPFILE=$(mktemp)
-    trap 'rm -f "$TMPFILE"' EXIT
-
-    echo "Downloading ${ASSET_NAME} (${DISPLAY_CHANNEL})..."
+    echo "Downloading ${ASSET_NAME} (${RELEASE_TAG})..."
 
     if [ "$FETCHER" = "curl" ]; then
         curl -fSL -H "Accept: application/octet-stream" ${AUTH:+-H "$AUTH"} -o "$TMPFILE" "$ASSET_API_URL"
     else
         wget -q --header="Accept: application/octet-stream" ${AUTH:+--header="$AUTH"} -O "$TMPFILE" "$ASSET_API_URL"
-    fi
+    fi || {
+        echo "Error: could not download $ASSET_API_URL" >&2
+        exit 1
+    }
 }
 
 install_binary() {
     chmod +x "$TMPFILE"
     mv "$TMPFILE" "${BIN_DIR}/${BINARY_NAME}"
-    trap - EXIT
 }
 
 print_success() {
-    echo "Installed libllm (${DISPLAY_CHANNEL}) to ${BIN_DIR}/${BINARY_NAME}"
+    echo "Installed admc (${RELEASE_TAG}) to ${BIN_DIR}/${BINARY_NAME}"
 
     case ":$PATH:" in
         *":${BIN_DIR}:"*) ;;

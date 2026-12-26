@@ -1,13 +1,17 @@
 //! Backup index types and persistence for tracking backup chains.
 
+use std::cmp::Ordering;
 use std::collections::HashSet;
-use std::fmt;
-use std::path::Path;
+use std::fs::Metadata;
+use std::path::{Path, PathBuf};
 
-use chrono::{DateTime, Utc};
+use adamantine_core::crypto::{KeySet, write_atomic};
+use chrono::{DateTime, NaiveDateTime, Utc};
 use serde::{Deserialize, Serialize};
 
+use crate::crypto::compute_kek_fingerprint;
 use crate::error::{BackupError, Result};
+use crate::format::file_has_header;
 
 mod base64_bytes {
     use base64::engine::{Engine, general_purpose::STANDARD};
@@ -18,40 +22,16 @@ mod base64_bytes {
     }
 
     pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> std::result::Result<Vec<u8>, D::Error> {
-        let value = serde_json::Value::deserialize(d)?;
-        match value {
-            serde_json::Value::String(s) => STANDARD.decode(&s).map_err(D::Error::custom),
-            serde_json::Value::Array(arr) => arr
-                .iter()
-                .map(|v| {
-                    v.as_u64()
-                        .and_then(|n| u8::try_from(n).ok())
-                        .ok_or_else(|| D::Error::custom("blob array element is not a valid byte"))
-                })
-                .collect(),
-            other => Err(D::Error::custom(format!(
-                "blob must be a base64 string or byte array, got: {}",
-                other
-            ))),
-        }
+        let text = String::deserialize(d)?;
+        STANDARD.decode(&text).map_err(D::Error::custom)
     }
 }
 
-/// Whether a backup entry is a full base snapshot or an incremental diff.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum BackupType {
     Base,
     Diff,
-}
-
-impl fmt::Display for BackupType {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            BackupType::Base => f.write_str("base"),
-            BackupType::Diff => f.write_str("diff"),
-        }
-    }
 }
 
 /// Identifies which key-encryption key wrapped the data-encryption key for a backup chain.
@@ -81,15 +61,15 @@ impl<'de> serde::Deserialize<'de> for FingerprintField {
                 return Err(serde::de::Error::custom("empty fingerprint hex"));
             }
             if !hex.chars().all(|c| c.is_ascii_hexdigit()) {
-                return Err(serde::de::Error::custom(format!(
-                    "fingerprint contains non-hex characters: {hex}"
-                )));
+                return Err(serde::de::Error::custom(
+                    "fingerprint contains non-hex characters",
+                ));
             }
             return Ok(FingerprintField::Known(hex.to_string()));
         }
-        Err(serde::de::Error::custom(format!(
-            "invalid fingerprint field: {raw}"
-        )))
+        Err(serde::de::Error::custom(
+            "fingerprint field is neither `unknown` nor `known:<hex>`",
+        ))
     }
 }
 
@@ -102,8 +82,39 @@ pub struct WrappedDek {
     pub blob: Vec<u8>,
 }
 
-/// Metadata for a single backup file: type, hashes, sizes, and timestamps.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// What tells, without reading a backup file, that it may have changed: its size with the time the
+/// file system last changed anything about it (Unix), or with the times it was written and created
+/// (Windows). Only compared with another one of the same file. A file moved to another disk differs
+/// too, which costs one more read.
+///
+/// It cannot see bytes that go bad on the disk. Nor can it see a copy written over the file with the
+/// same size and write time, on Windows and on a file system that keeps no change time of its own.
+/// So it may stand for damage, where being wrong only keeps a point too many until the file changes,
+/// and never for a good file, where being wrong could cost one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileState(String);
+
+impl FileState {
+    /// Errors as [`std::fs::metadata`] does.
+    pub(crate) fn of(path: &Path) -> std::io::Result<Self> {
+        let file = std::fs::metadata(path)?;
+        Ok(Self(format!("{} {}", file.len(), change_times(&file))))
+    }
+}
+
+#[cfg(unix)]
+fn change_times(file: &Metadata) -> String {
+    use std::os::unix::fs::MetadataExt as _;
+    format!("{}.{:09}", file.ctime(), file.ctime_nsec())
+}
+
+#[cfg(windows)]
+fn change_times(file: &Metadata) -> String {
+    use std::os::windows::fs::MetadataExt as _;
+    format!("{} {}", file.last_write_time(), file.creation_time())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BackupEntry {
     pub id: String,
     #[serde(rename = "type")]
@@ -111,6 +122,8 @@ pub struct BackupEntry {
     pub filename: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub base_id: Option<String>,
+    /// The hash of the database the point restores to, or empty for a point of a chain under
+    /// an unknown key that Rebuild index could not read (see [`expected_plaintext_hash`]).
     pub plaintext_hash: String,
     pub file_hash: String,
     pub plaintext_size: u64,
@@ -121,18 +134,45 @@ pub struct BackupEntry {
     pub wrapped_dek: Option<WrappedDek>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kek_fingerprint: Option<FingerprintField>,
+    /// The state the file had when retention last read it and it did not hash to `file_hash`. Only
+    /// retention looks at it: a check or a restore reads the file whatever this says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found_damaged: Option<FileState>,
 }
 
-/// The persistent backup index: a versioned list of all backup entries in chronological order.
+/// The content hash a replay of `entry`, in the chain whose base is `root`, must match, or
+/// `None` when there is nothing to match: Rebuild index could not read a chain under a key it
+/// could not identify, so its points record none. Every other point is held to its recorded
+/// hash, an empty one included, which then never matches, because the content hash is the only
+/// end-to-end check that a chain's patches were applied to the right base.
+pub fn expected_plaintext_hash<'a>(root: &BackupEntry, entry: &'a BackupEntry) -> Option<&'a str> {
+    let unread =
+        root.kek_fingerprint == Some(FingerprintField::Unknown) && entry.plaintext_hash.is_empty();
+    (!unread).then_some(entry.plaintext_hash.as_str())
+}
+
+/// The size of the database `entry`, in the chain whose base is `root`, restores to, or `None`
+/// for a point Rebuild index could not read, which records no size.
+pub fn known_plaintext_size(root: &BackupEntry, entry: &BackupEntry) -> Option<u64> {
+    expected_plaintext_hash(root, entry).map(|_| entry.plaintext_size)
+}
+
+/// The persistent backup index: a versioned list of all backup entries in the order they were
+/// taken, each diff after its base.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct BackupIndex {
     pub version: u32,
     pub entries: Vec<BackupEntry>,
+    /// The ids of the backup files the rebuild that made this index could not use, which tells
+    /// them from files the index lost.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unusable: Vec<String>,
 }
 
-/// On-disk schema version for the backup index. Version 2 introduces per-chain DEK wrapping.
-/// Version 3 embeds the wrapped DEK in the base-file header for self-describing recovery.
-pub const SCHEMA_VERSION: u32 = 3;
+/// The version of the backup index and of the files it lists. No other is opened, and versions before
+/// 4.0.0 used every number below it. A new optional field needs no new version: a build that does
+/// not know the field reads the index without it, and drops it when it next saves.
+pub const SCHEMA_VERSION: u32 = 4;
 
 impl Default for BackupIndex {
     fn default() -> Self {
@@ -145,6 +185,7 @@ impl BackupIndex {
         Self {
             version: SCHEMA_VERSION,
             entries: Vec::new(),
+            unusable: Vec::new(),
         }
     }
 
@@ -167,57 +208,167 @@ impl BackupIndex {
         self.entries.iter().find(|e| e.id == id)
     }
 
-    /// Returns the ordered chain of entries (base first, then diffs) leading to the target.
-    ///
-    /// Walks backward from the target entry until a base entry is found. Returns an error if
-    /// the target id does not exist, if the chain references a base_id that cannot be resolved,
-    /// if a cycle is detected in the base_id links, or if the chain exceeds the depth cap.
-    pub fn chain_to(&self, target_id: &str) -> Result<Vec<&BackupEntry>> {
-        const MAX_CHAIN_DEPTH: usize = 10_000;
+    /// Whether `backups_dir` holds backup files while this index has no entries, so that it is one
+    /// [`load_index`] made up for a missing file or one that was emptied. Files that a rebuild could
+    /// not use do not count. Errors as [`backup_file_ids`] does.
+    pub fn lost_its_entries(&self, backups_dir: &Path) -> Result<bool> {
+        Ok(self.entries.is_empty()
+            && backup_file_ids(backups_dir)?
+                .iter()
+                .any(|id| !self.unusable.contains(id)))
+    }
 
-        let target = self
-            .find_entry(target_id)
-            .ok_or_else(|| BackupError::ChainEntryNotFound {
-                id: target_id.to_owned(),
-            })?;
-
-        let mut chain: Vec<&BackupEntry> = Vec::new();
-        let mut visited: HashSet<&str> = HashSet::new();
-        let mut current = target;
-
-        loop {
-            if !visited.insert(current.id.as_str()) {
-                return Err(BackupError::ChainCycle {
-                    id: current.id.clone(),
+    pub(crate) fn validate_filenames(&self) -> Result<()> {
+        for entry in &self.entries {
+            if !is_safe_backup_filename(&entry.filename) {
+                return Err(BackupError::UnsafeFilename {
+                    filename: entry.filename.clone(),
                 });
-            }
-            if chain.len() >= MAX_CHAIN_DEPTH {
-                return Err(BackupError::ChainTooDeep {
-                    max: MAX_CHAIN_DEPTH,
-                    id: current.id.clone(),
-                });
-            }
-            chain.push(current);
-            match current.entry_type {
-                BackupType::Base => break,
-                BackupType::Diff => {
-                    let base_id = current.base_id.as_deref().ok_or_else(|| {
-                        BackupError::DiffMissingBaseId {
-                            id: current.id.clone(),
-                        }
-                    })?;
-                    current =
-                        self.find_entry(base_id)
-                            .ok_or_else(|| BackupError::ChainBaseNotFound {
-                                base_id: base_id.to_owned(),
-                                referencing_id: current.id.clone(),
-                            })?;
-                }
             }
         }
+        Ok(())
+    }
 
-        chain.reverse();
-        Ok(chain)
+    /// The backup point `id` with the base it needs.
+    ///
+    /// Errors with [`BackupError::UnknownPoint`] when there is none, with
+    /// [`BackupError::DiffWithoutBase`] when its diff names no base, with
+    /// [`BackupError::BaseNotFound`] when that base is not in the index, and with
+    /// [`BackupError::DiffOnDiff`] when it is another diff. No build has written a diff on a diff,
+    /// so an index that has one is corrupt.
+    pub fn point(&self, id: &str) -> Result<Point<'_>> {
+        let entry = self
+            .find_entry(id)
+            .ok_or_else(|| BackupError::UnknownPoint { id: id.to_owned() })?;
+        if entry.entry_type == BackupType::Base {
+            return Ok(Point::of_base(entry));
+        }
+        let base_id = entry
+            .base_id
+            .as_deref()
+            .ok_or_else(|| BackupError::DiffWithoutBase { id: id.to_owned() })?;
+        let base = self
+            .find_entry(base_id)
+            .ok_or_else(|| BackupError::BaseNotFound {
+                id: id.to_owned(),
+                base_id: base_id.to_owned(),
+            })?;
+        match base.entry_type {
+            BackupType::Base => Ok(Point {
+                base,
+                diff: Some(entry),
+            }),
+            BackupType::Diff => Err(BackupError::DiffOnDiff {
+                id: id.to_owned(),
+                base_id: base_id.to_owned(),
+            }),
+        }
+    }
+}
+
+/// A backup point as a restore reads it: a base, or a base and the one diff taken against it.
+#[derive(Debug, Clone, Copy)]
+pub struct Point<'a> {
+    pub base: &'a BackupEntry,
+    pub diff: Option<&'a BackupEntry>,
+}
+
+impl<'a> Point<'a> {
+    pub(crate) fn of_base(base: &'a BackupEntry) -> Self {
+        Self { base, diff: None }
+    }
+
+    /// The entry of the point itself.
+    pub fn entry(self) -> &'a BackupEntry {
+        self.diff.unwrap_or(self.base)
+    }
+
+    /// The entries of the files the point is restored from.
+    pub fn entries(self) -> impl Iterator<Item = &'a BackupEntry> {
+        std::iter::once(self.base).chain(self.diff)
+    }
+}
+
+/// The backup key the chain on `base` opens with: that of `current`, the data directory's keys, or
+/// that of `archived` for a chain made under another passkey. `Err` holds what the index says of
+/// that passkey's key when `archived` is needed and not given. Without `current` there is no key,
+/// whatever the chain.
+pub fn chain_key<'k, 'b>(
+    base: &'b BackupEntry,
+    current: Option<&'k KeySet>,
+    archived: Option<&'k KeySet>,
+) -> std::result::Result<Option<&'k [u8; 32]>, &'b FingerprintField> {
+    let Some(current) = current.map(KeySet::backup_key) else {
+        return Ok(None);
+    };
+    let made_with = match &base.kek_fingerprint {
+        None => return Ok(Some(current)),
+        Some(FingerprintField::Known(fingerprint))
+            if *fingerprint == compute_kek_fingerprint(current) =>
+        {
+            return Ok(Some(current));
+        }
+        Some(other) => other,
+    };
+    match archived {
+        Some(archived) => Ok(Some(archived.backup_key())),
+        None => Err(made_with),
+    }
+}
+
+/// Which key a chain was encrypted with, compared to the key the data directory uses now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeyStatus {
+    /// The chain's key fingerprint is the current one.
+    Current,
+    /// The chain was made under an earlier passkey whose key has this fingerprint.
+    Archived(String),
+    /// The chain was made under an earlier passkey that left no usable fingerprint.
+    ArchivedUnknown,
+    /// The chain carries no fingerprint at all: it is not encrypted.
+    Unencrypted,
+    /// The point is an encrypted diff whose base is not in the index, so which key the chain
+    /// was made with is unknown.
+    BaseMissing,
+}
+
+impl KeyStatus {
+    /// Whether the chain opens only with another passkey than the directory uses now.
+    pub fn is_archived(&self) -> bool {
+        matches!(self, Self::Archived(_) | Self::ArchivedUnknown)
+    }
+}
+
+/// The base of `entry`'s chain in `index`: `entry` itself for a base, its base for a diff, and
+/// `entry` again for a diff whose base is not in `index`.
+pub fn chain_root<'a>(index: &'a BackupIndex, entry: &'a BackupEntry) -> &'a BackupEntry {
+    match (&entry.entry_type, &entry.base_id) {
+        (BackupType::Diff, Some(base_id)) => index.find_entry(base_id).unwrap_or(entry),
+        _ => entry,
+    }
+}
+
+/// Classifies the chain whose base is `root` (see [`chain_root`]) against
+/// `current_fingerprint`, the fingerprint of the current backup key, or `None` for a plaintext
+/// directory. A diff as `root` is one whose base is missing: only its own `encrypted` flag is
+/// known, because a diff records no key fingerprint.
+pub fn key_status(root: &BackupEntry, current_fingerprint: Option<&str>) -> KeyStatus {
+    if root.entry_type == BackupType::Diff {
+        return if root.encrypted {
+            KeyStatus::BaseMissing
+        } else {
+            KeyStatus::Unencrypted
+        };
+    }
+    match &root.kek_fingerprint {
+        Some(FingerprintField::Known(fingerprint))
+            if Some(fingerprint.as_str()) == current_fingerprint =>
+        {
+            KeyStatus::Current
+        }
+        Some(FingerprintField::Known(fingerprint)) => KeyStatus::Archived(fingerprint.clone()),
+        Some(FingerprintField::Unknown) => KeyStatus::ArchivedUnknown,
+        None => KeyStatus::Unencrypted,
     }
 }
 
@@ -226,58 +377,194 @@ impl BackupIndex {
 /// Format: "YYYYMMDDTHHmmss.mmmZ" (20 characters, e.g. "20260414T153000.123Z").
 /// Millisecond resolution prevents collisions between snapshots taken within the same second.
 pub fn generate_backup_id() -> String {
-    Utc::now().format("%Y%m%dT%H%M%S.%3fZ").to_string()
+    Utc::now().format(BACKUP_ID_FORMAT).to_string()
 }
 
-/// Constructs the filename for a backup file given its id and type.
-///
-/// E.g. "20260414T153000Z-base.bak" or "20260414T153000Z-diff.bak".
-pub fn backup_filename(id: &str, backup_type: BackupType) -> String {
-    let suffix = match backup_type {
-        BackupType::Base => "base",
-        BackupType::Diff => "diff",
-    };
-    format!("{id}-{suffix}.bak")
+const BACKUP_ID_FORMAT: &str = "%Y%m%dT%H%M%S.%3fZ";
+
+/// When the backup point `id` was taken, read from the id: a [`generate_backup_id`] id, with or
+/// without the "-1a2b" suffix that separates ids taken in the same millisecond. `None` for an id
+/// that carries no such time.
+pub fn backup_id_time(id: &str) -> Option<DateTime<Utc>> {
+    let stamp = id.split_once('-').map_or(id, |(stamp, _)| stamp);
+    NaiveDateTime::parse_from_str(stamp, BACKUP_ID_FORMAT)
+        .ok()
+        .map(|time| time.and_utc())
 }
 
-/// Parses a backup filename back into its id and type components.
+/// What a backup file's name says about the point it holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BackupFileKind {
+    /// `<id>-base.bak`.
+    Base,
+    /// `<id>-diff-<base id>.bak`: a diff that names the base it was taken against.
+    Diff { base_id: String },
+}
+
+impl BackupFileKind {
+    pub fn backup_type(&self) -> BackupType {
+        match self {
+            BackupFileKind::Base => BackupType::Base,
+            BackupFileKind::Diff { .. } => BackupType::Diff,
+        }
+    }
+}
+
+const DIFF_BASE_SEPARATOR: &str = "-diff-";
+
+/// Constructs the filename for a backup file given its id and kind:
+/// "20260414T153000.123Z-base.bak" or "20260414T153001.456Z-diff-20260414T153000.123Z.bak".
+pub fn backup_filename(id: &str, kind: &BackupFileKind) -> String {
+    match kind {
+        BackupFileKind::Base => format!("{id}-base.bak"),
+        BackupFileKind::Diff { base_id } => format!("{id}{DIFF_BASE_SEPARATOR}{base_id}.bak"),
+    }
+}
+
+/// Parses a backup filename written by [`backup_filename`] back into its id and kind.
 ///
-/// Returns None for any filename that does not match the expected pattern.
-pub fn parse_backup_filename(filename: &str) -> Option<(String, BackupType)> {
+/// Returns None for any filename that does not match one of its patterns. A backup id never
+/// holds "-diff", so the first "-diff-" separates a diff's id from its base's.
+pub fn parse_backup_filename(filename: &str) -> Option<(String, BackupFileKind)> {
     let stem = filename.strip_suffix(".bak")?;
-    let (id, type_str) = stem.rsplit_once('-')?;
+    if let Some((id, base_id)) = stem.split_once(DIFF_BASE_SEPARATOR) {
+        return (!id.is_empty() && !base_id.is_empty()).then(|| {
+            (
+                id.to_owned(),
+                BackupFileKind::Diff {
+                    base_id: base_id.to_owned(),
+                },
+            )
+        });
+    }
+    stem.strip_suffix("-base")
+        .map(|id| (id.to_owned(), BackupFileKind::Base))
+}
 
-    let backup_type = match type_str {
-        "base" => BackupType::Base,
-        "diff" => BackupType::Diff,
-        _ => return None,
+/// What the names of the copies start and end with that a rebuild makes of the index it replaces.
+const INDEX_COPY_PREFIX: &str = "index.json.";
+const INDEX_COPY_SUFFIX: &str = ".bak";
+
+/// The filename of the copy of an index that a rebuild replaces at the time `id` names (see
+/// [`generate_backup_id`]).
+pub fn index_copy_filename(id: &str) -> String {
+    format!("{INDEX_COPY_PREFIX}{id}{INDEX_COPY_SUFFIX}")
+}
+
+/// Whether `name` is one that [`index_copy_filename`] gives.
+pub(crate) fn is_index_copy(name: &str) -> bool {
+    name.starts_with(INDEX_COPY_PREFIX) && name.ends_with(INDEX_COPY_SUFFIX)
+}
+
+/// The regular files in `backups_dir` named as [`index_copy_filename`] does. A missing directory has
+/// none. Errors with [`BackupError::Io`] when the directory cannot be read.
+pub(crate) fn index_copies(backups_dir: &Path) -> Result<Vec<PathBuf>> {
+    let unreadable = BackupError::io("the backups folder could not be read", backups_dir);
+    let entries = match std::fs::read_dir(backups_dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(unreadable(error)),
     };
+    let mut copies = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(&unreadable)?;
+        if is_index_copy(&entry.file_name().to_string_lossy())
+            && entry.file_type().map_err(&unreadable)?.is_file()
+        {
+            copies.push(entry.path());
+        }
+    }
+    Ok(copies)
+}
 
-    Some((id.to_string(), backup_type))
+/// The id of the backup file `name`, or `None` when that is not a name [`backup_file_ids`] counts.
+pub(crate) fn backup_file_id(name: &str) -> Option<String> {
+    let (id, _) = parse_backup_filename(name)?;
+    backup_id_time(&id).is_some().then_some(id)
+}
+
+/// The name of every file in `backups_dir` named as a backup, whatever the index lists, sorted. A name
+/// whose id does not say when it was taken (see [`backup_id_time`]), such as another program's
+/// "mysql-base.bak", is not one: no build has written it, and a rebuild skips it. A missing
+/// directory has none. Errors with [`BackupError::Io`] when the directory cannot be read.
+pub fn backup_file_names(backups_dir: &Path) -> Result<Vec<String>> {
+    let unreadable = BackupError::io("the backups folder could not be read", backups_dir);
+    let entries = match std::fs::read_dir(backups_dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(unreadable(error)),
+    };
+    let mut names = Vec::new();
+    for entry in entries {
+        let name = entry.map_err(&unreadable)?.file_name();
+        let name = name.to_string_lossy();
+        if backup_file_id(&name).is_some() {
+            names.push(name.into_owned());
+        }
+    }
+    names.sort();
+    Ok(names)
+}
+
+/// The id of every file [`backup_file_names`] gives. Errors as that does.
+pub fn backup_file_ids(backups_dir: &Path) -> Result<HashSet<String>> {
+    let names = backup_file_names(backups_dir)?;
+    Ok(names
+        .iter()
+        .filter_map(|name| backup_file_id(name))
+        .collect())
+}
+
+/// Whether a full backup in `backups_dir` says on its own that it is encrypted, whatever the index
+/// lists. A missing directory has none. Errors with [`BackupError::Io`], which names the directory or
+/// the file that cannot be read.
+pub fn holds_encrypted_base(backups_dir: &Path) -> Result<bool> {
+    for id in backup_file_ids(backups_dir)? {
+        if encrypted_base(backups_dir, &id)?.is_some() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The path of the full backup `id` in `backups_dir` when its file says that it is encrypted. Reads
+/// only the first bytes, so it stays cheap beside large backups. `None` for a diff and for a full
+/// backup with a damaged header. Errors with [`BackupError::Io`].
+pub(crate) fn encrypted_base(backups_dir: &Path, id: &str) -> Result<Option<PathBuf>> {
+    let base = backups_dir.join(backup_filename(id, &BackupFileKind::Base));
+    match file_has_header(&base) {
+        Ok(encrypted) => Ok(encrypted.then_some(base)),
+        // The id is that of a diff.
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(BackupError::io("a backup file could not be read", &base)(
+            error,
+        )),
+    }
 }
 
 /// Returns true when `name` is safe to use as a backup filename inside the backups directory.
 ///
 /// Rejects empty strings, path separators, parent-directory references, absolute paths, and
 /// ASCII control characters so that `Path::join(&name)` cannot escape the backups directory
-/// and filenames cannot inject terminal escape sequences into rebuild warnings.
+/// and filenames cannot inject terminal escape sequences into rebuild warnings. A colon is
+/// rejected on every platform: on Windows it names a drive or a second stream of a file.
 pub fn is_safe_backup_filename(name: &str) -> bool {
     !name.is_empty()
-        && !name.contains('/')
-        && !name.contains('\\')
+        && !name.contains(['/', '\\', ':'])
         && name != "."
         && name != ".."
-        && !std::path::Path::new(name).is_absolute()
         && !name.chars().any(|c| c.is_ascii_control())
 }
 
-/// Loads a `BackupIndex` from the given path.
+/// Loads a `BackupIndex` from the given path, without writing.
 ///
 /// Returns an empty index at `SCHEMA_VERSION` when the file does not exist.
-/// Returns an error if any entry contains an unsafe filename (absolute path, `..`, separators).
+/// Returns [`BackupError::OlderIndex`] or [`BackupError::NewerIndex`] for an index of another
+/// version, and an error if any entry contains an unsafe filename (absolute path, `..`, separators).
 ///
-/// Low-level load with no migrations. Callers that observe the live on-disk
-/// format should use [`open_index`] instead.
+/// While a passkey change is pending (see [`crate::rekey::change_is_pending`]), the index lists every
+/// point, but the keys and file hashes it has for them can be those from before the change. Use
+/// [`open_index`] when holding the writer lock.
 pub fn load_index(path: &Path) -> Result<BackupIndex> {
     let data = match std::fs::read(path) {
         Ok(data) => data,
@@ -290,66 +577,78 @@ pub fn load_index(path: &Path) -> Result<BackupIndex> {
         }
     };
 
-    let index: BackupIndex =
-        serde_json::from_slice(&data).map_err(|source| BackupError::IndexParse {
-            path: path.to_owned(),
-            source,
-        })?;
-
-    for entry in &index.entries {
-        if !is_safe_backup_filename(&entry.filename) {
-            return Err(BackupError::UnsafeFilename {
-                filename: entry.filename.clone(),
+    let unparsed = |source: serde_json::Error| BackupError::IndexParse {
+        path: path.to_owned(),
+        source: source.into(),
+    };
+    // On its own, because what else an index of another version holds may not parse here.
+    let IndexVersion { version } = serde_json::from_slice(&data).map_err(unparsed)?;
+    match version.cmp(&SCHEMA_VERSION) {
+        Ordering::Less => {
+            return Err(BackupError::OlderIndex {
+                path: path.to_owned(),
             });
         }
+        Ordering::Greater => {
+            return Err(BackupError::NewerIndex {
+                path: path.to_owned(),
+                found: version,
+            });
+        }
+        Ordering::Equal => {}
     }
+    let index: BackupIndex = serde_json::from_slice(&data).map_err(unparsed)?;
 
+    index.validate_filenames()?;
     Ok(index)
+}
+
+/// Errors with [`BackupError::OlderIndex`] or [`BackupError::NewerIndex`] when the index at `path` is
+/// of another version. One that is missing, cannot be read or does not say its version passes.
+pub fn refuse_other_version(path: &Path) -> Result<()> {
+    match load_index(path) {
+        Err(refusal @ (BackupError::OlderIndex { .. } | BackupError::NewerIndex { .. })) => {
+            Err(refusal)
+        }
+        _ => Ok(()),
+    }
+}
+
+#[derive(Deserialize)]
+struct IndexVersion {
+    version: u32,
 }
 
 /// Persists a `BackupIndex` to the given path using an atomic write.
 pub fn save_index(path: &Path, index: &BackupIndex) -> Result<()> {
-    let data = serde_json::to_vec_pretty(index).map_err(BackupError::IndexSerialize)?;
-    libllm_core::crypto::write_atomic(path, &data).map_err(|source| BackupError::IndexWrite {
-        path: path.to_owned(),
-        source,
-    })
+    let data = serde_json::to_vec_pretty(index).map_err(|source| BackupError::Json {
+        action: "failed to serialize index",
+        source: source.into(),
+    })?;
+    write_atomic(path, &data).map_err(BackupError::write(
+        "the list of backup points could not be written",
+        path,
+    ))
 }
 
-/// Loads an index and runs pending migrations in place. Persists the migrated
-/// index when any migration applied. Callers that don't have a KEK (e.g.,
-/// unencrypted data dirs, or ops that will only read raw file hashes) pass
-/// `None`; in that case only the unencrypted migration branch runs.
-pub fn open_index(path: &Path, kek: Option<&[u8; 32]>) -> Result<BackupIndex> {
-    let backups_dir = path.parent().ok_or_else(|| BackupError::IndexNoParent {
-        path: path.to_owned(),
-    })?;
-    let data_dir = backups_dir
-        .parent()
-        .ok_or_else(|| BackupError::BackupsDirNoParent {
-            path: backups_dir.to_owned(),
-        })?;
-    crate::rekey::recover_journal_if_present(data_dir, kek)?;
-    let mut index = load_index(path)?;
-    let starting_version = index.version;
-    crate::migrations::run_migrations(&mut index, backups_dir, kek)?;
-    if index.version != starting_version {
-        save_index(path, &index)?;
-    }
-    Ok(index)
+/// Loads the index of `data_dir` under the caller's writer lock, once a pending passkey change is
+/// settled with `keys`, `None` for an unencrypted data directory (see [`crate::rekey::settle_rekey`]
+/// for what it refuses). Errors otherwise as [`load_index`] does.
+pub fn open_index(data_dir: &Path, keys: Option<&KeySet>) -> Result<BackupIndex> {
+    crate::rekey::settle_rekey(data_dir, keys)?;
+    load_index(&data_dir.join("backups").join("index.json"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::crypto::resolve_backup_key;
     use tempfile::TempDir;
 
     fn make_base_entry(id: &str) -> BackupEntry {
         BackupEntry {
             id: id.to_string(),
             entry_type: BackupType::Base,
-            filename: backup_filename(id, BackupType::Base),
+            filename: backup_filename(id, &BackupFileKind::Base),
             base_id: None,
             plaintext_hash: "aabbcc".to_string(),
             file_hash: "ddeeff".to_string(),
@@ -359,6 +658,7 @@ mod tests {
             created_at: Utc::now(),
             wrapped_dek: None,
             kek_fingerprint: None,
+            found_damaged: None,
         }
     }
 
@@ -366,7 +666,12 @@ mod tests {
         BackupEntry {
             id: id.to_string(),
             entry_type: BackupType::Diff,
-            filename: backup_filename(id, BackupType::Diff),
+            filename: backup_filename(
+                id,
+                &BackupFileKind::Diff {
+                    base_id: base_id.to_owned(),
+                },
+            ),
             base_id: Some(base_id.to_string()),
             plaintext_hash: "112233".to_string(),
             file_hash: "445566".to_string(),
@@ -376,118 +681,95 @@ mod tests {
             created_at: Utc::now(),
             wrapped_dek: None,
             kek_fingerprint: None,
+            found_damaged: None,
         }
     }
 
     #[test]
-    fn round_trip_base_entry() {
-        let entry = make_base_entry("20260414T153000Z");
-        let json = serde_json::to_string(&entry).unwrap();
-        let restored: BackupEntry = serde_json::from_str(&json).unwrap();
-        assert_eq!(restored.id, entry.id);
-        assert_eq!(restored.entry_type, BackupType::Base);
-        assert!(restored.base_id.is_none());
-        // base_id must not appear in JSON for base entries
-        assert!(!json.contains("base_id"));
-    }
+    fn a_backup_id_gives_the_time_it_was_taken() {
+        let at = |text: &str| Some(text.parse::<DateTime<Utc>>().unwrap());
 
-    #[test]
-    fn generate_id_format() {
-        let id = generate_backup_id();
-        assert_eq!(id.len(), 20, "id must be 20 characters: {id}");
-        assert!(id.ends_with('Z'), "id must end with Z: {id}");
-        assert!(id.contains('T'), "id must contain T: {id}");
-        assert!(
-            id.contains('.'),
-            "id must contain millisecond separator: {id}"
-        );
-    }
-
-    #[test]
-    fn generate_id_millisecond_resolution_differs_across_ms_boundary() {
-        let id1 = generate_backup_id();
-        std::thread::sleep(std::time::Duration::from_millis(2));
-        let id2 = generate_backup_id();
-        assert_ne!(
-            id1, id2,
-            "ids separated by 2ms must differ: id1={id1} id2={id2}"
-        );
-    }
-
-    #[test]
-    fn filename_generation_base() {
-        let name = backup_filename("20260414T153000Z", BackupType::Base);
-        assert_eq!(name, "20260414T153000Z-base.bak");
-    }
-
-    #[test]
-    fn filename_generation_diff() {
-        let name = backup_filename("20260414T153000Z", BackupType::Diff);
-        assert_eq!(name, "20260414T153000Z-diff.bak");
-    }
-
-    #[test]
-    fn parse_backup_filename_base() {
-        let result = parse_backup_filename("20260414T153000Z-base.bak");
         assert_eq!(
-            result,
-            Some(("20260414T153000Z".to_string(), BackupType::Base))
+            backup_id_time("20260414T153000.123Z"),
+            at("2026-04-14T15:30:00.123Z")
         );
+        assert_eq!(
+            backup_id_time("20260414T153000.123Z-1a2b"),
+            at("2026-04-14T15:30:00.123Z")
+        );
+        assert_eq!(backup_id_time("20260414T153000Z"), None);
+        assert!(backup_id_time(&generate_backup_id()).is_some());
+        assert_eq!(backup_id_time("stray"), None);
     }
 
     #[test]
-    fn parse_backup_filename_diff() {
-        let result = parse_backup_filename("20260414T153001Z-diff.bak");
-        assert_eq!(
-            result,
-            Some(("20260414T153001Z".to_string(), BackupType::Diff))
-        );
+    fn every_backup_file_kind_parses_back_from_its_name() {
+        let id = "20260414T153001.000Z-0001";
+        for (kind, name) in [
+            (BackupFileKind::Base, "20260414T153001.000Z-0001-base.bak"),
+            (
+                BackupFileKind::Diff {
+                    base_id: "20260414T153000.000Z-0002".to_owned(),
+                },
+                "20260414T153001.000Z-0001-diff-20260414T153000.000Z-0002.bak",
+            ),
+        ] {
+            assert_eq!(backup_filename(id, &kind), name);
+            assert_eq!(parse_backup_filename(name), Some((id.to_owned(), kind)));
+        }
     }
 
     #[test]
     fn parse_backup_filename_invalid() {
         assert!(parse_backup_filename("notafile.txt").is_none());
-        assert!(parse_backup_filename("20260414T153000Z-unknown.bak").is_none());
+        assert!(parse_backup_filename("20260414T153000.000Z-unknown.bak").is_none());
+        assert!(parse_backup_filename("20260414T153000.000Z-diff.bak").is_none());
         assert!(parse_backup_filename("").is_none());
         assert!(parse_backup_filename("nodash.bak").is_none());
+        assert!(parse_backup_filename("20260414T153000.000Z-diff-.bak").is_none());
+        assert!(parse_backup_filename("-diff-20260414T153000.000Z.bak").is_none());
+        assert!(parse_backup_filename("index.json.pre-rebuild.bak").is_none());
     }
 
     #[test]
-    fn load_and_save_index_file_round_trip() {
+    fn an_index_of_another_version_is_refused_for_its_version_whatever_is_in_the_folder() {
+        let dir = TempDir::new().unwrap();
+        let backups_dir = dir.path().join("backups");
+        std::fs::create_dir(&backups_dir).unwrap();
+        let path = backups_dir.join("index.json");
+        std::fs::write(crate::rekey::journal_path(&backups_dir), "of another form").unwrap();
+
+        for version in [SCHEMA_VERSION - 1, SCHEMA_VERSION + 1] {
+            let other = format!(r#"{{"version": {version}, "entries": "of another form"}}"#);
+            std::fs::write(&path, &other).unwrap();
+
+            for refused in [
+                load_index(&path).map(drop),
+                open_index(dir.path(), None).map(drop),
+                crate::snapshot::rebuild_index(dir.path(), None).map(drop),
+            ] {
+                match refused {
+                    Err(BackupError::OlderIndex { .. }) if version < SCHEMA_VERSION => {}
+                    Err(BackupError::NewerIndex { found, .. }) if found == version => {}
+                    other => panic!("version {version}: {other:?}"),
+                }
+            }
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), other);
+        }
+    }
+
+    #[test]
+    fn a_field_this_build_does_not_know_stops_no_index_of_its_version() {
         let dir = TempDir::new().unwrap();
         let path = dir.path().join("index.json");
-
         let mut index = BackupIndex::new();
-        index.entries.push(make_base_entry("20260414T153000Z"));
-        index
-            .entries
-            .push(make_diff_entry("20260414T153001Z", "20260414T153000Z"));
+        index.entries.push(make_base_entry("20260414T153000.000Z"));
+        let mut json = serde_json::to_value(&index).unwrap();
+        json["later"] = 1.into();
+        json["entries"][0]["later"] = 1.into();
+        std::fs::write(&path, json.to_string()).unwrap();
 
-        save_index(&path, &index).unwrap();
-
-        let loaded = load_index(&path).unwrap();
-        assert_eq!(loaded.version, SCHEMA_VERSION);
-        assert_eq!(loaded.entries.len(), 2);
-        assert_eq!(loaded.entries[0].id, "20260414T153000Z");
-        assert_eq!(loaded.entries[1].id, "20260414T153001Z");
-    }
-
-    #[test]
-    fn load_index_returns_empty_when_file_missing() {
-        let dir = TempDir::new().unwrap();
-        let path = dir.path().join("nonexistent.json");
-
-        let index = load_index(&path).unwrap();
-        assert_eq!(index.version, SCHEMA_VERSION);
-        assert!(index.entries.is_empty());
-    }
-
-    #[test]
-    fn is_safe_backup_filename_accepts_valid_name() {
-        assert!(is_safe_backup_filename("20260414T073656Z-base.bak"));
-        assert!(is_safe_backup_filename("20260414T073656Z-diff.bak"));
-        assert!(is_safe_backup_filename("20260414T073656.123Z-base.bak"));
-        assert!(is_safe_backup_filename("20260414T073656.123Z-diff.bak"));
+        assert_eq!(load_index(&path).unwrap().entries.len(), 1);
     }
 
     #[test]
@@ -499,6 +781,8 @@ mod tests {
         assert!(!is_safe_backup_filename("/etc/passwd"));
         assert!(!is_safe_backup_filename("sub/dir"));
         assert!(!is_safe_backup_filename("back\\slash"));
+        // A drive in front makes Windows leave the folder a name is joined to.
+        assert!(!is_safe_backup_filename("C:evil.bak"));
     }
 
     #[test]
@@ -508,7 +792,9 @@ mod tests {
         assert!(!is_safe_backup_filename("evil\t-base.bak"));
         assert!(!is_safe_backup_filename("evil\x00-base.bak"));
         assert!(!is_safe_backup_filename("evil\x7f-base.bak"));
-        assert!(!is_safe_backup_filename("\x1b[2J20260414T073656Z-base.bak"));
+        assert!(!is_safe_backup_filename(
+            "\x1b[2J20260414T073656.000Z-base.bak"
+        ));
     }
 
     #[test]
@@ -517,7 +803,7 @@ mod tests {
         let path = dir.path().join("index.json");
 
         let mut index = BackupIndex::new();
-        let mut entry = make_base_entry("20260414T153000Z");
+        let mut entry = make_base_entry("20260414T153000.000Z");
         entry.filename = "../evil.bak".to_string();
         index.entries.push(entry);
 
@@ -530,137 +816,40 @@ mod tests {
     }
 
     #[test]
-    fn diffs_since_last_base_counts_correctly() {
+    fn a_point_is_a_base_or_one_diff_on_a_base() {
         let mut index = BackupIndex::new();
-        assert_eq!(index.diffs_since_last_base(), 0);
-
-        index.entries.push(make_base_entry("20260414T153000Z"));
-        assert_eq!(index.diffs_since_last_base(), 0);
-
-        index
-            .entries
-            .push(make_diff_entry("20260414T153001Z", "20260414T153000Z"));
-        index
-            .entries
-            .push(make_diff_entry("20260414T153002Z", "20260414T153000Z"));
-        assert_eq!(index.diffs_since_last_base(), 2);
-
-        index.entries.push(make_base_entry("20260414T153003Z"));
-        assert_eq!(index.diffs_since_last_base(), 0);
-
-        index
-            .entries
-            .push(make_diff_entry("20260414T153004Z", "20260414T153003Z"));
-        assert_eq!(index.diffs_since_last_base(), 1);
-    }
-
-    #[test]
-    fn latest_base_returns_most_recent() {
-        let mut index = BackupIndex::new();
-        assert!(index.latest_base().is_none());
-
-        index.entries.push(make_base_entry("20260414T150000Z"));
-        index
-            .entries
-            .push(make_diff_entry("20260414T150001Z", "20260414T150000Z"));
-        index.entries.push(make_base_entry("20260414T160000Z"));
-        index
-            .entries
-            .push(make_diff_entry("20260414T160001Z", "20260414T160000Z"));
-
-        let base = index.latest_base().unwrap();
-        assert_eq!(base.id, "20260414T160000Z");
-    }
-
-    #[test]
-    fn chain_to_returns_base_and_diffs() {
-        let mut index = BackupIndex::new();
-        let base_id = "20260414T153000Z";
-        let diff1_id = "20260414T153001Z";
-        let diff2_id = "20260414T153002Z";
-
-        index.entries.push(make_base_entry(base_id));
-        index.entries.push(make_diff_entry(diff1_id, base_id));
-        index.entries.push(make_diff_entry(diff2_id, diff1_id));
-
-        let chain = index.chain_to(diff2_id).unwrap();
-        assert_eq!(chain.len(), 3);
-        assert_eq!(chain[0].id, base_id);
-        assert_eq!(chain[1].id, diff1_id);
-        assert_eq!(chain[2].id, diff2_id);
-    }
-
-    #[test]
-    fn chain_to_base_only() {
-        let mut index = BackupIndex::new();
-        index.entries.push(make_base_entry("20260414T153000Z"));
-
-        let chain = index.chain_to("20260414T153000Z").unwrap();
-        assert_eq!(chain.len(), 1);
-        assert_eq!(chain[0].entry_type, BackupType::Base);
-    }
-
-    #[test]
-    fn chain_to_missing_id_returns_err() {
-        let index = BackupIndex::new();
-        assert!(index.chain_to("doesnotexist").is_err());
-    }
-
-    #[test]
-    fn chain_to_cycle_returns_err() {
-        let mut index = BackupIndex::new();
-
-        let mut a = make_diff_entry("id-a", "id-b");
-        a.base_id = Some("id-b".to_string());
-        let mut b = make_diff_entry("id-b", "id-a");
-        b.base_id = Some("id-a".to_string());
-
-        index.entries.push(a);
-        index.entries.push(b);
-
-        let result = index.chain_to("id-a");
-        assert!(result.is_err(), "expected Err for cyclic chain");
-        let msg = result.unwrap_err().to_string();
-        assert!(msg.contains("cycle"), "expected cycle error, got: {msg}");
-    }
-
-    #[test]
-    fn open_index_runs_migrations_on_outdated_index() {
-        let tmp = TempDir::new().unwrap();
-        let data_dir = tmp.path();
-        let backups_dir = data_dir.join("backups");
-        std::fs::create_dir_all(&backups_dir).unwrap();
-        let kek = resolve_backup_key(data_dir, Some("pw")).unwrap().unwrap();
-
-        let plaintext = b"x" as &[u8];
-        let id = "20260421T010000.000Z".to_string();
-        let filename = backup_filename(&id, BackupType::Base);
-        let payload = crate::crypto::encrypt_payload(plaintext, &kek).unwrap();
-        libllm_core::crypto::write_atomic(&backups_dir.join(&filename), &payload).unwrap();
-
-        let legacy = BackupIndex {
-            version: 1,
-            entries: vec![BackupEntry {
-                id,
-                entry_type: BackupType::Base,
-                filename,
-                base_id: None,
-                plaintext_hash: "u".into(),
-                file_hash: "u".into(),
-                plaintext_size: plaintext.len() as u64,
-                stored_size: payload.len() as u64,
-                encrypted: true,
-                created_at: Utc::now(),
-                wrapped_dek: None,
-                kek_fingerprint: None,
-            }],
+        index.entries.push(make_base_entry("base"));
+        index.entries.push(make_diff_entry("diff", "base"));
+        index.entries.push(make_diff_entry("diff-on-diff", "diff"));
+        index.entries.push(make_diff_entry("orphan", "gone"));
+        let mut unnamed = make_diff_entry("unnamed", "");
+        unnamed.base_id = None;
+        index.entries.push(unnamed);
+        let ids = |id: &str| -> Result<Vec<&str>> {
+            let point = index.point(id)?;
+            assert_eq!(point.entry().id, id);
+            Ok(point.entries().map(|entry| entry.id.as_str()).collect())
         };
-        let index_path = backups_dir.join("index.json");
-        save_index(&index_path, &legacy).unwrap();
 
-        let opened = open_index(&index_path, Some(&kek)).unwrap();
-        assert_eq!(opened.version, SCHEMA_VERSION);
-        assert!(opened.entries[0].wrapped_dek.is_some());
+        assert_eq!(ids("base").unwrap(), ["base"]);
+        assert_eq!(ids("diff").unwrap(), ["base", "diff"]);
+        assert_eq!(
+            ids("diff-on-diff").unwrap_err().to_string(),
+            "the backup index is damaged: it says that diff-on-diff needs diff, which is not a \
+             full backup; rebuild the index"
+        );
+        assert!(matches!(
+            ids("orphan"),
+            Err(BackupError::BaseNotFound { .. })
+        ));
+        assert!(matches!(
+            ids("unnamed"),
+            Err(BackupError::DiffWithoutBase { .. })
+        ));
+        assert!(matches!(
+            ids("absent"),
+            Err(BackupError::UnknownPoint { .. })
+        ));
     }
 }
 
@@ -679,31 +868,6 @@ mod wrapped_dek_tests {
             "unexpected encoding: {json}"
         );
     }
-
-    #[test]
-    fn deserializes_old_byte_array_format() {
-        // Older builds serialized WrappedDek.blob as a JSON byte array (serde's
-        // default Vec<u8> encoding). This test proves the backward-compatible
-        // deserializer accepts that legacy format.
-        let json = r#"{"blob":[222,173,190,239]}"#;
-        let result: std::result::Result<WrappedDek, _> = serde_json::from_str(json);
-        let w = result.expect("legacy byte-array format must deserialize without error");
-        assert_eq!(w.blob, vec![0xde, 0xad, 0xbe, 0xef]);
-    }
-
-    #[test]
-    fn deserializes_new_base64_format() {
-        let json = r#"{"blob":"3q2+7w=="}"#;
-        let w: WrappedDek = serde_json::from_str(json).expect("base64 format must deserialize");
-        assert_eq!(w.blob, vec![0xde, 0xad, 0xbe, 0xef]);
-    }
-
-    #[test]
-    fn rejects_invalid_blob_type() {
-        let json = r#"{"blob":42}"#;
-        let result: std::result::Result<WrappedDek, _> = serde_json::from_str(json);
-        assert!(result.is_err(), "numeric blob must be rejected");
-    }
 }
 
 #[cfg(test)]
@@ -711,29 +875,20 @@ mod fingerprint_field_tests {
     use super::FingerprintField;
 
     #[test]
-    fn serializes_known_as_prefixed_string() {
-        let f = FingerprintField::Known("abc12345".into());
-        let json = serde_json::to_string(&f).unwrap();
-        assert_eq!(json, "\"known:abc12345\"");
-    }
-
-    #[test]
-    fn serializes_unknown_as_literal() {
-        let f = FingerprintField::Unknown;
-        let json = serde_json::to_string(&f).unwrap();
-        assert_eq!(json, "\"unknown\"");
-    }
-
-    #[test]
-    fn deserializes_known() {
-        let f: FingerprintField = serde_json::from_str("\"known:deadbeef\"").unwrap();
-        assert!(matches!(f, FingerprintField::Known(ref h) if h == "deadbeef"));
-    }
-
-    #[test]
-    fn deserializes_unknown() {
-        let f: FingerprintField = serde_json::from_str("\"unknown\"").unwrap();
-        assert!(matches!(f, FingerprintField::Unknown));
+    fn each_field_is_stored_as_its_string_and_read_back() {
+        for (field, stored) in [
+            (
+                FingerprintField::Known("abc12345".into()),
+                "\"known:abc12345\"",
+            ),
+            (FingerprintField::Unknown, "\"unknown\""),
+        ] {
+            assert_eq!(serde_json::to_string(&field).unwrap(), stored);
+            assert_eq!(
+                serde_json::from_str::<FingerprintField>(stored).unwrap(),
+                field
+            );
+        }
     }
 
     #[test]

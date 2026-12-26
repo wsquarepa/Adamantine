@@ -1,0 +1,360 @@
+//! Creating a group chat in the new chat wizard.
+
+use adamantine_app::sessions_store;
+use adamantine_core::group_chat::ChatMode;
+use adamantine_gui::app_view::AppView;
+use adamantine_gui::group_settings::{
+    GroupSettings, SCENARIO_SELECTOR, TALKATIVENESS_OFF_SELECTOR, speaker_mode_selector,
+    talkativeness_name_selector, talkativeness_slider_selector,
+};
+use adamantine_gui::keyboard::EXPAND_FIELD_KEYS;
+use adamantine_gui::new_chat::{
+    WIZARD_BACK_SELECTOR, WIZARD_DETAIL_SELECTOR, WIZARD_ERROR_SELECTOR, WIZARD_FOOTER_SELECTOR,
+    WIZARD_NEXT_SELECTOR, WIZARD_PRESET_SELECTOR, new_chat_card_selector,
+};
+
+use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, point, px};
+use uuid::Uuid;
+
+use crate::new_chat::open_wizard_app_with;
+use crate::support::*;
+
+/// Characters named "C1" to "C`characters`", the persona Charles and one open session.
+fn open_numbered_cast_app(
+    cx: &mut TestAppContext,
+    characters: usize,
+) -> (Entity<AppView>, VisualTestContext) {
+    let mut db = plaintext_database();
+    for number in 1..=characters {
+        import_card(&db, &BOB_CARD.replace(BOB, &format!("C{number}")));
+    }
+    import_persona(&db, CHARLES, "An inventor of engines.");
+    sessions_store::create_session_with(&mut db, None).expect("a session is created");
+    drop(db);
+    open_visual_app_with(cx, acquire_startup())
+}
+
+fn chosen_names(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<String> {
+    let chosen = wizard_value(view, visual, |wizard, _| wizard.chosen_characters());
+    let db = stored_database();
+    chosen
+        .iter()
+        .map(|id| db.load_character_name(id).expect("the name is read"))
+        .collect()
+}
+
+fn click_card(visual: &mut VisualTestContext, name: &str) {
+    click(visual, leak(new_chat_card(name)));
+}
+
+#[gpui::test]
+async fn step_one_selects_characters_in_picking_order_and_stops_at_eight(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual) = open_numbered_cast_app(cx, 9);
+    open_wizard(&view, &mut visual);
+
+    click_card(&mut visual, "C2");
+    click_card(&mut visual, "C1");
+    assert_eq!(chosen_names(&view, &visual), ["C2", "C1"]);
+    assert_eq!(
+        wizard_summary(&view, &visual).as_deref(),
+        Some("2 characters selected")
+    );
+    assert_eq!(wizard_error(&view, &visual), None);
+
+    for number in 3..=8 {
+        click_card(&mut visual, &format!("C{number}"));
+    }
+    click_card(&mut visual, "C9");
+
+    assert_eq!(chosen_names(&view, &visual).len(), 8);
+    assert_eq!(
+        wizard_error(&view, &visual).as_deref(),
+        Some("A session takes at most 8 characters")
+    );
+    assert!(rendered(&mut visual, WIZARD_ERROR_SELECTOR).is_some());
+
+    click_card(&mut visual, "C1");
+    assert_eq!(
+        chosen_names(&view, &visual),
+        ["C2", "C3", "C4", "C5", "C6", "C7", "C8"],
+        "a second click drops a character"
+    );
+    assert_eq!(wizard_error(&view, &visual), None);
+}
+
+#[gpui::test]
+async fn two_characters_sharing_a_name_are_refused_on_step_one(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual) = open_numbered_cast_app(cx, 3);
+    rename_to_a_taken_name("C2", "c1");
+    open_wizard(&view, &mut visual);
+    let [first, second] = {
+        let db = stored_database();
+        let mut ids: Vec<_> = db
+            .list_characters()
+            .expect("the cards are listed")
+            .into_iter()
+            .filter(|(_, name)| name.eq_ignore_ascii_case("c1"))
+            .map(|(id, _)| leak(new_chat_card_selector(&id)))
+            .collect();
+        ids.sort_unstable();
+        <[&str; 2]>::try_from(ids).expect("two cards share the name")
+    };
+
+    click(&mut visual, first);
+    let panel = bounds_of(&mut visual, WIZARD_DETAIL_SELECTOR);
+    let footer = bounds_of(&mut visual, WIZARD_FOOTER_SELECTOR);
+    click(&mut visual, second);
+
+    assert_eq!(
+        bounds_of(&mut visual, WIZARD_DETAIL_SELECTOR).size,
+        panel.size,
+        "the refusal takes no height from the step"
+    );
+    assert_eq!(bounds_of(&mut visual, WIZARD_FOOTER_SELECTOR), footer);
+    let shown = bounds_of(&mut visual, WIZARD_ERROR_SELECTOR);
+    let next = bounds_of(&mut visual, WIZARD_NEXT_SELECTOR);
+    assert!(footer.contains(&shown.origin), "{shown:?} {footer:?}");
+    assert!(shown.bottom() <= footer.bottom(), "{shown:?} {footer:?}");
+    assert!(shown.right() <= next.left(), "{shown:?} {next:?}");
+    let refusal = wizard_error(&view, &visual).expect("the refusal is shown");
+    assert!(
+        refusal.contains("two members of the group are named"),
+        "{refusal}"
+    );
+    assert!(rendered(&mut visual, WIZARD_ERROR_SELECTOR).is_some());
+    press(&mut visual, primary_enter());
+    assert_eq!(announced(&view, &visual), "Step 1 of 3");
+
+    click(&mut visual, second);
+    assert_eq!(wizard_error(&view, &visual), None, "dropping one clears it");
+    click_card(&mut visual, "C3");
+    assert_eq!(wizard_error(&view, &visual), None);
+    press(&mut visual, primary_enter());
+    assert_eq!(announced(&view, &visual), "Step 2 of 3");
+}
+
+const CAROL_NAME: &str = "Carol Shaw";
+
+/// The wizard fixture with Carol and with Charles as the default persona. Returns the sampling
+/// preset "Warm"'s id.
+#[track_caller]
+fn open_cast_app(cx: &mut TestAppContext) -> (Entity<AppView>, VisualTestContext, Uuid) {
+    let (view, visual, _, warm) = open_wizard_app_with(cx, || {
+        import_card(&stored_database(), &BOB_CARD.replace(BOB, CAROL_NAME));
+        Some(persona_id(CHARLES))
+    });
+    (view, visual, warm)
+}
+
+fn group_settings(view: &Entity<AppView>, visual: &VisualTestContext) -> Entity<GroupSettings> {
+    wizard(view, visual).read_with(visual, |wizard, _| wizard.group_settings().clone())
+}
+
+/// What is read beside each member's slider.
+fn readings(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<String> {
+    group_settings(view, visual).read_with(visual, |settings, _| settings.readings())
+}
+
+fn mode(view: &Entity<AppView>, visual: &VisualTestContext) -> ChatMode {
+    group_settings(view, visual).read_with(visual, |settings, _| settings.chat_mode())
+}
+
+/// The stored cast of session `id`: each member's name, talkativeness and action value.
+fn stored_cast(id: &str) -> Vec<(String, f32, f32)> {
+    let db = stored_database();
+    sessions_store::open_session(&db, id)
+        .expect("session opens")
+        .characters
+        .iter()
+        .map(|member| {
+            let name = db
+                .load_character_name(&member.id)
+                .expect("the name is read");
+            (name, member.talkativeness, member.action_points)
+        })
+        .collect()
+}
+
+#[gpui::test]
+async fn a_group_is_created_by_keyboard_alone(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual, warm) = open_cast_app(cx);
+    open_wizard(&view, &mut visual);
+
+    press(&mut visual, "tab space right space right space");
+    assert_eq!(chosen_names(&view, &visual), [ADA, BOB, CAROL_NAME]);
+    press(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
+
+    assert_eq!(
+        wizard_summary(&view, &visual).as_deref(),
+        Some("3 characters as Charles")
+    );
+    assert_eq!(readings(&view, &visual), ["50%, 33% share"; 3]);
+    assert_eq!(mode(&view, &visual), ChatMode::ActionValue);
+    press(&mut visual, "enter down enter");
+
+    // Three members give six notches, and each starts on the third.
+    press(&mut visual, "tab right right right");
+    press(&mut visual, "tab home");
+    press(&mut visual, "tab left");
+    assert_eq!(
+        readings(&view, &visual),
+        ["100%, 75% share", "0%, 0% share", "33%, 25% share"]
+    );
+
+    press(&mut visual, "tab down");
+    assert_eq!(mode(&view, &visual), ChatMode::WeightedRandom);
+    press(&mut visual, "down");
+    assert_eq!(mode(&view, &visual), ChatMode::RoundRobin);
+    press(&mut visual, "up");
+    assert_eq!(mode(&view, &visual), ChatMode::WeightedRandom);
+
+    // The speaker modes are one tab stop, so one Tab leaves them for the scenario.
+    press(&mut visual, "tab");
+    type_text(&mut visual, "A shared workshop.");
+    press(&mut visual, primary_enter());
+
+    assert!(!wizard_is_open(&view, &visual));
+    let created = open_id(&view, &visual).expect("the new group is open");
+    let cast = stored_cast(&created);
+    assert_eq!(
+        cast,
+        [
+            (ADA.to_owned(), 1.0, 1.0),
+            (BOB.to_owned(), 0.0, f32::INFINITY),
+            (CAROL_NAME.to_owned(), 2.0 / 6.0, 3.0),
+        ]
+    );
+    let session = sessions_store::open_session(&stored_database(), &created).expect("opens");
+    assert_eq!(session.chat_mode, ChatMode::WeightedRandom);
+    assert_eq!(session.scenario.as_deref(), Some("A shared workshop."));
+    assert_eq!(stored_roles(&created), (None, Some(CHARLES.to_owned())));
+    assert_eq!(linked_preset(&created), warm);
+    assert_eq!(stored_messages(&created), Vec::new(), "no greetings");
+    assert_eq!(stored_sessions().len(), 2);
+}
+
+/// Clicks the far end of the slider of the member at `position`.
+fn click_slider_end(visual: &mut VisualTestContext, position: usize) {
+    let track = bounds_of(visual, leak(talkativeness_slider_selector(position)));
+    visual.simulate_click(
+        point(track.right() - px(1.), track.center().y),
+        Modifiers::none(),
+    );
+}
+
+#[gpui::test]
+async fn the_group_settings_explain_their_modes_names_and_idle_sliders(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual, _) = open_cast_app(cx);
+    open_wizard(&view, &mut visual);
+    walk_to_the_last_step(&mut visual, &[ADA, BOB]);
+    let name = bounds_of(&mut visual, leak(talkativeness_name_selector(0)));
+    let slider = bounds_of(&mut visual, leak(talkativeness_slider_selector(0)));
+    assert!(name.size.width > px(120.), "the row has room: {name:?}");
+    assert!(slider.size.width >= px(160.), "{slider:?}");
+    assert_eq!(rendered(&mut visual, TALKATIVENESS_OFF_SELECTOR), None);
+
+    rest_on(&mut visual, leak(talkativeness_name_selector(0)));
+    assert!(rendered(&mut visual, ADA).is_some());
+
+    rest_on(&mut visual, speaker_mode_selector(ChatMode::Directed));
+    assert!(rendered(&mut visual, "You choose who speaks next.").is_some());
+
+    click(&mut visual, speaker_mode_selector(ChatMode::Directed));
+
+    assert!(rendered(&mut visual, TALKATIVENESS_OFF_SELECTOR).is_some());
+    assert_eq!(
+        bounds_of(&mut visual, leak(talkativeness_slider_selector(0))),
+        slider,
+        "saying why moves nothing"
+    );
+}
+
+#[gpui::test]
+async fn the_sliders_are_off_in_the_modes_that_ignore_talkativeness(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual, _) = open_cast_app(cx);
+    open_wizard(&view, &mut visual);
+    walk_to_the_last_step(&mut visual, &[ADA, BOB]);
+
+    for ignoring in [ChatMode::RoundRobin, ChatMode::Directed] {
+        click(&mut visual, speaker_mode_selector(ignoring));
+        assert_eq!(mode(&view, &visual), ignoring);
+        click_slider_end(&mut visual, 0);
+        assert_eq!(readings(&view, &visual), ["50%"; 2], "{ignoring:?}");
+    }
+    // Coming back to the step starts on the preset select, whose next stop is now the chosen
+    // mode, Directed, rather than a slider.
+    click(&mut visual, WIZARD_BACK_SELECTOR);
+    press(&mut visual, primary_enter());
+    press(&mut visual, "tab up up");
+    assert_eq!(mode(&view, &visual), ChatMode::WeightedRandom);
+
+    click_slider_end(&mut visual, 0);
+    assert_eq!(
+        readings(&view, &visual),
+        ["100%, 67% share", "50%, 33% share"]
+    );
+}
+
+#[gpui::test]
+async fn going_back_to_change_the_cast_keeps_the_choices_made_for_the_rest(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual, _) = open_cast_app(cx);
+    open_wizard(&view, &mut visual);
+    walk_to_the_last_step(&mut visual, &[ADA, BOB]);
+    click_slider_end(&mut visual, 0);
+    click(&mut visual, speaker_mode_selector(ChatMode::WeightedRandom));
+    click(&mut visual, SCENARIO_SELECTOR);
+    type_text(&mut visual, "Rain.");
+
+    click(&mut visual, WIZARD_BACK_SELECTOR);
+    click(&mut visual, WIZARD_BACK_SELECTOR);
+    walk_to_the_last_step(&mut visual, &[CAROL_NAME]);
+
+    assert_eq!(
+        readings(&view, &visual),
+        ["100%, 50% share", "50%, 25% share", "50%, 25% share"]
+    );
+    assert_eq!(mode(&view, &visual), ChatMode::WeightedRandom);
+    press(&mut visual, primary_enter());
+    let created = open_id(&view, &visual).expect("the new group is open");
+    let session = sessions_store::open_session(&stored_database(), &created).expect("opens");
+    assert_eq!(session.scenario.as_deref(), Some("Rain."));
+    assert_eq!(session.characters.len(), 3);
+}
+
+#[gpui::test]
+async fn the_scenario_field_expands_over_the_step_and_escape_collapses_it(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual, _) = open_cast_app(cx);
+    open_wizard(&view, &mut visual);
+    walk_to_the_last_step(&mut visual, &[ADA, BOB]);
+    let collapsed = bounds_of(&mut visual, SCENARIO_SELECTOR);
+    click(&mut visual, SCENARIO_SELECTOR);
+
+    press(&mut visual, EXPAND_FIELD_KEYS);
+
+    let expanded = bounds_of(&mut visual, SCENARIO_SELECTOR);
+    assert!(
+        expanded.size.height > collapsed.size.height * 2.,
+        "{expanded:?} from {collapsed:?}"
+    );
+    assert_eq!(rendered(&mut visual, WIZARD_PRESET_SELECTOR), None);
+    assert_eq!(
+        rendered(&mut visual, leak(talkativeness_slider_selector(0))),
+        None
+    );
+
+    press(&mut visual, "escape");
+
+    assert!(wizard_is_open(&view, &visual));
+    assert!(rendered(&mut visual, WIZARD_PRESET_SELECTOR).is_some());
+    assert_eq!(bounds_of(&mut visual, SCENARIO_SELECTOR), collapsed);
+}

@@ -1,0 +1,617 @@
+use std::error::Error;
+use std::path::Path;
+use std::sync::Arc;
+
+use adamantine_app::data_dir::{
+    self, DataDirError, DataDirState, OpenedDataDir, UnlockError, made_before_4_0_0,
+};
+use adamantine_app::file_summarizer::SummariesInFlight;
+use adamantine_app::os_reauth::OsReauthError;
+use adamantine_app::passkey_sources::{self, AutomaticUnlockError, KeySource};
+use adamantine_app::remembered_device::{CredentialStore, RememberedDeviceError};
+use adamantine_config::ConfigError;
+use adamantine_core::config::Config;
+use adamantine_core::crypto::KeySet;
+use adamantine_core::text::error_chain;
+use adamantine_storage::db::Database;
+use gpui::{App, AppContext as _, Context, Entity, Window};
+use tokio::sync::OwnedMutexGuard;
+use zeroize::Zeroizing;
+
+use super::presets::{StoredLibrary, read_library};
+use super::remembered_device::NO_STORE;
+use super::{AppView, OpenDirectory, Screen, feedback};
+use crate::launch::{self, Failure, Opened, Startup};
+use crate::library::request::StoredList;
+use crate::screens::{
+    ErrorScreen, FirstRunScreen, ScreenEvent, UnlockScreen, WRONG_PASSKEY_MESSAGE,
+};
+use crate::single_instance::{self, FocusRequests};
+use crate::tokio_bridge;
+
+/// How to open the data directory.
+enum Unlock {
+    /// With the first of these sources that has its keys.
+    Sources(Vec<KeySource>),
+    Passkey(Zeroizing<String>),
+    /// A first run, which sets the directory up with this passkey.
+    NewPasskey(Zeroizing<String>),
+    /// Without encryption: [`data_dir::open_plaintext`], or [`data_dir::set_up_plaintext`] on a
+    /// first run.
+    Plaintext(fn(&Path) -> Result<Database, DataDirError>),
+}
+
+/// An attempt to open the directory, which lasts as long as [`AppView`] holds it. Its worker only
+/// borrows the directory once it has the keys, so that one given up on before then opens nothing
+/// and does not keep the writer lock.
+pub(super) struct Attempt {
+    directory: Arc<OpenedDataDir>,
+}
+
+/// The directory as a worker opens its database, with the turn to do so: an attempt given up on
+/// may still be setting it up.
+type Held = (Arc<OpenedDataDir>, OwnedMutexGuard<()>);
+
+/// The open database with what is read from it off the foreground.
+pub(super) struct OpenedDatabase {
+    pub(super) open: OpenDirectory,
+    pub(super) library: StoredLibrary,
+}
+
+impl OpenedDatabase {
+    pub(super) fn read(
+        directory: Arc<OpenedDataDir>,
+        database: Database,
+        keys: Option<KeySet>,
+    ) -> Self {
+        Self {
+            library: read_library(&database),
+            open: OpenDirectory {
+                directory,
+                database,
+                keys,
+                file_summaries: SummariesInFlight::default(),
+            },
+        }
+    }
+}
+
+/// What an attempt that opened the directory hands to the foreground.
+struct Unlocked {
+    opened: OpenedDatabase,
+    /// `config.toml` as it is once the database is open.
+    settings: Result<Config, ConfigError>,
+    remembered_problem: Option<RememberedProblem>,
+}
+
+/// Why an attempt did not open the directory.
+enum UnlockFailure {
+    /// What its screen says, and why a remembered device was not used.
+    Said(String, Option<RememberedProblem>),
+    /// What the error screen says: a version before 4.0.0 made the database.
+    OlderDatabase(String),
+}
+
+impl UnlockFailure {
+    /// The `refusal` of a database made before 4.0.0 when there is one, else what `said` gives.
+    fn of(
+        refusal: Option<&(dyn Error + 'static)>,
+        said: impl FnOnce() -> (String, Option<RememberedProblem>),
+    ) -> Self {
+        match refusal {
+            Some(refusal) => Self::OlderDatabase(refusal.to_string()),
+            None => {
+                let (message, remembered_problem) = said();
+                Self::Said(message, remembered_problem)
+            }
+        }
+    }
+}
+
+impl Unlock {
+    /// Opens the directory `path` on a worker thread. `hold` gives the directory for as long as
+    /// its database is being opened, or `None` once the attempt was given up on.
+    fn run(
+        self,
+        path: &Path,
+        config_path: &Path,
+        hold: impl Fn() -> Option<Held>,
+    ) -> Result<Unlocked, UnlockFailure> {
+        let held = || {
+            hold()
+                .ok_or_else(|| UnlockFailure::Said("The attempt was given up on.".to_owned(), None))
+        };
+        let refused = |error: UnlockError| {
+            UnlockFailure::of(made_before_4_0_0(&error), || {
+                (unlock_failure(path, &error), None)
+            })
+        };
+        let failed = |error: DataDirError| {
+            UnlockFailure::of(made_before_4_0_0(&error), || {
+                (fatal_failure(path, &error), None)
+            })
+        };
+        let mut remembered_problem = None;
+        let ((directory, _turn), opened, keys) = match self {
+            Self::Sources(sources) => {
+                let unlocked = passkey_sources::unlock_automatically(path, &sources, hold)
+                    .map_err(|failure| {
+                        let last = failure.errors().last();
+                        UnlockFailure::of(last.and_then(|error| made_before_4_0_0(error)), || {
+                            let problem = remembered_device_problem(failure.errors());
+                            (failure.to_string(), problem)
+                        })
+                    })?;
+                remembered_problem = remembered_device_problem(&unlocked.skipped);
+                (unlocked.held, unlocked.database, Some(unlocked.keys))
+            }
+            Self::Passkey(passkey) => {
+                let keys = data_dir::derive_keys(path, passkey).map_err(refused)?;
+                let held = held()?;
+                let (opened, keys) = data_dir::unlock_with_keys(path, keys).map_err(refused)?;
+                (held, opened, Some(keys))
+            }
+            Self::NewPasskey(passkey) => {
+                let held = held()?;
+                let (opened, keys) = data_dir::set_up_passkey(path, passkey).map_err(failed)?;
+                (held, opened, Some(keys))
+            }
+            Self::Plaintext(open) => (held()?, open(path).map_err(failed)?, None),
+        };
+        Ok(Unlocked {
+            opened: OpenedDatabase::read(directory, opened, keys),
+            settings: adamantine_config::load_at(config_path),
+            remembered_problem,
+        })
+    }
+}
+
+/// Why the passkey typed did not open the database of `path`. The unlock screen shows the first
+/// line and keeps the rest behind Details, so a user who mistyped is not sent to a restore.
+fn unlock_failure(path: &Path, error: &UnlockError) -> String {
+    let said = match error {
+        UnlockError::WrongPasskey => WRONG_PASSKEY_MESSAGE.to_owned(),
+        error => error_chain(error),
+    };
+    let advice = data_dir::damage_advice(path, error).map(|advice| advice.in_paragraphs(THIS_APP));
+    match (error, advice) {
+        (_, None) => said,
+        (UnlockError::WrongPasskey, Some(advice)) => format!("{said}\n{advice}"),
+        (_, Some(advice)) => format!("{advice}\n\n{said}"),
+    }
+}
+
+/// Why the database of `path`, for which there is no passkey to type again, did not open.
+pub(super) fn fatal_failure(path: &Path, error: &DataDirError) -> String {
+    let said = error_chain(error);
+    match data_dir::damage_advice(path, error) {
+        None => said,
+        Some(advice) => format!("{said}\n\n{}", advice.in_paragraphs(THIS_APP)),
+    }
+}
+
+/// What the advice on a damaged database calls this app.
+const THIS_APP: &str = "this app";
+
+/// Why a remembered device was not used, to say in a sticky notice after unlocking.
+pub(super) enum RememberedProblem {
+    /// The entry or the store could not be used. Remembering the device again replaces the
+    /// entry, so once that succeeds there is nothing left to say.
+    Entry(String),
+    /// The gated entry's OS check cannot run here. Remembering again keeps the gate, so the
+    /// next launch meets the same problem and the notice is still due.
+    OsCheckUnavailable(String),
+}
+
+impl RememberedProblem {
+    pub(super) fn into_message(self) -> String {
+        match self {
+            Self::Entry(message) | Self::OsCheckUnavailable(message) => message,
+        }
+    }
+}
+
+/// The notice about a remembered device that was not used. A cancelled or denied OS check gets
+/// none: the user answered it.
+fn remembered_device_problem(errors: &[AutomaticUnlockError]) -> Option<RememberedProblem> {
+    errors.iter().find_map(|error| match error {
+        AutomaticUnlockError::Remembered(RememberedDeviceError::Reauth(
+            OsReauthError::Cancelled | OsReauthError::Denied,
+        )) => None,
+        AutomaticUnlockError::Remembered(RememberedDeviceError::Reauth(
+            OsReauthError::Unavailable { reason },
+        )) => Some(RememberedProblem::OsCheckUnavailable(format!(
+            "OS sign-in unavailable: {reason}"
+        ))),
+        AutomaticUnlockError::Remembered(error) => {
+            Some(RememberedProblem::Entry(error_chain(error)))
+        }
+        _ => None,
+    })
+}
+
+impl AppView {
+    pub(super) fn start(&mut self, startup: Startup, window: &mut Window, cx: &mut Context<Self>) {
+        match startup {
+            Startup::Ready(opened) => self.begin(opened, window, cx),
+            Startup::Failed(failure) => self.show_failure(failure, window, cx),
+            Startup::Refused(message) => self.show_failure(Failure::fatal(message), window, cx),
+            Startup::FocusedRunningInstance => cx.quit(),
+        }
+    }
+
+    /// Brings this window to the front whenever a second launch asks.
+    fn serve_focus_requests(
+        &mut self,
+        mut requests: FocusRequests,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.focus_availability = Some(requests.availability.clone());
+        self.focus_requests = Some(cx.spawn_in(window, async move |this, cx| {
+            while requests.recv().await.is_some() {
+                let alive = this.update_in(cx, |_, window, cx| {
+                    if requests.availability.accepting() {
+                        window.activate_window();
+                        cx.activate(true);
+                    }
+                });
+                if alive.is_err() {
+                    return;
+                }
+            }
+        }));
+    }
+
+    /// Takes the opened directory and shows the screen its kind calls for. A plaintext directory
+    /// goes straight to the layout.
+    fn begin(&mut self, opened: Opened, window: &mut Window, cx: &mut Context<Self>) {
+        let Opened {
+            directory,
+            focus_requests,
+        } = opened;
+        let state = directory.state();
+        self.session.opening = Some(Arc::new(directory));
+        if let Some(requests) = focus_requests {
+            self.serve_focus_requests(requests, window, cx);
+        }
+        match state {
+            DataDirState::FirstRun => {
+                let can_remember = self.process.credential_store.is_some();
+                let screen = cx.new(|cx| FirstRunScreen::new(can_remember, window, cx));
+                self._screen_subscription = Some(cx.subscribe_in(
+                    &screen,
+                    window,
+                    |view, screen, event: &ScreenEvent, window, cx| {
+                        view.first_run_event(screen, *event, window, cx);
+                    },
+                ));
+                self.screen = Screen::FirstRun(screen);
+            }
+            DataDirState::Encrypted => {
+                let remembered = self.saved(cx).unlock.remember_device;
+                let store = &self.process.credential_store;
+                self.remembered_device_problem = (remembered && store.is_none())
+                    .then(|| RememberedProblem::Entry(NO_STORE.to_owned()));
+                let authenticator = &self.process.authenticator;
+                let sources = passkey_sources::key_sources(
+                    store.clone().map(|store| (store, authenticator.clone())),
+                    remembered,
+                    self.process.askpass.as_deref(),
+                );
+                let screen = cx.new(|cx| UnlockScreen::new(store.is_some(), window, cx));
+                self._screen_subscription = Some(cx.subscribe_in(
+                    &screen,
+                    window,
+                    |view, screen, event: &ScreenEvent, window, cx| match event {
+                        ScreenEvent::Unlock => view.submit_unlock(screen, window, cx),
+                        ScreenEvent::TypePasskey => view.attempt = None,
+                        _ => {}
+                    },
+                ));
+                self.screen = Screen::Unlock(screen.clone());
+                if !sources.is_empty() {
+                    screen.update(cx, |screen, cx| screen.begin_automatic_unlock(cx));
+                    self.open_directory(Unlock::Sources(sources), window, cx);
+                }
+            }
+            DataDirState::Plaintext => {
+                self.screen = Screen::Opening;
+                self.open_directory(Unlock::Plaintext(data_dir::open_plaintext), window, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// Opens the directory as `how` says, off the foreground and in place of an attempt under way,
+    /// then shows the layout or says on the screen that asked why it did not open.
+    ///
+    /// An attempt given up on before its database is opened ends there. One given up on later
+    /// shows nothing: what it opened is dropped as it ends, and the writer lock with it once
+    /// nothing else holds that.
+    fn open_directory(&mut self, how: Unlock, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(directory) = self.session.opening.clone() else {
+            return;
+        };
+        // Taken now, since the choice can change while the attempt runs.
+        let remember_in = self.remember_in(cx);
+        let path = directory.path().to_path_buf();
+        let config_path = self.config_path(cx);
+        let attempt = Arc::new(Attempt { directory });
+        let under_way = Arc::downgrade(&attempt);
+        self.attempt = Some(attempt);
+        let work = tokio_bridge::spawn_blocking(cx, {
+            let under_way = under_way.clone();
+            let turns = self.opening_turns.clone();
+            let hold = move || {
+                let turn = turns.clone().blocking_lock_owned();
+                under_way
+                    .upgrade()
+                    .map(|attempt| (attempt.directory.clone(), turn))
+            };
+            move || how.run(&path, &config_path, hold)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let outcome = match work.await {
+                Ok(outcome) => outcome,
+                Err(error) => Err(UnlockFailure::Said(error_chain(&error), None)),
+            };
+            this.update_in(cx, |view, window, cx| {
+                if under_way.strong_count() == 0 {
+                    if let Screen::Unlock(screen) = &view.screen {
+                        screen.update(cx, |screen, cx| screen.earlier_attempt_over(cx));
+                    }
+                    return;
+                }
+                view.attempt = None;
+                match outcome {
+                    Ok(unlocked) => view.open_unlocked(unlocked, remember_in, window, cx),
+                    Err(failure) => view.unlock_failed(failure, window, cx),
+                }
+                view.release_held_close(window, cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    fn unlock_failed(
+        &mut self,
+        failure: UnlockFailure,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (message, remembered_problem) = match failure {
+            UnlockFailure::Said(message, remembered_problem) => (message, remembered_problem),
+            UnlockFailure::OlderDatabase(message) => {
+                self.leave_directory();
+                self.show_failure(Failure::fatal(message), window, cx);
+                return;
+            }
+        };
+        if remembered_problem.is_some() {
+            self.remembered_device_problem = remembered_problem;
+        }
+        match &self.screen {
+            Screen::FirstRun(screen) => {
+                screen.update(cx, |screen, cx| screen.fail(message, window, cx));
+            }
+            Screen::Unlock(screen) => {
+                screen.update(cx, |screen, cx| screen.fail(message, window, cx));
+            }
+            Screen::Opening | Screen::Error(_) | Screen::Main => {
+                self.show_failure(Failure::fatal(message), window, cx);
+            }
+        }
+    }
+
+    /// Lets go of the directory being opened, without the files that taking it created there.
+    fn leave_directory(&mut self) {
+        self.focus_availability = None;
+        self.focus_requests = None;
+        if let Some(directory) = self.session.opening.take().and_then(Arc::into_inner) {
+            single_instance::remove_socket(&directory);
+            directory.discard();
+        }
+    }
+
+    pub(super) fn show_failure(
+        &mut self,
+        failure: Failure,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let can_retry = failure.retry.is_some();
+        self.retry = failure.retry;
+        let screen = cx.new(|_| ErrorScreen::new(failure.message, can_retry));
+        self._screen_subscription = Some(cx.subscribe_in(
+            &screen,
+            window,
+            |view, _, event: &ScreenEvent, window, cx| match event {
+                ScreenEvent::Retry => view.retry(window, cx),
+                ScreenEvent::Quit => view.close_window(window, cx),
+                ScreenEvent::Unlock
+                | ScreenEvent::TypePasskey
+                | ScreenEvent::SetPasskey
+                | ScreenEvent::UsePlaintext => {}
+            },
+        ));
+        self.screen = Screen::Error(screen);
+        cx.notify();
+    }
+
+    fn show_layout(
+        &mut self,
+        opened: OpenedDatabase,
+        settings: Result<Config, ConfigError>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.session.opening = None;
+        self.settings
+            .update(cx, |settings, _| settings.opened(&opened.open.directory));
+        self.take_in(opened);
+        self.save_window(cx);
+        self.settings_read(settings, window, cx);
+        self.load_display(cx);
+        self.read_library_lists([StoredList::Macros], cx);
+        self._screen_subscription = None;
+        self.screen = Screen::Main;
+        self.reopen_remembered_session(cx);
+        self.focus_shown_chat(window, cx);
+        self.report_skipped_regex_rules(window, cx);
+        self.raise_theme_toasts(window, cx);
+        self.check_for_update(cx);
+        self.open_backup_index_after_unlock(window, cx);
+        self.start_hourly_backups(cx);
+        cx.notify();
+    }
+
+    /// Puts an open database on the session.
+    pub(super) fn take_in(&mut self, opened: OpenedDatabase) {
+        let OpenedDatabase { open, library } = opened;
+        self.session.open = Some(open);
+        self.session.library = Some(library);
+    }
+
+    /// Says how many enabled regex rules the open database holds whose patterns do not compile,
+    /// when any, as the database opens.
+    fn report_skipped_regex_rules(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Ok(library)) = &self.session.library else {
+            return;
+        };
+        let skipped = library
+            .regex_rules
+            .iter()
+            .filter(|rule| rule.enabled && rule.pattern_error().is_some())
+            .count();
+        if skipped > 0 {
+            feedback::regex_rules_skipped(skipped, cx.weak_entity()).show(window, cx);
+        }
+    }
+
+    /// Tries to take the data directory again after a failure the user can wait out.
+    fn retry(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(target) = self.retry.take() else {
+            return;
+        };
+        let work = tokio_bridge::spawn_blocking(cx, move || launch::acquire(&target));
+        cx.spawn_in(window, async move |this, cx| {
+            let startup = match work.await {
+                Ok(startup) => startup,
+                Err(error) => Startup::Failed(Failure::fatal(error_chain(&error))),
+            };
+            this.update_in(cx, |view, window, cx| view.start(startup, window, cx))
+                .ok();
+        })
+        .detach();
+    }
+
+    /// Where to remember the keys, if the user asked for it on the screen.
+    fn remember_in(&self, cx: &App) -> Option<Arc<dyn CredentialStore>> {
+        let asked = match &self.screen {
+            Screen::FirstRun(screen) => screen.read(cx).remember(),
+            Screen::Unlock(screen) => screen.read(cx).remember(),
+            Screen::Opening | Screen::Error(_) | Screen::Main => false,
+        };
+        self.process.credential_store.clone().filter(|_| asked)
+    }
+
+    fn submit_unlock(
+        &mut self,
+        screen: &Entity<UnlockScreen>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if screen.read(cx).is_busy() {
+            return;
+        }
+        let is_next = self.opening_turns.try_lock().is_ok();
+        let passkey = screen.update(cx, |screen, cx| {
+            if !is_next {
+                screen.wait_for_earlier_attempt(cx);
+            }
+            screen.take_passkey(window, cx)
+        });
+        self.open_directory(Unlock::Passkey(passkey), window, cx);
+    }
+
+    fn open_unlocked(
+        &mut self,
+        unlocked: Unlocked,
+        remember_in: Option<Arc<dyn CredentialStore>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Unlocked {
+            opened,
+            settings,
+            remembered_problem,
+        } = unlocked;
+        if remembered_problem.is_some() {
+            self.remembered_device_problem = remembered_problem;
+        }
+        self.show_layout(opened, settings, window, cx);
+        let problem = self.remembered_device_problem.take();
+        match remember_in {
+            Some(store) => self.remember_this_device(store, problem, cx),
+            None => {
+                if let Some(problem) = problem {
+                    feedback::remembered_device_problem(problem.into_message(), cx.weak_entity())
+                        .show(window, cx);
+                }
+            }
+        }
+    }
+
+    fn first_run_event(
+        &mut self,
+        screen: &Entity<FirstRunScreen>,
+        event: ScreenEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match event {
+            ScreenEvent::SetPasskey => self.submit_new_passkey(screen, window, cx),
+            ScreenEvent::UsePlaintext => {
+                screen.update(cx, |screen, cx| screen.begin_plaintext(cx));
+                self.open_directory(Unlock::Plaintext(data_dir::set_up_plaintext), window, cx);
+            }
+            ScreenEvent::Unlock
+            | ScreenEvent::TypePasskey
+            | ScreenEvent::Retry
+            | ScreenEvent::Quit => {}
+        }
+    }
+
+    fn submit_new_passkey(
+        &mut self,
+        screen: &Entity<FirstRunScreen>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(passkey) = screen.update(cx, |screen, cx| screen.take_new_passkey(window, cx))
+        else {
+            return;
+        };
+        self.open_directory(Unlock::NewPasskey(passkey), window, cx);
+    }
+
+    /// Whether the directory is being opened with nothing left to type, or set up on a first run,
+    /// which closing part-way would leave neither set up nor a first run.
+    pub(super) fn is_setting_up(&self, cx: &App) -> bool {
+        match &self.screen {
+            Screen::FirstRun(screen) => screen.read(cx).is_busy(),
+            Screen::Opening => true,
+            Screen::Unlock(_) | Screen::Error(_) | Screen::Main => false,
+        }
+    }
+
+    /// Whether a passkey is being derived or a database created.
+    pub fn is_busy(&self, cx: &App) -> bool {
+        match &self.screen {
+            Screen::Unlock(screen) => screen.read(cx).is_busy(),
+            _ => self.is_setting_up(cx),
+        }
+    }
+}

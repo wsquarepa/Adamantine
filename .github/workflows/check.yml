@@ -1,79 +1,48 @@
 name: Check
 
+# Pushes to these branches run the suite and the same release builds in release.yml. That run also
+# saves the caches that the jobs here only read.
 on:
   pull_request:
-    branches: [master]
+    branches: [nextgen, master]
 
 env:
   CARGO_TERM_COLOR: always
 
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
-  test:
-    runs-on: ubuntu-latest
-    name: test
-    steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Run tests
-        run: cargo test --workspace
-      - name: Run harness tests
-        run: cargo test -p libllm-tui --features test-support
+  linux:
+    name: suite
+    uses: ./.github/workflows/suite.yml
 
-  clippy:
-    runs-on: ubuntu-latest
-    name: clippy
-    steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
-      - uses: Swatinem/rust-cache@v2
-      - name: Run clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
-      - name: Run harness clippy
-        run: cargo clippy -p libllm-tui --all-targets --features test-support -- -D warnings
-
-  check:
-    needs: [test, clippy]
+  build:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-            target: x86_64-unknown-linux-gnu
-          - os: ubuntu-latest
-            target: aarch64-unknown-linux-gnu
-          - os: macos-latest
-            target: x86_64-apple-darwin
           - os: macos-latest
             target: aarch64-apple-darwin
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-          - os: windows-latest
-            target: aarch64-pc-windows-msvc
-
     runs-on: ${{ matrix.os }}
     name: ${{ matrix.target }}
-
     steps:
       - uses: actions/checkout@v6
-
       - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.target }}
-
-      - name: Install cross-compilation tools
-        if: matrix.target == 'aarch64-unknown-linux-gnu'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y gcc-aarch64-linux-gnu
-          echo "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
-          echo "CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc" >> "$GITHUB_ENV"
-
       - uses: Swatinem/rust-cache@v2
         with:
-          key: ${{ matrix.target }}
-
-      - name: Check
-        run: cargo check --workspace --target ${{ matrix.target }}
+          shared-key: ${{ matrix.target }}-${{ matrix.os }}
+          save-if: false
+      # Without this, the C dependencies are built for the macOS version of the runner's SDK.
+      # release.yml sets the same, or the caches it saved would not fit this build.
+      - name: Build C code for the macOS version Rust targets
+        if: runner.os == 'macOS'
+        run: rustc --print deployment-target --target ${{ matrix.target }} >> "$GITHUB_ENV"
+      - name: Build release binaries
+        run: cargo build --release --target ${{ matrix.target }} -p adamantine-cli -p adamantine-gui

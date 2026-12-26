@@ -1,64 +1,90 @@
-//! LibLLM's diagnostics infrastructure: tracing-subscriber setup, the diagnostics
-//! global state, log-file management, the `--timings` report, and the startup
-//! banner's sysinfo collection.
+//! Adamantine Chat's diagnostics infrastructure: tracing-subscriber setup, log-file
+//! management, the `--timings` report, and the startup banner's sysinfo collection. [`init`]
+//! sets up `admc`'s; [`stderr::init`] the desktop app's.
 
-mod banner;
+#![deny(clippy::print_stdout, clippy::print_stderr)]
+
+pub mod banner;
 mod format;
 mod io_helpers;
+pub mod stderr;
 mod subscriber;
 mod sysinfo_snapshot;
 mod timings;
 
-pub use banner::BuildInfo;
-
-use std::fs::{File, OpenOptions};
+use std::ffi::OsStr;
+use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use time::macros::format_description;
+use adamantine_core::crypto::create_file_restricted;
+use adamantine_core::text::error_chain;
+use chrono::Local;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
-use banner::{BannerContext, RuntimeInfo, render};
+use banner::{BannerContext, BuildInfo, RuntimeInfo, render};
 use format::FileLayer;
-use io_helpers::{create_output_file, local_now};
+use io_helpers::create_output_file;
 use subscriber::resolve_filter;
 use sysinfo_snapshot::{collect_system, collect_terminal};
 use timings::{TimingCollector, TimingLayer};
 
-const TEMP_LOG_PREFIX: &str = "libllm-debug-";
+const TEMP_LOG_PREFIX: &str = "adamantine-debug-";
 
-/// Errors from diagnostics initialization, log cleanup, log copying, and report writing.
+/// The environment variable that holds the log filter, read by each binary at its process
+/// boundary.
+pub const LOG_FILTER_ENV: &str = "ADAMANTINE_LOG";
+
+/// The `value` of [`LOG_FILTER_ENV`] as text. Errors with [`DiagnosticsError::NonUnicodeFilter`] for
+/// any other.
+fn env_directive(value: &OsStr) -> Result<&str, DiagnosticsError> {
+    value.to_str().ok_or(DiagnosticsError::NonUnicodeFilter)
+}
+
+/// The log filter that `directive` gives, such as `info,adamantine_storage::db=debug`. Errors with
+/// [`DiagnosticsError::InvalidFilter`] when it gives none.
+pub fn parse_filter(directive: &str) -> Result<EnvFilter, DiagnosticsError> {
+    EnvFilter::try_new(directive).map_err(|source| DiagnosticsError::InvalidFilter {
+        directive: directive.to_owned(),
+        source,
+    })
+}
+
+/// Errors from diagnostics initialization, log cleanup, and report writing.
 #[derive(Debug, thiserror::Error)]
 pub enum DiagnosticsError {
-    #[error("{context}: {source}")]
+    #[error("{context}")]
     Io {
         context: String,
         #[source]
         source: std::io::Error,
     },
 
-    #[error("diagnostics already initialized")]
-    AlreadyInitialized,
-
-    #[error("diagnostics are not initialized")]
-    NotInitialized,
-
-    #[error("no debug log file is active (run with --debug or --timings to enable)")]
-    NoDebugLog,
-
-    #[error("invalid filter directive: {directive}: {source}")]
+    #[error("invalid filter directive: {directive}")]
     InvalidFilter {
         directive: String,
         #[source]
         source: tracing_subscriber::filter::ParseError,
     },
 
-    /// Wraps an I/O error from writing a timings report or log file.
-    #[error("write failed: {0}")]
+    #[error("{} is not valid Unicode", LOG_FILTER_ENV)]
+    NonUnicodeFilter,
+
+    #[error("{} is set to an invalid filter {directive:?}", LOG_FILTER_ENV)]
+    InvalidEnvFilter {
+        directive: String,
+        #[source]
+        source: tracing_subscriber::filter::ParseError,
+    },
+
+    #[error("failed to install the log subscriber")]
+    InstallSubscriber(#[source] Box<dyn std::error::Error + Send + Sync>),
+
+    #[error("write failed")]
     Write(#[from] std::io::Error),
 }
 
@@ -67,30 +93,28 @@ pub struct CleanupSummary {
     pub failed: usize,
 }
 
-pub struct DiagnosticsGuard;
-
-struct DiagnosticsState {
-    debug_path: Option<PathBuf>,
-    debug_file: Option<Mutex<File>>,
-    timing_layer_finalizer: Option<Box<dyn Fn() -> Result<(), DiagnosticsError> + Send + Sync>>,
+/// Writes the `--timings` report, if one was asked for, when dropped.
+pub struct DiagnosticsGuard {
+    /// What was timed, and the path of the debug log that the report names. A timed run always
+    /// writes one.
+    timings: Option<(Arc<Mutex<TimingCollector>>, PathBuf)>,
 }
 
-static DIAGNOSTICS: OnceLock<DiagnosticsState> = OnceLock::new();
-
 impl Drop for DiagnosticsGuard {
+    #[expect(
+        clippy::print_stderr,
+        reason = "the subscriber is being torn down, so stderr is the only channel left"
+    )]
     fn drop(&mut self) {
-        let Some(state) = DIAGNOSTICS.get() else {
+        let Some((collector, debug_path)) = &self.timings else {
             return;
         };
-        if let Some(file) = state.debug_file.as_ref()
-            && let Ok(mut file) = file.lock()
-        {
-            let _ = file.flush();
-        }
-        if let Some(finalize) = state.timing_layer_finalizer.as_ref()
-            && let Err(err) = finalize()
-        {
-            eprintln!("Warning: failed to write timings report: {err}");
+        let mut collector = collector.lock().unwrap_or_else(|p| p.into_inner());
+        if let Err(err) = collector.write_report(debug_path) {
+            eprintln!(
+                "Warning: failed to write timings report: {}",
+                error_chain(&err)
+            );
         }
     }
 }
@@ -102,16 +126,13 @@ pub struct InitParams<'a> {
     pub cli_args: String,
     pub build: BuildInfo,
     pub filter_flag: Option<&'a str>,
-    pub filter_env: Option<&'a str>,
+    /// [`LOG_FILTER_ENV`] as the process read it, used only with `debug_override`.
+    pub filter_env: Option<&'a OsStr>,
 }
 
 pub fn init(params: InitParams<'_>) -> Result<DiagnosticsGuard, DiagnosticsError> {
-    if DIAGNOSTICS.get().is_some() {
-        return Err(DiagnosticsError::AlreadyInitialized);
-    }
-
     let debug_opted_in = params.debug_override.is_some();
-    let filter = resolve_filter(params.filter_flag, params.filter_env, debug_opted_in);
+    let filter = resolve_filter(params.filter_flag, params.filter_env, debug_opted_in)?;
 
     let needs_log_file = params.debug_override.is_some() || params.timings_path.is_some();
     let log_file_result = if needs_log_file {
@@ -125,7 +146,7 @@ pub fn init(params: InitParams<'_>) -> Result<DiagnosticsGuard, DiagnosticsError
         .map(|(p, _)| p.display().to_string())
         .unwrap_or_else(|| "disabled".to_owned());
 
-    let wall_clock = format_wall_clock(local_now());
+    let wall_clock = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
     let system = collect_system();
     let terminal = collect_terminal();
     let executable = std::env::current_exe()
@@ -150,7 +171,7 @@ pub fn init(params: InitParams<'_>) -> Result<DiagnosticsGuard, DiagnosticsError
     };
 
     let start = Instant::now();
-    let (debug_path, debug_file, file_layer) = match log_file_result {
+    let (debug_path, file_layer) = match log_file_result {
         Some((path, mut file)) => {
             let banner_text = render(&BannerContext {
                 build: &params.build,
@@ -164,61 +185,31 @@ pub fn init(params: InitParams<'_>) -> Result<DiagnosticsGuard, DiagnosticsError
                     context: format!("failed to write banner to {}", path.display()),
                     source: e,
                 })?;
-            file.flush().map_err(|e| DiagnosticsError::Io {
-                context: "failed to flush banner".to_owned(),
-                source: e,
-            })?;
-            let layer = FileLayer::new(
-                start,
-                file.try_clone().map_err(|e| DiagnosticsError::Io {
-                    context: "failed to clone log file handle".to_owned(),
-                    source: e,
-                })?,
-            );
-            (Some(path), Some(file), Some(layer))
+            (path, Some(FileLayer::new(start, file)))
         }
-        None => (None, None, None),
+        None => (PathBuf::new(), None),
     };
 
-    let (timing_layer, timing_finalizer) = match params.timings_path {
+    let (timing_layer, timings) = match params.timings_path {
         Some(path) => {
             let collector = Arc::new(Mutex::new(TimingCollector::new(
                 path.to_path_buf(),
                 params.run_mode,
             )));
             let layer = TimingLayer::new(Arc::clone(&collector));
-            let finalizer_path = debug_path.clone().unwrap_or_default();
-            let finalizer: Box<dyn Fn() -> Result<(), DiagnosticsError> + Send + Sync> =
-                Box::new(move || {
-                    let mut c = collector.lock().unwrap_or_else(|p| p.into_inner());
-                    c.write_report(&finalizer_path)
-                });
-            (Some(layer), Some(finalizer))
+            (Some(layer), Some((collector, debug_path)))
         }
         None => (None, None),
     };
 
-    let env_filter = EnvFilter::try_new(&filter.directive).map_err(|source| {
-        DiagnosticsError::InvalidFilter {
-            directive: filter.directive.clone(),
-            source,
-        }
-    })?;
-
-    let state = DiagnosticsState {
-        debug_path,
-        debug_file: debug_file.map(Mutex::new),
-        timing_layer_finalizer: timing_finalizer,
-    };
-    DIAGNOSTICS
-        .set(state)
-        .map_err(|_| DiagnosticsError::AlreadyInitialized)?;
+    let env_filter = parse_filter(&filter.directive)?;
 
     tracing_subscriber::registry()
         .with(env_filter)
         .with(file_layer)
         .with(timing_layer)
-        .init();
+        .try_init()
+        .map_err(|error| DiagnosticsError::InstallSubscriber(Box::new(error)))?;
 
     tracing::info!(
         version = params.build.version,
@@ -227,7 +218,7 @@ pub fn init(params: InitParams<'_>) -> Result<DiagnosticsGuard, DiagnosticsError
         "run started"
     );
 
-    Ok(DiagnosticsGuard)
+    Ok(DiagnosticsGuard { timings })
 }
 
 pub fn cleanup_temp_logs() -> Result<CleanupSummary, DiagnosticsError> {
@@ -256,53 +247,10 @@ pub fn cleanup_temp_logs() -> Result<CleanupSummary, DiagnosticsError> {
     Ok(CleanupSummary { removed, failed })
 }
 
-pub fn copy_current_log_to(path: &Path) -> Result<(), DiagnosticsError> {
-    let Some(state) = DIAGNOSTICS.get() else {
-        return Err(DiagnosticsError::NotInitialized);
-    };
-    let Some(ref debug_path) = state.debug_path else {
-        return Err(DiagnosticsError::NoDebugLog);
-    };
-    if let Some(ref file) = state.debug_file
-        && let Ok(mut file) = file.lock()
-    {
-        let _ = file.flush();
-    }
-    let mut source = File::open(debug_path).map_err(|e| DiagnosticsError::Io {
-        context: format!(
-            "failed to open active debug log at {}",
-            debug_path.display()
-        ),
-        source: e,
-    })?;
-    let mut destination = OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(path)
-        .map_err(|e| DiagnosticsError::Io {
-            context: format!("failed to create {}", path.display()),
-            source: e,
-        })?;
-    std::io::copy(&mut source, &mut destination).map_err(|e| DiagnosticsError::Io {
-        context: format!("failed to copy debug log to {}", path.display()),
-        source: e,
-    })?;
-    destination.flush().map_err(|e| DiagnosticsError::Io {
-        context: "failed to flush destination log file".to_owned(),
-        source: e,
-    })?;
-    libllm_core::crypto::chmod_0600(path).map_err(|source| DiagnosticsError::Io {
-        context: format!("failed to set permissions on {}", path.display()),
-        source,
-    })?;
-    Ok(())
-}
-
 fn open_debug_file(debug_override: Option<&Path>) -> Result<(PathBuf, File), DiagnosticsError> {
     match debug_override {
         Some(path) => {
-            let file = create_output_file(path, false, true).map_err(|e| DiagnosticsError::Io {
+            let file = create_output_file(path).map_err(|e| DiagnosticsError::Io {
                 context: format!("failed to create debug log at {}", path.display()),
                 source: e,
             })?;
@@ -314,19 +262,11 @@ fn open_debug_file(debug_override: Option<&Path>) -> Result<(PathBuf, File), Dia
                 std::process::id(),
                 uuid::Uuid::new_v4()
             ));
-            let file =
-                create_output_file(&path, true, false).map_err(|e| DiagnosticsError::Io {
-                    context: format!("failed to create debug log at {}", path.display()),
-                    source: e,
-                })?;
+            let file = create_file_restricted(&path).map_err(|e| DiagnosticsError::Io {
+                context: format!("failed to create debug log at {}", path.display()),
+                source: e,
+            })?;
             Ok((path, file))
         }
     }
-}
-
-fn format_wall_clock(ts: time::OffsetDateTime) -> String {
-    ts.format(format_description!(
-        "[year]-[month]-[day] [hour]:[minute]:[second]"
-    ))
-    .unwrap_or_else(|_| "1970-01-01 00:00:00".to_owned())
 }

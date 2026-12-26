@@ -1,87 +1,38 @@
-# LibLLM
+# Adamantine Chat
 
-A keyboard-driven terminal chat client for local LLMs. LibLLM focuses on text-completions APIs, branching conversations, encrypted local storage, character cards, worldbooks, and script-friendly CLI usage.
+Chat with a local model from a desktop window or a terminal. Retry a reply or edit an earlier message to start a new branch. The original conversation stays available.
 
-![LibLLM TUI](assets/screenshot.png)
+Adamantine can encrypt your sessions, character cards and World books on disk. It sends prompts to the model server you choose. You need a running llama.cpp-compatible server with `/v1/completions` support. The default base URL is `http://localhost:5001/v1`.
 
-## Install
+## Desktop
 
-```sh
-curl -fsSL https://raw.githubusercontent.com/wsquarepa/LibLLM/master/install.sh | sh
-```
+[Install the desktop app](https://github.com/wsquarepa/Adamantine/blob/master/docs/install.md#desktop-app) or [build both clients from source](https://github.com/wsquarepa/Adamantine/blob/master/docs/install.md#build-from-source). Open **Adamantine Chat** from your launcher or run `adamantine`. Choose a passkey on first launch, then set your server URL in Settings.
 
-The install script supports Linux and macOS, asks which release channel to install, and writes the `libllm` binary to an existing install location or `~/.local/bin`. See [Installation](docs/install.md) for release downloads, source builds, and custom install locations.
+Press **Ctrl+K** (**Cmd+K** on macOS) in a session to see commands. Try `/retry` for a different answer or `/continue` to extend the last one.
 
-## Quickstart
+## Terminal
 
-LibLLM requires a running llama.cpp-compatible server exposing an OpenAI-compatible `/v1/completions` endpoint. The default base URL is `http://localhost:5001/v1`.
-
-> [!NOTE]
-> LibLLM uses the text completions endpoint. It does not support `/v1/chat/completions`.
-
-1. Start your completions server.
-2. Run `libllm`.
-3. Set a passkey when prompted, or use `libllm --data ./data --no-encrypt` for plaintext local data.
-4. Type a message and press Enter.
-
-Use another server URL with either form:
+The [CLI installer](https://github.com/wsquarepa/Adamantine/blob/master/docs/install.md#install-script) installs only `admc`. With an installed release, send a message or pipe in a document without saving a session.
 
 ```sh
-libllm --api-url http://localhost:8080/v1
-LIBLLM_API_URL=http://localhost:8080/v1 libllm
+admc --api-url http://localhost:8080/v1 -m "hello"
+admc -m "Summarize this file" < document.txt
 ```
 
-## Common Commands
+To [save or resume a conversation](https://github.com/wsquarepa/Adamantine/blob/master/docs/usage.md#persistent-scripted-conversations), pass the data directory with `-d`. Both clients can use the same directory. Close the desktop app before writing to it from the terminal.
 
-```sh
-# Interactive TUI
-libllm
+## Guides
 
-# One-off prompt, not saved
-libllm -m "Summarize this file" < document.txt
-
-# Persistent scripted conversation
-libllm -d ./project-data --no-encrypt -m "Explain quantum computing"
-libllm -d ./project-data --no-encrypt --continue <session-id> -m "Explain it more simply"
-
-# Roleplay session
-libllm -c character_name -p persona_name
-
-# Direct database inspection
-libllm db sql "SELECT slug, name FROM personas;"
-```
-
-## Documentation
-
-- [Installation](docs/install.md): install script, release assets, source builds, and update channels.
-- [Usage Guide](docs/usage.md): TUI workflow, keyboard controls, slash commands, characters, files, search, exports, and macros.
-- [CLI Reference](docs/cli.md): verified command-line flags, subcommands, authentication options, and database commands.
-- [Configuration](docs/configuration.md): data directories, encryption, API/auth settings, sampling, backups, file attachments, summaries, themes, and macros.
-- [Troubleshooting](docs/troubleshooting.md): connection problems, passkeys, TLS issues, stuck data, updates, and recovery.
-
-## Highlights
-
-- **Branching conversations:** retry or edit messages without losing older responses.
-- **Local-first storage:** sessions, characters, personas, worldbooks, and prompts stay in your local data directory.
-- **Encryption by default:** TUI sessions use a passkey-protected local database unless you opt into `--no-encrypt`.
-- **Character and group chats:** attach one or more character cards, use personas, and steer multi-character sessions.
-- **Backup and recovery:** automatic versioned backups with configurable retention; restore any snapshot with `libllm recover`.
-- **Direct database access:** inspect, repair, or export your data with `libllm db sql`, `libllm db shell`, and `libllm db dump`.
-- **Terminal-first workflow:** use the TUI for interactive work or `libllm -m` for scripts.
+- [Keyboard shortcuts, character cards and group chats](https://github.com/wsquarepa/Adamantine/blob/master/docs/usage.md)
+- [CLI flags and database commands](https://github.com/wsquarepa/Adamantine/blob/master/docs/cli.md)
+- [Configuration, encryption and backups](https://github.com/wsquarepa/Adamantine/blob/master/docs/configuration.md)
+- [Troubleshooting and recovery](https://github.com/wsquarepa/Adamantine/blob/master/docs/troubleshooting.md)
 
 ## Contributing
 
-Bug reports and feature requests: [GitHub Issues](https://github.com/wsquarepa/LibLLM/issues)
+Bug reports and feature requests: [GitHub Issues](https://github.com/wsquarepa/Adamantine/issues)
 
-Local development uses the Rust stable toolchain:
-
-```sh
-cargo build --workspace
-cargo test --workspace
-cargo clippy --workspace --all-targets
-```
-
-The full verification suite (fmt, clippy, tests, docs) is also available as `cargo xtask ci`.
+Local development uses the Rust stable toolchain and [cargo-nextest](https://nexte.st). `cargo xtask ci` runs the full verification suite: formatting, clippy, tests and docs.
 
 ## License
 

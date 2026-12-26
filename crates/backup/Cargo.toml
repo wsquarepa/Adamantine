@@ -1,10 +1,10 @@
 [package]
-name = "libllm-backup"
+name = "adamantine-backup"
 version.workspace = true
 edition.workspace = true
 
 [dependencies]
-libllm-core.workspace = true
+adamantine-core.workspace = true
 thiserror.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -14,18 +14,20 @@ base64.workspace = true
 hkdf.workspace = true
 bsdiff.workspace = true
 zstd.workspace = true
-argon2.workspace = true
 rand.workspace = true
 sha2.workspace = true
 chrono.workspace = true
-rusqlite = { workspace = true, features = ["backup"] }
+rusqlite = { workspace = true, features = ["backup", "serialize"] }
 tempfile.workspace = true
 tracing.workspace = true
 zeroize.workspace = true
 
 [dev-dependencies]
-libllm-core = { workspace = true, features = ["test-support"] }
-tempfile.workspace = true
+adamantine-backup = { workspace = true, features = ["test-support"] }
+adamantine-core = { workspace = true, features = ["test-support"] }
+
+[features]
+test-support = []
 
 [lints]
 workspace = true

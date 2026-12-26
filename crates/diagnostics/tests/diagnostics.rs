@@ -1,6 +1,5 @@
-use std::path::Path;
-
-use libllm_diagnostics::{self as diagnostics, BuildInfo, InitParams};
+use adamantine_diagnostics::banner::BuildInfo;
+use adamantine_diagnostics::{self as diagnostics, InitParams};
 
 #[test]
 fn banner_and_event_lines_are_rendered() {
@@ -28,21 +27,13 @@ fn banner_and_event_lines_are_rendered() {
         tracing::warn!(reason = "synthetic", "warn from test");
     }
 
-    assert_log_matches_shape(&log_path);
-}
-
-#[expect(
-    clippy::expect_used,
-    reason = "test helper: an unreadable log is a failed assertion"
-)]
-fn assert_log_matches_shape(path: &Path) {
-    let contents = std::fs::read_to_string(path).expect("read log");
+    let contents = std::fs::read_to_string(&log_path).expect("read log");
     let first = contents.lines().next().expect("empty log");
     assert!(
         first.starts_with("================"),
         "first line was {first:?}"
     );
-    assert!(contents.contains("LibLLM version 9.9.9 (-abcdef0)"));
+    assert!(contents.contains("Adamantine Chat version 9.9.9 (-abcdef0)"));
     assert!(contents.contains("Run mode      test"));
     assert!(contents.contains("Filter        info  (source: --log-filter)"));
 

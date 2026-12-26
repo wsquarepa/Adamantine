@@ -1,187 +1,295 @@
-//! Instruct, reasoning, and context template presets with file and builtin resolution.
+//! Instruct, context and reasoning presets: their types, the built-in ones, and finding a preset
+//! by name. The library itself lives in the database; the built-ins are the rows it starts with.
 
 mod context;
+mod diagnostic;
 mod instruct;
 pub mod matching;
 mod reasoning;
 
-use std::path::Path;
+use std::fmt;
 
-pub use context::{
-    ContextPreset, ContextVars, list_template_preset_names, resolve_template_preset,
-};
-pub use instruct::{
-    InstructPreset, StopSequence, list_instruct_preset_names, resolve_instruct_preset,
-};
-pub use reasoning::{ReasoningPreset, list_reasoning_preset_names, resolve_reasoning_preset};
+use serde::de::DeserializeOwned;
+use uuid::{Uuid, uuid};
 
-pub(crate) const DEFAULT_INSTRUCT_PRESET: &str = "Mistral V3-Tekken";
-pub(crate) const REASONING_OFF: &str = "OFF";
+use crate::config::Config;
 
-pub(crate) const BUILTIN_INSTRUCT: &[(&str, &str)] = &[
+pub use context::{ContextPreset, ContextVars};
+pub use diagnostic::{Diagnostic, Severity, blocks_save};
+pub use instruct::{InstructPreset, StopSequence};
+pub use reasoning::ReasoningPreset;
+
+/// Mistral V3-Tekken, the instruct preset that is used when none is chosen.
+pub const DEFAULT_INSTRUCT_PRESET_ID: Uuid = uuid!("fa0664f6-7bd2-4a81-8818-55b169b36cb8");
+/// Raw, the instruct preset that adds no chat template.
+pub const RAW_INSTRUCT_PRESET_ID: Uuid = uuid!("ac5d1890-5050-4e6a-9c3e-85121fcef9f0");
+/// Default, the context preset that is used when none is chosen.
+pub const DEFAULT_CONTEXT_PRESET_ID: Uuid = uuid!("e974b077-5c68-4359-a7b3-798cdf311128");
+/// Off, the reasoning preset that splits nothing from a reply and is used when none is chosen.
+pub const OFF_REASONING_PRESET_ID: Uuid = uuid!("3bccce48-659b-4813-b2ce-359021303a18");
+/// The built-in `DeepSeek` reasoning preset.
+pub const DEEPSEEK_REASONING_PRESET_ID: Uuid = uuid!("355818d3-b71f-4b22-b44b-f03751669e2e");
+
+const BUILTIN_INSTRUCT: [(Uuid, &str); 5] = [
     (
-        "Mistral V3-Tekken",
+        DEFAULT_INSTRUCT_PRESET_ID,
         include_str!("../presets/instruct/mistral_v3_tekken.json"),
     ),
     (
-        "Llama 3 Instruct",
+        uuid!("577f12bd-8138-47f6-98b9-09cbc9b6ad35"),
         include_str!("../presets/instruct/llama3_instruct.json"),
     ),
-    ("ChatML", include_str!("../presets/instruct/chatml.json")),
-    ("Phi", include_str!("../presets/instruct/phi.json")),
-    ("Alpaca", include_str!("../presets/instruct/alpaca.json")),
+    (
+        uuid!("89255468-b0b4-4283-a3ea-8a7fc743456d"),
+        include_str!("../presets/instruct/chatml.json"),
+    ),
+    (
+        uuid!("3559fdfd-713f-4948-905d-f6fa26594d35"),
+        include_str!("../presets/instruct/phi.json"),
+    ),
+    (
+        uuid!("7edf93af-c01c-4e11-8684-18f7cc87ee14"),
+        include_str!("../presets/instruct/alpaca.json"),
+    ),
 ];
 
-pub(crate) const BUILTIN_REASONING: &[(&str, &str)] = &[(
-    "DeepSeek",
+const BUILTIN_CONTEXT: [(Uuid, &str); 1] = [(
+    DEFAULT_CONTEXT_PRESET_ID,
+    include_str!("../presets/template/default.json"),
+)];
+
+const BUILTIN_REASONING: [(Uuid, &str); 1] = [(
+    DEEPSEEK_REASONING_PRESET_ID,
     include_str!("../presets/reasoning/deepseek.json"),
 )];
 
-pub(crate) const DEFAULT_TEMPLATE_PRESET: &str = "Default";
-
-pub(crate) const BUILTIN_TEMPLATE: &[(&str, &str)] =
-    &[("Default", include_str!("../presets/template/default.json"))];
-
-pub fn ensure_default_presets(instruct_dir: &Path, reasoning_dir: &Path, template_dir: &Path) {
-    write_defaults_if_dir_missing(instruct_dir, BUILTIN_INSTRUCT);
-    write_defaults_if_dir_missing(reasoning_dir, BUILTIN_REASONING);
-    write_defaults_if_dir_missing(template_dir, BUILTIN_TEMPLATE);
-}
-
-pub(crate) fn write_defaults_if_dir_missing(dir: &Path, builtins: &[(&str, &str)]) {
-    let already_existed = dir.exists();
-    if let Err(err) = std::fs::create_dir_all(dir) {
-        tracing::warn!(result = "error", dir = %dir.display(), error = %err, "preset.write_defaults.mkdir_failed");
-        return;
-    }
-    if already_existed {
-        return;
-    }
-    for (name, json) in builtins {
-        let path = dir.join(format!("{name}.json"));
-        if let Err(err) = std::fs::write(&path, json) {
-            tracing::warn!(result = "error", path = %path.display(), error = %err, "preset.write_defaults.write_failed");
-        }
-    }
-}
-
+/// A preset under its stable identity.
 #[derive(Debug, Clone, PartialEq)]
-pub struct RegenerateSummary {
-    pub written: usize,
-    pub failed: Vec<(String, String)>,
+pub struct Stored<T> {
+    pub id: Uuid,
+    pub preset: T,
 }
 
-/// Re-extracts the bundled built-in instruct presets into the given directory,
-/// overwriting same-name files. User-renamed copies (different filenames) are untouched.
-pub fn regenerate_builtins(dir: &std::path::Path) -> RegenerateSummary {
-    if let Err(err) = std::fs::create_dir_all(dir) {
-        return RegenerateSummary {
-            written: 0,
-            failed: vec![("(create dir)".to_owned(), err.to_string())],
-        };
-    }
-    let mut written = 0;
-    let mut failed = Vec::new();
-    for (name, json) in BUILTIN_INSTRUCT {
-        let path = dir.join(format!("{name}.json"));
-        match std::fs::write(&path, json) {
-            Ok(()) => written += 1,
-            Err(err) => failed.push(((*name).to_owned(), err.to_string())),
+/// A kind of global preset (ADR-0029): one whose Settings default in `config.toml` applies to
+/// every session. Shown in lower case, as a sentence names it: `instruct`, `context` or
+/// `reasoning`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PresetKind {
+    Instruct,
+    Context,
+    Reasoning,
+}
+
+impl PresetKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Instruct => "instruct",
+            Self::Context => "context",
+            Self::Reasoning => "reasoning",
         }
     }
-    RegenerateSummary { written, failed }
-}
 
-pub(crate) fn backward_compat_alias(name: &str) -> Option<&'static str> {
-    match name {
-        "llama2" | "mistral" => Some("Mistral V3-Tekken"),
-        "chatml" => Some("ChatML"),
-        "phi" => Some("Phi"),
-        "alpaca" => Some("Alpaca"),
-        _ => None,
+    /// The `config.toml` key that holds the kind's Settings default.
+    pub fn setting(self) -> &'static str {
+        match self {
+            Self::Instruct => "instruct_preset",
+            Self::Context => "template_preset",
+            Self::Reasoning => "reasoning_preset",
+        }
+    }
+
+    /// The preset used when Settings names none that is stored, which is never deleted.
+    pub fn default_id(self) -> Uuid {
+        match self {
+            Self::Instruct => InstructPreset::DEFAULT_ID,
+            Self::Context => ContextPreset::DEFAULT_ID,
+            Self::Reasoning => ReasoningPreset::DEFAULT_ID,
+        }
+    }
+
+    /// The kind's locked preset, which is never edited: Raw or Off.
+    pub fn locked_id(self) -> Option<Uuid> {
+        match self {
+            Self::Instruct => InstructPreset::LOCKED_ID,
+            Self::Context => ContextPreset::LOCKED_ID,
+            Self::Reasoning => ReasoningPreset::LOCKED_ID,
+        }
+    }
+
+    /// What `config` holds for the kind: the UUID of a preset, or whatever else the user wrote there.
+    pub fn choice(self, config: &Config) -> Option<&str> {
+        match self {
+            Self::Instruct => config.instruct_preset.as_deref(),
+            Self::Context => config.template_preset.as_deref(),
+            Self::Reasoning => config.reasoning_preset.as_deref(),
+        }
     }
 }
 
-pub(crate) fn load_json_from_dir<T: serde::de::DeserializeOwned>(
-    dir: &Path,
-    name: &str,
-) -> Option<T> {
-    let entries = std::fs::read_dir(dir).ok()?;
-    let name_lower = name.to_lowercase();
+impl fmt::Display for PresetKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
 
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().is_some_and(|ext| ext == "json") {
-            let stem = path
-                .file_stem()
-                .map(|s| s.to_string_lossy().to_lowercase())
-                .unwrap_or_default();
-            if stem == name_lower
-                && let Ok(contents) = std::fs::read_to_string(&path)
-            {
-                return serde_json::from_str(&contents).ok();
+/// A kind of instruct, context or reasoning preset: the free-text name each preset carries,
+/// unique within its kind, and the rows every library of the kind starts with.
+pub trait NamedPreset: Sized {
+    const KIND: PresetKind;
+    /// The preset that stands in for every choice naming none, which can never be deleted.
+    const DEFAULT_ID: Uuid;
+    /// The preset whose whole meaning is that it is empty: not editable, renamable or deletable.
+    const LOCKED_ID: Option<Uuid>;
+
+    fn name(&self) -> &str;
+    fn set_name(&mut self, name: String);
+    /// What is wrong with the content, which the editor shows beside the form. Empty for a
+    /// preset that has nothing to check.
+    fn diagnostics(&self) -> Vec<Diagnostic>;
+    /// The bundled presets of the kind, the default first: the seed and the restore source.
+    fn built_ins() -> Vec<Stored<Self>>;
+}
+
+macro_rules! named_preset {
+    ($($preset:ty => $kind:expr, $default:expr, $locked:expr, $built_ins:path, $diagnostics:expr);+ $(;)?) => {$(
+        impl NamedPreset for $preset {
+            const KIND: PresetKind = $kind;
+            const DEFAULT_ID: Uuid = $default;
+            const LOCKED_ID: Option<Uuid> = $locked;
+
+            fn name(&self) -> &str {
+                &self.name
+            }
+
+            fn set_name(&mut self, name: String) {
+                self.name = name;
+            }
+
+            fn diagnostics(&self) -> Vec<Diagnostic> {
+                $diagnostics(self)
+            }
+
+            fn built_ins() -> Vec<Stored<Self>> {
+                $built_ins()
             }
         }
-    }
-
-    None
+    )+};
 }
 
-pub(crate) fn list_json_names_in_dir(dir: &Path) -> Vec<String> {
-    let mut names = Vec::new();
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return names;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().is_some_and(|ext| ext == "json")
-            && let Some(stem) = path.file_stem()
-        {
-            names.push(stem.to_string_lossy().to_string());
-        }
-    }
-    names.sort();
-    names
+named_preset!(
+    InstructPreset => PresetKind::Instruct, DEFAULT_INSTRUCT_PRESET_ID, Some(RAW_INSTRUCT_PRESET_ID),
+        builtin_instruct_presets, |_: &InstructPreset| Vec::new();
+    ContextPreset => PresetKind::Context, DEFAULT_CONTEXT_PRESET_ID, None, builtin_context_presets,
+        ContextPreset::story_string_diagnostics;
+    ReasoningPreset => PresetKind::Reasoning, OFF_REASONING_PRESET_ID, Some(OFF_REASONING_PRESET_ID),
+        builtin_reasoning_presets, ReasoningPreset::thinking_block_diagnostics;
+);
+
+/// The preset called exactly `name`, matched case-sensitively.
+pub fn find_by_name<'a, T: NamedPreset>(
+    presets: &'a [Stored<T>],
+    name: &str,
+) -> Option<&'a Stored<T>> {
+    presets.iter().find(|stored| stored.preset.name() == name)
+}
+
+#[expect(
+    clippy::expect_used,
+    reason = "the built-in presets are embedded at compile time; a parse failure is a build defect"
+)]
+fn parse_built_ins<T: DeserializeOwned>(table: &[(Uuid, &str)]) -> Vec<Stored<T>> {
+    table
+        .iter()
+        .map(|&(id, json)| Stored {
+            id,
+            preset: serde_json::from_str(json).expect("a built-in preset parses"),
+        })
+        .collect()
+}
+
+/// The instruct presets every library starts with, the default first.
+pub fn builtin_instruct_presets() -> Vec<Stored<InstructPreset>> {
+    let mut presets = parse_built_ins(&BUILTIN_INSTRUCT);
+    presets.push(Stored {
+        id: RAW_INSTRUCT_PRESET_ID,
+        preset: InstructPreset::raw(),
+    });
+    presets
+}
+
+/// The context presets every library starts with, the default first.
+pub fn builtin_context_presets() -> Vec<Stored<ContextPreset>> {
+    parse_built_ins(&BUILTIN_CONTEXT)
+}
+
+/// The reasoning presets every library starts with, the default first.
+pub fn builtin_reasoning_presets() -> Vec<Stored<ReasoningPreset>> {
+    let mut presets = vec![Stored {
+        id: OFF_REASONING_PRESET_ID,
+        preset: ReasoningPreset {
+            name: "Off".to_owned(),
+            ..ReasoningPreset::default()
+        },
+    }];
+    presets.extend(parse_built_ins(&BUILTIN_REASONING));
+    presets
 }
 
 #[cfg(test)]
-mod regen_tests {
+mod tests {
+    use std::collections::HashSet;
+
     use super::*;
-    use tempfile::TempDir;
 
-    #[test]
-    fn regenerate_writes_all_builtins() {
-        let dir = TempDir::new().unwrap();
-        let summary = regenerate_builtins(dir.path());
-        assert_eq!(summary.written, BUILTIN_INSTRUCT.len());
-        assert!(summary.failed.is_empty());
-        for (name, _) in BUILTIN_INSTRUCT {
-            let path = dir.path().join(format!("{name}.json"));
-            assert!(path.exists(), "missing file for built-in {name}");
-        }
+    fn names<T: NamedPreset>(presets: &[Stored<T>]) -> Vec<&str> {
+        presets.iter().map(|stored| stored.preset.name()).collect()
     }
 
     #[test]
-    fn regenerate_overwrites_existing_files() {
-        let dir = TempDir::new().unwrap();
-        let target = dir.path().join("ChatML.json");
-        std::fs::write(&target, b"corrupted contents").unwrap();
-        let summary = regenerate_builtins(dir.path());
-        assert_eq!(summary.failed, Vec::<(String, String)>::new());
-        let restored = std::fs::read_to_string(&target).unwrap();
-        assert!(
-            restored.contains("ChatML") || restored.contains("im_start"),
-            "ChatML preset content was not restored: {restored}"
+    fn the_built_ins_are_named_and_have_distinct_identities() {
+        let instruct = builtin_instruct_presets();
+        let context = builtin_context_presets();
+        let reasoning = builtin_reasoning_presets();
+
+        assert_eq!(
+            names(&instruct),
+            [
+                "Mistral V3-Tekken",
+                "Llama 3 Instruct",
+                "ChatML",
+                "Phi",
+                "Alpaca",
+                "Raw"
+            ]
         );
+        assert_eq!(names(&context), ["Default"]);
+        assert_eq!(names(&reasoning), ["Off", "DeepSeek"]);
+        let ids: HashSet<Uuid> = instruct
+            .iter()
+            .map(|stored| stored.id)
+            .chain(context.iter().map(|stored| stored.id))
+            .chain(reasoning.iter().map(|stored| stored.id))
+            .collect();
+        assert_eq!(ids.len(), instruct.len() + context.len() + reasoning.len());
     }
 
     #[test]
-    fn regenerate_preserves_user_renamed_files() {
-        let dir = TempDir::new().unwrap();
-        let user_file = dir.path().join("my_custom.json");
-        std::fs::write(&user_file, b"user content").unwrap();
-        regenerate_builtins(dir.path());
-        let still_there = std::fs::read_to_string(&user_file).unwrap();
-        assert_eq!(still_there, "user content");
+    fn a_name_is_found_only_by_its_exact_spelling() {
+        let mut presets = builtin_reasoning_presets();
+        presets.push(Stored {
+            id: Uuid::new_v4(),
+            preset: ReasoningPreset {
+                name: "OFF".to_owned(),
+                ..ReasoningPreset::default()
+            },
+        });
+
+        let found = |name| find_by_name(&presets, name).map(|stored| stored.id);
+
+        assert_eq!(found("Off"), Some(OFF_REASONING_PRESET_ID));
+        assert_eq!(found("OFF"), Some(presets[2].id));
+        assert_eq!(found("DeepSeek"), Some(DEEPSEEK_REASONING_PRESET_ID));
+        assert_eq!(found("deepseek"), None);
+        assert_eq!(found("missing"), None);
     }
 }

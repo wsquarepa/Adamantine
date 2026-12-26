@@ -1,0 +1,4272 @@
+//! Set-up and helpers shared by more than one module: isolated data directories, opening
+//! the window, waiting on the GUI's runtime and driving the views. The fake backends are in
+//! `fake_servers`.
+//!
+//! Opening the app allows the test executor to park while a view task waits on the GUI's own
+//! runtime. A helper used by one module stays in that module.
+
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use adamantine_app::backup_points::back_up_now;
+use adamantine_app::chat::{Clock, system_clock};
+use adamantine_app::data_dir::{DEV_CHANNEL, read_salt, set_up_passkey, set_up_plaintext};
+use adamantine_app::data_operation::{DataOperation, DataOperationGuard};
+use adamantine_app::display::DisplaySettings;
+use adamantine_app::import::CollisionChoice;
+use adamantine_app::os_reauth::policy_install::PolicyInstaller;
+use adamantine_app::os_reauth::{
+    AppWindowSlot, OsAuthenticator, OsReauthError, ScriptedAuthenticator,
+};
+use adamantine_app::regex_rules;
+use adamantine_app::remembered_device::{
+    self, CredentialStore, CredentialStoreError, InMemoryCredentialStore,
+};
+use adamantine_app::sampling_parameters::Parameter;
+use adamantine_app::sampling_presets;
+use adamantine_app::sessions_store::{self, NewChat, SessionSummary};
+use adamantine_app::settings::{Environment, NumberSetting, SettingChange};
+use adamantine_app::update_check::UpdateCheck;
+use adamantine_backup::index::{BackupIndex, BackupType, SCHEMA_VERSION, load_index};
+use adamantine_core::character::CharacterId;
+use adamantine_core::commands;
+use adamantine_core::config::{AuthKind, BackupConfig, Config, SummarizationConfig, ThemeChoice};
+use adamantine_core::crypto::DerivedKey;
+use adamantine_core::files::{FileSummary, content_hash_hex};
+use adamantine_core::group_chat::{CharacterAttachment, ChatMode};
+use adamantine_core::macros::Macro;
+use adamantine_core::persona::PersonaId;
+use adamantine_core::preset::{
+    DEEPSEEK_REASONING_PRESET_ID, InstructPreset, Stored, builtin_instruct_presets,
+};
+use adamantine_core::regex_rules::{RegexRule, Scope, Target as RuleTarget};
+use adamantine_core::sampling::{DEFAULT_SAMPLING_PRESET_ID, SamplingParams, SamplingPreset};
+use adamantine_core::session::{Message, MessageTree, NodeId, Role, Session, generate_session_id};
+use adamantine_core::system_prompt::SystemPrompt;
+use adamantine_gui::app_view::{
+    AppView, BackendState, FEEDBACK_DETAILS_SELECTOR, FeedbackText, OPEN_COMMAND_DRAWER_KEYS,
+    OPEN_SETTINGS_KEYS, Screen, observe_feedback_text, observe_path_reveals,
+};
+use adamantine_gui::chat_view::{
+    ATTACH_SELECTOR, COMPOSER_SELECTOR, ChatMessage, ChatView, ChatViewEvent, DRAWER_SELECTOR,
+    MESSAGE_LIST_SELECTOR, NEW_MACRO_LABEL, START_CHARACTER_SELECTOR, ViewedAttachment,
+    author_selector, body_selector, header_portrait_selector, shown_actions_selector,
+    timestamp_selector,
+};
+use adamantine_gui::composer_chips::{
+    ChipKind, ComposerChips, character_option_selector, chip_chevron_selector,
+    sampling_option_selector,
+};
+use adamantine_gui::confirm::{
+    CONFIRM_ACCEPT_SELECTOR, CONFIRM_PROGRESS_SELECTOR, UNSAVED_CANCEL_SELECTOR,
+};
+use adamantine_gui::feedback_line::details_selector;
+use adamantine_gui::import_view::{
+    IMPORT_COMMIT_SELECTOR, ImportRow, ImportView, collision_option_selector,
+    collision_select_selector,
+};
+use adamantine_gui::keyboard::{PANE_FOCUS_KEYS, SAVE_DRAFT_KEYS};
+use adamantine_gui::launch::{self, Startup, Target};
+use adamantine_gui::library::actions::{Act, action_selector};
+use adamantine_gui::library::editor::{DraftHead, editor_selector};
+use adamantine_gui::library::items::macro_row_selector;
+use adamantine_gui::library::sampling_editor::parameter_selector;
+use adamantine_gui::library::theme_list::theme_selector;
+use adamantine_gui::library::turn_prompt_preview::{PreviewSourceKind, TurnPromptPreviewPane};
+use adamantine_gui::library::{
+    CHANGE_PICTURE_SELECTOR, Kind, Library, object_selector, rail_selector,
+};
+use adamantine_gui::new_chat::{NewChatWizard, new_chat_card_selector, new_chat_persona_selector};
+use adamantine_gui::panes::SIDEBAR_SELECTOR;
+use adamantine_gui::row_menu::ROW_MENU_SELECTOR;
+use adamantine_gui::screens::REMEMBER_SELECTOR;
+use adamantine_gui::settings_modal::{
+    AUTH_SELECTOR, REPLACE_DATABASE_SELECTOR, Row, SETTINGS_SELECTOR, Section, SettingsEvent,
+    SettingsModal, THEME_SELECTOR, auth_mode_selector, backup_point_selector, number_selector,
+    restore_selector, section_selector, settings_row_selector, theme_option_selector,
+};
+use adamantine_gui::sidebar::{
+    LIBRARY_BUTTON_SELECTOR, NEW_CHAT_SELECTOR, SidebarEvent, row_selector,
+};
+use adamantine_gui::startup::{
+    MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, ProcessInputs, init, open_main_window,
+};
+use adamantine_storage::db::Database;
+use gpui::{
+    App, AppContext as _, Background, Bounds, ClipboardItem, Decorations, Entity, ExternalPaths,
+    FileDropEvent, Focusable as _, Global, InputEvent as _, InteractiveElement as _, KeyDownEvent,
+    KeyUpEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent,
+    ParentElement as _, Pixels, Point, ScaledPixels, ScrollDelta, ScrollEvent, TestAppContext,
+    Tiling, VisualTestContext, WindowHandle, div, point, px, size,
+};
+use gpui_component::{Root, Theme, WindowExt as _};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use tokio::runtime::Runtime;
+use uuid::Uuid;
+use wiremock::MockServer;
+
+use crate::fake_servers::*;
+
+/// Points the config crate at a fresh data directory for this test's thread, so the view writes
+/// its settings there and never into the real one.
+#[track_caller]
+pub(crate) fn isolated_data_dir() -> TempDir {
+    let dir = tempfile::tempdir().expect("temp data dir");
+    adamantine_config::set_data_dir(dir.path().to_path_buf()).expect("data dir override is set");
+    dir
+}
+
+/// What `start` starts on a runtime the test owns, and a fresh data directory. The test keeps all
+/// three to its end: a server may stop with its runtime.
+#[track_caller]
+pub(crate) fn server_fixture<S>(start: impl FnOnce(&Runtime) -> S) -> (Runtime, S, TempDir) {
+    let runtime = Runtime::new().expect("test runtime starts");
+    let server = start(&runtime);
+    (runtime, server, isolated_data_dir())
+}
+
+/// [`server_fixture`] with a mock backend that serves `replies` as [`mount_replies`] does.
+#[track_caller]
+pub(crate) fn replies_fixture(replies: &[&str]) -> (Runtime, MockServer, TempDir) {
+    server_fixture(|runtime| {
+        let server = start_mock_backend(runtime);
+        mount_replies(runtime, &server, replies);
+        server
+    })
+}
+
+/// [`replies_fixture`] whose server has a tokenizer, which counts [`BASE_TOKENS`] and the words.
+#[track_caller]
+pub(crate) fn counting_fixture(replies: &[&str]) -> (Runtime, MockServer, TempDir) {
+    server_fixture(|runtime| {
+        let server = probed_server(runtime, PROBED_CONTEXT_SIZE, BASE_TOKENS);
+        mount_replies(runtime, &server, replies);
+        server
+    })
+}
+
+/// [`server_fixture`] with a [`streaming_backend`] of `reply`.
+#[track_caller]
+pub(crate) fn streaming_backend_fixture(reply: &str) -> (Runtime, MockServer, TempDir) {
+    server_fixture(|runtime| streaming_backend(runtime, reply))
+}
+
+/// [`streaming_backend_fixture`] that answers every summary request with [`SUMMARY`].
+#[track_caller]
+pub(crate) fn condensing_fixture(reply: &str) -> (Runtime, MockServer, TempDir) {
+    server_fixture(|runtime| {
+        let server = streaming_backend(runtime, reply);
+        summaries(runtime, &server, summary_reply(), None);
+        server
+    })
+}
+
+/// [`server_fixture`] with a [`ScriptedStream`] of `phases`.
+#[track_caller]
+pub(crate) fn stream_fixture(phases: Vec<Vec<String>>) -> (Runtime, ScriptedStream, TempDir) {
+    server_fixture(|runtime| ScriptedStream::start(runtime, phases))
+}
+
+/// [`server_fixture`] with [`ScriptedReplies`] of `replies`.
+#[track_caller]
+pub(crate) fn turns_fixture(replies: &[&str]) -> (Runtime, ScriptedReplies, TempDir) {
+    server_fixture(|runtime| ScriptedReplies::start(runtime, replies))
+}
+
+/// The smallest window the app allows, and one of a usual size: the two that a test of what stays
+/// put is run at.
+pub(crate) const NARROWEST: (f32, f32) = (MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT);
+pub(crate) const WIDE: (f32, f32) = (1200., 800.);
+
+pub(crate) fn resize(visual: &mut VisualTestContext, (width, height): (f32, f32)) {
+    visual.simulate_resize(size(px(width), px(height)));
+    draw_again(visual);
+}
+
+/// Has the window draw its own frame and shadow, as on a desktop that leaves them to the app.
+pub(crate) fn use_client_decorations(visual: &mut VisualTestContext) {
+    let window = visual.windows()[0];
+    let tiling = Tiling::default();
+    visual.simulate_window_decorations_change(window, Decorations::Client { tiling });
+}
+
+/// A start-up whose directory is plaintext, so the view goes straight to the layout.
+#[track_caller]
+pub(crate) fn plaintext_startup() -> Startup {
+    startup_after(|_| ())
+}
+
+/// A start-up over a plaintext database that `prepare` has changed first.
+#[track_caller]
+pub(crate) fn startup_after(prepare: impl FnOnce(&mut Database)) -> Startup {
+    let mut db = plaintext_database();
+    prepare(&mut db);
+    drop(db);
+    acquire_startup()
+}
+
+/// Opens the encrypted database of the data directory with `key`.
+#[track_caller]
+pub(crate) fn unlocked_database(key: &DerivedKey) -> Database {
+    Database::open(&adamantine_config::data_dir().join("data.db"), Some(key))
+        .expect("the encrypted database opens")
+}
+
+/// Sets up the data directory without a passkey and returns its database.
+#[track_caller]
+pub(crate) fn plaintext_database() -> Database {
+    set_up_plaintext(&adamantine_config::data_dir()).expect("plaintext database is created")
+}
+
+/// Stores `session` under `name` and returns its id.
+#[track_caller]
+pub(crate) fn store_named_session(db: &mut Database, name: &str, session: &Session) -> String {
+    let id = generate_session_id();
+    db.insert_session(&id, session, None)
+        .expect("session is stored");
+    sessions_store::rename_session(db, &id, name).expect("session is renamed");
+    id
+}
+
+/// The start-up the app makes of the data directory as it is now.
+pub(crate) fn acquire_startup() -> Startup {
+    launch::acquire(&Target::explicit(adamantine_config::data_dir()))
+}
+
+pub(crate) fn open_app(
+    cx: &mut TestAppContext,
+    config: Config,
+) -> (WindowHandle<Root>, Entity<AppView>) {
+    open_app_with(cx, config, plaintext_startup())
+}
+
+/// A developer build, which never contacts the release API; the address is unreachable on
+/// purpose so a stray request would show up as a failed check.
+pub(crate) fn dev_update_check() -> UpdateCheck {
+    UpdateCheck {
+        api_base: "http://127.0.0.1:9".to_owned(),
+        github_token: None,
+        channel: DEV_CHANNEL.to_owned(),
+        version: "4.0.0".parse().expect("a semantic version"),
+        commit: "abc1234".to_owned(),
+    }
+}
+
+pub(crate) fn open_app_with(
+    cx: &mut TestAppContext,
+    config: Config,
+    startup: Startup,
+) -> (WindowHandle<Root>, Entity<AppView>) {
+    open_app_authenticating(cx, config, startup, TestInputs::default())
+}
+
+/// Marks a test context whose GUI is initialised: `init` registers key bindings, so running it
+/// again for a relaunched window would make one key press act twice.
+pub(crate) struct GuiInitialised;
+
+impl Global for GuiInitialised {}
+
+/// A clock that the apps a test opens after installing it time replies by.
+pub(crate) struct TestClock(pub(crate) Clock);
+
+impl Global for TestClock {}
+
+/// An OS authenticator that never prompts: the check is unavailable.
+pub(crate) fn no_os_check() -> Arc<dyn OsAuthenticator> {
+    Arc::new(ScriptedAuthenticator::failing(OsReauthError::Unavailable {
+        reason: "no OS sign-in is set up".to_owned(),
+    }))
+}
+
+/// The update check and the process inputs a test supplies.
+pub(crate) struct TestInputs {
+    pub(crate) update_check: UpdateCheck,
+    pub(crate) askpass: Option<PathBuf>,
+    pub(crate) environment: Environment,
+    pub(crate) store: Option<Arc<dyn CredentialStore>>,
+    pub(crate) authenticator: Arc<dyn OsAuthenticator>,
+    pub(crate) policy_installer: Option<Arc<dyn PolicyInstaller>>,
+}
+
+impl Default for TestInputs {
+    fn default() -> Self {
+        Self {
+            update_check: dev_update_check(),
+            askpass: None,
+            environment: Environment::default(),
+            store: None,
+            authenticator: no_os_check(),
+            policy_installer: None,
+        }
+    }
+}
+
+/// The server of an app whose test names none. Nothing listens there, while a model server the
+/// developer runs may be listening on the address the app itself defaults to.
+pub(crate) const CLOSED_API_URL: &str = "http://127.0.0.1:9/v1";
+
+pub(crate) fn open_app_authenticating(
+    cx: &mut TestAppContext,
+    config: Config,
+    startup: Startup,
+    inputs: TestInputs,
+) -> (WindowHandle<Root>, Entity<AppView>) {
+    let (window, view) = start_app(cx, config, startup, inputs);
+    if view.read_with(cx, |view, _| matches!(view.screen(), Screen::Opening)) {
+        let mut visual = VisualTestContext::from_window(window.into(), cx);
+        wait_until(&mut visual, |visual| is_idle(&view, visual));
+    }
+    (window, view)
+}
+
+/// Opens the window before the foreground handles the result of opening the database.
+pub(crate) fn start_app(
+    cx: &mut TestAppContext,
+    config: Config,
+    startup: Startup,
+    TestInputs {
+        update_check,
+        askpass,
+        environment,
+        store,
+        authenticator,
+        policy_installer,
+    }: TestInputs,
+) -> (WindowHandle<Root>, Entity<AppView>) {
+    cx.update(|cx| {
+        if !cx.has_global::<GuiInitialised>() {
+            init(cx).expect("GUI initialises");
+            cx.set_global(GuiInitialised);
+        }
+    });
+    // Opening a session reads the Sampling preset chip's choices on the GUI's tokio runtime,
+    // and the Library reads there as soon as it opens. Such a read can finish before the test
+    // first waits for it, and the test executor accepts that wake only if parking was already
+    // allowed.
+    cx.executor().allow_parking();
+    let clock = cx.update(|cx| {
+        cx.try_global::<TestClock>()
+            .map_or_else(system_clock, |clock| clock.0.clone())
+    });
+    let inputs = ProcessInputs {
+        environment: environment.with_fallback_api_url(CLOSED_API_URL.to_owned()),
+        askpass,
+        credential_store: store,
+        authenticator,
+        prompt_owner: AppWindowSlot::default(),
+        policy_installer,
+        clock,
+    };
+    // The app reads the file again once the directory is open, so it must hold what the app
+    // starts with.
+    let config_path = adamantine_config::config_path();
+    let fields = |config| serde_json::to_value(config).expect("a config serializes");
+    let is_default = fields(&config) == fields(&Config::default());
+    if !is_default && !config_path.exists() {
+        adamantine_config::save(&config).expect("the config is saved");
+    }
+    let opening = cx.update(|cx| open_main_window(cx, config, startup, update_check, inputs));
+    let window = cx
+        .foreground_executor()
+        .block_test(opening)
+        .expect("main window opens");
+    let view = window
+        .read_with(cx, |root: &Root, _| {
+            root.view()
+                .clone()
+                .downcast::<AppView>()
+                .expect("root hosts the app view")
+        })
+        .expect("window is open");
+    (window, view)
+}
+
+pub(crate) fn backend(view: &Entity<AppView>, visual: &VisualTestContext) -> BackendState {
+    view.read_with(visual, |view, _| view.backend().clone())
+}
+
+pub(crate) fn saved_config() -> Config {
+    adamantine_config::load().expect("saved config loads")
+}
+
+pub(crate) fn open_visual_app(
+    cx: &mut TestAppContext,
+    config: Config,
+) -> (WindowHandle<Root>, Entity<AppView>, VisualTestContext) {
+    let (window, view) = open_app(cx, config);
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    settle_stored_work(&mut visual);
+    (window, view, visual)
+}
+
+pub(crate) fn draw_again(visual: &mut VisualTestContext) {
+    visual.update(|window, _| window.refresh());
+    visual.run_until_parked();
+}
+
+/// Draws the window, then runs what that frame left for the next one, as a Summary that records
+/// whether its text was cut does, and draws again.
+pub(crate) fn draw_next_frame(visual: &mut VisualTestContext) {
+    draw_again(visual);
+    visual.update(|window, cx| window.simulate_next_frame(cx));
+    draw_again(visual);
+}
+
+pub(crate) fn rendered(
+    visual: &mut VisualTestContext,
+    selector: &'static str,
+) -> Option<Bounds<Pixels>> {
+    visual.debug_bounds(selector)
+}
+
+pub(crate) fn toast_count(visual: &mut VisualTestContext) -> usize {
+    visual.update(|window, cx| window.notifications(cx).len())
+}
+
+pub(crate) fn capture_feedback(cx: &mut TestAppContext) -> Rc<RefCell<Vec<FeedbackText>>> {
+    let shown = Rc::new(RefCell::new(Vec::new()));
+    let captured = shown.clone();
+    cx.update(|cx| observe_feedback_text(cx, move |text| captured.borrow_mut().push(text)));
+    shown
+}
+
+pub(crate) fn assert_toast_text(shown: &RefCell<Vec<FeedbackText>>, text: &str) {
+    assert_eq!(
+        shown.borrow().last(),
+        Some(&FeedbackText::Toast(text.to_owned().into()))
+    );
+}
+
+pub(crate) fn assert_toast_mentions(shown: &RefCell<Vec<FeedbackText>>, fragments: &[&str]) {
+    let shown = shown.borrow();
+    let Some(FeedbackText::Toast(text)) = shown.last() else {
+        panic!("expected a toast, observed {shown:?}");
+    };
+    for fragment in fragments {
+        assert!(
+            text.contains(fragment),
+            "{fragment:?} is missing from {text:?}"
+        );
+    }
+}
+
+/// Every question asked in a modal, as its title and body, in the order asked.
+pub(crate) fn questions_asked(shown: &RefCell<Vec<FeedbackText>>) -> Vec<(&'static str, String)> {
+    shown
+        .borrow()
+        .iter()
+        .filter_map(|text| match text {
+            FeedbackText::Question { title, body } => Some((*title, body.to_string())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Whether any question was asked in a modal.
+pub(crate) fn asked_anything(shown: &RefCell<Vec<FeedbackText>>) -> bool {
+    let shown = shown.borrow();
+    shown
+        .iter()
+        .any(|text| matches!(text, FeedbackText::Question { .. }))
+}
+
+/// The body of the question asked last, or an empty text when a report followed it.
+pub(crate) fn last_question(shown: &RefCell<Vec<FeedbackText>>) -> String {
+    match shown.borrow().last() {
+        Some(FeedbackText::Question { body, .. }) => body.to_string(),
+        _ => String::new(),
+    }
+}
+
+/// Asks the window to close and waits until it is gone. Returns whether it stayed open when asked,
+/// as it does while it has something to do first.
+#[track_caller]
+pub(crate) fn close_waits(visual: &mut VisualTestContext) -> bool {
+    let closed_at_once = visual.simulate_close();
+    wait_until(visual, |visual| visual.windows().is_empty());
+    !closed_at_once
+}
+
+/// Closes the window, waits until that is answered by a question or the window is gone, and returns
+/// the question.
+pub(crate) fn close_and_wait_for_the_question(
+    visual: &mut VisualTestContext,
+    shown: &RefCell<Vec<FeedbackText>>,
+) -> String {
+    shown.borrow_mut().clear();
+    assert!(!visual.simulate_close(), "the window stays open");
+    wait_for_the_question(visual, shown)
+}
+
+/// Waits until a confirmation is on screen.
+#[track_caller]
+pub(crate) fn wait_for_confirmation(visual: &mut VisualTestContext) {
+    wait_until(visual, |visual| {
+        rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
+    });
+}
+
+#[track_caller]
+pub(crate) fn wait_for_the_question(
+    visual: &mut VisualTestContext,
+    shown: &RefCell<Vec<FeedbackText>>,
+) -> String {
+    wait_until(visual, |visual| {
+        visual.windows().is_empty() || rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
+    });
+    last_question(shown)
+}
+
+#[track_caller]
+pub(crate) fn assert_report_text(
+    shown: &RefCell<Vec<FeedbackText>>,
+    title: &str,
+    fragments: &[&str],
+) {
+    let shown = shown.borrow();
+    let Some(FeedbackText::Report {
+        title: actual,
+        body,
+    }) = shown.last()
+    else {
+        panic!("expected the report {title:?}, observed {shown:?}");
+    };
+    assert_eq!(*actual, title);
+    for fragment in fragments {
+        assert!(
+            body.contains(fragment),
+            "{fragment:?} is missing from {body:?}"
+        );
+    }
+}
+
+pub(crate) fn advance_feedback_clock(visual: &VisualTestContext, duration: Duration) {
+    visual.executor().advance_clock(duration);
+    visual.run_until_parked();
+}
+
+/// Opens the report behind the one notification's Details. A toast takes its clicks once it has
+/// finished appearing, so the feedback clock runs on first.
+#[track_caller]
+pub(crate) fn open_toast_details(visual: &mut VisualTestContext) {
+    advance_feedback_clock(visual, Duration::from_secs(1));
+    click(visual, FEEDBACK_DETAILS_SELECTOR);
+}
+
+/// Fails unless the one notification shown is still there after its button was pressed.
+pub(crate) fn assert_toast_stays(visual: &mut VisualTestContext) {
+    // One that closes is gone once it has finished disappearing.
+    advance_feedback_clock(visual, Duration::from_secs(1));
+    assert_eq!(toast_count(visual), 1, "the notification stays");
+}
+
+/// Lets `seconds` go by one at a time, as a timer that starts the next one needs.
+#[track_caller]
+pub(crate) fn wait_seconds(visual: &VisualTestContext, seconds: u32) {
+    for _ in 0..seconds {
+        advance_feedback_clock(visual, Duration::from_secs(1));
+    }
+}
+
+pub(crate) fn change_setting(
+    cx: &mut TestAppContext,
+    window: gpui::AnyWindowHandle,
+    view: &Entity<AppView>,
+    change: SettingChange,
+) {
+    cx.update_window(window, |_, window, cx| {
+        view.update(cx, |view, cx| view.change_setting(change, window, cx));
+    })
+    .expect("the window is open");
+}
+
+pub(crate) fn set_theme(cx: &mut TestAppContext, view: &Entity<AppView>, choice: ThemeChoice) {
+    let [window] = cx.windows()[..] else {
+        panic!("more than one window is open");
+    };
+    change_setting(cx, window, view, SettingChange::Theme(choice));
+    settle_stored_work(cx);
+}
+
+pub(crate) fn custom(name: &str) -> ThemeChoice {
+    ThemeChoice::try_from(name.to_owned()).expect("the test theme name is a valid choice")
+}
+
+/// A config whose `[appearance] theme` names the custom theme `name`.
+pub(crate) fn config_choosing(name: &str) -> Config {
+    let mut config = Config::default();
+    config.appearance.theme = custom(name);
+    config
+}
+
+pub(crate) fn shown_theme(visual: &mut VisualTestContext) -> String {
+    visual.update(|_, cx| Theme::global(cx).theme_name().to_string())
+}
+
+/// Writes `theme` into the data directory's themes folder as a theme set holding only it, under
+/// its name. Call after the directory is set up: a folder there beforehand makes it look foreign.
+pub(crate) fn write_theme(theme: Value) {
+    let name = theme["name"].as_str().expect("the test theme has a name");
+    let folder = adamantine_config::data_dir().join("themes");
+    std::fs::create_dir_all(&folder).expect("the themes folder is created");
+    let set = json!({ "name": "Test themes", "themes": [theme] });
+    std::fs::write(folder.join(format!("{name}.json")), set.to_string())
+        .expect("the theme file is written");
+}
+
+/// Opens the window over a plaintext directory whose themes folder holds `themes`.
+pub(crate) fn open_with_themes(
+    cx: &mut TestAppContext,
+    config: Config,
+    themes: impl IntoIterator<Item = Value>,
+) -> (Entity<AppView>, VisualTestContext) {
+    let startup = plaintext_startup();
+    for theme in themes {
+        write_theme(theme);
+    }
+    open_visual_app_with_config(cx, config, startup)
+}
+
+/// Picks `choice` in the Appearance theme select of the open Settings.
+pub(crate) fn pick_theme(visual: &mut VisualTestContext, choice: &ThemeChoice) {
+    pick(visual, THEME_SELECTOR, theme_option_selector(choice));
+}
+
+pub(crate) const PASSKEY: &str = "correct horse battery staple";
+pub(crate) const WAIT_STEP: Duration = Duration::from_millis(5);
+pub(crate) const WAIT_STEPS: u32 = 2000;
+
+pub(crate) fn passkey(text: &str) -> zeroize::Zeroizing<String> {
+    zeroize::Zeroizing::new(text.to_owned())
+}
+
+pub(crate) fn open_visual_app_with(
+    cx: &mut TestAppContext,
+    startup: Startup,
+) -> (Entity<AppView>, VisualTestContext) {
+    open_visual_app_with_config(cx, Config::default(), startup)
+}
+
+pub(crate) fn open_visual_app_with_config(
+    cx: &mut TestAppContext,
+    config: Config,
+    startup: Startup,
+) -> (Entity<AppView>, VisualTestContext) {
+    let (window, view) = open_app_with(cx, config, startup);
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    settle_stored_work(&mut visual);
+    (view, visual)
+}
+
+/// Key derivation and database work run on the GUI's tokio runtime, so their completion is
+/// awaited by polling with real sleeps while the test executor is allowed to park.
+#[track_caller]
+pub(crate) fn wait_until(
+    visual: &mut VisualTestContext,
+    mut done: impl FnMut(&mut VisualTestContext) -> bool,
+) {
+    for _ in 0..WAIT_STEPS {
+        visual.run_until_parked();
+        if done(visual) {
+            return;
+        }
+        std::thread::sleep(WAIT_STEP);
+    }
+    panic!("the view did not settle within {WAIT_STEPS} polls");
+}
+
+/// Gives work that runs off the UI thread time to end and be answered. For an answer the app
+/// drops, which leaves nothing to observe and so nothing to wait for.
+pub(crate) fn let_dropped_work_end(visual: &mut VisualTestContext) {
+    for _ in 0..10 {
+        std::thread::sleep(Duration::from_millis(20));
+        visual.run_until_parked();
+    }
+}
+
+/// [`wait_until`] that runs one task at a time, and tells `done` whether there was one to run.
+#[track_caller]
+pub(crate) fn wait_until_ticking(
+    visual: &mut VisualTestContext,
+    mut done: impl FnMut(&mut VisualTestContext, bool) -> bool,
+) {
+    let mut idle_steps = 0;
+    while idle_steps < WAIT_STEPS {
+        let ran = visual.executor().tick();
+        if done(visual, ran) {
+            return;
+        }
+        if !ran {
+            idle_steps += 1;
+            std::thread::sleep(WAIT_STEP);
+        }
+    }
+    panic!("the view did not settle within {WAIT_STEPS} polls");
+}
+
+pub(crate) fn is_idle(view: &Entity<AppView>, visual: &mut VisualTestContext) -> bool {
+    !view.read_with(visual, |view, cx| view.is_busy(cx))
+}
+
+pub(crate) fn encrypted_dir_startup() -> Startup {
+    let dir = adamantine_config::data_dir();
+    set_up_passkey(&dir, passkey(PASSKEY)).expect("encrypted database is created");
+    acquire_startup()
+}
+
+pub(crate) fn unlock_screen(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+) -> Entity<adamantine_gui::screens::UnlockScreen> {
+    view.read_with(visual, |view, _| match view.screen() {
+        Screen::Unlock(screen) => screen.clone(),
+        _ => panic!("the unlock screen is not showing"),
+    })
+}
+
+pub(crate) fn first_run_screen(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+) -> Entity<adamantine_gui::screens::FirstRunScreen> {
+    view.read_with(visual, |view, _| match view.screen() {
+        Screen::FirstRun(screen) => screen.clone(),
+        _ => panic!("the first-run screen is not showing"),
+    })
+}
+
+pub(crate) fn showing_layout(view: &Entity<AppView>, visual: &VisualTestContext) -> bool {
+    view.read_with(visual, |view, _| matches!(view.screen(), Screen::Main))
+}
+
+/// Waits for the layout and for the first listing, before which the chat pane is blank.
+#[track_caller]
+pub(crate) fn wait_for_layout(view: &Entity<AppView>, visual: &mut VisualTestContext) {
+    wait_until(visual, |visual| showing_layout(view, visual));
+    settle_stored_work(visual);
+}
+
+pub(crate) fn unlock_error(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
+    unlock_screen(view, visual).read_with(visual, |screen, _| screen.error().map(str::to_owned))
+}
+
+pub(crate) fn stored_sessions() -> Vec<SessionSummary> {
+    sessions_store::list_sessions(&stored_database(), &DisplaySettings::new(&[], None))
+        .expect("sessions list")
+}
+
+/// A plaintext start-up whose database already holds one session per entry of `seeds`, oldest
+/// first, as `(name, message count)`. Returns the ids in the same order.
+#[track_caller]
+pub(crate) fn seeded_startup(seeds: &[(&str, usize)]) -> (Startup, Vec<String>) {
+    let mut db = plaintext_database();
+    let ids = seeds
+        .iter()
+        .map(|(name, messages)| {
+            let mut session = Session::default();
+            let mut parent = None;
+            for index in 0..*messages {
+                let message = Message::new(Role::User, format!("message {index}"));
+                parent = Some(session.tree.push(parent, message));
+            }
+            store_named_session(&mut db, name, &session)
+        })
+        .collect();
+    drop(db);
+    (acquire_startup(), ids)
+}
+
+/// Writes an executable askpass script that runs `body` into `dir` and returns its path.
+#[cfg(unix)]
+#[track_caller]
+pub(crate) fn askpass_script(dir: &Path, body: &str) -> PathBuf {
+    adamantine_config::test_support::executable_script(dir, "askpass", body)
+}
+
+/// Whether a quad outlined in the theme's ring colour is drawn over exactly `selector`.
+pub(crate) fn outlined(visual: &mut VisualTestContext, selector: &'static str) -> bool {
+    draw_again(visual);
+    let element = bounds_of(visual, selector);
+    visual.update(|window, cx| {
+        let ring = Theme::global(cx).ring;
+        let element = element.scale(window.scale_factor());
+        window.painted_quads().into_iter().any(|quad| {
+            quad.border_color == ring
+                && quad.border_widths.top > ScaledPixels(0.)
+                && quad.bounds == element
+        })
+    })
+}
+
+pub(crate) fn leak(text: String) -> &'static str {
+    Box::leak(text.into_boxed_str())
+}
+
+#[track_caller]
+pub(crate) fn click(visual: &mut VisualTestContext, selector: &'static str) {
+    let bounds = bounds_of(visual, selector);
+    visual.simulate_click(bounds.center(), Modifiers::none());
+    settle_stored_work(visual);
+}
+
+/// Clicks `selector` and runs none of the tasks the click starts, so that
+/// [`step_until_dialog`] sees each state a frame could be drawn from.
+pub(crate) fn click_without_running_tasks(visual: &mut VisualTestContext, selector: &'static str) {
+    let position = bounds_of(visual, selector).center();
+    visual.update(|window, cx| {
+        let down = MouseDownEvent {
+            position,
+            button: MouseButton::Left,
+            click_count: 1,
+            ..MouseDownEvent::default()
+        };
+        window.dispatch_event(down.to_platform_input(), cx);
+    });
+    visual.update(|window, cx| {
+        let up = MouseUpEvent {
+            position,
+            button: MouseButton::Left,
+            click_count: 1,
+            ..MouseUpEvent::default()
+        };
+        window.dispatch_event(up.to_platform_input(), cx);
+    });
+}
+
+/// Presses `key` and runs none of the tasks it starts.
+#[track_caller]
+pub(crate) fn press_without_running_tasks(visual: &mut VisualTestContext, key: &'static str) {
+    let key = Keystroke::parse(key).expect("the key parses");
+    visual.update(|window, cx| {
+        window.dispatch_keystroke(key, cx);
+    });
+}
+
+/// Runs one task at a time until `reached`, which is also asked before the first, so that no task
+/// runs once it holds. [`wait_until_ticking`] runs one before it asks.
+#[track_caller]
+pub(crate) fn step_until(
+    visual: &mut VisualTestContext,
+    mut reached: impl FnMut(&mut VisualTestContext) -> bool,
+) {
+    for _ in 0..WAIT_STEPS {
+        if reached(visual) {
+            return;
+        }
+        if !visual.executor().tick() {
+            std::thread::sleep(WAIT_STEP);
+        }
+    }
+    panic!("not reached within {WAIT_STEPS} steps");
+}
+
+/// Runs one task at a time until `done` holds and no task is left, and checks after each that the
+/// last row reads `reply`, which stands in for every frame a user could see.
+#[track_caller]
+pub(crate) fn assert_drawn_until(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    reply: &str,
+    done: impl Fn(&ChatView) -> bool,
+) {
+    for _ in 0..WAIT_STEPS {
+        let (drawn, reached) = chat_value(view, visual, |chat, cx| {
+            let last = chat.messages().len() - 1;
+            let drawn = chat
+                .rendered_draft_text(cx)
+                .or_else(|| chat.rendered_text(last, cx));
+            (drawn, done(chat))
+        });
+        let drawn = drawn.expect("the row is drawn");
+        assert_eq!(drawn.trim_end(), reply, "reached: {reached}");
+        if !visual.executor().tick() {
+            if reached {
+                return;
+            }
+            std::thread::sleep(WAIT_STEP);
+        }
+    }
+    panic!("not reached within {WAIT_STEPS} steps");
+}
+
+/// Runs one task at a time until a dialog is open, then draws the frame it opened in, without
+/// running anything more.
+#[track_caller]
+pub(crate) fn step_until_dialog(visual: &mut VisualTestContext) {
+    step_until(visual, dialog_open);
+    visual.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+/// Types with the keyboard where the app left it and checks that the text reaches the composer.
+pub(crate) fn assert_typing_reaches_the_composer(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+) {
+    let before = composer_text(view, visual);
+    type_text(visual, "Hello");
+    assert_eq!(composer_text(view, visual), format!("{before}Hello"));
+}
+
+pub(crate) fn press_library_button(visual: &mut VisualTestContext) {
+    click(visual, LIBRARY_BUTTON_SELECTOR);
+}
+
+pub(crate) fn press_new_chat_button(visual: &mut VisualTestContext) {
+    click(visual, NEW_CHAT_SELECTOR);
+}
+
+pub(crate) fn click_row(visual: &mut VisualTestContext, id: &str) {
+    click(visual, leak(row_selector(id)));
+}
+
+#[track_caller]
+pub(crate) fn double_click(visual: &mut VisualTestContext, selector: &'static str) {
+    let position = bounds_of(visual, selector).center();
+    for click_count in [1, 2] {
+        click_at(visual, position, click_count);
+    }
+    settle_stored_work(visual);
+}
+
+/// Clicks `position` as the `click_count`th click of a quick series.
+pub(crate) fn click_at(
+    visual: &mut VisualTestContext,
+    position: gpui::Point<Pixels>,
+    click_count: usize,
+) {
+    visual.simulate_event(MouseDownEvent {
+        position,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Left,
+        click_count,
+        first_mouse: false,
+    });
+    visual.simulate_event(MouseUpEvent {
+        position,
+        modifiers: Modifiers::none(),
+        button: MouseButton::Left,
+        click_count,
+    });
+}
+
+pub(crate) fn open_id(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
+    view.read_with(visual, |view, _| view.open_session_id().map(str::to_owned))
+}
+
+pub(crate) fn listed_names(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<String> {
+    view.read_with(visual, |view, cx| {
+        view.sidebar()
+            .read(cx)
+            .sessions()
+            .iter()
+            .map(|summary| summary.name.clone())
+            .collect()
+    })
+}
+
+pub(crate) fn chat_shows(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+) -> Option<(String, usize)> {
+    view.read_with(visual, |view, cx| {
+        view.chat()
+            .read(cx)
+            .shown()
+            .map(|shown| (shown.name.clone(), shown.message_count))
+    })
+}
+
+pub(crate) fn dialog_open(visual: &mut VisualTestContext) -> bool {
+    visual.update(|window, cx| window.has_active_dialog(cx))
+}
+
+pub(crate) const OPENED_SINCE_SELECTOR: &str = "opened-since";
+
+/// Opens a dialog over whatever is open, as a toast's Details does.
+pub(crate) fn open_dialog_on_top(visual: &mut VisualTestContext) {
+    visual.update(|window, cx| {
+        window.open_dialog(cx, |dialog, _, _| {
+            dialog.child(div().debug_selector(|| OPENED_SINCE_SELECTOR.to_owned()))
+        });
+    });
+}
+
+/// The reason the last question whose work did not happen gave for it.
+pub(crate) fn question_error(shown: &RefCell<Vec<FeedbackText>>) -> Option<String> {
+    shown.borrow().iter().rev().find_map(|text| match text {
+        FeedbackText::Report { body, .. } => Some(body.to_string()),
+        _ => None,
+    })
+}
+
+/// Presses the main button of the open question that asks for a passkey, and waits until the
+/// passkey is checked.
+pub(crate) fn submit_passkey_question(visual: &mut VisualTestContext) {
+    click(visual, CONFIRM_ACCEPT_SELECTOR);
+    wait_until(visual, |visual| {
+        rendered(visual, CONFIRM_PROGRESS_SELECTOR).is_none()
+    });
+}
+
+/// Lets the app run until the closing backup holds its data operation, and not until it is taken.
+#[track_caller]
+pub(crate) fn wait_for_the_closing_backup_to_begin(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+) {
+    while running_operation(view, visual) != Some(DataOperation::Backup) {
+        assert!(visual.executor().tick(), "the backup begins");
+    }
+}
+
+/// Makes the next closing backup end without a snapshot, which would wait for a held write lock.
+pub(crate) fn turn_backups_off_in_the_config_file() {
+    std::fs::write(
+        adamantine_config::config_path(),
+        "[backup]\nenabled = false\n",
+    )
+    .expect("the config is written");
+}
+
+/// Lets the app run until no data operation is running.
+#[track_caller]
+pub(crate) fn wait_for_data_operations_to_end(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+) {
+    wait_until(visual, |visual| running_operation(view, visual).is_none());
+}
+
+pub(crate) fn ask_to_delete(view: &Entity<AppView>, visual: &mut VisualTestContext, id: &str) {
+    let sidebar = view.read_with(visual, |view, _| view.sidebar().clone());
+    visual.update(|window, cx| {
+        sidebar.update(cx, |sidebar, cx| sidebar.request_delete(id, window, cx));
+    });
+    visual.run_until_parked();
+}
+
+#[track_caller]
+pub(crate) fn bounds_of(visual: &mut VisualTestContext, selector: &'static str) -> Bounds<Pixels> {
+    let Some(bounds) = rendered(visual, selector) else {
+        panic!("{selector} is not rendered");
+    };
+    bounds
+}
+
+/// Closes the window and drops the view, which releases the data directory's writer lock. A
+/// dropped entity is only released, and its lock with it, when the app flushes effects, which the
+/// update at the end does.
+pub(crate) fn close_app(
+    view: Entity<AppView>,
+    mut visual: VisualTestContext,
+    cx: &mut TestAppContext,
+) {
+    visual.update(|window, _| window.remove_window());
+    visual.run_until_parked();
+    drop(visual);
+    drop(view);
+    cx.update(|_| ());
+}
+
+pub(crate) fn relaunch(cx: &mut TestAppContext) -> (Entity<AppView>, VisualTestContext) {
+    open_visual_app_with_config(cx, saved_config(), acquire_startup())
+}
+
+pub(crate) const BEARER_TOKEN: &str = "s3cret";
+
+pub(crate) const CHAT_NAME: &str = "Chat";
+
+/// Opens a plaintext directory whose config already points at `server`.
+pub(crate) fn open_pointing_at(
+    cx: &mut TestAppContext,
+    server: &MockServer,
+    environment: Environment,
+) -> (Entity<AppView>, VisualTestContext) {
+    let startup = plaintext_startup();
+    let config = Config {
+        api_url: Some(mock_backend_url(server)),
+        ..Config::default()
+    };
+    adamantine_config::save(&config).expect("config is saved");
+    let inputs = TestInputs {
+        environment,
+        ..TestInputs::default()
+    };
+    let (_, view, visual) = open_visual_authenticating(cx, Config::default(), startup, inputs);
+    (view, visual)
+}
+
+pub(crate) fn open_settings(visual: &mut VisualTestContext) {
+    visual.simulate_keystrokes(OPEN_SETTINGS_KEYS);
+}
+
+pub(crate) fn open_settings_at(visual: &mut VisualTestContext, section: Section) {
+    open_settings(visual);
+    click(visual, section_selector(section));
+}
+
+pub(crate) fn settings_modal(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+) -> Entity<SettingsModal> {
+    view.read_with(visual, |view, _| {
+        view.settings_modal().cloned().expect("Settings is open")
+    })
+}
+
+pub(crate) fn choose_auth(visual: &mut VisualTestContext, kind: AuthKind) {
+    pick(visual, AUTH_SELECTOR, auth_mode_selector(kind).to_owned());
+}
+
+pub(crate) fn row_shown(visual: &mut VisualTestContext, row: Row) -> bool {
+    rendered(visual, leak(settings_row_selector(row))).is_some()
+}
+
+pub(crate) fn breadcrumb(view: &Entity<AppView>, visual: &VisualTestContext) -> String {
+    settings_modal(view, visual).read_with(visual, |settings, cx| settings.breadcrumb(cx))
+}
+
+pub(crate) fn settings_has_focus(view: &Entity<AppView>, visual: &mut VisualTestContext) -> bool {
+    let settings = settings_modal(view, visual);
+    visual.update(|window, cx| {
+        settings
+            .read(cx)
+            .focus_handle(cx)
+            .contains_focused(window, cx)
+    })
+}
+
+pub(crate) fn type_into(visual: &mut VisualTestContext, selector: &'static str, text: &str) {
+    click(visual, selector);
+    visual.simulate_keystrokes(SELECT_ALL_KEYS);
+    visual.simulate_keystrokes("backspace");
+    visual.simulate_input(text);
+    visual.simulate_keystrokes("enter");
+    settle_stored_work(visual);
+}
+
+/// Clicks the field at `selector` and replaces what it holds, without pressing Enter, which a
+/// multi-line field takes as a new line.
+#[track_caller]
+pub(crate) fn replace_text(visual: &mut VisualTestContext, selector: &'static str, text: &str) {
+    click(visual, selector);
+    press_unsettled(visual, SELECT_ALL_KEYS);
+    if text.is_empty() {
+        press_unsettled(visual, "backspace");
+    } else {
+        type_text(visual, text);
+    }
+    visual.run_until_parked();
+}
+
+pub(crate) fn in_memory_store() -> Arc<InMemoryCredentialStore> {
+    Arc::new(InMemoryCredentialStore::new())
+}
+
+/// A credential store that stores nothing until the user has answered its prompt, as a locked
+/// keyring does. Dropping the sender dismisses the prompt.
+#[derive(Debug)]
+pub(crate) struct LockedStore {
+    entries: InMemoryCredentialStore,
+    /// Whether it keeps what it has when it is asked to delete it.
+    pub(crate) refuses_deletion: AtomicBool,
+    asked: AtomicBool,
+    answer: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+}
+
+impl LockedStore {
+    pub(crate) fn new() -> (Arc<Self>, std::sync::mpsc::Sender<()>) {
+        let (unlock, answer) = std::sync::mpsc::channel();
+        let store = Self {
+            entries: InMemoryCredentialStore::new(),
+            refuses_deletion: AtomicBool::new(false),
+            asked: AtomicBool::new(false),
+            answer: std::sync::Mutex::new(answer),
+        };
+        (Arc::new(store), unlock)
+    }
+
+    /// Whether it asked since the last call.
+    pub(crate) fn has_asked(&self) -> bool {
+        self.asked.swap(false, Ordering::SeqCst)
+    }
+}
+
+impl CredentialStore for LockedStore {
+    fn get(
+        &self,
+        account: &str,
+    ) -> Result<Option<zeroize::Zeroizing<Vec<u8>>>, CredentialStoreError> {
+        self.entries.get(account)
+    }
+
+    fn set(&self, account: &str, secret: &[u8]) -> Result<(), CredentialStoreError> {
+        self.asked.store(true, Ordering::SeqCst);
+        let answer = self.answer.lock().expect("one prompt at a time").recv();
+        answer.map_err(|_| CredentialStoreError {
+            message: "the prompt was dismissed".to_owned(),
+        })?;
+        self.entries.set(account, secret)
+    }
+
+    fn delete(&self, account: &str) -> Result<(), CredentialStoreError> {
+        if self.refuses_deletion.load(Ordering::SeqCst) {
+            return Err(CredentialStoreError {
+                message: "the keyring was locked again".to_owned(),
+            });
+        }
+        self.entries.delete(account)
+    }
+}
+
+/// A config whose directory has a remembered device, which is when the credential store is used.
+pub(crate) fn remembering_config() -> Config {
+    let mut config = Config::default();
+    config.unlock.remember_device = true;
+    config
+}
+
+pub(crate) fn open_with_store(
+    cx: &mut TestAppContext,
+    startup: Startup,
+    store: &Arc<impl CredentialStore + 'static>,
+    askpass: Option<PathBuf>,
+) -> (WindowHandle<Root>, Entity<AppView>, VisualTestContext) {
+    open_with_config(cx, Config::default(), startup, store, askpass)
+}
+
+pub(crate) fn open_with_config(
+    cx: &mut TestAppContext,
+    config: Config,
+    startup: Startup,
+    store: &Arc<impl CredentialStore + 'static>,
+    askpass: Option<PathBuf>,
+) -> (WindowHandle<Root>, Entity<AppView>, VisualTestContext) {
+    let inputs = TestInputs {
+        askpass,
+        store: Some(store.clone()),
+        ..TestInputs::default()
+    };
+    open_visual_authenticating(cx, config, startup, inputs)
+}
+
+pub(crate) fn open_visual_authenticating(
+    cx: &mut TestAppContext,
+    config: Config,
+    startup: Startup,
+    inputs: TestInputs,
+) -> (WindowHandle<Root>, Entity<AppView>, VisualTestContext) {
+    let (window, view) = open_app_authenticating(cx, config, startup, inputs);
+    let visual = VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked();
+    (window, view, visual)
+}
+
+pub(crate) fn relaunch_with_store(
+    cx: &mut TestAppContext,
+    store: &Arc<InMemoryCredentialStore>,
+) -> (WindowHandle<Root>, Entity<AppView>, VisualTestContext) {
+    relaunch_authenticating(cx, store, no_os_check(), None)
+}
+
+pub(crate) fn relaunch_authenticating(
+    cx: &mut TestAppContext,
+    store: &Arc<impl CredentialStore + 'static>,
+    authenticator: Arc<dyn OsAuthenticator>,
+    askpass: Option<PathBuf>,
+) -> (WindowHandle<Root>, Entity<AppView>, VisualTestContext) {
+    relaunch_with_inputs(cx, store, authenticator, askpass, None)
+}
+
+pub(crate) fn relaunch_with_inputs(
+    cx: &mut TestAppContext,
+    store: &Arc<impl CredentialStore + 'static>,
+    authenticator: Arc<dyn OsAuthenticator>,
+    askpass: Option<PathBuf>,
+    policy_installer: Option<Arc<dyn PolicyInstaller>>,
+) -> (WindowHandle<Root>, Entity<AppView>, VisualTestContext) {
+    let startup = acquire_startup();
+    assert!(
+        matches!(startup, Startup::Ready(_)),
+        "the app closed before still holds the data directory"
+    );
+    let inputs = TestInputs {
+        askpass,
+        store: Some(store.clone()),
+        authenticator,
+        policy_installer,
+        ..TestInputs::default()
+    };
+    open_visual_authenticating(cx, saved_config(), startup, inputs)
+}
+
+pub(crate) fn remembered_account() -> String {
+    remembered_device::account(&adamantine_config::data_dir()).expect("the directory resolves")
+}
+
+pub(crate) fn remembered_entry_exists(store: &InMemoryCredentialStore) -> bool {
+    store
+        .get(&remembered_account())
+        .expect("the store answers")
+        .is_some()
+}
+
+/// Waits until the app is idle, unlocks with the typed passkey while "Remember on this device" is
+/// checked, and waits until the device is remembered or the app says why not.
+#[track_caller]
+pub(crate) fn unlock_remembering(view: &Entity<AppView>, visual: &mut VisualTestContext) {
+    wait_until(visual, |visual| is_idle(view, visual));
+    click(visual, REMEMBER_SELECTOR);
+    assert!(unlock_screen(view, visual).read_with(visual, |screen, _| screen.remember()));
+    visual.simulate_input(PASSKEY);
+    visual.simulate_keystrokes("enter");
+    wait_for_layout(view, visual);
+    wait_until_remembered(view, visual);
+}
+
+/// Waits until the device is remembered, or the app says why not, which can be after the layout
+/// shows. An app closed before then takes the keys out of the store again.
+#[track_caller]
+pub(crate) fn wait_until_remembered(view: &Entity<AppView>, visual: &mut VisualTestContext) {
+    wait_until(visual, |visual| {
+        !view.read_with(visual, |view, _| view.is_remembering())
+    });
+    settle_stored_work(visual);
+}
+
+/// Restores the older of two points and holds the restore as it reads it. The restore then cannot
+/// keep its safety copy, so it stops, and the database it leaves in place no longer opens.
+/// That database has a change no point holds, so a backup taken of it would show. Releasing the
+/// returned file lets the restore go on.
+#[cfg(unix)]
+#[track_caller]
+pub(crate) fn start_a_restore_that_loses_the_database(
+    cx: &mut TestAppContext,
+) -> (Entity<AppView>, VisualTestContext, HeldFile) {
+    let startup = plaintext_startup();
+    take_points(2);
+    import_persona(&stored_database(), "Alice", "newer than every point");
+    let diff = indexed_points_newest_first().remove(0);
+    let held = HeldFile::new(point_file(1));
+    let (view, mut visual) = open_visual_app_with(cx, startup);
+    open_backup_points(&view, &mut visual, 2);
+    click(&mut visual, leak(restore_selector(&diff)));
+    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
+    wait_until(&mut visual, |visual| {
+        input_blocked(&view, visual) && held.has_reader()
+    });
+    let dir = adamantine_config::data_dir();
+    std::fs::write(dir.join("pre_restore"), b"not a folder").expect("the folder is blocked");
+    for sidecar in ["data.db-wal", "data.db-shm"] {
+        std::fs::remove_file(dir.join(sidecar)).ok();
+    }
+    std::fs::write(dir.join("data.db"), b"not a database").expect("the database is damaged");
+    (view, visual, held)
+}
+
+/// The ids of the backup points `index.json` holds, newest first.
+pub(crate) fn indexed_points_newest_first() -> Vec<String> {
+    backup_index()
+        .entries
+        .into_iter()
+        .rev()
+        .map(|entry| entry.id)
+        .collect()
+}
+
+/// The backup points Settings lists, as their ids and key statuses.
+pub(crate) fn listed_points(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+) -> Vec<(String, String)> {
+    settings_modal(view, visual).read_with(visual, |settings, _| {
+        let listed = settings
+            .backup_points()
+            .expect("the backup points have been read")
+            .as_ref()
+            .expect("the backup points are listed");
+        listed
+            .iter()
+            .map(|point| (point.id.clone(), point.key_status_label()))
+            .collect()
+    })
+}
+
+pub(crate) fn backup_note(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
+    settings_modal(view, visual)
+        .read_with(visual, |settings, _| settings.status_text(Row::BackUpNow))
+}
+
+pub(crate) fn automatic_backups_off() -> Config {
+    Config {
+        backup: BackupConfig {
+            enabled: false,
+            ..BackupConfig::default()
+        },
+        ..Config::default()
+    }
+}
+
+/// Starts Back up now without running the executor, which leaves the backup waiting on the
+/// background queue until something does.
+pub(crate) fn start_back_up_now(view: &Entity<AppView>, visual: &mut VisualTestContext) {
+    let modal = settings_modal(view, visual);
+    visual.update(|_, cx| modal.update(cx, |_, cx| cx.emit(SettingsEvent::BackUpNow)));
+}
+
+pub(crate) fn rekey_journal_path() -> PathBuf {
+    adamantine_backup::rekey::journal_path(&adamantine_config::data_dir().join("backups"))
+}
+
+/// Sets up the data directory under [`PASSKEY`] with one backup point, and returns it.
+#[track_caller]
+pub(crate) fn encrypted_dir_with_a_point() -> PathBuf {
+    let dir = adamantine_config::data_dir();
+    let (database, keys) =
+        set_up_passkey(&dir, passkey(PASSKEY)).expect("encrypted database is created");
+    drop(database);
+    back_up_now(&dir, Some(&keys), &BackupConfig::default()).expect("a point is taken");
+    dir
+}
+
+/// Lists the backups of the directory `earlier` in the data directory's own, ahead of what it has,
+/// and returns every point's id in the order of the list.
+#[track_caller]
+pub(crate) fn prepend_points_of(earlier: &Path) -> Vec<String> {
+    let earlier = earlier.join("backups");
+    let backups = adamantine_config::data_dir().join("backups");
+    let points = load_index(&earlier.join("index.json")).expect("index reads");
+    for entry in &points.entries {
+        std::fs::copy(earlier.join(&entry.filename), backups.join(&entry.filename))
+            .expect("the file is copied");
+    }
+    let mut index = backup_index();
+    // Ahead of the current point, so a later backup keeps extending the current chain.
+    index.entries.splice(0..0, points.entries);
+    adamantine_backup::index::save_index(&backup_index_path(), &index).expect("index saved");
+    index.entries.into_iter().map(|entry| entry.id).collect()
+}
+
+/// An encrypted directory holding one point under [`PASSKEY`] and a passkey change to
+/// [`NEW_PASSKEY`] interrupted after it wrote its journal, before the database was rekeyed:
+/// unlocking with [`PASSKEY`] rolls it back.
+pub(crate) fn interrupted_passkey_change_startup() -> Startup {
+    let dir = encrypted_dir_with_a_point();
+    let (keys, new_keys) = (derived_keys(PASSKEY), derived_keys(NEW_PASSKEY));
+    adamantine_backup::rekey::prepare_rekey(&dir, &keys, &new_keys).expect("the change begins");
+    acquire_startup()
+}
+
+/// The keys `text` derives with the isolated data directory's salt.
+pub(crate) fn derived_keys(text: &str) -> adamantine_core::crypto::KeySet {
+    let salt = read_salt(&adamantine_config::data_dir()).expect("the salt reads");
+    adamantine_core::crypto::derive_key_set(passkey(text), &salt).expect("the keys derive")
+}
+
+/// The height of Settings' header, which its rows scroll under.
+const SETTINGS_HEADER_HEIGHT: Pixels = px(56.);
+
+/// Scrolls the rows of Settings until `selector` is inside the dialog, then clicks it. Scrolling
+/// leaves the focus where it was.
+pub(crate) fn click_in_settings(visual: &mut VisualTestContext, selector: &'static str) {
+    scroll_settings_to(visual, selector);
+    click(visual, selector);
+}
+
+/// Scrolls Settings until all of the control named `selector` is in view.
+#[track_caller]
+pub(crate) fn scroll_settings_to(visual: &mut VisualTestContext, selector: &'static str) {
+    let dialog = rendered(visual, SETTINGS_SELECTOR).expect("Settings is open");
+    let rows = point(dialog.right() - px(40.), dialog.center().y);
+    for _ in 0..WAIT_STEPS {
+        let control = rendered(visual, selector).unwrap_or_else(|| panic!("{selector} is drawn"));
+        let step = if control.bottom() > dialog.bottom() {
+            px(-40.)
+        } else if control.top() < dialog.top() + SETTINGS_HEADER_HEIGHT {
+            px(40.)
+        } else {
+            return;
+        };
+        scroll(visual, rows, step);
+    }
+    panic!("{selector} cannot be scrolled into Settings");
+}
+
+/// Whether all of what is named `selector` is drawn below Settings' header and inside the dialog.
+pub(crate) fn in_settings_view(visual: &mut VisualTestContext, selector: &'static str) -> bool {
+    let dialog = rendered(visual, SETTINGS_SELECTOR).expect("Settings is open");
+    let drawn = rendered(visual, selector).unwrap_or_else(|| panic!("{selector} is drawn"));
+    drawn.top() >= dialog.top() + SETTINGS_HEADER_HEIGHT && drawn.bottom() <= dialog.bottom()
+}
+
+/// Clicks the input named `selector` in Settings and replaces its text with `text`, leaving the
+/// field focused with the text not yet committed.
+///
+/// It first makes the window active, as a window being typed into is: an inactive test window
+/// sends no blur events, so a control that takes the focus would not commit the field.
+pub(crate) fn type_without_leaving(
+    visual: &mut VisualTestContext,
+    selector: &'static str,
+    text: &str,
+) {
+    activate_window(visual);
+    click_in_settings(visual, selector);
+    press(visual, SELECT_ALL_KEYS);
+    type_text(visual, text);
+}
+
+/// The types of the points in the backup index, newest first.
+pub(crate) fn indexed_point_types_newest_first() -> Vec<BackupType> {
+    backup_index()
+        .entries
+        .into_iter()
+        .rev()
+        .map(|entry| entry.entry_type)
+        .collect()
+}
+
+/// With one backup point already taken and Data & security on screen, types a rebase ceiling of
+/// 0 without leaving the field. A point taken with that ceiling starts a new base, and one taken
+/// with the saved ceiling is a diff, so the type of the next point shows which one it used.
+pub(crate) fn type_a_rebase_ceiling_of_zero_without_leaving(visual: &mut VisualTestContext) {
+    assert_eq!(indexed_point_types_newest_first(), [BackupType::Base]);
+    type_without_leaving(
+        visual,
+        number_selector(NumberSetting::RebaseHardCeiling),
+        "0",
+    );
+    assert_eq!(
+        saved_config().backup.rebase_hard_ceiling,
+        BackupConfig::default().rebase_hard_ceiling,
+        "typing alone saves nothing"
+    );
+}
+
+pub(crate) fn backup_points_status(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+) -> Option<String> {
+    settings_modal(view, visual)
+        .read_with(visual, |settings, _| settings.backup_points_status())
+        .map(|status| status.to_string())
+}
+
+/// What the "Check backups" row shows of its last result, once there is one.
+pub(crate) fn verify_result(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
+    settings_modal(view, visual).read_with(visual, |settings, _| {
+        settings.result_text(Row::Verify).map(str::to_owned)
+    })
+}
+
+/// Waits for the check that runs to end and returns what the "Check backups" row shows of it.
+#[track_caller]
+pub(crate) fn wait_for_verify_result(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+) -> String {
+    wait_until(visual, |visual| verify_result(view, visual).is_some());
+    verify_result(view, visual).expect("the result is shown")
+}
+
+pub(crate) fn operation_progress(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+) -> Option<String> {
+    settings_modal(view, visual).read_with(visual, |settings, _| settings.operation_progress())
+}
+
+/// The path of the file of the backup point at `position` in `index.json`.
+pub(crate) fn point_file(position: usize) -> PathBuf {
+    let backups = adamantine_config::data_dir().join("backups");
+    backups.join(&backup_index().entries[position].filename)
+}
+
+/// How long a held read waits for [`HeldFile::release`] before it is let go regardless, long
+/// enough for a loaded machine to reach the release.
+#[cfg(unix)]
+pub(crate) const HOLD_LIMIT: Duration = Duration::from_secs(60);
+
+/// A file swapped for a FIFO, so what reads it waits until [`HeldFile::release`] writes the
+/// file's own bytes into it from another thread, and the reader goes on to find the file
+/// intact. A read held longer than its limit, as one on the test's own thread would be, since
+/// nothing could then release it, is let go and the test fails as the hold drops. A hold still
+/// in place when it drops is released then, so a failing test does not leave the reader
+/// blocked. The FIFO can be read once: a test holds a file nothing else reads.
+#[cfg(unix)]
+pub(crate) struct HeldFile {
+    path: PathBuf,
+    limit: Duration,
+    release: std::sync::mpsc::Sender<()>,
+    reader_arrived: Arc<AtomicBool>,
+    expired: Arc<AtomicBool>,
+}
+
+#[cfg(unix)]
+impl HeldFile {
+    pub(crate) fn new(path: PathBuf) -> Self {
+        Self::with_limit(path, HOLD_LIMIT)
+    }
+
+    pub(crate) fn with_limit(path: PathBuf, limit: Duration) -> Self {
+        let contents = std::fs::read(&path).expect("the file reads");
+        std::fs::remove_file(&path).expect("the file is removed");
+        let made = std::process::Command::new("mkfifo")
+            .arg(&path)
+            .output()
+            .expect("mkfifo runs");
+        assert!(made.status.success(), "{made:?}");
+        let (release, released) = std::sync::mpsc::channel();
+        let reader_arrived = Arc::new(AtomicBool::new(false));
+        let expired = Arc::new(AtomicBool::new(false));
+        let (arrived, overran, fifo_path) = (reader_arrived.clone(), expired.clone(), path.clone());
+        std::thread::spawn(move || {
+            use std::io::Write as _;
+            // Opening the writing end waits for a reader.
+            let mut fifo = std::fs::OpenOptions::new()
+                .write(true)
+                .open(fifo_path)
+                .expect("the FIFO opens");
+            arrived.store(true, Ordering::SeqCst);
+            if released.recv_timeout(limit) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+                overran.store(true, Ordering::SeqCst);
+            }
+            fifo.write_all(&contents).expect("the bytes are written");
+        });
+        Self {
+            path,
+            limit,
+            release,
+            reader_arrived,
+            expired,
+        }
+    }
+
+    /// Whether something has begun to read the file.
+    pub(crate) fn has_reader(&self) -> bool {
+        self.reader_arrived.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn release(&mut self) {
+        // The writing thread is gone once it has written, so there is nobody left to tell.
+        self.release.send(()).ok();
+    }
+}
+
+#[cfg(unix)]
+impl Drop for HeldFile {
+    fn drop(&mut self) {
+        self.release();
+        if self.expired.load(Ordering::SeqCst) && !std::thread::panicking() {
+            panic!(
+                "the held file {} was not released within {:?}",
+                self.path.display(),
+                self.limit
+            );
+        }
+    }
+}
+
+pub(crate) const ARCHIVED_PASSKEY: &str = "the passkey before this one";
+
+/// What the Rebuild index row shows of its last result, once there is one.
+pub(crate) fn rebuild_result(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
+    settings_modal(view, visual).read_with(visual, |settings, _| {
+        settings.result_text(Row::RebuildIndex).map(str::to_owned)
+    })
+}
+
+pub(crate) fn backup_index_path() -> PathBuf {
+    adamantine_config::data_dir()
+        .join("backups")
+        .join("index.json")
+}
+
+#[track_caller]
+fn backup_index() -> BackupIndex {
+    load_index(&backup_index_path()).expect("the backup index reads")
+}
+
+pub(crate) fn backup_index_bytes() -> Vec<u8> {
+    std::fs::read(backup_index_path()).expect("the backup index reads")
+}
+
+/// The index versions beside the one this build writes.
+pub(crate) const OTHER_INDEX_VERSIONS: [u32; 2] = [SCHEMA_VERSION - 1, SCHEMA_VERSION + 1];
+
+/// Puts a backup index of `version`, which is none of this build's, in the place of the stored one.
+/// Returns why it is refused.
+pub(crate) fn replace_index_with_version(version: u32) -> String {
+    let index = backup_index_path();
+    std::fs::write(&index, format!(r#"{{"version": {version}}}"#)).expect("the index is written");
+    let refusal = load_index(&index).expect_err("the index is of another version");
+    refusal.to_string()
+}
+
+pub(crate) fn take_points(count: usize) {
+    for _ in 0..count {
+        back_up_now(
+            &adamantine_config::data_dir(),
+            None,
+            &BackupConfig::default(),
+        )
+        .expect("a point is taken");
+    }
+}
+
+/// Takes a backup point and returns its id.
+#[track_caller]
+pub(crate) fn take_a_point() -> String {
+    take_points(1);
+    indexed_points_newest_first().remove(0)
+}
+
+pub(crate) fn damage_the_newest_point() {
+    let backups = adamantine_config::data_dir().join("backups");
+    let index = backup_index();
+    let newest = index.entries.last().expect("a point is taken");
+    std::fs::write(backups.join(&newest.filename), "damaged").expect("the point is damaged");
+}
+
+pub(crate) fn listed_point_count(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+) -> Option<usize> {
+    settings_modal(view, visual).read_with(visual, |settings, _| {
+        settings
+            .backup_points()
+            .and_then(|points| points.as_ref().ok())
+            .map(Vec::len)
+    })
+}
+
+/// Opens the app on `startup` with the saved settings pointing at `api_url`, which is where the
+/// chat takes its connection from.
+pub(crate) fn open_chatting(
+    cx: &mut TestAppContext,
+    api_url: &str,
+    startup: Startup,
+) -> (Entity<AppView>, VisualTestContext) {
+    open_chatting_configured(cx, Config::default(), api_url, startup)
+}
+
+/// Starts the app with `config` pointed at `api_url`, saved and launched with as `main` does.
+pub(crate) fn open_chatting_configured(
+    cx: &mut TestAppContext,
+    config: Config,
+    api_url: &str,
+    startup: Startup,
+) -> (Entity<AppView>, VisualTestContext) {
+    let config = Config {
+        api_url: Some(api_url.to_owned()),
+        ..config
+    };
+    adamantine_config::save(&config).expect("config is saved");
+    open_visual_app_with_config(cx, config, startup)
+}
+
+/// Opens the app on a stored session holding `messages`, a branch in the order given.
+pub(crate) fn open_chat(
+    cx: &mut TestAppContext,
+    api_url: &str,
+    messages: &[(Role, &str)],
+) -> (Entity<AppView>, VisualTestContext, String) {
+    open_chat_configured(cx, Config::default(), api_url, messages)
+}
+
+/// [`open_chat`] on a question and its answer, with no server to reach.
+pub(crate) fn open_question_and_answer(
+    cx: &mut TestAppContext,
+) -> (Entity<AppView>, VisualTestContext, String) {
+    let messages = [(Role::User, "Question"), (Role::Assistant, "Answer")];
+    open_chat(cx, CLOSED_API_URL, &messages)
+}
+
+/// [`open_chat`] launched with `config`.
+pub(crate) fn open_chat_configured(
+    cx: &mut TestAppContext,
+    config: Config,
+    api_url: &str,
+    messages: &[(Role, &str)],
+) -> (Entity<AppView>, VisualTestContext, String) {
+    open_chat_configured_with_rules(cx, config, api_url, messages, &[])
+}
+
+/// [`open_chat_configured`] with `rules` stored before the app opens.
+pub(crate) fn open_chat_configured_with_rules(
+    cx: &mut TestAppContext,
+    config: Config,
+    api_url: &str,
+    messages: &[(Role, &str)],
+    rules: &[RegexRule],
+) -> (Entity<AppView>, VisualTestContext, String) {
+    open_chat_prepared(cx, config, api_url, messages, |db| {
+        for rule in rules {
+            regex_rules::create(db, rule).expect("the rule is stored");
+        }
+    })
+}
+
+/// [`open_chat`] without messages, with `macros` (name, template) stored before the app opens.
+pub(crate) fn open_chat_with_macros(
+    cx: &mut TestAppContext,
+    api_url: &str,
+    macros: &[(&str, &str)],
+) -> (Entity<AppView>, VisualTestContext, String) {
+    open_chat_prepared(cx, Config::default(), api_url, &[], |db| {
+        for (name, template) in macros {
+            insert_macro(db, name, template);
+        }
+    })
+}
+
+/// Adds `messages` to `tree` as one branch in the order given.
+pub(crate) fn push_branch(tree: &mut MessageTree, messages: &[(Role, &str)]) {
+    messages.iter().fold(None, |parent, (role, text)| {
+        Some(tree.push(parent, Message::new(*role, (*text).to_owned())))
+    });
+}
+
+/// [`open_chat_configured`] with what `prepare` stores before the app opens.
+#[track_caller]
+fn open_chat_prepared(
+    cx: &mut TestAppContext,
+    config: Config,
+    api_url: &str,
+    messages: &[(Role, &str)],
+    prepare: impl FnOnce(&Database),
+) -> (Entity<AppView>, VisualTestContext, String) {
+    let mut db = plaintext_database();
+    let mut session = Session::default();
+    push_branch(&mut session.tree, messages);
+    let id = store_named_session(&mut db, CHAT_NAME, &session);
+    prepare(&db);
+    drop(db);
+    let startup = acquire_startup();
+    let (view, visual) = open_chatting_configured(cx, config, api_url, startup);
+    (view, visual, id)
+}
+
+pub(crate) fn stored_messages(id: &str) -> Vec<(Role, String)> {
+    stored_session(id)
+        .tree
+        .nodes()
+        .iter()
+        .map(|node| (node.message.role, node.message.content.clone()))
+        .collect()
+}
+
+pub(crate) fn shown_messages(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+) -> Vec<(Role, String)> {
+    view.read_with(visual, |view, cx| {
+        view.chat()
+            .read(cx)
+            .messages()
+            .iter()
+            .map(|message| (message.role, message.text.clone()))
+            .collect()
+    })
+}
+
+pub(crate) fn chat_value<T>(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+    read: impl FnOnce(&ChatView, &gpui::App) -> T,
+) -> T {
+    view.read_with(visual, |view, cx| read(view.chat().read(cx), cx))
+}
+
+pub(crate) fn draft(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
+    chat_value(view, visual, |chat, _| chat.draft().map(str::to_owned))
+}
+
+pub(crate) fn is_generating(view: &Entity<AppView>, visual: &VisualTestContext) -> bool {
+    chat_value(view, visual, |chat, _| chat.is_generating())
+}
+
+pub(crate) fn chat_error(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
+    chat_value(view, visual, |chat, _| chat.error().map(str::to_owned))
+}
+
+pub(crate) fn composer_text(view: &Entity<AppView>, visual: &VisualTestContext) -> String {
+    chat_value(view, visual, |chat, cx| chat.composer_text(cx))
+}
+
+pub(crate) fn focus_composer(visual: &mut VisualTestContext) {
+    click(visual, COMPOSER_SELECTOR);
+}
+
+/// Presses Enter as a Linux or Windows platform delivers it, which is without a character.
+/// `simulate_keystrokes("enter")` has GPUI synthesise the character "\n" and, because a
+/// composer set to send on Enter lets the key press go on, insert it into the text. No platform
+/// does that: macOS routes an unhandled Return to the keybinding path, not to text insertion.
+pub(crate) fn press_enter(visual: &mut VisualTestContext) {
+    visual.simulate_event(KeyDownEvent {
+        keystroke: Keystroke::parse("enter").expect("the key parses"),
+        is_held: false,
+        prefer_character_input: false,
+    });
+}
+
+/// Presses Shift+Enter as a platform delivers it, which like Enter is without a character.
+pub(crate) fn press_shift_enter(visual: &mut VisualTestContext) {
+    visual.simulate_event(KeyDownEvent {
+        keystroke: Keystroke::parse("shift-enter").expect("the key parses"),
+        is_held: false,
+        prefer_character_input: false,
+    });
+}
+
+pub(crate) fn type_message(visual: &mut VisualTestContext, text: &str) {
+    focus_composer(visual);
+    visual.simulate_input(text);
+}
+
+#[track_caller]
+pub(crate) fn wait_for_draft(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    expected: &str,
+) {
+    wait_until(visual, |visual| {
+        draft(view, visual).as_deref() == Some(expected)
+    });
+}
+
+/// Waits until the reasoning of the streaming reply holds `part`.
+#[track_caller]
+pub(crate) fn wait_for_reasoning(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    part: &str,
+) {
+    wait_until(visual, |visual| {
+        chat_value(view, visual, |chat, _| chat.reasoning().contains(part))
+    });
+}
+
+/// Waits for the generation to end and for the sessions to be read again after it.
+#[track_caller]
+pub(crate) fn wait_for_idle_chat(view: &Entity<AppView>, visual: &mut VisualTestContext) {
+    wait_until(visual, |visual| !is_generating(view, visual));
+    settle_stored_work(visual);
+}
+
+/// Takes the write lock of the data directory's database from another connection, as a second
+/// window or an `admc` writing at the same time would. The lock is held until the returned
+/// sender is used or dropped; the handle ends once it is released.
+pub(crate) fn hold_write_lock() -> (std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>) {
+    hold_write_lock_then(String::new())
+}
+
+/// [`hold_write_lock`], running `sql` while the lock is held, so its writes land just before a
+/// write that waited for the lock.
+pub(crate) fn hold_write_lock_then(
+    sql: String,
+) -> (std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>) {
+    hold_write_lock_of(None, sql)
+}
+
+/// The SQL after which the database refuses to store a message that reads `text`.
+pub(crate) fn refusing_message(text: &str) -> String {
+    format!(
+        "CREATE TRIGGER refuse_message BEFORE INSERT ON messages WHEN NEW.content = '{text}'
+         BEGIN SELECT RAISE(ABORT, 'injected message failure'); END;"
+    )
+}
+
+/// [`hold_write_lock_then`] on a database encrypted with `key`.
+pub(crate) fn hold_write_lock_of(
+    key: Option<DerivedKey>,
+    sql: String,
+) -> (std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>) {
+    let path = adamantine_config::data_dir().join("data.db");
+    let (held_tx, held_rx) = std::sync::mpsc::channel();
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let holder = std::thread::spawn(move || {
+        let other = Database::open(&path, key.as_ref()).expect("second connection opens");
+        other
+            .execute_batch("BEGIN IMMEDIATE")
+            .expect("the write lock is taken");
+        other.execute_batch(&sql).expect("the held write runs");
+        held_tx.send(()).expect("the test waits for the lock");
+        release_rx.recv().ok();
+        other
+            .execute_batch("COMMIT")
+            .expect("the write lock is released");
+    });
+    held_rx.recv().expect("the lock holder starts");
+    (release_tx, holder)
+}
+
+/// Lets go of the write lock and waits until the holder has released it.
+#[track_caller]
+pub(crate) fn release_write_lock(
+    (release, holder): (std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>),
+) {
+    release.send(()).expect("the lock holder is waiting");
+    holder.join().expect("the lock holder ends");
+}
+
+/// Lets go of the write lock and waits until everything that waited for it is shown.
+#[track_caller]
+pub(crate) fn store_what_waits(
+    held: (std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>),
+    visual: &mut VisualTestContext,
+) {
+    release_write_lock(held);
+    settle_stored_work(visual);
+}
+
+pub(crate) const CONFIG_HOLD_LIMIT: Duration = Duration::from_secs(10);
+
+/// A change of `config.toml` under way on another thread, which every other write of the file
+/// waits for. A foreground that waits for it too is let go after [`CONFIG_HOLD_LIMIT`], so that a
+/// test fails instead of hanging.
+pub(crate) struct HeldConfigWrite {
+    release: std::sync::mpsc::Sender<()>,
+    holder: std::thread::JoinHandle<bool>,
+}
+
+impl HeldConfigWrite {
+    pub(crate) fn new() -> Self {
+        let path = adamantine_config::config_path();
+        let (held, holding) = std::sync::mpsc::channel();
+        let (release, released) = std::sync::mpsc::channel();
+        let holder = std::thread::spawn(move || {
+            let _edit = adamantine_config::edit_at(&path).expect("the config loads");
+            held.send(()).expect("the test waits for the edit");
+            released.recv_timeout(CONFIG_HOLD_LIMIT).is_ok()
+        });
+        holding.recv().expect("the edit is held");
+        Self { release, holder }
+    }
+
+    /// Lets the other writes go on. Returns whether they were held until now.
+    pub(crate) fn release(self) -> bool {
+        self.release.send(()).ok();
+        self.holder.join().expect("the edit ends")
+    }
+}
+
+pub(crate) const COUNT_PAUSE: Duration = Duration::from_millis(500);
+
+/// Lets the pause before a count pass until the context strip reads as `expected` accepts.
+#[track_caller]
+pub(crate) fn wait_for_strip(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    expected: impl Fn(&str) -> bool,
+) {
+    let mut last = String::new();
+    for _ in 0..STRIP_WAIT_STEPS {
+        visual.executor().advance_clock(COUNT_PAUSE);
+        visual.run_until_parked();
+        last = context_strip(view, visual).unwrap_or_default();
+        if expected(&last) {
+            return;
+        }
+        std::thread::sleep(WAIT_STEP);
+    }
+    panic!("the context strip still reads {last:?}");
+}
+
+pub(crate) const STRIP_WAIT_STEPS: u32 = 400;
+
+/// Lets the pause before a turn prompt preview pass until `pane` shows a prompt that `expected`
+/// accepts along with the source it was rendered from.
+#[track_caller]
+pub(crate) fn wait_for_turn_prompt_preview(
+    visual: &mut VisualTestContext,
+    pane: &Entity<TurnPromptPreviewPane>,
+    expected: impl Fn(Option<PreviewSourceKind>, &str) -> bool,
+) {
+    let mut last = None;
+    for _ in 0..STRIP_WAIT_STEPS {
+        visual.executor().advance_clock(COUNT_PAUSE);
+        visual.run_until_parked();
+        let (source, text) = pane.read_with(visual, |pane, _| (pane.source(), pane.text()));
+        if text.as_deref().is_some_and(|text| expected(source, text)) {
+            return;
+        }
+        last = Some((source, text));
+        std::thread::sleep(WAIT_STEP);
+    }
+    panic!("the turn prompt preview still reads {last:?}");
+}
+
+#[track_caller]
+pub(crate) fn wait_for_strip_reading(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    expected: &str,
+) {
+    wait_for_strip(view, visual, |strip| strip == expected);
+}
+
+/// Waits for the context size, which the backend probe reports last. Until the probe reports the
+/// tokenizer just before it, every file attached is refused and every count is an estimate.
+#[track_caller]
+pub(crate) fn wait_for_backend_probe(view: &Entity<AppView>, visual: &mut VisualTestContext) {
+    wait_until(visual, |visual| {
+        backend(view, visual).context_size.is_some()
+    });
+}
+
+/// The count a context strip shows, without the context size or the unit. `None` while the
+/// strip shows that the prompt is not counted yet.
+pub(crate) fn strip_count(strip: &str) -> Option<usize> {
+    strip
+        .split(' ')
+        .next()
+        .expect("the strip starts with the count")
+        .replace(',', "")
+        .parse()
+        .ok()
+}
+
+pub(crate) const ADA_CARD: &str = r#"{
+    "name": "Ada Lovelace",
+    "description": "{{char}} is a mathematician who writes to {{user}}.",
+    "personality": "Precise",
+    "scenario": "",
+    "first_mes": "Good day, {{user}}. Shall we compute?",
+    "mes_example": ""
+}"#;
+
+pub(crate) const BOB_CARD: &str = r#"{
+    "name": "Bob Builder",
+    "description": "A builder.",
+    "personality": "",
+    "scenario": "",
+    "first_mes": "",
+    "mes_example": ""
+}"#;
+
+/// Imports a card the way `admc import` does: parsed from card JSON and stored under a new
+/// UUID. Returns the id.
+pub(crate) fn import_card(db: &Database, json: &str) -> CharacterId {
+    let card = adamantine_core::character::parse_card(json)
+        .expect("the card parses")
+        .card;
+    db.insert_character(&card).expect("the card is stored")
+}
+
+pub(crate) fn import_persona(db: &Database, name: &str, text: &str) -> PersonaId {
+    db.insert_persona(&adamantine_core::persona::PersonaFile {
+        name: name.to_owned(),
+        persona: text.to_owned(),
+    })
+    .expect("the persona is stored")
+}
+
+/// The id of the live card named `name`, in any case, in the test's data directory.
+#[track_caller]
+pub(crate) fn character_id(name: &str) -> CharacterId {
+    let found = stored_database()
+        .find_character(name)
+        .expect("the cards are read");
+    match found {
+        Some((id, _)) => id,
+        None => panic!("no card is named {name:?}"),
+    }
+}
+
+/// The id of the persona named `name`, in any case, in the test's data directory.
+pub(crate) fn persona_id(name: &str) -> PersonaId {
+    stored_database()
+        .find_persona(name)
+        .expect("the personas are read")
+        .unwrap_or_else(|| panic!("no persona is named {name:?}"))
+        .0
+}
+
+/// The replacement menu entry for the card named `name`.
+pub(crate) fn character_option(name: &str) -> String {
+    character_option_selector(character_id(name).uuid())
+}
+
+/// The wizard's card for the character named `name`.
+pub(crate) fn new_chat_card(name: &str) -> String {
+    new_chat_card_selector(&character_id(name))
+}
+
+/// The wizard's card for the persona named `name`, or for no persona.
+pub(crate) fn new_chat_persona(name: Option<&str>) -> String {
+    new_chat_persona_selector(name.map(persona_id).as_ref())
+}
+
+pub(crate) fn editor_shown(visual: &mut VisualTestContext, kind: Kind) -> bool {
+    rendered(visual, leak(editor_selector(kind))).is_some()
+}
+
+/// The Library's card of `kind` for the object named `name`.
+pub(crate) fn library_card(kind: Kind, name: &str) -> String {
+    let id = match kind {
+        Kind::Character => character_id(name).uuid(),
+        Kind::Persona => persona_id(name).uuid(),
+        other => panic!("the {other:?} Library holds no portrait cards"),
+    };
+    object_selector(kind, id)
+}
+
+/// A plaintext start-up whose database holds the Ada and Bob cards, the persona Charles, and one
+/// stored session holding `messages`. Returns the session id.
+pub(crate) fn startup_with_roles(messages: &[(Role, &str)]) -> (Startup, String) {
+    startup_with_chosen_roles(messages, None, None)
+}
+
+/// When each message [`store_cast_session`] stores was sent.
+pub(crate) const SENT_AT: &str = "2020-03-04T12:00:00Z";
+
+/// Stores a session of the characters `characters`, with `persona` and the `(role, speaker)`
+/// messages, all sent at [`SENT_AT`].
+pub(crate) fn store_cast_session(
+    characters: &[&str],
+    persona: Option<&str>,
+    messages: &[(Role, Option<&str>)],
+) -> (Startup, String) {
+    let (startup, id) = startup_with_roles(&[]);
+    let mut db = stored_database();
+    let mut session = Session {
+        characters: characters
+            .iter()
+            .map(|name| CharacterAttachment::new(character_id(name)))
+            .collect(),
+        persona: persona.map(persona_id),
+        ..Session::default()
+    };
+    let mut parent = None;
+    for (role, speaker) in messages {
+        let mut message = Message::new(*role, "Words".to_owned());
+        message.timestamp = SENT_AT.to_owned();
+        message.speaker = speaker.map(character_id);
+        parent = Some(session.tree.push(parent, message));
+    }
+    db.delete_session(&id)
+        .expect("the blank session is deleted");
+    db.insert_session(&id, &session, None)
+        .expect("session is stored");
+    (startup, id)
+}
+
+/// [`startup_with_roles`] whose session was created with the character named `character` and
+/// the persona named `persona`, as the wizard binds them. A chat keeps them afterwards.
+pub(crate) fn startup_with_chosen_roles(
+    messages: &[(Role, &str)],
+    character: Option<&str>,
+    persona: Option<&str>,
+) -> (Startup, String) {
+    let mut db = plaintext_database();
+    import_card(&db, ADA_CARD);
+    import_card(&db, BOB_CARD);
+    import_persona(&db, "Charles", "An inventor of engines.");
+    let mut session = Session {
+        characters: character
+            .map(|name| CharacterAttachment::new(character_id(name)))
+            .into_iter()
+            .collect(),
+        persona: persona.map(persona_id),
+        ..Session::default()
+    };
+    push_branch(&mut session.tree, messages);
+    let id = store_named_session(&mut db, CHAT_NAME, &session);
+    drop(db);
+    (acquire_startup(), id)
+}
+
+/// [`startup_with_chosen_roles`] bound to Ada Lovelace, whose card was deleted afterwards, so
+/// the chat is the one that may take another character. Bob Builder and Charles remain.
+pub(crate) fn startup_with_deleted_character(
+    messages: &[(Role, &str)],
+    persona: Option<&str>,
+) -> (Startup, String) {
+    let (startup, id) = startup_with_chosen_roles(messages, Some("Ada Lovelace"), persona);
+    adamantine_app::characters::delete_character(
+        &mut stored_database(),
+        &character_id("Ada Lovelace"),
+    )
+    .expect("the card is deleted");
+    (startup, id)
+}
+
+pub(crate) fn composer_chips(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+) -> Entity<ComposerChips> {
+    view.read_with(visual, |view, cx| view.chat().read(cx).chips().clone())
+}
+
+pub(crate) fn chips_value<T>(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+    read: impl FnOnce(&ComposerChips) -> T,
+) -> T {
+    composer_chips(view, visual).read_with(visual, |chips, _| read(chips))
+}
+
+pub(crate) fn replacement_open(view: &Entity<AppView>, visual: &VisualTestContext) -> bool {
+    chips_value(view, visual, ComposerChips::replacement_open)
+}
+
+pub(crate) fn chip_label(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+    kind: ChipKind,
+) -> String {
+    chips_value(view, visual, |chips| chips.label(kind).to_string())
+}
+
+pub(crate) fn open_menu(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<ChipKind> {
+    chips_value(view, visual, ComposerChips::open_menu_kind)
+}
+
+pub(crate) fn chip_focused(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    kind: ChipKind,
+) -> bool {
+    let chips = composer_chips(view, visual);
+    visual.update(|window, cx| chips.read(cx).chip_focused(kind, window))
+}
+
+pub(crate) fn composer_focused(view: &Entity<AppView>, visual: &mut VisualTestContext) -> bool {
+    let chat = view.read_with(visual, |view, _| view.chat().clone());
+    visual.update(|window, cx| chat.read(cx).composer_focus(cx).is_focused(window))
+}
+
+/// Whether the Library closed after an editor that a chip's menu opened by mouse.
+pub(crate) fn back_in_the_composer(view: &Entity<AppView>, visual: &mut VisualTestContext) -> bool {
+    library_closed(view, visual) && !dialog_open(visual) && composer_focused(view, visual)
+}
+
+/// Whether the Library closed after an editor that the menu of the `kind` chip opened by key.
+pub(crate) fn back_on_the_chip(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    kind: ChipKind,
+) -> bool {
+    library_closed(view, visual) && !dialog_open(visual) && chip_focused(view, visual, kind)
+}
+
+pub(crate) fn press(visual: &mut VisualTestContext, keystrokes: &str) {
+    visual.simulate_keystrokes(keystrokes);
+    settle_stored_work(visual);
+}
+
+/// [`press`] that leaves the work it starts in flight.
+pub(crate) fn press_unsettled(visual: &mut VisualTestContext, keystrokes: &str) {
+    visual.simulate_keystrokes(keystrokes);
+}
+
+/// Renames the selected row to `name` from the keyboard and leaves the store in flight.
+pub(crate) fn rename_unsettled(visual: &mut VisualTestContext, name: &str) {
+    press_unsettled(visual, "f2");
+    press_unsettled(visual, SELECT_ALL_KEYS);
+    type_text(visual, name);
+    press_unsettled(visual, "enter");
+}
+
+/// [`click`] that leaves the work it starts in flight.
+#[track_caller]
+pub(crate) fn click_unsettled(visual: &mut VisualTestContext, selector: &'static str) {
+    let place = bounds_of(visual, selector).center();
+    visual.simulate_click(place, Modifiers::none());
+}
+
+/// Waits for the reads and writes of every window's queue, `config.toml` writes included. Data
+/// operations, probes of the server and what the chat itself runs are left in flight.
+#[track_caller]
+pub(crate) fn settle_stored_work(cx: &mut TestAppContext) {
+    // A save asked for on the way out closes the window, so the windows are looked up each time.
+    let busy = |cx: &mut TestAppContext| {
+        cx.windows().into_iter().any(|window| {
+            cx.update_window(window, |_, window, cx| {
+                let root = window.root::<Root>().flatten()?;
+                let view = root.read(cx).view().clone().downcast::<AppView>().ok()?;
+                Some(view.read(cx).work_busy())
+            })
+            .is_ok_and(|busy| busy == Some(true))
+        })
+    };
+    for _ in 0..WAIT_STEPS {
+        cx.run_until_parked();
+        if !busy(cx) {
+            return;
+        }
+        std::thread::sleep(WAIT_STEP);
+    }
+    panic!("the stored work did not settle within {WAIT_STEPS} polls");
+}
+
+pub(crate) fn chevron_rendered(visual: &mut VisualTestContext, kind: ChipKind, open: bool) -> bool {
+    rendered(visual, leak(chip_chevron_selector(kind, open))).is_some()
+}
+
+/// The names of the character and persona the stored session `id` is linked to.
+pub(crate) fn stored_roles(id: &str) -> (Option<String>, Option<String>) {
+    let db = stored_database();
+    let session = sessions_store::open_session(&db, id).expect("session opens");
+    (
+        session
+            .character()
+            .map(|id| db.load_character_name(id).expect("the name is read")),
+        session
+            .persona
+            .map(|id| db.load_persona(&id).expect("the persona is read").name),
+    )
+}
+
+/// Opens a menu by clicking `opener` and picks the entry named by `option`.
+pub(crate) fn pick(visual: &mut VisualTestContext, opener: &'static str, option: String) {
+    click(visual, opener);
+    click(visual, leak(option));
+}
+
+pub(crate) fn send_message(view: &Entity<AppView>, visual: &mut VisualTestContext, text: &str) {
+    send(visual, text);
+    wait_for_idle_chat(view, visual);
+}
+
+/// Saves a config that points at `server` and names `default_persona`.
+pub(crate) fn save_chat_config(server: &MockServer, default_persona: Option<&PersonaId>) {
+    adamantine_config::save(&Config {
+        api_url: Some(mock_backend_url(server)),
+        default_persona: default_persona.cloned(),
+        ..Config::default()
+    })
+    .expect("config is saved");
+}
+
+pub(crate) fn sidebar_error(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
+    view.read_with(visual, |view, cx| {
+        view.sidebar().read(cx).error().map(str::to_owned)
+    })
+}
+
+/// Stores text for the persona named `name` that cannot be read as UTF-8, so the persona cannot
+/// be loaded while its name can still be listed.
+pub(crate) fn corrupt_stored_persona(name: &str) {
+    let id = persona_id(name);
+    stored_database()
+        .execute_batch(&format!(
+            "UPDATE personas SET persona = CAST(x'ff' AS TEXT) WHERE id = '{id}'"
+        ))
+        .expect("the persona is corrupted");
+}
+
+pub(crate) fn corrupt_stored_card(name: &str) {
+    let id = character_id(name);
+    stored_database()
+        .execute_batch(&format!(
+            "UPDATE characters SET alternate_greetings = 'not json' WHERE id = '{id}'"
+        ))
+        .expect("the card is corrupted");
+}
+
+/// Clicks Change picture and answers the native file dialog with `choice`.
+pub(crate) fn choose_picture(visual: &mut VisualTestContext, choice: Option<&std::path::Path>) {
+    click(visual, CHANGE_PICTURE_SELECTOR);
+    assert!(visual.did_prompt_for_paths(), "the file dialog opens");
+    let choice = choice.map(|path| vec![path.to_path_buf()]);
+    visual.simulate_path_prompt_response(|options| {
+        assert!(options.files && !options.directories && !options.multiple);
+        choice
+    });
+    settle_stored_work(visual);
+}
+
+/// Gives the card `name` the name `other` behind the app's back, as only a damaged database
+/// can: the index that keeps names unique is dropped first.
+pub(crate) fn rename_to_a_taken_name(name: &str, other: &str) {
+    let db = rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
+        .expect("the database opens");
+    db.execute_batch("DROP INDEX idx_characters_name_key")
+        .expect("the index is dropped");
+    let renamed = db
+        .execute(
+            "UPDATE characters SET name = ?1 WHERE name = ?2",
+            [other, name],
+        )
+        .expect("the card is renamed");
+    assert_eq!(renamed, 1);
+}
+
+pub(crate) fn branch_labels(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+) -> Vec<Option<String>> {
+    chat_value(view, visual, |chat, _| {
+        chat.messages()
+            .iter()
+            .map(|message| message.branch_label())
+            .collect()
+    })
+}
+
+/// Shows the open session again with its messages changed by `change`, as after something stored.
+pub(crate) fn show_changed(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    change: impl FnOnce(&mut Vec<ChatMessage>),
+) {
+    let chat = view.read_with(visual, |view, _| view.chat().clone());
+    visual.update(|window, cx| {
+        chat.update(cx, |chat, cx| {
+            let mut session = chat.shown().expect("a session is open").clone();
+            change(&mut session.messages);
+            chat.show(Some(session), window, cx);
+        });
+    });
+    draw_again(visual);
+}
+
+/// Shows the open session again with a Summary put in above its first message.
+pub(crate) fn put_in_a_summary(view: &Entity<AppView>, visual: &mut VisualTestContext) {
+    show_changed(view, visual, |messages| {
+        let mut summary = messages[0].clone();
+        summary.node_id = Some(NodeId::MAX);
+        summary.role = Role::Summary;
+        summary.attachments.clear();
+        messages.insert(0, summary);
+    });
+}
+
+pub(crate) fn shown_texts(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<String> {
+    shown_messages(view, visual)
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect()
+}
+
+pub(crate) fn display_rule(pattern: &str, replacement: &str, target: RuleTarget) -> RegexRule {
+    RegexRule {
+        name: "test rule".to_owned(),
+        pattern: pattern.to_owned(),
+        replacement: replacement.to_owned(),
+        scopes: BTreeSet::from([Scope::Display]),
+        targets: BTreeSet::from([target]),
+        enabled: true,
+    }
+}
+
+/// Stores `rules`, in order, in the database of the data directory, which must exist.
+pub(crate) fn store_rules(rules: &[RegexRule]) {
+    let db = stored_database();
+    for rule in rules {
+        regex_rules::create(&db, rule).expect("the rule is stored");
+    }
+}
+
+pub(crate) fn raw_text(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+    index: usize,
+) -> Option<String> {
+    chat_value(view, visual, |chat, cx| chat.raw_text(index, cx))
+}
+
+pub(crate) fn reasoning_config() -> Config {
+    Config {
+        reasoning_preset: Some(DEEPSEEK_REASONING_PRESET_ID.to_string()),
+        ..Config::default()
+    }
+}
+
+pub(crate) fn reasoning_open(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+    index: usize,
+) -> bool {
+    chat_value(view, visual, |chat, _| chat.is_reasoning_open(index))
+}
+
+pub(crate) const THINKING_REPLY: &str = "<think>\nplan the answer\n</think>\n\nThe **answer**.";
+
+pub(crate) fn chat_note(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
+    chat_value(view, visual, |chat, _| chat.note().map(str::to_owned))
+}
+
+pub(crate) fn send_hint(view: &Entity<AppView>, visual: &VisualTestContext) -> String {
+    chat_value(view, visual, |chat, cx| chat.send_hint(cx).to_string())
+}
+
+pub(crate) fn send_unavailable(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+) -> Option<String> {
+    chat_value(view, visual, |chat, cx| {
+        chat.send_unavailable_reason(cx)
+            .map(|reason| reason.to_string())
+    })
+}
+
+/// The name and the description of every node of `role` that a screen reader finds now.
+pub(crate) fn spoken(visual: &mut VisualTestContext, role: &str) -> Vec<(String, String)> {
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+    spoken_nodes(visual, role)
+        .iter()
+        .map(|aria| (text(&aria["label"]), text(&aria["description"])))
+        .collect()
+}
+
+/// The accessibility tree of the window as drawn now.
+pub(crate) fn accessibility_tree(visual: &mut VisualTestContext) -> Value {
+    visual.simulate_accessibility_activation();
+    draw_again(visual);
+    let tree = visual
+        .update(|window, _| window.debug_a11y_tree_json())
+        .expect("the accessibility tree is built");
+    serde_json::from_str(&tree).expect("the tree is JSON")
+}
+
+/// The name of what has the focus, as a screen reader says it.
+pub(crate) fn focused_name(visual: &mut VisualTestContext) -> Option<String> {
+    let tree = accessibility_tree(visual);
+    let focused = tree["gpui_focus"].as_str()?;
+    let name = tree["nodes"][focused]["aria"]["label"].as_str()?;
+    Some(name.to_owned())
+}
+
+/// Presses `key`, such as Tab, until what has the focus has a name that starts with `name`.
+pub(crate) fn press_until_focused(visual: &mut VisualTestContext, key: &str, name: &str) {
+    const MOST_STOPS: usize = 100;
+    let mut passed = Vec::new();
+    for _ in 0..MOST_STOPS {
+        press(visual, key);
+        let focused = focused_name(visual);
+        if (focused.as_ref()).is_some_and(|focused| focused.starts_with(name)) {
+            return;
+        }
+        passed.push(focused);
+    }
+    panic!("{key} does not reach {name}, but {passed:?}");
+}
+
+/// All that a screen reader is told of every node of `role` it finds now.
+pub(crate) fn spoken_nodes(visual: &mut VisualTestContext, role: &str) -> Vec<Value> {
+    let tree = accessibility_tree(visual);
+    tree["nodes"]
+        .as_object()
+        .expect("the tree has nodes")
+        .values()
+        .map(|node| node["aria"].clone())
+        .filter(|aria| aria["role"] == role)
+        .collect()
+}
+
+/// Types `text` into the focused composer after emptying it.
+pub(crate) fn type_anew(visual: &mut VisualTestContext, text: &str) {
+    press_unsettled(visual, SELECT_ALL_KEYS);
+    press_unsettled(visual, "backspace");
+    visual.simulate_input(text);
+}
+
+/// Checks that with what the composer holds now Enter only says `reason`, that Send and the hint
+/// say the same before the key is pressed, and that the hint is then announced, with no card.
+pub(crate) fn assert_refused(view: &Entity<AppView>, visual: &mut VisualTestContext, reason: &str) {
+    let typed = composer_text(view, visual);
+    assert_eq!(
+        send_unavailable(view, visual).as_deref(),
+        Some(reason),
+        "{typed:?}"
+    );
+    assert_eq!(send_hint(view, visual), reason, "{typed:?}");
+    assert_eq!(chat_note(view, visual), None, "{typed:?}");
+    press_enter(visual);
+    assert_said_by_the_hint(view, visual, reason);
+    assert_eq!(composer_text(view, visual), typed);
+}
+
+/// Checks that a refused Enter is told by the hint under the composer, which reads `reason` and is
+/// announced, with no card over the composer.
+pub(crate) fn assert_said_by_the_hint(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    reason: &str,
+) {
+    assert_eq!(chat_note(view, visual), None, "{reason}");
+    assert_eq!(send_hint(view, visual), reason);
+    let alerts = spoken(visual, "Alert");
+    assert!(
+        alerts.contains(&(reason.to_owned(), String::new())),
+        "{reason}: {alerts:?}"
+    );
+}
+
+pub(crate) fn highlighted_command(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+) -> Option<&'static str> {
+    chat_value(view, visual, |chat, _| {
+        let row = chat.drawer()?.highlighted()?;
+        commands::find(&row.name).map(|command| command.name)
+    })
+}
+
+pub(crate) const SELECT_ALL_KEYS: &str = "secondary-a";
+
+pub(crate) const COPY_KEYS: &str = "secondary-c";
+
+/// Empties the composer.
+pub(crate) fn select_all_and_clear(visual: &mut VisualTestContext) {
+    focus_composer(visual);
+    press(visual, SELECT_ALL_KEYS);
+    press(visual, "backspace");
+}
+
+/// Pastes `text` into the composer and presses Enter.
+pub(crate) fn submit(visual: &mut VisualTestContext, text: &str) {
+    paste_into_composer(visual, text);
+    press_enter(visual);
+    settle_stored_work(visual);
+}
+
+/// Puts `text` into the focused composer in one step, as a paste does.
+pub(crate) fn paste_into_composer(visual: &mut VisualTestContext, text: &str) {
+    click_unsettled(visual, COMPOSER_SELECTOR);
+    visual.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
+    visual.simulate_keystrokes(PASTE_KEYS);
+}
+
+pub(crate) fn clipboard_text(visual: &mut VisualTestContext) -> Option<String> {
+    visual.read_from_clipboard().and_then(|item| item.text())
+}
+
+pub(crate) fn paste_into_focus(visual: &mut VisualTestContext, text: &str) {
+    visual.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
+    press(visual, PASTE_KEYS);
+}
+
+/// Has the app store a session, for tests that hold that write back under a dialog, where nothing can
+/// be typed and sent. Nothing waits in the composer, so the chat says so once the session opens.
+pub(crate) fn ask_for_a_session(view: &Entity<AppView>, visual: &mut VisualTestContext) {
+    let chat = view.read_with(visual, |view, _| view.chat().clone());
+    chat.update(visual, |_, cx| cx.emit(ChatViewEvent::StartSession));
+    visual.run_until_parked();
+}
+
+/// Stores an empty session with the default persona and opens it as its row does, for tests that
+/// need a session without a model request.
+pub(crate) fn new_blank_chat(view: &Entity<AppView>, visual: &mut VisualTestContext) {
+    settle_stored_work(visual);
+    let persona = saved_config().default_persona;
+    let id = view.read_with(visual, |view, _| {
+        let db_key = view.keys().map(|keys| keys.db_key());
+        let mut db = Database::open(&adamantine_config::data_dir().join("data.db"), db_key)
+            .expect("the database opens");
+        sessions_store::create_session_with(&mut db, persona.as_ref())
+            .expect("the session is stored")
+    });
+    let sidebar = view.read_with(visual, |view, _| view.sidebar().clone());
+    sidebar.update(visual, |_, cx| cx.emit(SidebarEvent::Open(id)));
+    settle_stored_work(visual);
+}
+
+/// Written out per platform, as `Keystroke::parse`, which some tests give it to, refuses
+/// `secondary-`.
+pub(crate) const PASTE_KEYS: &str = if cfg!(target_os = "macos") {
+    "cmd-v"
+} else {
+    "ctrl-v"
+};
+
+/// Presses and releases Enter on the focused element, as a click on a button needs both.
+pub(crate) fn activate_focused(visual: &mut VisualTestContext) {
+    press_enter(visual);
+    visual.simulate_event(KeyUpEvent {
+        keystroke: Keystroke::parse("enter").expect("the key parses"),
+    });
+    settle_stored_work(visual);
+}
+
+pub(crate) const NEW_PASSKEY: &str = "an entirely different passkey";
+
+/// Types `typed` on the unlock screen and submits it, once an automatic unlock still under way
+/// (a remembered device, askpass) has given the screen back, since the screen ignores a submit
+/// while it is busy.
+pub(crate) fn unlock_with_typed_passkey(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    typed: &str,
+) {
+    wait_until(visual, |visual| is_idle(view, visual));
+    visual.simulate_input(typed);
+    visual.simulate_keystrokes("enter");
+    wait_until(visual, |visual| is_idle(view, visual));
+    settle_stored_work(visual);
+}
+
+pub(crate) fn drawer_open(view: &Entity<AppView>, visual: &VisualTestContext) -> bool {
+    chat_value(view, visual, |chat, _| chat.drawer().is_some())
+}
+
+/// The rows of the open drawer as assistive technology hears them, and which one is highlighted.
+pub(crate) fn drawer_options(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+) -> Vec<(String, bool)> {
+    chat_value(view, visual, |chat, _| {
+        let drawer = chat.drawer().expect("the drawer is open");
+        let rows = drawer.rows().iter().enumerate();
+        rows.map(|(index, row)| (row.label(), index == drawer.selected))
+            .collect()
+    })
+}
+
+/// The rows the drawer lists under `heading`, as (name, detail), in the order shown. Empty while it
+/// is closed or lists something else.
+pub(crate) fn drawer_rows(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+    heading: &str,
+) -> Vec<(String, String)> {
+    chat_value(view, visual, |chat, _| {
+        let drawer = chat.drawer().filter(|drawer| drawer.heading == heading);
+        let rows = drawer.map(|drawer| drawer.rows()).unwrap_or_default();
+        rows.iter()
+            .map(|row| (row.name.clone(), row.detail.clone()))
+            .collect()
+    })
+}
+
+pub(crate) fn drawer_commands(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+) -> Vec<&'static str> {
+    drawer_rows(view, visual, "Commands")
+        .iter()
+        .map(|(name, _)| commands::find(name).expect("a command is listed").name)
+        .collect()
+}
+
+/// The Macros the drawer lists as (name, first line of the template), in the order shown. Empty
+/// while it offers a new one.
+pub(crate) fn drawer_macros(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+) -> Vec<(String, String)> {
+    drawer_rows(view, visual, "Macros")
+        .into_iter()
+        .filter(|(name, _)| name != NEW_MACRO_LABEL)
+        .collect()
+}
+
+pub(crate) fn open_drawer_with_keys(view: &Entity<AppView>, visual: &mut VisualTestContext) {
+    visual.simulate_keystrokes(OPEN_COMMAND_DRAWER_KEYS);
+    assert!(drawer_open(view, visual), "the shortcut opens the drawer");
+}
+
+pub(crate) fn assert_drawer_stays_closed(view: &Entity<AppView>, visual: &mut VisualTestContext) {
+    visual.simulate_keystrokes(OPEN_COMMAND_DRAWER_KEYS);
+    assert!(!drawer_open(view, visual));
+    assert_eq!(rendered(visual, DRAWER_SELECTOR), None);
+}
+
+/// The Tab stops of a stored reply's action pill, Retry, Copy, Edit, Fork and Raw, which come
+/// before any control in the text under it.
+pub(crate) const REPLY_ACTION_STOPS: usize = 5;
+
+pub(crate) fn tab(visual: &mut VisualTestContext, count: usize) {
+    press(visual, &"tab ".repeat(count));
+}
+
+/// Moves the keyboard focus to message `index`, counting from the top of the list.
+pub(crate) fn focus_message(visual: &mut VisualTestContext, index: usize) {
+    press(visual, PANE_FOCUS_KEYS[1]);
+    press(visual, &"down ".repeat(index + 1));
+}
+
+pub(crate) const FOUR_MESSAGES: [(Role, &str); 4] = [
+    (Role::User, "Question"),
+    (Role::Assistant, "Answer"),
+    (Role::User, "More"),
+    (Role::Assistant, "Even more"),
+];
+
+/// The laid out parts of the header of row `index`: the portrait, the name and the timestamp.
+pub(crate) fn header_bounds(visual: &mut VisualTestContext, index: usize) -> [Bounds<Pixels>; 3] {
+    [
+        header_portrait_selector(index),
+        author_selector(index),
+        timestamp_selector(index),
+    ]
+    .map(|selector| bounds_of(visual, leak(selector)))
+}
+
+/// Layout lands on device pixels, so a length the frame gives is met to within one.
+#[track_caller]
+pub(crate) fn assert_near(actual: Pixels, expected: f32, what: &str) {
+    assert!(
+        (actual - px(expected)).abs() <= px(1.),
+        "{what}: {actual:?}, expected {expected}px"
+    );
+}
+
+/// The text of message row `index` as laid out: its body without the focus outline that the
+/// rendered markdown reserves around it.
+pub(crate) fn body_text_bounds(visual: &mut VisualTestContext, index: usize) -> Bounds<Pixels> {
+    bounds_of(visual, leak(body_selector(index))).dilate(px(-2.))
+}
+
+/// The rows, among the first `count`, whose action pill is visible.
+pub(crate) fn rows_showing_actions(visual: &mut VisualTestContext, count: usize) -> Vec<usize> {
+    (0..count)
+        .filter(|&index| rendered(visual, leak(shown_actions_selector(index))).is_some())
+        .collect()
+}
+
+/// Turns the wheel at `position` by `delta_y`, up when it is positive.
+pub(crate) fn scroll(visual: &mut VisualTestContext, position: Point<Pixels>, delta_y: Pixels) {
+    visual.simulate_event(ScrollEvent {
+        position,
+        delta: ScrollDelta::Pixels(point(px(0.), delta_y)),
+        ..ScrollEvent::default()
+    });
+}
+
+/// Scrolls the message list up by `delta_y`, or down by a negative one.
+pub(crate) fn wheel(visual: &mut VisualTestContext, delta_y: f32) {
+    let list = bounds_of(visual, MESSAGE_LIST_SELECTOR);
+    scroll(visual, list.center(), px(delta_y));
+    draw_again(visual);
+}
+
+#[track_caller]
+pub(crate) fn hover(visual: &mut VisualTestContext, selector: &'static str) {
+    let bounds = bounds_of(visual, selector);
+    visual.simulate_mouse_move(bounds.center(), None, Modifiers::none());
+}
+
+/// Rests the pointer on `selector` until its tooltip has had time to show.
+#[track_caller]
+pub(crate) fn rest_on(visual: &mut VisualTestContext, selector: &'static str) {
+    hover(visual, selector);
+    advance_feedback_clock(visual, Duration::from_secs(1));
+}
+
+/// Whether the corner of `menu` is at `at`, where a row menu opens: the corner of its row when
+/// opened by key, the pointer when opened by right-click.
+pub(crate) fn opens_at(menu: Bounds<Pixels>, at: Point<Pixels>) -> bool {
+    (menu.top() - at.y).abs() < px(2.) && (menu.left() - at.x).abs() < px(2.)
+}
+
+pub(crate) fn menu_is_open(visual: &mut VisualTestContext) -> bool {
+    rendered(visual, ROW_MENU_SELECTOR).is_some()
+}
+
+/// Chooses the entry `downs` presses of Down into the open menu, which pass over the entries
+/// that are disabled and wrap around at the end.
+pub(crate) fn choose_from_menu(visual: &mut VisualTestContext, downs: usize) {
+    assert!(menu_is_open(visual), "no menu is open");
+    for _ in 0..downs {
+        press(visual, "down");
+    }
+    press(visual, "enter");
+}
+
+pub(crate) fn right_click_at(visual: &mut VisualTestContext, position: gpui::Point<Pixels>) {
+    visual.simulate_mouse_down(position, MouseButton::Right, Modifiers::none());
+    visual.simulate_mouse_up(position, MouseButton::Right, Modifiers::none());
+}
+
+/// Makes the window the active one, which GPUI needs before it reports focus changes to
+/// listeners. The drawer and the row menu both close through such a listener.
+pub(crate) fn activate_window(visual: &mut VisualTestContext) {
+    visual.update(|window, _| window.activate_window());
+    visual.run_until_parked();
+}
+
+pub(crate) const WIDE_WINDOW: f32 = 1200.;
+pub(crate) const NARROW_WINDOW: f32 = 780.;
+pub(crate) const ADA: &str = "Ada Lovelace";
+pub(crate) const BOB: &str = "Bob Builder";
+pub(crate) const CHARLES: &str = "Charles";
+pub(crate) const ADA_PICTURE: &[u8] = include_bytes!("../../../cli/tests/fixtures/ada-card.png");
+
+pub(crate) const ANNOTATED_ADA_CARD: &str = r#"{
+    "name": "Ada Lovelace",
+    "description": "The model-facing definition.",
+    "creator_notes": "A **pioneer** of computing.",
+    "personality": "",
+    "scenario": "",
+    "first_mes": "Good day. Shall we *compute*?",
+    "mes_example": ""
+}"#;
+
+/// Ada (annotated, in two chats), Bob (no About, no first message, in none) and the persona
+/// Charles (in one chat). Returns the id of a session of Ada's.
+pub(crate) fn library_startup() -> (Startup, String) {
+    let mut db = plaintext_database();
+    let ada = import_card(&db, ANNOTATED_ADA_CARD);
+    import_card(&db, BOB_CARD);
+    let charles = import_persona(&db, "Charles", "An inventor of engines.");
+    let id = sessions_store::create_chat(
+        &mut db,
+        &NewChat {
+            character: &ada,
+            persona: None,
+            sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
+        },
+    )
+    .expect("a session is created");
+    sessions_store::create_chat(
+        &mut db,
+        &NewChat {
+            character: &ada,
+            persona: Some(&charles),
+            sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
+        },
+    )
+    .expect("a session is created");
+    drop(db);
+    (acquire_startup(), id)
+}
+
+pub(crate) fn library(view: &Entity<AppView>, visual: &VisualTestContext) -> Entity<Library> {
+    view.read_with(visual, |view, _| view.library().cloned())
+        .expect("the Library is open")
+}
+
+/// Saves the open editor's draft by keyboard.
+pub(crate) fn save(visual: &mut VisualTestContext) {
+    press(visual, SAVE_DRAFT_KEYS);
+}
+
+/// Opens the Library in a window `width` wide and waits for it to load.
+pub(crate) fn open_library(
+    cx: &mut TestAppContext,
+    startup: Startup,
+    width: f32,
+) -> (WindowHandle<Root>, Entity<AppView>, VisualTestContext) {
+    let (window, view) = open_app_with(cx, Config::default(), startup);
+    cx.simulate_window_resize(window.into(), size(px(width), px(720.)));
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    visual.run_until_parked();
+    press_library_button(&mut visual);
+    (window, view, visual)
+}
+
+/// [`open_library`] in a window [`WIDE_WINDOW`] wide, on the section of `kind`.
+#[track_caller]
+pub(crate) fn open_library_on(
+    cx: &mut TestAppContext,
+    startup: Startup,
+    kind: Kind,
+) -> (Entity<AppView>, VisualTestContext) {
+    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    click(&mut visual, leak(rail_selector(kind)));
+    (view, visual)
+}
+
+/// [`open_library`] over [`library_startup`], in a window [`WIDE_WINDOW`] wide.
+#[track_caller]
+pub(crate) fn open_stock_library(cx: &mut TestAppContext) -> (Entity<AppView>, VisualTestContext) {
+    let (startup, _) = library_startup();
+    let (_window, view, visual) = open_library(cx, startup, WIDE_WINDOW);
+    (view, visual)
+}
+
+pub(crate) fn card_labels(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<String> {
+    library(view, visual).read_with(visual, |library, _| library.card_labels())
+}
+
+pub(crate) fn type_text(visual: &mut VisualTestContext, text: &str) {
+    visual.simulate_input(text);
+}
+
+pub(crate) fn primary_enter() -> &'static str {
+    "secondary-enter"
+}
+
+/// Narrows Settings to the rows whose title contains `query`.
+pub(crate) fn find_setting(visual: &mut VisualTestContext, query: &str) {
+    press(visual, filter_shortcut());
+    press(visual, SELECT_ALL_KEYS);
+    type_text(visual, query);
+}
+
+pub(crate) fn filter_shortcut() -> &'static str {
+    "secondary-f"
+}
+
+/// How many different places Tab visits before it comes round again. A control that can be
+/// used, added anywhere, is one more of them; a switched-off one is not counted.
+pub(crate) fn tab_stop_count(visual: &mut VisualTestContext) -> usize {
+    let mut visited = Vec::new();
+    loop {
+        press(visual, "tab");
+        let focused = visual
+            .update(|window, cx| window.focused(cx))
+            .expect("Tab focuses something");
+        if visited.contains(&focused) {
+            return visited.len();
+        }
+        visited.push(focused);
+        assert!(visited.len() < 40, "Tab never came round");
+    }
+}
+
+/// The background of the quad painted exactly over `area` in the last frame.
+pub(crate) fn fill_of(visual: &mut VisualTestContext, area: Bounds<Pixels>) -> Option<Background> {
+    visual.update(|window, _| {
+        let area = area.scale(window.scale_factor());
+        window
+            .painted_quads()
+            .into_iter()
+            .find(|quad| quad.bounds == area)
+            .map(|quad| quad.background)
+    })
+}
+
+/// Whether a portrait in `selector` is filled in, as initials are, in the frame drawn last:
+/// neither the empty tile nor a picture paints a 2:3 fill.
+pub(crate) fn shows_initials(visual: &mut VisualTestContext, selector: &'static str) -> bool {
+    let area = bounds_of(visual, selector);
+    visual.update(|window, _| {
+        let area = area.scale(window.scale_factor());
+        window.painted_quads().into_iter().any(|quad| {
+            let size = quad.bounds.size;
+            area.union(&quad.bounds) == area
+                && size.height.as_f32() == size.width.as_f32() * 1.5
+                && !quad.background.is_transparent()
+        })
+    })
+}
+
+/// Stores a sampling preset with the built-in parameters and this temperature.
+pub(crate) fn store_preset(db: &Database, name: &str, temperature: f64) -> Uuid {
+    let params = SamplingParams {
+        temperature,
+        ..SamplingParams::default()
+    };
+    sampling_presets::create(db, name, &params).expect("the preset is stored")
+}
+
+/// A plaintext start-up with one stored session and a preset "Creative" at temperature 1.3.
+pub(crate) fn startup_with_preset() -> (Startup, String, Uuid) {
+    let mut db = plaintext_database();
+    let creative = store_preset(&db, "Creative", 1.3);
+    let id = store_named_session(&mut db, CHAT_NAME, &Session::default());
+    drop(db);
+    (acquire_startup(), id, creative)
+}
+
+/// Stores a Macro where the running app does not look again: the composer's drawer lists only what
+/// was stored before the app opened or through it.
+#[track_caller]
+pub(crate) fn store_macro(name: &str, template: &str) {
+    insert_macro(&stored_database(), name, template);
+}
+
+#[track_caller]
+pub(crate) fn insert_macro(db: &Database, name: &str, template: &str) {
+    db.insert_macro(&Macro {
+        name: name.to_owned(),
+        template: template.to_owned(),
+    })
+    .expect("the macro is stored");
+}
+
+#[track_caller]
+pub(crate) fn stored_database() -> Database {
+    Database::open(&adamantine_config::data_dir().join("data.db"), None)
+        .expect("the database opens")
+}
+
+pub(crate) fn linked_preset(session_id: &str) -> Uuid {
+    stored_database()
+        .session_sampling_preset(session_id)
+        .expect("the session has a preset")
+        .id
+}
+
+pub(crate) fn sampling_option(id: Uuid) -> &'static str {
+    leak(sampling_option_selector(id))
+}
+
+pub(crate) fn show_presets(visual: &mut VisualTestContext) {
+    click(visual, leak(rail_selector(Kind::SamplingPreset)));
+}
+
+pub(crate) fn set_parameter(visual: &mut VisualTestContext, parameter: Parameter, text: &str) {
+    type_into(visual, parameter_selector(parameter), text);
+}
+
+/// The selector of the button for `act` in the footer of the details of an object of `kind`.
+pub(crate) fn action(kind: Kind, act: Act) -> &'static str {
+    leak(action_selector(kind, act))
+}
+
+pub(crate) fn row_labels(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<String> {
+    library(view, visual).read_with(visual, |library, cx| library.row_labels(cx))
+}
+
+pub(crate) fn selected_row(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<Uuid> {
+    library(view, visual).read_with(visual, |library, _| library.selected_row())
+}
+
+pub(crate) fn menu_row(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<Uuid> {
+    library(view, visual).read_with(visual, |library, cx| library.menu_row(cx))
+}
+
+pub(crate) fn list_note(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
+    library(view, visual).read_with(visual, |library, _| library.note().map(ToString::to_string))
+}
+
+pub(crate) fn rename_error(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
+    library(view, visual).read_with(visual, |library, _| {
+        library.rename_error().map(str::to_owned)
+    })
+}
+
+pub(crate) fn macro_row(name: &str) -> &'static str {
+    leak(macro_row_selector(name))
+}
+
+pub(crate) fn theme_row(name: &str) -> &'static str {
+    leak(theme_selector(name))
+}
+
+pub(crate) fn system_prompt_row(id: Uuid) -> &'static str {
+    leak(object_selector(Kind::SystemPrompt, id))
+}
+
+/// The Details button of the line named `line`.
+pub(crate) fn details_of(line: &str) -> &'static str {
+    leak(details_selector(line))
+}
+
+pub(crate) fn preset_row(id: Uuid) -> &'static str {
+    leak(object_selector(Kind::SamplingPreset, id))
+}
+
+pub(crate) fn editor_breadcrumb(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+) -> Option<String> {
+    library(view, visual).read_with(visual, |library, cx| library.breadcrumb(cx))
+}
+
+/// The Library's open editor, which is an `E`.
+#[track_caller]
+pub(crate) fn open_editor<E: 'static>(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+) -> Entity<E> {
+    let editor = library(view, visual).read_with(visual, |library, _| library.editor::<E>());
+    let Some(editor) = editor else {
+        panic!("no {} is open", std::any::type_name::<E>());
+    };
+    editor
+}
+
+/// Whether the Library shows an editor.
+pub(crate) fn editor_open(view: &Entity<AppView>, visual: &VisualTestContext) -> bool {
+    editor_breadcrumb(view, visual).is_some()
+}
+
+fn of_draft<T>(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+    read: impl FnOnce(&DraftHead, &App) -> T,
+) -> T {
+    library(view, visual).read_with(visual, |library, cx| {
+        read(library.draft_head(cx).expect("an editor is open"), cx)
+    })
+}
+
+/// What the Name field of the open editor holds.
+pub(crate) fn editor_name(view: &Entity<AppView>, visual: &VisualTestContext) -> String {
+    of_draft(view, visual, DraftHead::name)
+}
+
+/// Why the open editor says its name was refused.
+pub(crate) fn name_error(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
+    of_draft(view, visual, |head, _| head.name_error().map(str::to_owned))
+}
+
+/// Why the open editor says its draft was refused for another reason than the name.
+pub(crate) fn editor_error(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
+    of_draft(view, visual, |head, _| head.error().map(str::to_owned))
+}
+
+/// Clicks `selector` and runs one task at a time until the work it starts is over. Returns what
+/// the Library held after each task from the one that opened it, which is what a frame drawn then
+/// shows: its section and whether `editor_open` held. Equal neighbours are returned once.
+///
+/// The state is read between tasks and not when the Library says it changed: what is observed from
+/// the Library's creation hears nothing of the update that opens it, and so misses its first frame.
+#[track_caller]
+pub(crate) fn click_watching_library(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    selector: &'static str,
+    editor_open: fn(&Library) -> bool,
+) -> Vec<(Kind, bool)> {
+    click_without_running_tasks(visual, selector);
+    let mut states = Vec::new();
+    wait_until_ticking(visual, |visual, ran| {
+        if let Some(library) = view.read_with(visual, |view, _| view.library().cloned()) {
+            states.push(
+                library.read_with(visual, |library, _| (library.kind(), editor_open(library))),
+            );
+        }
+        !ran && !view.read_with(visual, |view, _| view.work_busy())
+    });
+    states.dedup();
+    states
+}
+
+pub(crate) fn library_closed(view: &Entity<AppView>, visual: &VisualTestContext) -> bool {
+    view.read_with(visual, |view, _| view.library().is_none())
+}
+
+pub(crate) fn guard_open(visual: &mut VisualTestContext) -> bool {
+    rendered(visual, UNSAVED_CANCEL_SELECTOR).is_some()
+}
+
+pub(crate) fn stored_preset(id: Uuid) -> SamplingPreset {
+    stored_database()
+        .get_sampling_preset(id)
+        .expect("the preset is stored")
+}
+
+#[track_caller]
+pub(crate) fn stored_preset_named(name: &str) -> SamplingPreset {
+    let presets = stored_database()
+        .list_sampling_presets()
+        .expect("presets are listed");
+    let Some(preset) = presets.into_iter().find(|preset| preset.name == name) else {
+        panic!("no preset is named {name}");
+    };
+    preset
+}
+
+#[track_caller]
+pub(crate) fn stored_prompt_named(name: &str) -> SystemPrompt {
+    let prompts = stored_database()
+        .list_system_prompts()
+        .expect("the prompts are listed");
+    let Some(prompt) = prompts.into_iter().find(|prompt| prompt.name == name) else {
+        panic!("no prompt is named {name}");
+    };
+    prompt
+}
+
+/// The built-in instruct preset named `name`.
+#[track_caller]
+pub(crate) fn builtin_instruct(name: &str) -> Stored<InstructPreset> {
+    let mut builtins = builtin_instruct_presets().into_iter();
+    let Some(builtin) = builtins.find(|stored| stored.preset.name == name) else {
+        panic!("{name} is not built in");
+    };
+    builtin
+}
+
+#[track_caller]
+pub(crate) fn chatml_id() -> Uuid {
+    builtin_instruct("ChatML").id
+}
+
+pub(crate) fn stored_preset_names() -> Vec<String> {
+    stored_database()
+        .list_sampling_presets()
+        .expect("presets are listed")
+        .into_iter()
+        .map(|preset| preset.name)
+        .collect()
+}
+
+pub(crate) fn edit_from_list(visual: &mut VisualTestContext, id: Uuid) {
+    click(visual, preset_row(id));
+    press(visual, "enter");
+}
+
+#[track_caller]
+pub(crate) fn right_click(visual: &mut VisualTestContext, selector: &'static str) {
+    let position = bounds_of(visual, selector).center();
+    right_click_at(visual, position);
+}
+
+pub(crate) fn wizard(view: &Entity<AppView>, visual: &VisualTestContext) -> Entity<NewChatWizard> {
+    view.read_with(visual, |view, _| view.new_chat_wizard().cloned())
+        .expect("the new-chat wizard is open")
+}
+
+pub(crate) fn wizard_is_open(view: &Entity<AppView>, visual: &VisualTestContext) -> bool {
+    view.read_with(visual, |view, _| view.new_chat_wizard().is_some())
+}
+
+pub(crate) fn wizard_value<T>(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+    read: impl FnOnce(&NewChatWizard, &App) -> T,
+) -> T {
+    wizard(view, visual).read_with(visual, read)
+}
+
+pub(crate) fn announced(view: &Entity<AppView>, visual: &VisualTestContext) -> String {
+    wizard_value(view, visual, |wizard, _| wizard.announcement())
+}
+
+pub(crate) fn wizard_error(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
+    wizard_value(view, visual, |wizard, _| {
+        wizard.error().map(|reason| reason.to_string())
+    })
+}
+
+pub(crate) fn wizard_summary(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
+    wizard_value(view, visual, NewChatWizard::summary)
+}
+
+pub(crate) fn chosen_preset(view: &Entity<AppView>, visual: &VisualTestContext) -> Uuid {
+    wizard_value(view, visual, |wizard, _| wizard.sampling_preset())
+}
+
+/// Opens the wizard from the start screen.
+#[track_caller]
+pub(crate) fn open_wizard(view: &Entity<AppView>, visual: &mut VisualTestContext) {
+    // GPUI tells focus listeners nothing while a window is inactive.
+    activate_window(visual);
+    if open_id(view, visual).is_some() {
+        press_new_chat_button(visual);
+    }
+    click(visual, START_CHARACTER_SELECTOR);
+    wait_until(visual, |visual| wizard_is_open(view, visual));
+}
+
+/// Picks `characters` on the open wizard's first step and goes on to its last, keeping the
+/// preselected persona.
+#[track_caller]
+pub(crate) fn walk_to_the_last_step(visual: &mut VisualTestContext, characters: &[&str]) {
+    for name in characters {
+        click(visual, leak(new_chat_card(name)));
+    }
+    press(visual, primary_enter());
+    press(visual, primary_enter());
+}
+
+/// Starts a chat with the character named `name` through the wizard, keeping what it
+/// preselects.
+pub(crate) fn new_chat_with(view: &Entity<AppView>, visual: &mut VisualTestContext, name: &str) {
+    open_wizard(view, visual);
+    walk_to_the_last_step(visual, &[name]);
+    press(visual, primary_enter());
+    assert!(!wizard_is_open(view, visual), "the wizard finished");
+}
+
+pub(crate) fn context_strip(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
+    chat_value(view, visual, |chat, _| chat.context_strip())
+}
+
+pub(crate) fn action_focused(view: &Entity<AppView>, visual: &mut VisualTestContext) -> bool {
+    let chat = view.read_with(visual, |view, _| view.chat().clone());
+    visual.update(|window, cx| chat.read(cx).action_focused(window))
+}
+
+/// Tabs from the composer past the Attach button and the last chip, the Prompt chip, to whatever
+/// takes the focus after it. A chip that only shows its choice is no stop.
+pub(crate) fn tab_past_the_chips(view: &Entity<AppView>, visual: &mut VisualTestContext) {
+    focus_composer(visual);
+    for _ in 0..6 {
+        press(visual, "tab");
+        if chip_focused(view, visual, ChipKind::Prompt) {
+            press(visual, "tab");
+            return;
+        }
+    }
+    panic!("Tab did not reach the prompt chip");
+}
+
+pub(crate) const DROPPED_CARD: &str =
+    r#"{"name": "Grace Hopper", "description": "An admiral.\nOf the navy.", "first_mes": "Hi."}"#;
+
+/// Writes `files` (name, contents) to a directory of their own and returns their paths in order.
+pub(crate) fn files_on_disk(files: &[(&str, &str)]) -> (TempDir, Vec<PathBuf>) {
+    let dir = tempfile::tempdir().expect("a directory for the files");
+    let paths = files
+        .iter()
+        .map(|(name, contents)| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, contents).expect("the file is written");
+            path
+        })
+        .collect();
+    (dir, paths)
+}
+
+/// Drags `paths` from the platform into the window and holds them over `position`.
+pub(crate) fn drag_files_over(
+    visual: &mut VisualTestContext,
+    position: gpui::Point<Pixels>,
+    paths: &[PathBuf],
+) {
+    visual.simulate_event(FileDropEvent::Entered {
+        position,
+        paths: ExternalPaths(paths.iter().cloned().collect()),
+    });
+    visual.simulate_event(FileDropEvent::Pending { position });
+}
+
+/// Drops the files dragged over `position`, runs none of the tasks the drop starts and draws the
+/// frame it led to, so that nothing read from the files is shown yet.
+pub(crate) fn drop_without_running_tasks(
+    visual: &mut VisualTestContext,
+    position: gpui::Point<Pixels>,
+) {
+    visual.update(|window, cx| {
+        window.dispatch_event(FileDropEvent::Submit { position }.to_platform_input(), cx);
+    });
+    visual.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+/// Drags `paths` over `position` and drops them there.
+pub(crate) fn drop_files(
+    visual: &mut VisualTestContext,
+    position: gpui::Point<Pixels>,
+    paths: &[PathBuf],
+) {
+    drag_files_over(visual, position, paths);
+    visual.simulate_event(FileDropEvent::Submit { position });
+    settle_stored_work(visual);
+}
+
+pub(crate) fn import_view(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+) -> Option<Entity<ImportView>> {
+    view.read_with(visual, |view, cx| {
+        view.library()?.read(cx).import_view().cloned()
+    })
+}
+
+/// Waits for the Import view to read its files and returns its rows.
+#[track_caller]
+pub(crate) fn import_rows(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+) -> Vec<ImportRow> {
+    wait_until(visual, |visual| {
+        import_view(view, visual)
+            .is_some_and(|import| import.read_with(visual, |import, _| !import.is_reading()))
+    });
+    import_view(view, visual)
+        .expect("the Import view is open")
+        .read_with(visual, |import, _| import.rows())
+}
+
+pub(crate) fn somewhere_in_the_window(visual: &mut VisualTestContext) -> gpui::Point<Pixels> {
+    rendered(visual, SIDEBAR_SELECTOR)
+        .expect("the sidebar is shown")
+        .center()
+}
+
+/// Drops `paths` somewhere in the window and returns the rows of the Import view that opens.
+#[track_caller]
+pub(crate) fn drop_in_the_window(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    paths: &[PathBuf],
+) -> Vec<ImportRow> {
+    let position = somewhere_in_the_window(visual);
+    drop_files(visual, position, paths);
+    import_rows(view, visual)
+}
+
+/// Clicks Import… and answers the file dialog with `paths`.
+pub(crate) fn import_through_the_dialog(visual: &mut VisualTestContext, paths: &[PathBuf]) {
+    click(visual, adamantine_gui::library::IMPORT_SELECTOR);
+    assert!(visual.did_prompt_for_paths(), "the file dialog opens");
+    let paths = paths.to_vec();
+    visual.simulate_path_prompt_response(|options| {
+        assert!(options.files && !options.directories && options.multiple);
+        Some(paths)
+    });
+    settle_stored_work(visual);
+}
+
+/// Clicks "Import N" and waits for the commit to end.
+pub(crate) fn commit_import(view: &Entity<AppView>, visual: &mut VisualTestContext) {
+    let import = import_view(view, visual).expect("the Import view is open");
+    click(visual, IMPORT_COMMIT_SELECTOR);
+    wait_for_commit_end(&import, visual);
+}
+
+/// Waits until `import` shows its commit as ended and what the commit changed is read again. The
+/// data operation ends on a worker thread before the view hears of it.
+#[track_caller]
+pub(crate) fn wait_for_commit_end(import: &Entity<ImportView>, visual: &mut VisualTestContext) {
+    wait_until(visual, |visual| {
+        !import.read_with(visual, |import, _| import.is_committing())
+    });
+    settle_stored_work(visual);
+}
+
+pub(crate) fn import_status(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
+    import_view(view, visual)
+        .expect("the Import view is open")
+        .read_with(visual, |import, _| import.status())
+        .map(|(_, said)| said)
+}
+
+/// Chooses Replace for the `item`th item of the `file`th file and waits for its confirmation,
+/// which opens once the sessions that use the stored item are counted off the foreground.
+pub(crate) fn choose_replace(visual: &mut VisualTestContext, file: usize, item: usize) {
+    pick(
+        visual,
+        leak(collision_select_selector(file, item)),
+        collision_option_selector(file, item, CollisionChoice::Replace),
+    );
+    wait_for_confirmation(visual);
+}
+
+/// [`choose_replace`], then confirms it.
+#[track_caller]
+pub(crate) fn replace_item(visual: &mut VisualTestContext, file: usize, item: usize) {
+    choose_replace(visual, file, item);
+    click(visual, CONFIRM_ACCEPT_SELECTOR);
+}
+
+/// The data operation the app is running.
+pub(crate) fn running_operation(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+) -> Option<DataOperation> {
+    view.read_with(visual, |view, _| view.data_operations().running())
+}
+
+/// Runs `operation`, as another part of the app would, until the returned guard is dropped.
+#[track_caller]
+pub(crate) fn hold_data_operation(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+    operation: DataOperation,
+) -> DataOperationGuard {
+    view.read_with(visual, |view, _| view.data_operations().begin(operation))
+        .expect("no other data operation runs")
+}
+
+pub(crate) fn input_blocked(view: &Entity<AppView>, visual: &VisualTestContext) -> bool {
+    view.read_with(visual, |view, _| view.input_blocked())
+}
+
+/// Waits until a restore or a replace has run and the window takes input again. A replace begins
+/// only once the writes asked for before it are over, so those are waited for first.
+#[track_caller]
+pub(crate) fn wait_for_restore(view: &Entity<AppView>, visual: &mut VisualTestContext) {
+    settle_stored_work(visual);
+    wait_until(visual, |visual| {
+        !input_blocked(view, visual) && running_operation(view, visual).is_none()
+    });
+    settle_stored_work(visual);
+}
+
+/// Makes the stored default instruct preset unreadable, and the presets with it.
+pub(crate) fn corrupt_the_default_instruct_preset() {
+    stored_database()
+        .execute_batch(&format!(
+            "UPDATE instruct_presets SET input_sequence = CAST(x'ff' AS TEXT) WHERE id = '{}'",
+            adamantine_core::preset::DEFAULT_INSTRUCT_PRESET_ID
+        ))
+        .expect("the preset is corrupted");
+}
+
+/// What the row itself says of why the last change of its setting was refused.
+pub(crate) fn refusal(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+    row: Row,
+) -> Option<String> {
+    settings_modal(view, visual).read_with(visual, |s, _| s.refusal_in_row(row).map(str::to_owned))
+}
+
+/// What the backup points' heading says of the last restore.
+pub(crate) fn restore_result(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
+    settings_modal(view, visual).read_with(visual, |settings, _| {
+        settings.result_text(Row::BackupPoints).map(str::to_owned)
+    })
+}
+
+/// What the "Replace database" row says of the last replacement.
+pub(crate) fn replace_result(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
+    settings_modal(view, visual).read_with(visual, |settings, _| {
+        settings
+            .result_text(Row::ReplaceDatabase)
+            .map(str::to_owned)
+    })
+}
+
+pub(crate) fn settings_error(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
+    settings_modal(view, visual).read_with(visual, |settings, _| settings.error())
+}
+
+/// Waits until the open Settings lists `count` backup points, then scrolls Settings until the
+/// last of them is in view, so a click reaches every row.
+#[track_caller]
+pub(crate) fn show_listed_points(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    count: usize,
+) {
+    wait_until(visual, |visual| {
+        listed_point_count(view, visual) == Some(count)
+    });
+    let last = settings_modal(view, visual).read_with(visual, |settings, _| {
+        let points = settings
+            .backup_points()
+            .expect("read")
+            .as_ref()
+            .expect("listed");
+        points.last().expect("a point is listed").id.clone()
+    });
+    scroll_settings_to(visual, leak(backup_point_selector(&last)));
+}
+
+/// Opens Settings at Data & security and shows the `count` backup points it lists.
+#[track_caller]
+pub(crate) fn open_backup_points(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    count: usize,
+) {
+    open_settings_at(visual, Section::DataSecurity);
+    show_listed_points(view, visual, count);
+}
+
+/// Writes a plaintext database copy, as Export database or `admc db dump` writes it, holding
+/// one session with `id` named `name`. Returns the directory that holds it and its path.
+pub(crate) fn plaintext_copy_with_session(id: &str, name: &str) -> (TempDir, PathBuf) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("copy.db");
+    let mut copy = Database::open(&path, None).expect("the copy is created");
+    copy.insert_session(id, &Session::default(), None)
+        .expect("session is stored");
+    sessions_store::rename_session(&copy, id, name).expect("session is renamed");
+    (dir, path)
+}
+
+/// Clicks Replace database's button and answers the file dialog with `path`.
+pub(crate) fn choose_replacement_file(visual: &mut VisualTestContext, path: &Path) {
+    click(visual, REPLACE_DATABASE_SELECTOR);
+    assert!(visual.did_prompt_for_paths(), "the file dialog opens");
+    let path = path.to_path_buf();
+    visual.simulate_path_prompt_response(|options| {
+        assert!(options.files && !options.directories && !options.multiple);
+        Some(vec![path])
+    });
+    settle_stored_work(visual);
+}
+
+/// Chooses `path` and waits for the confirmation that follows its version check.
+pub(crate) fn ask_to_replace_with(visual: &mut VisualTestContext, path: &Path) {
+    choose_replacement_file(visual, path);
+    wait_for_confirmation(visual);
+}
+
+/// Replaces the database with the copy at `path` and waits until the app takes input again.
+#[track_caller]
+pub(crate) fn replace_database(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    path: &Path,
+) {
+    ask_to_replace_with(visual, path);
+    click(visual, CONFIRM_ACCEPT_SELECTOR);
+    wait_for_restore(view, visual);
+}
+
+/// Restores the listed backup point `id` and waits until the app takes input again.
+#[track_caller]
+pub(crate) fn restore_point(view: &Entity<AppView>, visual: &mut VisualTestContext, id: &str) {
+    click(visual, leak(restore_selector(id)));
+    click(visual, CONFIRM_ACCEPT_SELECTOR);
+    wait_for_restore(view, visual);
+}
+
+pub(crate) fn thumbnails(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<String> {
+    chat_value(view, visual, |chat, _| chat.thumbnails())
+}
+
+pub(crate) fn thumbnail_focused(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    index: usize,
+) -> bool {
+    let chat = view.read_with(visual, |view, _| view.chat().clone());
+    visual.update(|window, cx| chat.read(cx).thumbnail_focused(index, window))
+}
+
+/// Opens a chat on the server of a [`counting_fixture`], and waits until the chat counts with it.
+pub(crate) fn open_counting_chat(
+    cx: &mut TestAppContext,
+    server: &MockServer,
+    messages: &[(Role, &str)],
+) -> (Entity<AppView>, VisualTestContext, String) {
+    let (view, mut visual, id) = open_chat(cx, &mock_backend_url(server), messages);
+    wait_for_strip_reading(&view, &mut visual, &format!("{BASE_TOKENS} / 8,192 tokens"));
+    (view, visual, id)
+}
+
+/// Opens the dialog with the Attach button and chooses `paths` in it.
+pub(crate) fn attach(visual: &mut VisualTestContext, paths: &[PathBuf]) {
+    click(visual, ATTACH_SELECTOR);
+    let paths = paths.to_vec();
+    visual.simulate_path_prompt_response(move |_| Some(paths));
+}
+
+/// Waits until the file at `index` in the composer has been read.
+#[track_caller]
+pub(crate) fn wait_for_read_thumbnail(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    index: usize,
+) {
+    wait_until(visual, |visual| {
+        chat_value(view, visual, |chat, _| chat.thumbnail_read(index))
+    });
+}
+
+/// Waits until the composer has `count` thumbnails and each has its token count.
+#[track_caller]
+pub(crate) fn wait_for_counted_thumbnails(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    count: usize,
+) {
+    wait_until(visual, |visual| {
+        let shown = thumbnails(view, visual);
+        shown.len() == count && shown.iter().all(|label| label.ends_with("tokens"))
+    });
+}
+
+/// About 240 estimated tokens: two of them stay under the trigger of [`condensing`], three cross
+/// it.
+pub(crate) fn long(word: &str) -> String {
+    format!("{word} ").repeat(160)
+}
+
+/// Condensing at 30% of a 2048-token context, keeping the last two units.
+pub(crate) fn condensing() -> Config {
+    Config {
+        summarization: SummarizationConfig {
+            context_size: 2048,
+            trigger_percent: 30,
+            keep_last: 2,
+            ..SummarizationConfig::default()
+        },
+        ..Config::default()
+    }
+}
+
+/// [`open_chat_configured`] on `above` and then two questions and two answers of [`long`] text,
+/// which the next send under [`condensing`] summarizes from.
+pub(crate) fn open_chat_over_the_trigger(
+    cx: &mut TestAppContext,
+    config: Config,
+    api_url: &str,
+    above: &[(Role, &str)],
+) -> (Entity<AppView>, VisualTestContext, String) {
+    let [one, two, three, four] = ["one", "two", "three", "four"].map(long);
+    let mut messages = above.to_vec();
+    messages.extend([
+        (Role::User, one.as_str()),
+        (Role::Assistant, two.as_str()),
+        (Role::User, three.as_str()),
+        (Role::Assistant, four.as_str()),
+    ]);
+    open_chat_configured(cx, config, api_url, &messages)
+}
+
+/// [`condensing`] with its summary requests sent to `held`.
+pub(crate) fn condensing_at(held: &HeldReplies) -> Config {
+    let mut config = condensing();
+    config.summarization.api_url = Some(held.api_url.clone());
+    config
+}
+
+#[track_caller]
+pub(crate) fn stored_session(id: &str) -> Session {
+    sessions_store::open_session(&stored_database(), id).expect("session opens")
+}
+
+/// The stored Summary nodes with their parent and children.
+pub(crate) fn stored_summaries(id: &str) -> Vec<(String, Option<usize>, Vec<usize>)> {
+    stored_session(id)
+        .tree
+        .nodes()
+        .iter()
+        .filter(|node| node.message.role == Role::Summary)
+        .map(|node| {
+            (
+                node.message.content.clone(),
+                node.parent,
+                node.children.clone(),
+            )
+        })
+        .collect()
+}
+
+pub(crate) fn send(visual: &mut VisualTestContext, text: &str) {
+    type_message(visual, text);
+    press_enter(visual);
+}
+
+/// [`send`], then waits until the reply drawn so far is `drawn`.
+#[track_caller]
+pub(crate) fn send_until(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    text: &str,
+    drawn: &str,
+) {
+    send(visual, text);
+    wait_for_draft(view, visual, drawn);
+}
+
+/// The attachment the open viewer shows, if one is open.
+pub(crate) fn viewed(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+) -> Option<ViewedAttachment> {
+    chat_value(view, visual, |chat, cx| chat.viewed_attachment(cx))
+}
+
+pub(crate) const SUMMARIZE_NOW: &str = "Summarize now";
+pub(crate) const REGENERATE: &str = "Regenerate";
+pub(crate) const SUMMARIZING: &str = "Summarizing\u{2026}";
+pub(crate) const STORED_TEXT: &str = "zebra zebra";
+pub(crate) const FIRST_SUMMARY: &str = "The notes are about zebras.";
+
+pub(crate) fn open_stored_viewer(view: &Entity<AppView>, visual: &mut VisualTestContext) {
+    focus_message(visual, 0);
+    press(visual, "tab");
+    activate_focused(visual);
+    assert!(viewed(view, visual).is_some(), "the chip opens the viewer");
+}
+
+/// What the open viewer says of the file summary, and its action.
+pub(crate) fn summary_shown(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+) -> (Option<String>, Option<&'static str>) {
+    viewed(view, visual)
+        .map(|viewed| (viewed.summary, viewed.summary_action))
+        .expect("the viewer is open")
+}
+
+#[track_caller]
+pub(crate) fn wait_for_summary(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    wanted: &str,
+) {
+    wait_until(visual, |visual| {
+        summary_shown(view, visual).0.as_deref() == Some(wanted)
+    });
+}
+
+/// Waits for a file with no summary yet: the action and nothing to read beside it.
+#[track_caller]
+pub(crate) fn wait_for_summarize_offer(view: &Entity<AppView>, visual: &mut VisualTestContext) {
+    wait_until(visual, |visual| {
+        summary_shown(view, visual) == (None, Some(SUMMARIZE_NOW))
+    });
+}
+
+/// Stores `summary` as that of [`STORED_TEXT`] in session `id`.
+pub(crate) fn seed_file_summary(id: &str, summary: &FileSummary) {
+    let hash = content_hash_hex(STORED_TEXT.as_bytes());
+    stored_database()
+        .store_file_summary(id, &hash, "notes.md", summary)
+        .expect("the summary is stored");
+}
+
+/// The stored summary of the file whose text is `text` in session `id`.
+pub(crate) fn stored_file_summary(id: &str, text: &str) -> Option<FileSummary> {
+    stored_database()
+        .file_summary(id, &content_hash_hex(text.as_bytes()))
+        .expect("file summaries are read")
+}
+
+pub(crate) fn done(summary: &str) -> FileSummary {
+    FileSummary::Done(summary.to_owned())
+}
+
+/// Why the last Regenerate failed, as the open viewer says it.
+pub(crate) fn summary_failure(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+) -> Option<String> {
+    viewed(view, visual).and_then(|viewed| viewed.summary_failure)
+}
+
+/// A way out of an open editor.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Route {
+    Cancel,
+    Escape,
+    CloseButton,
+}
+
+/// Leaves the open editor by `route`, where Cancel is the button named `cancel`.
+pub(crate) fn take_route(visual: &mut VisualTestContext, route: Route, cancel: &'static str) {
+    match route {
+        Route::Cancel => click(visual, cancel),
+        Route::Escape => press(visual, "escape"),
+        Route::CloseButton => click(visual, adamantine_gui::library::CLOSE_SELECTOR),
+    }
+}
+
+/// Fails the file dialog that is open as one that cannot open does. The test platform answers a
+/// path prompt only with a choice, so the answer is dropped unanswered, as a panic inside the
+/// response does.
+pub(crate) fn fail_path_prompt(visual: &mut VisualTestContext) {
+    assert!(visual.did_prompt_for_paths(), "the file dialog opens");
+    let dropped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        visual.simulate_path_prompt_response(|_| panic!("the platform dialog fails"));
+    }));
+    assert!(dropped.is_err());
+}
+
+/// Fails the save dialog that is open, as [`fail_path_prompt`] fails an open dialog.
+pub(crate) fn fail_save_prompt(visual: &mut VisualTestContext) {
+    assert!(visual.did_prompt_for_new_path(), "the save dialog opens");
+    let dropped = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        visual.simulate_new_path_selection(|_| panic!("the platform dialog fails"));
+    }));
+    assert!(dropped.is_err());
+}
+
+/// Answers the save dialog the Export… button opened with `path`, or cancels it.
+pub(crate) fn answer_save_dialog(visual: &mut VisualTestContext, path: Option<PathBuf>) {
+    assert!(visual.did_prompt_for_new_path(), "the save dialog opens");
+    visual.simulate_new_path_selection(|_| path);
+    settle_stored_work(visual);
+}
+
+/// Answers the save dialog with `path` once it has been asked for, and returns the folder it
+/// opened in.
+#[track_caller]
+pub(crate) fn answer_save_dialog_when_it_opens(
+    visual: &mut VisualTestContext,
+    path: Option<PathBuf>,
+) -> PathBuf {
+    wait_until(visual, |visual| visual.did_prompt_for_new_path());
+    let opened_in = Rc::new(RefCell::new(PathBuf::new()));
+    let seen = opened_in.clone();
+    visual.simulate_new_path_selection(move |directory| {
+        *seen.borrow_mut() = directory.to_path_buf();
+        path
+    });
+    visual.run_until_parked();
+    opened_in.take()
+}
+
+/// What the platform was asked to reveal.
+pub(crate) fn reveals(cx: &mut TestAppContext) -> Rc<RefCell<Vec<PathBuf>>> {
+    let revealed = Rc::new(RefCell::new(Vec::new()));
+    let captured = revealed.clone();
+    cx.update(|cx| {
+        observe_path_reveals(cx, move |path| captured.borrow_mut().push(path.to_owned()))
+    });
+    revealed
+}
+
+/// Collects one field of each event logged on the thread it is the default subscriber of.
+struct LoggedField {
+    name: &'static str,
+    values: Arc<std::sync::Mutex<Vec<String>>>,
+}
+
+impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for LoggedField {
+    fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
+        struct Value(&'static str, Option<String>);
+        impl tracing::field::Visit for Value {
+            fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+                if field.name() == self.0 {
+                    self.1 = Some(format!("{value:?}"));
+                }
+            }
+        }
+        let mut value = Value(self.name, None);
+        event.record(&mut value);
+        if let Some(value) = value.1 {
+            self.values
+                .lock()
+                .expect("the log is not poisoned")
+                .push(value);
+        }
+    }
+}
+
+/// The messages of the events logged on the test's thread, the foreground, while the guard
+/// lives. Events logged on the tokio runtime's threads are not seen.
+pub(crate) fn capture_log_messages() -> (
+    Arc<std::sync::Mutex<Vec<String>>>,
+    tracing::subscriber::DefaultGuard,
+) {
+    capture_log_field("message")
+}
+
+/// [`capture_log_messages`] for the field `name`, of the events that have it.
+pub(crate) fn capture_log_field(
+    name: &'static str,
+) -> (
+    Arc<std::sync::Mutex<Vec<String>>>,
+    tracing::subscriber::DefaultGuard,
+) {
+    use tracing_subscriber::layer::SubscriberExt as _;
+    let values = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let field = LoggedField {
+        name,
+        values: Arc::clone(&values),
+    };
+    let subscriber = tracing_subscriber::registry().with(field);
+    (values, tracing::subscriber::set_default(subscriber))
+}
+
+/// How a stored group of Ada Lovelace, Bob Builder, then `others` is set up.
+pub(crate) struct GroupSetup {
+    pub(crate) mode: ChatMode,
+    /// Ada's then Bob's (talkativeness, action value).
+    pub(crate) members: [(f32, f32); 2],
+    /// The names of the members after Bob.
+    pub(crate) others: &'static [&'static str],
+}
+
+impl Default for GroupSetup {
+    /// Action value mode, where Ada speaks before Bob and both speak once a round.
+    fn default() -> Self {
+        Self {
+            mode: ChatMode::ActionValue,
+            members: [(1.0, 0.0), (1.0, 0.5)],
+            others: &[],
+        }
+    }
+}
+
+/// [`open_group_with`] with the default config and no theme file.
+#[track_caller]
+pub(crate) fn open_group_on(
+    cx: &mut TestAppContext,
+    api_url: &str,
+    setup: GroupSetup,
+    messages: &[(Role, Option<&str>, &str)],
+) -> (Entity<AppView>, VisualTestContext, String) {
+    open_group_with(cx, Config::default(), api_url, setup, messages, None)
+}
+
+/// Opens the app, configured by `config` and pointed at `api_url`, on a stored group set up as
+/// `setup`, as Charles. Its branch is `messages`, each reply by the member it names, and a theme
+/// file holds `theme` when given. Returns the session's id.
+#[track_caller]
+pub(crate) fn open_group_with(
+    cx: &mut TestAppContext,
+    config: Config,
+    api_url: &str,
+    setup: GroupSetup,
+    messages: &[(Role, Option<&str>, &str)],
+    theme: Option<Value>,
+) -> (Entity<AppView>, VisualTestContext, String) {
+    let mut db = plaintext_database();
+    let ada = import_card(&db, ADA_CARD);
+    let bob = import_card(&db, BOB_CARD);
+    let charles = import_persona(&db, "Charles", "An inventor of engines.");
+    let [ada_values, bob_values] = setup.members;
+    let member =
+        |id: &CharacterId, (talkativeness, action_points): (f32, f32)| CharacterAttachment {
+            talkativeness,
+            action_points,
+            ..CharacterAttachment::new(id.clone())
+        };
+    let others = setup.others.iter().map(|name| {
+        let card = json!({ "name": name, "first_mes": "" }).to_string();
+        member(&import_card(&db, &card), (1.0, 0.0))
+    });
+    let mut session = Session {
+        characters: [member(&ada, ada_values), member(&bob, bob_values)]
+            .into_iter()
+            .chain(others)
+            .collect(),
+        chat_mode: setup.mode,
+        persona: Some(charles),
+        ..Session::default()
+    };
+    let mut parent = None;
+    for (role, speaker, text) in messages {
+        let message = Message {
+            speaker: speaker.map(character_id),
+            ..Message::new(*role, (*text).to_owned())
+        };
+        parent = Some(session.tree.push(parent, message));
+    }
+    let id = store_named_session(&mut db, CHAT_NAME, &session);
+    drop(db);
+    if let Some(theme) = theme {
+        write_theme(theme);
+    }
+    let startup = acquire_startup();
+    let (view, visual) = open_chatting_configured(cx, config, api_url, startup);
+    (view, visual, id)
+}
+
+/// The names of the speakers the stored branch's replies record, in order.
+pub(crate) fn stored_speakers(id: &str) -> Vec<Option<String>> {
+    let db = stored_database();
+    stored_session(id)
+        .tree
+        .branch_path()
+        .into_iter()
+        .filter(|message| message.role == Role::Assistant)
+        .map(|message| {
+            message
+                .speaker
+                .as_ref()
+                .map(|speaker| db.load_character_name(speaker).expect("the name is read"))
+        })
+        .collect()
+}
+
+/// Every member's stored action value, in cast order.
+pub(crate) fn stored_action_values(id: &str) -> Vec<f32> {
+    stored_session(id)
+        .characters
+        .iter()
+        .map(|member| member.action_points)
+        .collect()
+}
+
+/// The commands the command drawer lists in a one-character chat: all but those that only steer
+/// a group's turns.
+pub(crate) fn solo_commands() -> Vec<&'static adamantine_core::commands::CommandInfo> {
+    adamantine_core::commands::COMMANDS
+        .iter()
+        .filter(|command| !adamantine_gui::slash_commands::group_only(command))
+        .collect()
+}
+
+/// Where the rows of Data & security that report a data operation are laid out.
+pub(crate) fn operation_row_bounds(visual: &mut VisualTestContext) -> [Bounds<Pixels>; 4] {
+    [
+        Row::BackUpNow,
+        Row::Verify,
+        Row::RebuildIndex,
+        Row::ExportDatabase,
+    ]
+    .map(|row| bounds_of(visual, leak(settings_row_selector(row))))
+}
+
+/// What the input at `selector` shows.
+pub(crate) fn input_text(visual: &mut VisualTestContext, selector: &'static str) -> String {
+    click(visual, selector);
+    press(visual, SELECT_ALL_KEYS);
+    press(visual, COPY_KEYS);
+    clipboard_text(visual).expect("the input's text is copied")
+}

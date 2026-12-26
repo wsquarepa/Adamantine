@@ -1,0 +1,240 @@
+//! Group turns: sending in a group runs the turn chain, each reply under its speaker's header.
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use adamantine_core::session::Role;
+use adamantine_gui::chat_view::{
+    ChatView, REPLYING_STATUS_SELECTOR, RETRY_SELECTOR, STOP_SELECTOR,
+};
+use gpui::{App, Entity, Hsla, TestAppContext, VisualTestContext, rgb};
+use gpui_component::ActiveTheme as _;
+use serde_json::json;
+use wiremock::ResponseTemplate;
+
+use adamantine_gui::app_view::AppView;
+
+use crate::fake_servers::*;
+use crate::support::*;
+
+/// The name and its colour in the header of row `index`.
+fn header(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+    index: usize,
+) -> (String, Option<Hsla>) {
+    chat_value(view, visual, |chat, cx| {
+        let header = chat
+            .message_header(index, cx)
+            .unwrap_or_else(|| panic!("row {index} has a header"));
+        (header.name, header.name_colour)
+    })
+}
+
+fn chat_reads<T>(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    read: impl FnOnce(&ChatView, &App) -> T,
+) -> T {
+    draw_again(visual);
+    chat_value(view, visual, read)
+}
+
+/// The colour a member at cast position 0 and 1 takes in a theme that sets no speaker colour.
+fn default_speaker_colours(visual: &mut VisualTestContext) -> [Hsla; 2] {
+    visual.update(|_, cx| [cx.theme().colors.blue, cx.theme().colors.magenta])
+}
+
+#[gpui::test]
+async fn a_chain_streams_each_speaker_under_their_own_header(cx: &mut TestAppContext) {
+    let (_runtime, replies, _data_dir) = turns_fixture(&["I am {{char}}", "And I am {{char}}"]);
+    let (view, mut visual, id) = open_group_on(cx, &replies.api_url, GroupSetup::default(), &[]);
+    let [first, second] = default_speaker_colours(&mut visual);
+
+    send_until(&view, &mut visual, "Hello both", "I am {{char}}");
+
+    assert_eq!(header(&view, &visual, 1), (ADA.to_owned(), Some(first)));
+    assert_eq!(
+        chat_reads(&view, &mut visual, |chat, cx| chat
+            .rendered_draft_text(cx)
+            .map(|text| text.trim_end().to_owned())),
+        Some("I am Ada Lovelace".to_owned())
+    );
+    assert_eq!(
+        chat_reads(&view, &mut visual, |chat, _| chat.replying_announcement()),
+        Some("Ada Lovelace is replying".to_owned())
+    );
+    assert!(rendered(&mut visual, REPLYING_STATUS_SELECTOR).is_some());
+
+    replies.release();
+    wait_for_draft(&view, &mut visual, "And I am {{char}}");
+
+    assert_eq!(header(&view, &visual, 1), (ADA.to_owned(), Some(first)));
+    assert_eq!(header(&view, &visual, 2), (BOB.to_owned(), Some(second)));
+    assert_eq!(
+        chat_reads(&view, &mut visual, |chat, cx| chat
+            .rendered_draft_text(cx)
+            .map(|text| text.trim_end().to_owned())),
+        Some("And I am Bob Builder".to_owned())
+    );
+    assert_eq!(
+        chat_reads(&view, &mut visual, |chat, _| chat.replying_announcement()),
+        Some("Bob Builder is replying".to_owned())
+    );
+    assert!(rendered(&mut visual, REPLYING_STATUS_SELECTOR).is_some());
+
+    replies.release();
+    wait_for_idle_chat(&view, &mut visual);
+
+    assert_eq!(
+        stored_speakers(&id),
+        [Some(ADA.to_owned()), Some(BOB.to_owned())]
+    );
+    assert_eq!(
+        shown_texts(&view, &visual),
+        ["Hello both", "I am Ada Lovelace", "And I am Bob Builder"]
+    );
+    assert_eq!(header(&view, &visual, 1), (ADA.to_owned(), Some(first)));
+    assert_eq!(header(&view, &visual, 2), (BOB.to_owned(), Some(second)));
+    assert_ne!(first, second);
+    assert_eq!(chat_error(&view, &visual), None);
+    assert_eq!(rendered(&mut visual, REPLYING_STATUS_SELECTOR), None);
+}
+
+#[gpui::test]
+async fn stop_during_the_second_speaker_keeps_both_replies_with_their_speakers(
+    cx: &mut TestAppContext,
+) {
+    let (_runtime, replies, _data_dir) = turns_fixture(&["Whole", "Half b", "Never sent"]);
+    let (view, mut visual, id) = open_group_on(cx, &replies.api_url, GroupSetup::default(), &[]);
+    send_until(&view, &mut visual, "Hello both", "Whole");
+    replies.release();
+    wait_for_draft(&view, &mut visual, "Half b");
+
+    click(&mut visual, STOP_SELECTOR);
+    wait_for_idle_chat(&view, &mut visual);
+
+    assert_eq!(
+        stored_messages(&id),
+        [
+            (Role::User, "Hello both".to_owned()),
+            (Role::Assistant, "Whole".to_owned()),
+            (Role::Assistant, "Half b".to_owned()),
+        ]
+    );
+    assert_eq!(
+        stored_speakers(&id),
+        [Some(ADA.to_owned()), Some(BOB.to_owned())]
+    );
+    assert_eq!(header(&view, &visual, 2).0, BOB);
+    assert_eq!(replies.requests(), 2, "no other turn starts");
+    assert_eq!(chat_error(&view, &visual), None);
+}
+
+#[gpui::test]
+async fn a_stream_error_ends_the_chain_and_is_shown_as_for_a_solo_reply_with_a_retry_that_reruns_it(
+    cx: &mut TestAppContext,
+) {
+    let (runtime, server, _data_dir) = server_fixture(start_mock_backend);
+    fail_first_completion(&runtime, &server, "model crashed");
+    mount_completions(
+        &runtime,
+        &server,
+        ResponseTemplate::new(200).set_body_string(sse_body(&["Again."])),
+    );
+    let api_url = mock_backend_url(&server);
+    let (view, mut visual, id) = open_group_on(cx, &api_url, GroupSetup::default(), &[]);
+
+    send(&mut visual, "Hello both");
+    wait_for_idle_chat(&view, &mut visual);
+
+    let shown = chat_error(&view, &visual).expect("the failure is shown");
+    assert_eq!(shown, "The server failed: model crashed.");
+    assert_eq!(
+        stored_messages(&id),
+        [(Role::User, "Hello both".to_owned())]
+    );
+    assert!(rendered(&mut visual, RETRY_SELECTOR).is_some());
+
+    click(&mut visual, RETRY_SELECTOR);
+    wait_until(&mut visual, |_| stored_messages(&id).len() == 3);
+    wait_for_idle_chat(&view, &mut visual);
+
+    assert_eq!(
+        stored_speakers(&id),
+        [Some(ADA.to_owned()), Some(BOB.to_owned())]
+    );
+    assert_eq!(chat_error(&view, &visual), None);
+    assert_eq!(completion_prompts(&runtime, &server).len(), 3);
+}
+
+#[gpui::test]
+async fn a_custom_themes_speaker_colour_names_the_member_at_its_cast_position(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
+    let theme = json!({
+        "name": "Speakers",
+        "mode": "light",
+        "colors": { "adamantine.speaker.2": "#123456" }
+    });
+    let (view, visual, _) = open_group_with(
+        cx,
+        config_choosing("Speakers"),
+        "http://127.0.0.1:9/v1",
+        GroupSetup::default(),
+        &[
+            (Role::User, None, "Hello both"),
+            (Role::Assistant, Some(BOB), "Hi."),
+        ],
+        Some(theme),
+    );
+
+    assert_eq!(
+        header(&view, &visual, 1),
+        (BOB.to_owned(), Some(rgb(0x123456).into()))
+    );
+}
+
+#[gpui::test]
+async fn the_status_line_stays_from_the_chains_start_to_its_end(cx: &mut TestAppContext) {
+    let (_runtime, replies, _data_dir) = turns_fixture(&["A1", "B1"]);
+    let (view, mut visual, _) = open_group_on(cx, &replies.api_url, GroupSetup::default(), &[]);
+    let chat = view.read_with(&visual, |view, _| view.chat().clone());
+    let seen: Rc<RefCell<Vec<Option<String>>>> = Rc::default();
+    let record = seen.clone();
+    let _recorded = visual.update(|_, cx| {
+        cx.observe(&chat, move |chat, cx| {
+            let chat = chat.read(cx);
+            if chat.is_generating() {
+                record.borrow_mut().push(chat.writing_status(cx));
+            }
+        })
+    });
+
+    send(&mut visual, "Hello both");
+    wait_until(&mut visual, |visual| {
+        replies.release();
+        !is_generating(&view, visual)
+    });
+
+    let seen = seen.borrow();
+    assert_eq!(
+        seen.first(),
+        Some(&Some("Choosing who speaks\u{2026} 0s".to_owned())),
+        "before the chain names its first speaker"
+    );
+    assert!(
+        seen.iter().all(Option::is_some),
+        "the line never leaves while the chain runs: {seen:?}"
+    );
+    for name in [ADA, BOB] {
+        let writing = format!("{name} is writing");
+        assert!(
+            seen.iter()
+                .flatten()
+                .any(|status| status.starts_with(&writing)),
+            "{seen:?}"
+        );
+    }
+}

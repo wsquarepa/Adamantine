@@ -1,100 +1,72 @@
-//! Binary download, atomic installation, and user confirmation prompts.
+//! Installing a release over the running binary, and the confirmations that come first.
 
-use std::io::{self, IsTerminal, Write};
+use std::io::{self, IsTerminal};
+use std::path::Path;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
 
-use super::github::{Asset, Release, fetch_release, fetch_releases};
-use super::version::parse_version_tag;
-use super::{CHANNEL, REPO, TARGET};
+use adamantine_app::build_info::TARGET;
+use adamantine_app::update_check::{
+    Asset, CommitComparison, Release, compare_commit, fetch_release_by_tag, fetch_releases,
+    parse_release_hash, parse_version_tag, stable_releases,
+};
+use adamantine_core::crypto::with_suffix;
+use adamantine_core::text::error_chain;
 
-fn parse_release_hash(body: &str) -> Option<&str> {
-    let start = body.find("- [")?;
-    let after = &body[start + "- [".len()..];
-    let end = after.find("](")?;
-    let hash = &after[..end];
-    (hash.len() >= 7 && hash.chars().all(|c| c.is_ascii_hexdigit())).then_some(hash)
-}
+use super::asset::{download_asset, release_asset, write_executable};
+use super::confirm_downgrade;
+use crate::interactive::ask;
 
-pub(super) fn find_asset(release: &Release) -> Result<&Asset> {
-    let expected_name = if cfg!(target_os = "windows") {
-        format!("libllm-{TARGET}.exe")
-    } else {
-        format!("libllm-{TARGET}")
-    };
-
-    release
-        .assets
-        .iter()
-        .find(|a| a.name == expected_name)
-        .context(format!(
-            "no asset found for this platform ({TARGET}) in the release"
-        ))
-}
-
-pub(super) async fn download_and_replace(client: &reqwest::Client, asset: &Asset) -> Result<()> {
-    let start = Instant::now();
-    let download_resp = client
-        .get(&asset.url)
-        .header(reqwest::header::ACCEPT, "application/octet-stream")
-        .send()
-        .await
-        .context("failed to download binary")?;
-    if !download_resp.status().is_success() {
-        let status = download_resp.status();
-        let body = download_resp.text().await.unwrap_or_default();
-        let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-        tracing::warn!(
-            asset = asset.name.as_str(),
-            result = "error",
-            status = status.as_u16(),
-            body_bytes = body.len(),
-            elapsed_ms = elapsed_ms,
-            "update.download"
-        );
-        anyhow::bail!("download failed with status {status}: {body}");
+/// Whether the running binary is `release`. Commits are compared when the release records one.
+/// A stable release made for an existing tag records a branch name instead, so a stable build
+/// counts as that release when its version matches (`version_matches`).
+fn is_running_build(
+    running_commit: &str,
+    channel: &str,
+    release: &Release,
+    version_matches: bool,
+) -> bool {
+    match compare_commit(running_commit, release) {
+        CommitComparison::Same => true,
+        CommitComparison::Different => false,
+        CommitComparison::Unknown => channel == "stable" && version_matches,
     }
+}
 
-    let bytes = download_resp
-        .bytes()
-        .await
-        .context("failed to read download body")?;
-    let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-    tracing::info!(
-        asset = asset.name.as_str(),
-        result = "ok",
-        bytes = bytes.len(),
-        elapsed_ms = elapsed_ms,
-        "update.download"
-    );
-
-    let install_start = Instant::now();
+/// Downloads `asset` and puts it in place of the running binary.
+async fn replace_running_binary(client: &reqwest::Client, asset: &Asset) -> Result<()> {
+    let bytes = download_asset(client, asset).await?;
     let exe_path =
         std::env::current_exe().context("failed to determine current executable path")?;
-    let tmp_path = crate::paths::append_suffix(&exe_path, ".tmp");
-    let old_path = crate::paths::append_suffix(&exe_path, ".old");
+    replace_binary(&exe_path, &bytes)
+}
 
-    std::fs::write(&tmp_path, &bytes).context("failed to write temporary file")?;
+/// Puts `bytes` in place of the binary at `exe_path`. The new file is written next to it first,
+/// so a failed write leaves the old binary untouched, and the old binary is moved back when the
+/// final rename fails. When that fails too, the error names where the old binary is.
+fn replace_binary(exe_path: &Path, bytes: &[u8]) -> Result<()> {
+    let install_start = Instant::now();
+    let tmp_path = with_suffix(exe_path, ".tmp");
+    let old_path = with_suffix(exe_path, ".old");
 
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&tmp_path, std::fs::Permissions::from_mode(0o755))
-            .context("failed to set executable permissions")?;
-    }
+    write_executable(&tmp_path, bytes)?;
 
-    if old_path.exists() {
-        let _ = std::fs::remove_file(&old_path);
-    }
-    std::fs::rename(&exe_path, &old_path).context("failed to move current binary aside")?;
-    if let Err(e) = std::fs::rename(&tmp_path, &exe_path) {
-        let _ = std::fs::rename(&old_path, &exe_path);
+    std::fs::rename(exe_path, &old_path).context("failed to move current binary aside")?;
+    if let Err(e) = std::fs::rename(&tmp_path, exe_path) {
+        let moved_back = std::fs::rename(&old_path, exe_path);
         let install_elapsed = install_start.elapsed().as_secs_f64() * 1000.0;
-        tracing::error!(phase = "rollback", result = "error", exe_path = %exe_path.display(), elapsed_ms = install_elapsed, err = %e, "update.install");
-        return Err(e).context("failed to install new binary");
+        tracing::error!(phase = "rollback", result = "error", exe_path = %exe_path.display(), elapsed_ms = install_elapsed, err = %error_chain(&e), "update.install");
+        let failed = Err(e).context("failed to install new binary");
+        return match moved_back {
+            Ok(()) => failed,
+            Err(error) => failed.context(format!(
+                "the old binary could not be moved back ({error}); it is at {}",
+                old_path.display()
+            )),
+        };
     }
-    let _ = std::fs::remove_file(&old_path);
+    remove_old_binary(&old_path);
 
     let install_elapsed = install_start.elapsed().as_secs_f64() * 1000.0;
     tracing::info!(phase = "install", result = "ok", exe_path = %exe_path.display(), elapsed_ms = install_elapsed, "update.install");
@@ -102,240 +74,277 @@ pub(super) async fn download_and_replace(client: &reqwest::Client, asset: &Asset
     Ok(())
 }
 
-pub(super) async fn update_stable(client: &reqwest::Client) -> Result<()> {
-    let releases = fetch_releases(client).await?;
-    let mut stable: Vec<(semver::Version, Release)> = releases
-        .into_iter()
-        .filter(|r| !r.prerelease)
-        .filter_map(|r| parse_version_tag(&r.tag_name).map(|v| (v, r)))
-        .collect();
-    stable.sort_by(|a, b| b.0.cmp_precedence(&a.0));
+/// Removes the binary an update replaced. One that stays does no harm: the next update replaces
+/// it.
+fn remove_old_binary(path: &Path) {
+    if let Err(error) = std::fs::remove_file(path) {
+        tracing::warn!(phase = "cleanup", result = "error", path = %path.display(), error = %error, "update.install");
+    }
+}
 
-    let (_, release) = stable
-        .into_iter()
-        .next()
-        .context("no stable releases published")?;
+/// Installs `release`, or only prints `already_running` when that is `Some`. `installed` begins
+/// the closing line, which `install` ends with the release's commit.
+async fn install(
+    client: &reqwest::Client,
+    release: &Release,
+    already_running: Option<String>,
+    installed: String,
+) -> Result<()> {
+    let asset = release_asset(release).context(format!(
+        "no asset found for this platform ({TARGET}) in the release"
+    ))?;
 
-    let asset = find_asset(&release)?;
-
-    if let Some(body) = &release.body
-        && let Some(remote_hash) = parse_release_hash(body)
-    {
-        let current_hash = env!("LIBLLM_COMMIT", "unknown");
-        if current_hash != "unknown" && current_hash == remote_hash {
-            tracing::info!(
-                channel = "stable",
-                tag = release.tag_name.as_str(),
-                result = "skipped",
-                reason = "up_to_date",
-                "update.check"
-            );
-            println!(
-                "Already up to date ({} commit {current_hash}).",
-                release.tag_name
-            );
-            return Ok(());
-        }
+    if let Some(message) = already_running {
+        tracing::info!(
+            tag = release.tag_name.as_str(),
+            result = "skipped",
+            reason = "up_to_date",
+            "update.check"
+        );
+        println!("{message}");
+        return Ok(());
     }
 
-    let expected_name = &asset.name;
-    println!("Downloading {expected_name}...");
-    download_and_replace(client, asset).await?;
+    println!("Downloading {}...", asset.name);
+    replace_running_binary(client, asset).await?;
 
     let hash_display = release
         .body
         .as_deref()
         .and_then(parse_release_hash)
         .unwrap_or("unknown");
-    println!("Updated to {} (commit {hash_display}).", release.tag_name);
+    println!("{installed} (commit {hash_display}).");
     Ok(())
 }
 
-pub(super) async fn update_to_tag(client: &reqwest::Client, tag: &str) -> Result<()> {
-    let url = format!("https://api.github.com/repos/{REPO}/releases/tags/{tag}");
-    let release = fetch_release(client, &url).await?;
-    let asset = find_asset(&release)?;
+pub(super) async fn update_stable(
+    client: &reqwest::Client,
+    api_base: &str,
+    channel: &str,
+    yes: bool,
+) -> Result<()> {
+    let releases = fetch_releases(client, api_base).await?;
+    let (version, release) = stable_releases(&releases)
+        .into_iter()
+        .next()
+        .context("no stable releases published")?;
+    confirm_downgrade(channel, &release.tag_name, yes)?;
 
-    let installed_tag = if parse_version_tag(tag).is_some() {
+    let running = is_running_build(
+        adamantine_app::build_info::COMMIT,
+        channel,
+        release,
+        version.to_string() == env!("CARGO_PKG_VERSION"),
+    );
+    let already_running = running.then(|| {
+        format!(
+            "Already up to date ({} commit {}).",
+            release.tag_name,
+            adamantine_app::build_info::COMMIT
+        )
+    });
+    install(
+        client,
+        release,
+        already_running,
+        format!("Updated to {}", release.tag_name),
+    )
+    .await
+}
+
+pub(super) async fn update_to_tag(
+    client: &reqwest::Client,
+    api_base: &str,
+    channel: &str,
+    tag: &str,
+) -> Result<()> {
+    let release = fetch_release_by_tag(client, api_base, tag).await?;
+
+    let is_version = parse_version_tag(tag).is_some();
+    let installed_tag = if is_version {
         Some(format!("v{}", env!("CARGO_PKG_VERSION")))
-    } else if CHANNEL == tag {
-        Some(CHANNEL.to_string())
+    } else if channel == tag {
+        Some(channel.to_string())
     } else {
         None
     };
 
-    if installed_tag.as_deref() == Some(tag)
-        && let Some(body) = &release.body
-        && let Some(remote_hash) = parse_release_hash(body)
-    {
-        let current_hash = env!("LIBLLM_COMMIT", "unknown");
-        if current_hash != "unknown" && current_hash == remote_hash {
-            tracing::info!(
-                tag = tag,
-                result = "skipped",
-                reason = "up_to_date",
-                "update.check"
-            );
-            println!("Already up to date on '{tag}' (commit {current_hash}).");
-            return Ok(());
+    let running = installed_tag.as_deref() == Some(tag)
+        && is_running_build(
+            adamantine_app::build_info::COMMIT,
+            channel,
+            &release,
+            is_version,
+        );
+    let already_running = running.then(|| {
+        format!(
+            "Already up to date on '{tag}' (commit {}).",
+            adamantine_app::build_info::COMMIT
+        )
+    });
+    let installed = if is_version {
+        format!("Switched to {tag}")
+    } else {
+        format!("Switched to branch '{tag}'")
+    };
+    install(client, &release, already_running, installed).await
+}
+
+/// A step of an update that can cost the user their data, and what to say about it.
+pub(super) struct Risk<'a> {
+    kind: &'static str,
+    from: &'a str,
+    to: &'a str,
+    warning: String,
+    refusal: String,
+}
+
+impl<'a> Risk<'a> {
+    pub(super) fn channel_switch(from: &'a str, to: &'a str) -> Self {
+        Self {
+            kind: "channel_switch",
+            from,
+            to,
+            warning: format!(
+                "WARNING: You are currently on '{from}'.\n\
+                 Switching to '{to}' may cause issues if your current build introduced\n\
+                 data format changes that '{to}' does not yet support.\n\
+                 Your data directory could become unreadable."
+            ),
+            refusal: format!(
+                "Currently on '{from}'. \
+                 Switching channels in a non-interactive terminal requires --yes."
+            ),
         }
     }
 
-    let expected_name = &asset.name;
-    println!("Downloading {expected_name}...");
-    download_and_replace(client, asset).await?;
-
-    let hash_display = release
-        .body
-        .as_deref()
-        .and_then(parse_release_hash)
-        .unwrap_or("unknown");
-    if parse_version_tag(tag).is_some() {
-        println!("Switched to {tag} (commit {hash_display}).");
-    } else {
-        println!("Switched to branch '{tag}' (commit {hash_display}).");
+    pub(super) fn downgrade(to: &'a str) -> Self {
+        let from = concat!("v", env!("CARGO_PKG_VERSION"));
+        Self {
+            kind: "downgrade",
+            from,
+            to,
+            warning: format!(
+                "WARNING: Downgrading from {from} to {to}.\n\
+                 Older builds may not understand data written by newer ones; \
+                 your data directory could become unreadable."
+            ),
+            refusal: format!("Downgrading to '{to}' in a non-interactive terminal requires --yes."),
+        }
     }
-    Ok(())
+
+    /// The reason logged when the user declines.
+    pub(super) fn declined_reason(&self) -> String {
+        format!("{}_declined", self.kind)
+    }
 }
 
-enum Confirmation {
-    YesFlag,
-    NonInteractive,
-    Answered(bool),
-}
-
-/// Honors `yes` without prompting, refuses when stdin is not a terminal, otherwise prints
-/// `warning` to stderr, asks "Continue? [y/N]", and reads one line. Errors only when stderr
-/// cannot be flushed or stdin cannot be read.
-fn ask_confirmation(yes: bool, warning: &str) -> Result<Confirmation> {
+/// Whether the user accepts `risk`: always with `yes`, never without a terminal (an error that
+/// asks for `--yes`), otherwise after the warning on stderr and a `Continue? [y/N]` question.
+pub(super) fn confirm(risk: &Risk<'_>, yes: bool) -> Result<bool> {
+    let Risk {
+        kind,
+        from,
+        to,
+        warning,
+        refusal,
+    } = risk;
     if yes {
-        return Ok(Confirmation::YesFlag);
+        tracing::info!(
+            kind,
+            from,
+            to,
+            result = "confirmed",
+            reason = "yes_flag",
+            "update.confirm"
+        );
+        return Ok(true);
     }
-    let stdin = io::stdin();
-    if !stdin.is_terminal() {
-        return Ok(Confirmation::NonInteractive);
+    if !io::stdin().is_terminal() {
+        tracing::warn!(
+            kind,
+            from,
+            to,
+            result = "error",
+            reason = "non_interactive",
+            "update.confirm"
+        );
+        anyhow::bail!("{refusal}");
     }
     eprintln!("{warning}");
-    eprint!("\nContinue? [y/N] ");
-    io::stderr().flush()?;
-    let mut answer = String::new();
-    stdin.read_line(&mut answer)?;
-    Ok(Confirmation::Answered(
-        answer.trim().eq_ignore_ascii_case("y"),
-    ))
-}
-
-pub(super) fn confirm_channel_switch(target: &str, yes: bool) -> Result<bool> {
-    let warning = format!(
-        "WARNING: You are currently on '{CHANNEL}'.\n\
-         Switching to '{target}' may cause issues if your current build introduced\n\
-         data format changes that '{target}' does not yet support.\n\
-         Your data directory could become unreadable."
+    let confirmed = ask("\nContinue?")?;
+    tracing::info!(
+        kind,
+        from,
+        to,
+        result = if confirmed { "confirmed" } else { "declined" },
+        "update.confirm"
     );
-    match ask_confirmation(yes, &warning)? {
-        Confirmation::YesFlag => {
-            tracing::info!(
-                from = CHANNEL,
-                to = target,
-                result = "confirmed",
-                reason = "yes_flag",
-                "update.channel_switch"
-            );
-            Ok(true)
-        }
-        Confirmation::NonInteractive => {
-            tracing::warn!(
-                from = CHANNEL,
-                to = target,
-                result = "error",
-                reason = "non_interactive",
-                "update.channel_switch"
-            );
-            anyhow::bail!(
-                "Currently on '{CHANNEL}'. \
-                 Switching channels in a non-interactive terminal requires --yes."
-            );
-        }
-        Confirmation::Answered(confirmed) => {
-            tracing::info!(
-                from = CHANNEL,
-                to = target,
-                result = if confirmed { "confirmed" } else { "declined" },
-                "update.channel_switch"
-            );
-            Ok(confirmed)
-        }
-    }
-}
-
-pub(super) fn confirm_downgrade(target: &str, yes: bool) -> Result<bool> {
-    let from = concat!("v", env!("CARGO_PKG_VERSION"));
-    let warning = format!(
-        "WARNING: Downgrading from {from} to {target}.\n\
-         Older builds may not understand data written by newer ones; \
-         your data directory could become unreadable."
-    );
-    match ask_confirmation(yes, &warning)? {
-        Confirmation::YesFlag => {
-            tracing::info!(
-                from = from,
-                to = target,
-                result = "confirmed",
-                reason = "yes_flag",
-                "update.downgrade"
-            );
-            Ok(true)
-        }
-        Confirmation::NonInteractive => {
-            tracing::warn!(
-                from = from,
-                to = target,
-                result = "error",
-                reason = "non_interactive",
-                "update.downgrade"
-            );
-            anyhow::bail!(
-                "Downgrading to '{target}' in a non-interactive terminal requires --yes."
-            );
-        }
-        Confirmation::Answered(confirmed) => {
-            tracing::info!(
-                from = from,
-                to = target,
-                result = if confirmed { "confirmed" } else { "declined" },
-                "update.downgrade"
-            );
-            Ok(confirmed)
-        }
-    }
+    Ok(confirmed)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::parse_release_hash;
+    use super::*;
 
     #[test]
-    fn parse_release_hash_reads_first_bulleted_link() {
-        let body = "Changes this release:\n\n\
-                    - [f7be246](https://github.com/x/y/commit/f7be2465) feat: thing\n\
-                    - [acfc73e](https://github.com/x/y/commit/acfc73ef) chore: other\n";
-        assert_eq!(parse_release_hash(body), Some("f7be246"));
+    fn a_replaced_binary_leaves_no_other_file_beside_it() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let exe = dir.path().join("admc");
+        std::fs::write(&exe, b"old").expect("the running binary");
+        std::fs::write(with_suffix(&exe, ".old"), b"older").expect("a leftover");
+
+        replace_binary(&exe, b"new").expect("replaced");
+
+        assert_eq!(std::fs::read(&exe).expect("read"), b"new");
+        assert_eq!(std::fs::read_dir(dir.path()).expect("listed").count(), 1);
     }
 
     #[test]
-    fn parse_release_hash_rejects_non_hex_bracket_content() {
-        let body = "- [not-a-hash](https://example.com) nope\n";
-        assert_eq!(parse_release_hash(body), None);
+    fn a_failed_write_leaves_the_old_binary() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let exe = dir.path().join("admc");
+        std::fs::write(&exe, b"old").expect("the running binary");
+        std::fs::create_dir(with_suffix(&exe, ".tmp")).expect("something in the way");
+
+        replace_binary(&exe, b"new").expect_err("the new file cannot be written");
+
+        assert_eq!(std::fs::read(&exe).expect("read"), b"old");
+    }
+
+    fn release_targeting(target_commitish: &str) -> Release {
+        serde_json::from_value(serde_json::json!({
+            "tag_name": "v4.0.0",
+            "html_url": "https://example.com/release",
+            "target_commitish": target_commitish,
+            "body": null,
+            "assets": [],
+        }))
+        .expect("release parses")
+    }
+
+    fn full_sha(prefix: &str) -> String {
+        format!("{prefix}{}", "0".repeat(40 - prefix.len()))
     }
 
     #[test]
-    fn parse_release_hash_returns_none_for_old_commit_prefix_format() {
-        let body = "Commit `abcdef1` at `2026-01-01`\n\n```\nmsg\n```\n";
-        assert_eq!(parse_release_hash(body), None);
+    fn a_release_created_from_the_running_commit_is_the_running_build() {
+        let release = release_targeting(&full_sha("1234567"));
+        assert!(is_running_build("1234567", "preview", &release, false));
+        assert!(is_running_build("12345670", "preview", &release, false));
     }
 
     #[test]
-    fn parse_release_hash_returns_none_for_empty_body() {
-        assert_eq!(parse_release_hash(""), None);
+    fn a_release_created_from_another_commit_is_not_the_running_build_even_at_the_same_version() {
+        let release = release_targeting(&full_sha("1234567"));
+        assert!(!is_running_build("7654321", "stable", &release, true));
+    }
+
+    #[test]
+    fn a_stable_release_made_for_a_tag_is_matched_by_version() {
+        let release = release_targeting("master");
+        assert!(is_running_build("7654321", "stable", &release, true));
+        assert!(!is_running_build("7654321", "stable", &release, false));
+        assert!(!is_running_build("7654321", "preview", &release, true));
     }
 }

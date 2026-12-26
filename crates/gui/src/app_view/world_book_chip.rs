@@ -1,0 +1,106 @@
+//! The work behind the World books chip: what it offers the open session, attaching and
+//! detaching a book, and the Library editor that Edit and "+ New World book…" open.
+
+use std::rc::Rc;
+
+use adamantine_app::worldbooks;
+use adamantine_core::text::error_chain;
+use gpui::Context;
+use uuid::Uuid;
+
+use super::sessions::SessionWrite;
+use super::work::Read;
+use super::{AppView, feedback};
+use crate::composer_chips::ChipChange;
+use crate::library::editing::{Arrival, OnSaved};
+
+impl AppView {
+    /// Gives the World books chip the stored books and what the open session attaches, read off
+    /// the foreground. A reading that a later one overtakes is dropped.
+    pub(super) fn publish_world_book_chip(&mut self, cx: &mut Context<Self>) {
+        if self.session.open.is_none() {
+            return;
+        }
+        let Some(session) = self.open_session_id().map(str::to_owned) else {
+            return;
+        };
+        let config_path = self.config_path(cx);
+        self.read(
+            Read::WorldBookChip,
+            move |db| worldbooks::for_session(db, &config_path, &session),
+            |view, listed, _, cx| {
+                let listed = listed.map_err(|error| {
+                    tracing::error!(error = %error_chain(error.as_ref()), "app_view.list_chip_world_books");
+                    error.context("The World books cannot be listed")
+                });
+                view.composer_chips(cx)
+                    .update(cx, |chips, cx| chips.show_world_books(listed, cx));
+            },
+            cx,
+        );
+    }
+
+    /// Attaches the book to the session, or detaches it, off the foreground, which the next
+    /// request reads.
+    pub(super) fn set_session_world_book(
+        &mut self,
+        session_id: &str,
+        book: Uuid,
+        attached: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let session_id = session_id.to_owned();
+        self.write_sessions(
+            "set_world_book",
+            SessionWrite::AttachWorldBook {
+                session: session_id.clone(),
+                book,
+                attached,
+            },
+            move |db| worldbooks::set_attached(db, &session_id, book, attached),
+            move |view, (), _, cx| {
+                view.chip_change_stored(&ChipChange::WorldBook(book), cx);
+                view.publish_world_book_chip(cx);
+            },
+            move |view, message, _, cx| {
+                view.chip_change_refused(ChipChange::WorldBook(book), message, cx);
+            },
+            cx,
+        );
+    }
+
+    /// Opens the Library at the editor of a new book, which each save also attaches to the session
+    /// `session_id`.
+    pub(super) fn new_world_book_from_chip(&mut self, session_id: String, cx: &mut Context<Self>) {
+        let on_saved: OnSaved = Rc::new(move |view, book, _, cx| {
+            let session_id = session_id.clone();
+            view.write_sessions(
+                "attach_new_world_book",
+                SessionWrite::AttachWorldBook {
+                    session: session_id.clone(),
+                    book,
+                    attached: true,
+                },
+                move |db| worldbooks::set_attached(db, &session_id, book, true),
+                |view, (), _, cx| view.publish_world_book_chip(cx),
+                |_, message, window, cx| {
+                    feedback::failure(
+                        "The World book was saved but not attached to this session",
+                        message,
+                        window,
+                        cx,
+                    );
+                },
+                cx,
+            );
+        });
+        self.open_library(
+            |library, window, cx| {
+                if library.new_world_book(Arrival::Outside, window, cx) {
+                    library.tell_when_saved(Some(on_saved));
+                }
+            },
+            cx,
+        );
+    }
+}

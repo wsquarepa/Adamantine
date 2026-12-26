@@ -16,9 +16,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BRANCH: ${{ github.event.ref }}
         run: |
-          if gh release view "$BRANCH" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+          # The nextgen prerelease is the only release named after its branch (release.yml). Every other
+          # name can be a release that must stay, such as v4.0.0, preview or legacy-migrate.
+          if [[ "$BRANCH" != nextgen ]]; then
+            echo "No release belongs to branch: $BRANCH"
+            exit 0
+          fi
+          PRERELEASE=$(gh release view "$BRANCH" --repo "${{ github.repository }}" --json isPrerelease --jq .isPrerelease || true)
+          if [[ "$PRERELEASE" == true ]]; then
             gh release delete "$BRANCH" --repo "${{ github.repository }}" --yes --cleanup-tag
             echo "Deleted release for branch: $BRANCH"
           else
-            echo "No release found for branch: $BRANCH"
+            echo "Nothing deleted for branch $BRANCH: it has no prerelease, or gh could not read it (see above)"
           fi

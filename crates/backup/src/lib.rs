@@ -1,4 +1,6 @@
-//! Backup and recovery library for LibLLM database snapshots.
+//! Backup and recovery library for Adamantine Chat database snapshots.
+
+#![deny(clippy::print_stdout, clippy::print_stderr)]
 
 pub mod crypto;
 pub mod diff;
@@ -7,7 +9,7 @@ pub mod export;
 pub mod format;
 pub mod hash;
 pub mod index;
-pub mod migrations;
+pub mod kill_point;
 pub mod rekey;
 pub mod restore;
 pub mod retention;
@@ -15,4 +17,6 @@ pub mod snapshot;
 pub mod verify;
 
 pub use error::BackupError;
-pub use libllm_core::config::BackupConfig;
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;

@@ -1,14 +1,20 @@
-//! LibLLM client binary: TUI chat interface and CLI subcommands.
+//! Adamantine Chat client binary: headless chat and CLI subcommands.
 
 pub mod app;
 pub mod cli;
-pub mod edit;
-pub mod import;
-pub mod interactive;
-pub mod legacy_migration;
-pub mod paths;
-pub mod recover;
-pub mod time;
+mod data_dir;
+mod edit;
+pub mod exit;
+mod import;
+mod interactive;
+mod os_reauth;
+mod recover;
+mod sessionless;
+mod time;
 pub mod update;
-pub mod validation;
-pub mod version;
+mod validation;
+
+/// An `anyhow` error with its causes, for a log field.
+fn anyhow_chain(error: &anyhow::Error) -> String {
+    format!("{error:#}")
+}

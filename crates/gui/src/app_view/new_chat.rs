@@ -1,0 +1,255 @@
+//! Opening the new-chat wizard, and the database work behind what it offers and creates.
+
+use std::rc::Rc;
+
+use adamantine_app::characters;
+use adamantine_app::sessions_store::{self, NewChat, NewGroup, SessionStoreError};
+use adamantine_config::ConfigError;
+use adamantine_core::text::error_chain;
+use adamantine_storage::db::Database;
+use gpui::{Context, Entity, FocusHandle, Window, prelude::*};
+use gpui_component::WindowExt as _;
+
+use super::modals::Modal;
+use super::sessions::SessionWrite;
+use super::work::Read;
+use super::{AppView, feedback};
+use crate::composer_chips::PRESETS_UNLISTED;
+use crate::library::editing::{EditorStart, OnSaved};
+use crate::library::request::Listing;
+use crate::library::sampling_editor::PresetDraft;
+use crate::new_chat::{
+    ChosenCast, ChosenChat, NewChatOffer, NewChatWizard, UnreadableCards, WizardEvent,
+};
+use crate::portrait::PortraitId;
+
+const NOT_STARTED: &str = "Could not start a new session";
+
+fn read_offer(db: &Database) -> Result<NewChatOffer, SessionStoreError> {
+    Ok(NewChatOffer {
+        cards: characters::list_library(db)?,
+        unreadable: unreadable_cards(db)?,
+        presets: db.list_sampling_presets().map_err(|error| {
+            tracing::error!(error = %error_chain(&error), "app_view.new_chat_presets");
+            format!("{PRESETS_UNLISTED}: {}", error_chain(&error))
+        }),
+    })
+}
+
+fn unreadable_cards(db: &Database) -> Result<UnreadableCards, SessionStoreError> {
+    let characters = characters::list_characters(db)?
+        .into_iter()
+        .filter_map(|card| Some((PortraitId::Character(card.id), card.problem?)));
+    let personas = characters::list_personas(db)?
+        .into_iter()
+        .filter_map(|persona| Some((PortraitId::Persona(persona.id), persona.problem?)));
+    Ok(characters.chain(personas).collect())
+}
+
+fn store_chat(db: &mut Database, chosen: &ChosenChat) -> Result<String, SessionStoreError> {
+    let persona = chosen.persona.as_ref();
+    let sampling_preset = chosen.sampling_preset;
+    match &chosen.cast {
+        ChosenCast::Character(character) => {
+            let chat = NewChat {
+                character,
+                persona,
+                sampling_preset,
+            };
+            sessions_store::create_chat(db, &chat)
+        }
+        ChosenCast::Group(choices) => {
+            let group = NewGroup {
+                members: &choices.members,
+                talkativeness: &choices.talkativeness,
+                chat_mode: choices.chat_mode,
+                scenario: Some(&choices.scenario),
+                persona,
+                sampling_preset,
+            };
+            sessions_store::create_group(db, &group)
+        }
+    }
+}
+
+impl AppView {
+    /// Reads the saved config and what the wizard offers off the foreground, then opens the
+    /// wizard with both, so that its first frame is complete, unless another dialog took over
+    /// meanwhile. A config that cannot be read refuses the chat in the sidebar, and an offer
+    /// that cannot be read says why in a toast. A request made while the wizard is open is
+    /// dropped.
+    pub(super) fn open_new_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.new_chat_wizard().is_some() || self.session.open.is_none() {
+            return;
+        }
+        let returns_focus = self.focus_after_modal(window, cx);
+        let config_path = self.config_path(cx);
+        self.read_to_open(
+            move |db| -> anyhow::Result<_> {
+                let offer = read_offer(db)?;
+                let saved = adamantine_config::load_at(&config_path)?;
+                Ok((saved.default_persona, offer))
+            },
+            move |view, read, window, cx| match read {
+                Ok((default_persona, offer)) => {
+                    if view.modals.is_empty() && !window.has_active_dialog(cx) {
+                        let operations = view.data_operations.clone();
+                        let wizard = cx.new(|cx| {
+                            NewChatWizard::new(
+                                offer,
+                                default_persona,
+                                operations,
+                                window,
+                                cx,
+                            )
+                        });
+                        view.show_new_chat(&wizard, returns_focus, window, cx);
+                    }
+                }
+                Err(error) if error.is::<ConfigError>() => {
+                    tracing::error!(error = %error_chain(error.as_ref()), "app_view.new_chat_config");
+                    view.fail_in_sidebar(format!("{error:#}"), cx);
+                }
+                Err(error) => {
+                    tracing::error!(error = %error_chain(error.as_ref()), "app_view.new_chat_offer");
+                    feedback::failure(
+                        NOT_STARTED,
+                        format!("{error:#}"),
+                        window,
+                        cx,
+                    );
+                }
+            },
+            cx,
+        );
+    }
+
+    fn show_new_chat(
+        &mut self,
+        wizard: &Entity<NewChatWizard>,
+        returns_focus: FocusHandle,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let events = cx.subscribe_in(
+            wizard,
+            window,
+            |view, wizard, event: &WizardEvent, window, cx| match event {
+                WizardEvent::LoadPictures(picker, requests) => {
+                    view.load_card_pictures(picker, requests.clone(), cx);
+                }
+                WizardEvent::Create(chosen) => {
+                    let (wizard, chosen) = (wizard.clone(), chosen.clone());
+                    view.leave_session(window, cx, move |view, window, cx| {
+                        view.create_chosen_chat(&wizard, chosen.clone(), window, cx);
+                    });
+                }
+                WizardEvent::ImportCharacter => view.choose_import_files(None, window, cx),
+                WizardEvent::CreateCharacter => view.open_new_character(cx),
+                WizardEvent::NewSamplingPreset => {
+                    let wizard = wizard.downgrade();
+                    let on_saved: OnSaved = Rc::new(move |_, preset, window, cx| {
+                        wizard
+                            .update(cx, |wizard, cx| wizard.choose_preset(preset, window, cx))
+                            .ok();
+                    });
+                    let blank = EditorStart::Unsaved(PresetDraft::default());
+                    view.open_preset_editor(blank, Some(on_saved), cx);
+                }
+            },
+        );
+        let modal = Modal::NewChat(wizard.clone());
+        self.open_modal(modal, &returns_focus, events, window, cx);
+        window.focus(&wizard.read(cx).step_focus(cx), cx);
+    }
+
+    /// Stores the chat the wizard asked for off the foreground, then closes the wizard and opens
+    /// it. A chat that cannot be stored leaves the wizard open with the reason, which a toast gives
+    /// when the wizard was closed meanwhile.
+    fn create_chosen_chat(
+        &mut self,
+        wizard: &Entity<NewChatWizard>,
+        chosen: ChosenChat,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        wizard.update(cx, |wizard, cx| wizard.wait_for_chat(window, cx));
+        let stored = wizard.clone();
+        let failed = wizard.clone();
+        self.write_sessions(
+            "create_chat",
+            SessionWrite::CreateChat(wizard.entity_id()),
+            move |db| store_chat(db, &chosen),
+            move |view, id, window, cx| {
+                view.close_new_chat(&stored, window, cx);
+                view.show_session_from_start(id, cx);
+            },
+            move |view, message, window, cx| {
+                if view.new_chat_wizard() == Some(&failed) {
+                    failed.update(cx, |wizard, cx| wizard.fail(message, window, cx));
+                } else {
+                    feedback::failure(NOT_STARTED, message, window, cx);
+                }
+            },
+            cx,
+        );
+    }
+
+    /// Closes `wizard` for the chat it led to, unless it was cancelled while the chat was being
+    /// stored.
+    fn close_new_chat(
+        &mut self,
+        wizard: &Entity<NewChatWizard>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.close_modal(wizard.entity_id(), window, cx) {
+            self.focus_shown_chat(window, cx);
+        }
+    }
+
+    /// Reads again which cards an open wizard refuses, since an import can replace one that
+    /// cannot be read. Neither a save nor a deletion can make such a card readable.
+    pub(super) fn recheck_new_chat_cards(&mut self, cx: &mut Context<Self>) {
+        let Some(wizard) = self.new_chat_wizard().map(Entity::downgrade) else {
+            return;
+        };
+        self.read(
+            Read::UnreadableCards,
+            unreadable_cards,
+            move |_, unreadable, _, cx| match unreadable {
+                Ok(unreadable) => {
+                    wizard
+                        .update(cx, |wizard, cx| wizard.refuse_cards(unreadable, cx))
+                        .ok();
+                }
+                Err(error) => {
+                    tracing::error!(error = %error_chain(error.as_ref()), "app_view.new_chat_cards");
+                }
+            },
+            cx,
+        );
+    }
+
+    /// Offers the characters and personas, or the sampling presets, of `listing` in an open wizard,
+    /// which the Library covers while it changes them.
+    pub(super) fn relist_new_chat(
+        &self,
+        listing: &Listing,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(wizard) = self.new_chat_wizard() else {
+            return;
+        };
+        match listing {
+            Listing::Cards(Ok(entries)) => wizard.update(cx, |wizard, cx| {
+                wizard.list_cards(entries.clone(), window, cx);
+            }),
+            Listing::SamplingPresets(Ok(presets)) => wizard.update(cx, |wizard, cx| {
+                wizard.list_presets(presets, window, cx);
+            }),
+            _ => {}
+        }
+    }
+}

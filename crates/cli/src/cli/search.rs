@@ -1,29 +1,42 @@
-//! `libllm search <query>` — full-text search across every stored message.
+//! `admc search <query>`: full-text search across every stored message.
 
+use adamantine_core::text::{error_chain, folds_to_space, strip_terminal_controls};
+use std::error::Error;
 use std::io::{self, IsTerminal, Write};
 
+use adamantine_storage::search::{
+    self, HIGHLIGHT_END, HIGHLIGHT_START, HighlightSegment, SearchError, query as search_query,
+    query::CompileError,
+};
 use anyhow::{Context, Result};
-use libllm_storage::db::Database;
-use libllm_storage::search::{self, query as search_query, strip_terminal_controls};
-use time::format_description::well_known::Rfc3339;
+use chrono::SecondsFormat;
+use zeroize::Zeroizing;
 
 use crate::cli::Args;
-use crate::validation;
+use crate::exit::ExitError;
+use crate::validation::UnlockSources;
 
-const HIGHLIGHT_OPEN: char = '\u{1}';
-const HIGHLIGHT_CLOSE: char = '\u{2}';
-
-pub fn dispatch(args: &Args, query: &str, limit: usize, json: bool, full: bool) -> Result<()> {
-    libllm_storage::db::suppress_sqlcipher_log();
-    let db = open_db(args)?;
+pub(crate) fn dispatch(
+    args: &Args,
+    passkey: Option<Zeroizing<String>>,
+    sources: UnlockSources<'_>,
+    query: &str,
+    limit: usize,
+    json: bool,
+    full: bool,
+) -> Result<()> {
+    adamantine_storage::db::suppress_sqlcipher_log();
+    let db = crate::data_dir::open_read_only(args, passkey, sources)?;
     let compiled = match search_query::compile(query, &db) {
         Ok(c) => c,
-        Err(err) => {
-            eprintln!("{err}");
-            std::process::exit(2);
-        }
+        Err(CompileError::Query(err)) => return Err(refuse_query(&err)),
+        Err(err) => return Err(err).context("search execution failed"),
     };
-    let hits = search::search(&db, &compiled, limit).context("search execution failed")?;
+    let hits = match search::search(&db, &compiled, limit) {
+        Ok(hits) => hits,
+        Err(err @ SearchError::InvalidMatch(_)) => return Err(refuse_query(&err)),
+        Err(err) => return Err(err).context("search execution failed"),
+    };
 
     if json {
         write_json(&hits)?;
@@ -33,94 +46,103 @@ pub fn dispatch(args: &Args, query: &str, limit: usize, json: bool, full: bool) 
     Ok(())
 }
 
-fn open_db(args: &Args) -> Result<Database> {
-    let data_dir = args.data.clone().unwrap_or_else(libllm_config::data_dir);
-    let db_path = data_dir.join("data.db");
-
-    let key = if args.no_encrypt {
-        None
-    } else {
-        let (_, key) = validation::resolve_derived_key(&data_dir, args.passkey.as_deref())?;
-        Some(key)
-    };
-
-    let db = Database::open(&db_path, key.as_ref())?;
-    db.execute_batch("PRAGMA query_only = ON;")
-        .context("failed to engage query_only mode")?;
-    Ok(db)
+fn refuse_query(error: &dyn Error) -> anyhow::Error {
+    ExitError::InvalidRequest(error_chain(error)).into()
 }
 
-#[expect(
-    clippy::expect_used,
-    reason = "message timestamps were written by this app and are within the RFC 3339 range"
-)]
 fn write_text(hits: &[search::SearchHit], full: bool) -> Result<()> {
     let stdout = io::stdout();
     let mut handle = stdout.lock();
     let tty = handle.is_terminal();
 
     for hit in hits {
-        let name = strip_terminal_controls(&hit.session_display_name);
+        let name = strip_terminal_controls(&hit.session_name);
         writeln!(
             handle,
             "[{} | {} | {}]",
             name,
             hit.role,
-            hit.timestamp.format(&Rfc3339).expect("RFC 3339 format")
+            hit.timestamp.to_rfc3339_opts(SecondsFormat::AutoSi, true)
         )?;
         let body = if full {
-            render_hl(&hit.preview_text, tty)
+            render_hl(&hit.full_text, tty)
         } else {
             render_hl(&hit.snippet, tty)
         };
         writeln!(handle, "  {body}")?;
         writeln!(handle)?;
     }
-    writeln!(handle, "{} hits.", hits.len())?;
+    let noun = if hits.len() == 1 { "hit" } else { "hits" };
+    writeln!(handle, "{} {noun}.", hits.len())?;
     Ok(())
 }
 
-fn render_hl(input: &str, tty: bool) -> String {
-    let sanitized = strip_terminal_controls(input);
-    let mut out = String::with_capacity(sanitized.len());
-    for c in sanitized.chars() {
+/// `segments` as one line for the terminal, matched runs in bold on a TTY and between `**`
+/// otherwise. The segments are joined with the index markers and stripped as one text, so an
+/// escape sequence that a match splits is dropped whole, matched part included, and only the
+/// markers left after stripping become delimiters.
+fn render_hl(segments: &[HighlightSegment], tty: bool) -> String {
+    let (open, close) = if tty {
+        ("\x1b[1m", "\x1b[0m")
+    } else {
+        ("**", "**")
+    };
+    let mut out = String::new();
+    for c in strip_terminal_controls(&fold_line_breaks(&to_marked(segments))).chars() {
         match c {
-            HIGHLIGHT_OPEN => {
-                if tty {
-                    out.push_str("\x1b[1m");
-                } else {
-                    out.push_str("**");
-                }
-            }
-            HIGHLIGHT_CLOSE => {
-                if tty {
-                    out.push_str("\x1b[0m");
-                } else {
-                    out.push_str("**");
-                }
-            }
+            HIGHLIGHT_START => out.push_str(open),
+            HIGHLIGHT_END => out.push_str(close),
             other => out.push(other),
         }
     }
     out
 }
 
-#[expect(
-    clippy::expect_used,
-    reason = "message timestamps were written by this app and are within the RFC 3339 range"
-)]
+/// `text` with each run of line breaks and other whitespace controls as one space, since
+/// [`strip_terminal_controls`] drops them and would join the words on either side.
+fn fold_line_breaks(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut after_fold = false;
+    for c in text.chars() {
+        let folds = folds_to_space(c);
+        if !folds {
+            out.push(c);
+        } else if !after_fold {
+            out.push(' ');
+        }
+        after_fold = folds;
+    }
+    out
+}
+
+/// The segments as one string with each matched run between the raw index markers, the form
+/// `--json` emits.
+fn to_marked(segments: &[HighlightSegment]) -> String {
+    let mut out = String::new();
+    for segment in segments {
+        if segment.matched {
+            out.push(HIGHLIGHT_START);
+            out.push_str(&segment.text);
+            out.push(HIGHLIGHT_END);
+        } else {
+            out.push_str(&segment.text);
+        }
+    }
+    out
+}
+
 fn write_json(hits: &[search::SearchHit]) -> Result<()> {
     let entries: Vec<serde_json::Value> = hits
         .iter()
         .map(|h| {
             serde_json::json!({
                 "session_id": h.session_id,
-                "session_display_name": h.session_display_name,
+                "session_display_name": h.session_name,
                 "message_id": h.message_id,
                 "role": h.role.to_string(),
-                "timestamp": h.timestamp.format(&Rfc3339).expect("RFC 3339 format"),
-                "snippet": h.snippet,
-                "preview_text": h.preview_text,
+                "timestamp": h.timestamp.to_rfc3339_opts(SecondsFormat::AutoSi, true),
+                "snippet": to_marked(&h.snippet),
+                "preview_text": to_marked(&h.full_text),
                 "score": h.score,
             })
         })
@@ -134,28 +156,26 @@ fn write_json(hits: &[search::SearchHit]) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::render_hl;
+    use super::{HighlightSegment, render_hl};
 
-    #[test]
-    fn render_hl_strips_csi_and_preserves_fts_markers_non_tty() {
-        // U+0001 and U+0002 must survive strip and be rendered as ** markers
-        assert_eq!(render_hl("\x1b[1m\u{1}hi\u{2}\x1b[0m", false), "**hi**");
+    fn segment(text: &str, matched: bool) -> HighlightSegment {
+        HighlightSegment {
+            text: text.to_owned(),
+            matched,
+        }
     }
 
     #[test]
-    fn render_hl_strips_csi_and_preserves_fts_markers_tty() {
-        // Attacker injects \x1b[1m before the FTS open-marker; after sanitization the
-        // injected sequence is gone and the renderer emits its own bold code exactly once.
-        let result = render_hl("\x1b[1m\u{1}hi\u{2}\x1b[0m", true);
+    fn render_hl_strips_csi_and_marks_matches_tty() {
+        let injected_bold_around_a_match = [
+            segment("\x1b[1m", false),
+            segment("hi", true),
+            segment("\x1b[0m", false),
+        ];
+        let result = render_hl(&injected_bold_around_a_match, true);
         assert_eq!(
             result, "\x1b[1mhi\x1b[0m",
             "attacker-supplied sequences must not appear; renderer codes must appear once"
         );
-    }
-
-    #[test]
-    fn render_hl_strips_osc52_from_input() {
-        let result = render_hl("before\x1b]52;c;U0VDUkVU\x07after", false);
-        assert_eq!(result, "beforeafter");
     }
 }

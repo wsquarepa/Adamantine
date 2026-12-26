@@ -1,0 +1,172 @@
+//! The update check and the offer of a newer release next to Settings.
+
+use adamantine_app::update_check::{REPO, UpdateCheck};
+use adamantine_gui::app_view::{AppView, ToggleSidebar};
+use adamantine_gui::panes::{CHAT_SELECTOR, SIDEBAR_SELECTOR};
+use adamantine_gui::sidebar::{
+    DISMISS_UPDATE_SELECTOR, OPEN_RELEASE_PAGE_SELECTOR, SETTINGS_BUTTON_SELECTOR,
+    UPDATE_BUTTON_SELECTOR, UPDATE_POPOVER_SELECTOR,
+};
+use gpui::{Entity, TestAppContext, VisualTestContext, WindowHandle};
+use gpui_component::Root;
+use serde_json::json;
+use tempfile::TempDir;
+use tokio::runtime::Runtime;
+use wiremock::matchers::{method, path};
+use wiremock::{Mock, MockServer, ResponseTemplate};
+
+use crate::support::*;
+
+fn mock_releases(runtime: &Runtime, status: u16, releases: serde_json::Value) -> MockServer {
+    runtime.block_on(async {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path(format!("/repos/{REPO}/releases")))
+            .respond_with(ResponseTemplate::new(status).set_body_json(releases))
+            .mount(&server)
+            .await;
+        server
+    })
+}
+
+/// [`server_fixture`] with [`mock_releases`].
+#[track_caller]
+fn releases_fixture(status: u16, releases: serde_json::Value) -> (Runtime, MockServer, TempDir) {
+    server_fixture(|runtime| mock_releases(runtime, status, releases))
+}
+
+fn stable_release(version: &str) -> serde_json::Value {
+    json!({
+        "tag_name": format!("v{version}"),
+        "html_url": release_url(version),
+        "target_commitish": "master",
+        "body": "",
+        "assets": [],
+        "prerelease": false,
+    })
+}
+
+fn release_url(version: &str) -> String {
+    format!("https://github.com/{REPO}/releases/tag/v{version}")
+}
+
+fn stable_check(server: &MockServer, running: &str) -> UpdateCheck {
+    UpdateCheck {
+        api_base: server.uri(),
+        github_token: None,
+        channel: "stable".to_owned(),
+        version: running.parse().expect("a semantic version"),
+        commit: "abc1234".to_owned(),
+    }
+}
+
+fn open_checking_view(
+    cx: &mut TestAppContext,
+    update_check: UpdateCheck,
+) -> (WindowHandle<Root>, Entity<AppView>, VisualTestContext) {
+    let startup = acquire_startup();
+    let (window, view) = open_app_authenticating(
+        cx,
+        saved_config(),
+        startup,
+        TestInputs {
+            update_check,
+            ..TestInputs::default()
+        },
+    );
+    let mut visual = VisualTestContext::from_window(window.into(), cx);
+    wait_until(&mut visual, |visual| {
+        view.read_with(visual, |view, _| view.update_check_ended())
+    });
+    (window, view, visual)
+}
+
+fn request_count(runtime: &Runtime, server: &MockServer) -> usize {
+    runtime
+        .block_on(server.received_requests())
+        .expect("requests are recorded")
+        .len()
+}
+
+#[gpui::test]
+async fn a_newer_release_offers_an_update_next_to_settings(cx: &mut TestAppContext) {
+    let (runtime, server, _data_dir) = releases_fixture(
+        200,
+        json!([stable_release("4.0.0"), stable_release("4.1.0")]),
+    );
+    drop(plaintext_database());
+
+    let (_, _, mut visual) = open_checking_view(cx, stable_check(&server, "4.0.0"));
+
+    let settings = rendered(&mut visual, SETTINGS_BUTTON_SELECTOR).unwrap();
+    let update = rendered(&mut visual, UPDATE_BUTTON_SELECTOR).unwrap();
+    assert_eq!(settings.center().y, update.center().y);
+    assert!(settings.right() <= update.left());
+    assert_eq!(rendered(&mut visual, UPDATE_POPOVER_SELECTOR), None);
+    assert!(rendered(&mut visual, CHAT_SELECTOR).is_some());
+    assert_eq!(request_count(&runtime, &server), 1);
+    click(&mut visual, UPDATE_BUTTON_SELECTOR);
+    click(&mut visual, OPEN_RELEASE_PAGE_SELECTOR);
+    assert_eq!(visual.opened_url(), Some(release_url("4.1.0")));
+}
+
+#[gpui::test]
+async fn the_update_popover_opens_the_release_page_and_dismisses_only_that_release(
+    cx: &mut TestAppContext,
+) {
+    let (runtime, server, _data_dir) = releases_fixture(200, json!([stable_release("4.1.0")]));
+    drop(plaintext_database());
+    let (_window, view, mut visual) = open_checking_view(cx, stable_check(&server, "4.0.0"));
+
+    click(&mut visual, UPDATE_BUTTON_SELECTOR);
+    let popover = rendered(&mut visual, UPDATE_POPOVER_SELECTOR).unwrap();
+    let update = rendered(&mut visual, UPDATE_BUTTON_SELECTOR).unwrap();
+    assert!(popover.bottom() <= update.top());
+    click(&mut visual, OPEN_RELEASE_PAGE_SELECTOR);
+    assert_eq!(visual.opened_url(), Some(release_url("4.1.0")));
+    assert_eq!(rendered(&mut visual, UPDATE_POPOVER_SELECTOR), None);
+
+    click(&mut visual, UPDATE_BUTTON_SELECTOR);
+    click(&mut visual, DISMISS_UPDATE_SELECTOR);
+
+    assert_eq!(rendered(&mut visual, UPDATE_BUTTON_SELECTOR), None);
+    assert_eq!(rendered(&mut visual, UPDATE_POPOVER_SELECTOR), None);
+    assert!(rendered(&mut visual, CHAT_SELECTOR).is_some());
+    close_app(view, visual, cx);
+
+    let (_window, view, mut visual) = open_checking_view(cx, stable_check(&server, "4.0.0"));
+    assert_eq!(rendered(&mut visual, UPDATE_BUTTON_SELECTOR), None);
+    close_app(view, visual, cx);
+
+    let next_release = mock_releases(&runtime, 200, json!([stable_release("4.2.0")]));
+    let (_, _, mut visual) = open_checking_view(cx, stable_check(&next_release, "4.0.0"));
+    assert!(rendered(&mut visual, UPDATE_BUTTON_SELECTOR).is_some());
+}
+
+#[gpui::test]
+async fn an_equal_or_older_release_shows_nothing(cx: &mut TestAppContext) {
+    let (runtime, server, _data_dir) = releases_fixture(
+        200,
+        json!([stable_release("4.0.0"), stable_release("3.9.0")]),
+    );
+    drop(plaintext_database());
+
+    let (_, _, mut visual) = open_checking_view(cx, stable_check(&server, "4.0.0"));
+
+    assert_eq!(rendered(&mut visual, UPDATE_BUTTON_SELECTOR), None);
+    assert_eq!(request_count(&runtime, &server), 1);
+}
+
+#[gpui::test]
+async fn a_failed_check_shows_nothing_and_the_app_keeps_working(cx: &mut TestAppContext) {
+    let (runtime, server, _data_dir) = releases_fixture(500, json!({ "message": "boom" }));
+    drop(plaintext_database());
+
+    let (_, _, mut visual) = open_checking_view(cx, stable_check(&server, "4.0.0"));
+
+    assert_eq!(request_count(&runtime, &server), 1);
+    assert_eq!(rendered(&mut visual, UPDATE_BUTTON_SELECTOR), None);
+    assert!(rendered(&mut visual, CHAT_SELECTOR).is_some());
+    visual.dispatch_action(ToggleSidebar);
+    assert_eq!(rendered(&mut visual, SIDEBAR_SELECTOR), None);
+}

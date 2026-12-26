@@ -1,0 +1,327 @@
+//! Operations on the World book library: listing with counts, renaming, duplicating, attaching a
+//! book to every session, and deleting a book from everywhere.
+//!
+//! A book is attached to every session by its UUID in the `config.toml` `worldbooks` list
+//! (ADR-0027).
+
+use std::path::Path;
+
+use adamantine_config::ConfigError;
+use adamantine_core::text::copy_name;
+use adamantine_core::worldinfo::WorldBook;
+use adamantine_storage::db::Database;
+use adamantine_storage::{DbError, ObjectKind};
+use thiserror::Error;
+use uuid::Uuid;
+
+use crate::export_file::{ExportError, ExportFile};
+use crate::prompt::global_worldbook_ids;
+
+const FALLBACK_EXPORT_STEM: &str = "world-book";
+
+/// A stored World book as the Library describes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorldBookSummary {
+    pub id: Uuid,
+    pub name: String,
+    pub entries: usize,
+    /// How many of the entries are enabled.
+    pub enabled: usize,
+    /// How many sessions attach the book themselves.
+    pub chats: usize,
+    /// Whether the configuration attaches the book to every session.
+    pub global: bool,
+}
+
+#[derive(Debug, Error)]
+pub enum WorldBookError {
+    #[error(transparent)]
+    Database(#[from] DbError),
+    #[error(transparent)]
+    Config(#[from] ConfigError),
+}
+
+/// Why [`delete`] failed. With [`DeleteError::Config`] the book is already gone.
+#[derive(Debug, Error)]
+pub enum DeleteError {
+    #[error(transparent)]
+    Database(#[from] DbError),
+    #[error(
+        "the World book was deleted, but config.toml could not be checked or updated to stop \
+         attaching it to every session"
+    )]
+    Config(#[source] ConfigError),
+}
+
+/// Every stored World book in name order, each marked global when the config at `config_path`
+/// attaches it to every session. Errors when the books cannot be read or the config cannot be read
+/// or parsed.
+pub fn list(db: &Database, config_path: &Path) -> Result<Vec<WorldBookSummary>, WorldBookError> {
+    let config = adamantine_config::load_at(config_path)?;
+    let global = global_worldbook_ids(&config.worldbooks);
+    Ok(db
+        .list_worldbook_counts()?
+        .into_iter()
+        .map(|counts| WorldBookSummary {
+            global: global.contains(&counts.id),
+            id: counts.id,
+            name: counts.name,
+            entries: counts.entries,
+            enabled: counts.enabled,
+            chats: counts.sessions,
+        })
+        .collect())
+}
+
+/// A stored World book as the composer's chip offers it to one Session.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SessionBook {
+    pub id: Uuid,
+    pub name: String,
+    pub entries: usize,
+    /// Whether the configuration attaches the book to every session, which the Session cannot undo.
+    pub global: bool,
+    /// Whether the Session attaches the book itself. A global book can be attached this way too,
+    /// and the link matters again if the book stops being global.
+    pub attached: bool,
+}
+
+impl SessionBook {
+    /// Whether the book applies to the Session's turns: whether `applying_ids` holds it.
+    pub fn applies(&self) -> bool {
+        self.global || self.attached
+    }
+}
+
+/// The World books that apply to a Session's turns, in the order their entries are scanned: the
+/// `global` ones, which the configuration attaches to every session, then the Session's own
+/// `attached` ones, each once. A book applies when either list holds it.
+pub(crate) fn applying_ids(global: &[Uuid], attached: &[Uuid]) -> Vec<Uuid> {
+    let mut applying: Vec<Uuid> = Vec::with_capacity(global.len() + attached.len());
+    for &id in global.iter().chain(attached) {
+        if !applying.contains(&id) {
+            applying.push(id);
+        }
+    }
+    applying
+}
+
+/// Every stored World book in name order, with whether it is global (from the config at
+/// `config_path`) and whether the Session `session_id` attaches it. Errors with
+/// [`DbError::SessionNotFound`] when there is no such Session, and when the books cannot be read
+/// or the config cannot be read or parsed.
+pub fn for_session(
+    db: &Database,
+    config_path: &Path,
+    session_id: &str,
+) -> Result<Vec<SessionBook>, WorldBookError> {
+    let attached = db.session_worldbooks(session_id)?;
+    Ok(list(db, config_path)?
+        .into_iter()
+        .map(|book| SessionBook {
+            attached: attached.contains(&book.id),
+            id: book.id,
+            name: book.name,
+            entries: book.entries,
+            global: book.global,
+        })
+        .collect())
+}
+
+/// Attaches the World book `id` to the Session, or detaches it, from its next turn. A global
+/// book stays global. Errors with [`DbError::SessionNotFound`] and [`DbError::NotFound`].
+pub fn set_attached(
+    db: &Database,
+    session_id: &str,
+    id: Uuid,
+    attached: bool,
+) -> Result<(), DbError> {
+    db.set_session_worldbook(session_id, id, attached)?;
+    tracing::info!(session_id, %id, attached, "worldbook.set_attached");
+    Ok(())
+}
+
+/// The World book `id` as [`list`] describes it. Errors with [`DbError::NotFound`] when
+/// there is none.
+pub fn summary(
+    db: &Database,
+    config_path: &Path,
+    id: Uuid,
+) -> Result<WorldBookSummary, WorldBookError> {
+    list(db, config_path)?
+        .into_iter()
+        .find(|summary| summary.id == id)
+        .ok_or(WorldBookError::Database(DbError::NotFound {
+            kind: ObjectKind::Worldbook,
+            id,
+        }))
+}
+
+/// Stores `book` as the World book `id`, keeping its UUID and every attachment, or as a new book
+/// under a new UUID when `id` is `None`. Returns the book's UUID. Errors with
+/// [`DbError::NameInUse`] when another book has the name in any capitalisation, and
+/// with [`DbError::BlankName`] for a blank name; nothing is stored then.
+pub fn save(db: &Database, id: Option<Uuid>, book: &WorldBook) -> Result<Uuid, DbError> {
+    match id {
+        Some(id) => db.save_worldbook(id, book).map(|()| id),
+        None => db.insert_worldbook(book),
+    }
+}
+
+/// The World book `id` as the file the Library exports: its normalized JSON and the file name to
+/// suggest. Errors with [`DbError::NotFound`] when there is none.
+pub fn export(db: &Database, id: Uuid) -> Result<ExportFile, ExportError> {
+    let book = db.get_worldbook(id)?;
+    let json = serde_json::to_string_pretty(&book)?;
+    Ok(ExportFile::new(book.name, json, FALLBACK_EXPORT_STEM))
+}
+
+/// Stores a copy of the World book `id` under a new UUID, with its entries and the first copy
+/// name no book has in any capitalisation, attached to nothing. Returns the copy's UUID.
+pub fn duplicate(db: &Database, id: Uuid) -> Result<Uuid, DbError> {
+    let source = db.get_worldbook(id)?;
+    let stored = db.list_worldbooks()?;
+    db.insert_worldbook(&WorldBook {
+        name: copy_name(&source.name, stored.iter().map(|book| book.name.as_str())),
+        entries: source.entries,
+    })
+}
+
+/// `entries` with the World book `id` listed when `global` and not listed otherwise, or `None`
+/// when that is already so.
+fn with_global(entries: &[String], id: Uuid, global: bool) -> Option<Vec<String>> {
+    let names_it = |entry: &String| Uuid::parse_str(entry) == Ok(id);
+    match (entries.iter().any(names_it), global) {
+        (false, true) => Some(entries.iter().cloned().chain([id.to_string()]).collect()),
+        (true, false) => Some(
+            entries
+                .iter()
+                .filter(|entry| !names_it(entry))
+                .cloned()
+                .collect(),
+        ),
+        _ => None,
+    }
+}
+
+/// Lists the World book `id` in, or removes it from, the `worldbooks` of the config at
+/// `config_path`, which is written atomically and only when it changes.
+fn write_global(config_path: &Path, id: Uuid, global: bool) -> Result<(), ConfigError> {
+    let mut config = adamantine_config::edit_at(config_path)?;
+    let Some(worldbooks) = with_global(&config.worldbooks, id, global) else {
+        return Ok(());
+    };
+    config.worldbooks = worldbooks;
+    config.save()
+}
+
+/// Attaches the World book `id` to every session, or stops attaching it, through the config at
+/// `config_path`. A session's own attachment to the book is left as it is. Errors when the config
+/// cannot be read, parsed or written.
+pub fn set_global(config_path: &Path, id: Uuid, global: bool) -> Result<(), ConfigError> {
+    write_global(config_path, id, global)?;
+    tracing::info!(%id, global, "worldbook.set_global");
+    Ok(())
+}
+
+/// Deletes the World book `id` everywhere: its row, the session attachments that cascade with
+/// it, and its entry in the `worldbooks` of the config at `config_path`. Errors with
+/// [`DeleteError::Config`] when the config cannot be read, parsed or written after the row is
+/// gone; a turn then skips the entry with a warning.
+pub fn delete(db: &Database, config_path: &Path, id: Uuid) -> Result<(), DeleteError> {
+    db.delete_worldbook(id)?;
+    write_global(config_path, id, false).map_err(DeleteError::Config)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use super::*;
+
+    #[test]
+    fn an_export_carries_the_name_and_the_file_name() {
+        let dir = tempfile::tempdir().expect("a directory is made");
+        let db = Database::open(&dir.path().join("data.db"), None).expect("the database opens");
+        let id = save(
+            &db,
+            None,
+            &WorldBook {
+                name: "A/B".to_owned(),
+                entries: Vec::new(),
+            },
+        )
+        .expect("the book is stored");
+
+        let exported = export(&db, id).expect("the book is exported");
+
+        assert_eq!(exported.name, "A/B");
+        assert_eq!(exported.file_name, "A_B.json");
+    }
+
+    #[test]
+    fn a_book_applies_when_it_is_global_or_attached_and_toggling_leaves_global_alone() {
+        let dir = tempfile::tempdir().expect("a directory is made");
+        let mut db = Database::open(&dir.path().join("data.db"), None).expect("the database opens");
+        let config_path = dir.path().join("config.toml");
+        let book = |name: &str| WorldBook {
+            name: name.to_owned(),
+            entries: Vec::new(),
+        };
+        let own = save(&db, None, &book("Own")).expect("a book is stored");
+        let global = save(&db, None, &book("Global")).expect("a book is stored");
+        let neither = save(&db, None, &book("Neither")).expect("a book is stored");
+        set_global(&config_path, global, true).expect("the book is made global");
+        let session = adamantine_core::session::generate_session_id();
+        db.insert_session(
+            &session,
+            &adamantine_core::session::Session::default(),
+            None,
+        )
+        .expect("the session is stored");
+
+        set_attached(&db, &session, own, true).expect("the book is attached");
+        set_attached(&db, &session, global, true).expect("the book is attached");
+        let books = for_session(&db, &config_path, &session).expect("the books are listed");
+
+        let applying: Vec<_> = books
+            .iter()
+            .filter(|book| book.applies())
+            .map(|b| b.id)
+            .collect();
+        assert_eq!(applying, [global, own]);
+        assert_eq!(
+            BTreeSet::from_iter(applying_ids(&[global], &[own, global])),
+            BTreeSet::from_iter(applying.iter().copied()),
+            "a turn applies the books the chip checks"
+        );
+        assert!(
+            books
+                .iter()
+                .any(|book| book.id == neither && !book.applies())
+        );
+        set_attached(&db, &session, global, false).expect("the link is removed");
+        let books = for_session(&db, &config_path, &session).expect("the books are listed");
+        assert!(
+            books
+                .iter()
+                .find(|book| book.id == global)
+                .is_some_and(|book| book.global && !book.attached)
+        );
+        assert!(matches!(
+            for_session(&db, &config_path, "gone"),
+            Err(WorldBookError::Database(DbError::SessionNotFound { .. }))
+        ));
+    }
+
+    #[test]
+    fn global_books_apply_first_and_each_book_applies_once() {
+        let [shared, own, global] = [Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4()];
+
+        assert_eq!(
+            applying_ids(&[global, shared], &[own, shared]),
+            [global, shared, own]
+        );
+        assert_eq!(applying_ids(&[], &[own, shared]), [own, shared]);
+    }
+}

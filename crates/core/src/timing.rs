@@ -1,12 +1,20 @@
 //! Span-timing macro used across the workspace. `#[macro_export]` places
-//! `timed_result!` at the crate root (`libllm_core::timed_result!`).
+//! `timed_result!` at the crate root (`adamantine_core::timed_result!`).
 
-/// Wraps a block in a span at the given level, recording `elapsed_ms` and
-/// `result=ok|error` on completion.
+/// Wraps a block in a span at the given level. On completion the span's `result` field is `ok` or
+/// `error`, which the `--timings` report counts, and an event holds it with `elapsed_ms`.
+///
+/// A failure's `error` field is the block's error with its source chain. For an error type that
+/// is not a [`std::error::Error`], lead with `describe = <function from &E to a displayable>;`.
 #[macro_export]
 macro_rules! timed_result {
-    ($level:expr, $name:expr, $($field_key:ident = $field_value:expr),* ; $body:block) => {{
-        let __span = tracing::span!($level, $name, $($field_key = $field_value),*);
+    (describe = $describe:expr; $level:expr, $name:expr, $($field_key:ident = $field_value:expr),* ; $body:block) => {{
+        let __span = tracing::span!(
+            $level,
+            $name,
+            $($field_key = $field_value,)*
+            result = tracing::field::Empty
+        );
         let __start = std::time::Instant::now();
         let __result = __span.in_scope(|| $body);
         let __elapsed_ms = __start.elapsed().as_secs_f64() * 1000.0;
@@ -23,10 +31,17 @@ macro_rules! timed_result {
                 $level,
                 elapsed_ms = __elapsed_ms,
                 result = "error",
-                error = %err,
+                error = %($describe)(err),
                 "failed"
             ),
         }
+        __span.record("result", if __result.is_ok() { "ok" } else { "error" });
         __result
     }};
+    ($level:expr, $name:expr, $($field_key:ident = $field_value:expr),* ; $body:block) => {
+        $crate::timed_result!(
+            describe = $crate::text::error_chain;
+            $level, $name, $($field_key = $field_value),* ; $body
+        )
+    };
 }

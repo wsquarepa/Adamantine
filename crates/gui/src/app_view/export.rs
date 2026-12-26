@@ -1,0 +1,114 @@
+//! Saving an export to the file the user chooses: the platform's save dialog, which opens in
+//! the folder of the last export, the write, and the toast that names the file. Conversation
+//! exports and the Library's item exports share it.
+
+use std::path::{Path, PathBuf};
+
+use adamantine_app::conversation_export::{ExportFormat, RangeEnd, export_conversation};
+use adamantine_app::export_file::{ExportFile, write_export};
+use adamantine_core::text::error_chain;
+use gpui::{App, Context, Window};
+
+use super::backend::ModelStatus;
+use super::work::{Exported, Read, once_done, run_blocking};
+use super::{AppView, feedback};
+use crate::file_dialog::after_dialog;
+
+const CONVERSATION_EXPORT_FAILED: &str = "Could not export the session";
+
+/// Logs `error` and shows `failure_title` with it as the details.
+pub(super) fn report_export_failure(
+    failure_title: &'static str,
+    error: &anyhow::Error,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    tracing::error!(error = %error_chain(error.as_ref()), title = failure_title, "app_view.export");
+    feedback::failure(failure_title, format!("{error:#}"), window, cx);
+}
+
+impl AppView {
+    /// Where the next export's save dialog opens: the folder of the last export saved in this
+    /// run, else the home directory. The platform picks when there is neither.
+    pub(super) fn export_folder(&self) -> PathBuf {
+        self.last_export_folder
+            .clone()
+            .or_else(dirs::home_dir)
+            .unwrap_or_default()
+    }
+
+    /// Remembers the folder of `written`, an export just saved, for the next export's dialog.
+    pub(super) fn exported_to(&mut self, written: &Path) {
+        self.last_export_folder = written.parent().map(Path::to_path_buf);
+    }
+
+    /// Renders the Branch path of the stored session `id` up to `end` in `format` off the
+    /// foreground, then saves it through [`Self::save_export`]. The open session's Model falls
+    /// back to the model the server has loaded.
+    pub(super) fn export_conversation(
+        &mut self,
+        id: String,
+        end: RangeEnd,
+        format: ExportFormat,
+        cx: &mut Context<Self>,
+    ) {
+        let loaded_model = match &self.backend.model {
+            ModelStatus::Ready(model) if self.open_session_id() == Some(id.as_str()) => {
+                Some(model.clone())
+            }
+            _ => None,
+        };
+        let config = self.saved(cx).clone();
+        self.read(
+            Read::Export(Exported::Conversation(id.clone())),
+            move |db| export_conversation(db, &config, &id, end, format, loaded_model.as_deref()),
+            |view, rendered, window, cx| match rendered {
+                Ok(export) => view.save_export(export, CONVERSATION_EXPORT_FAILED, window, cx),
+                Err(error) => report_export_failure(CONVERSATION_EXPORT_FAILED, &error, window, cx),
+            },
+            cx,
+        );
+    }
+
+    /// Asks where to save `export` with the platform's dialog, writes it there and toasts the
+    /// path. A cancelled dialog does nothing, and a failure is reported under `failure_title`.
+    pub(super) fn save_export(
+        &mut self,
+        export: ExportFile,
+        failure_title: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let directory = self.export_folder();
+        let chosen = cx.prompt_for_new_path(&directory, Some(&export.file_name));
+        after_dialog(
+            chosen,
+            window,
+            cx,
+            move |_, error, window, cx| report_export_failure(failure_title, &error, window, cx),
+            move |_, path, window, cx| {
+                let ExportFile {
+                    name,
+                    contents,
+                    mode,
+                    ..
+                } = export;
+                let target = path.clone();
+                let writing = run_blocking(cx, move || write_export(&target, &contents, mode));
+                once_done(
+                    writing,
+                    window,
+                    cx,
+                    move |view, written, window, cx| match written {
+                        Ok(()) => {
+                            view.exported_to(&path);
+                            let exported = format!("Exported \"{name}\" to {}", path.display());
+                            feedback::Toast::file_written(exported, path).show(window, cx);
+                        }
+                        Err(error) => report_export_failure(failure_title, &error, window, cx),
+                    },
+                );
+            },
+        );
+    }
+}
