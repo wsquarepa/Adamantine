@@ -197,8 +197,8 @@ pub enum BackupError {
 
     /// The new database is in place, but not known to survive a power cut yet.
     #[error(
-        "the database was replaced, but the change could not be flushed to disk, so a power cut may \
-         still undo it"
+        "the new database is in place, but could not be flushed to disk, so a power cut may still \
+         undo the change"
     )]
     FlushReplacedDatabase(#[source] std::io::Error),
 
