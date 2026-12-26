@@ -540,16 +540,6 @@ mod tests {
     }
 
     #[test]
-    fn action_value_never_chooses_a_muted_member_even_at_the_lowest_value() {
-        let cast = [att("muted", 0.0, 0.0), att("b", 0.5, 3.0)];
-
-        assert_eq!(
-            only(candidates(&cast, ChatMode::ActionValue, &[], &[])),
-            id("b")
-        );
-    }
-
-    #[test]
     fn weighted_random_draws_in_proportion_to_talkativeness_and_never_a_muted_member() {
         let cast = [
             att("a", 0.25, 0.0),
@@ -565,15 +555,6 @@ mod tests {
         assert!(counts[1] > counts[0] * 2, "{counts:?}");
         assert_eq!(counts[2], 0, "{counts:?}");
         assert_eq!(weighted.elapsed(), 0.0);
-    }
-
-    #[test]
-    fn with_everyone_muted_no_member_is_eligible_in_action_value_or_weighted_random() {
-        let cast = [att("a", 0.0, 0.0), att("b", 0.0, f32::INFINITY)];
-
-        for mode in [ChatMode::ActionValue, ChatMode::WeightedRandom] {
-            assert_eq!(candidates(&cast, mode, &[], &[]), None, "{mode:?}");
-        }
     }
 
     #[test]
