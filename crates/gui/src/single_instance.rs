@@ -344,16 +344,13 @@ mod tests {
     use interprocess::local_socket::Stream;
     use interprocess::local_socket::prelude::*;
 
-    use super::{FocusError, FocusRequests, listen, request_focus, socket_name};
+    use super::{FocusError, FocusRequests, listen, request_focus, runtime, socket_name};
 
     const RECEIVE_TIMEOUT: Duration = Duration::from_secs(10);
 
     fn next_request(requests: &mut FocusRequests) -> Option<()> {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_time()
-            .build()
-            .unwrap();
-        runtime
+        runtime()
+            .unwrap()
             .block_on(async { tokio::time::timeout(RECEIVE_TIMEOUT, requests.recv()).await })
             .unwrap()
     }
