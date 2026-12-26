@@ -16,7 +16,8 @@ use adamantine_core::crypto;
 use adamantine_core::crypto::{DerivedKey, KeySet, SALT_LEN, derive_key, derive_key_set};
 use adamantine_core::text::error_chain;
 use adamantine_storage::DbError;
-use adamantine_storage::db::Database;
+use adamantine_storage::db::migrations::schema_version;
+use adamantine_storage::db::{Database, connect_without_a_trace, suppress_sqlcipher_log};
 use anyhow::{Context, Result};
 use clap::{CommandFactory, error::ErrorKind, parser::ValueSource};
 use zeroize::Zeroizing;
@@ -300,9 +301,9 @@ fn consult_remembered(
     let path = data_dir.join("data.db");
     let database = match key_use {
         KeyUse::ReadDatabase => Database::open_for_reading(&path, Some(keys.db_key())).map(Some),
-        _ => match Database::open_read_only_allowing_older(&path, Some(keys.db_key())) {
+        _ => match read_version(&path, keys.db_key()) {
             // The keys read the version, so they are the right ones.
-            Ok(_) | Err(DbError::OlderDatabase(_) | DbError::SchemaNewer { .. }) => Ok(None),
+            Ok(()) | Err(DbError::OlderDatabase(_) | DbError::SchemaNewer { .. }) => Ok(None),
             Err(error) => Err(error),
         },
     };
@@ -318,6 +319,17 @@ fn consult_remembered(
             error_chain(&error)
         ))),
     }
+}
+
+/// Reads the schema version of the database at `path`, which only the right `key` does. The ordinary
+/// open leaves the files of a write-ahead log behind, so it is used only when another program has the
+/// database open, and to say better why it cannot be read.
+fn read_version(path: &Path, key: &DerivedKey) -> Result<(), DbError> {
+    suppress_sqlcipher_log();
+    connect_without_a_trace(path, Some(key))
+        .and_then(|connection| schema_version(&connection))
+        .map(drop)
+        .or_else(|_| Database::open_read_only_allowing_older(path, Some(key)).map(drop))
 }
 
 /// The keys of `passkey` in `data_dir`, whose `.salt` is created when it is missing. Errors with
@@ -473,6 +485,31 @@ mod tests {
         )
         .unwrap();
         (dir, keys)
+    }
+
+    #[test]
+    fn a_remembered_device_is_tried_for_its_keys_without_leaving_a_file() {
+        let store = InMemoryCredentialStore::new();
+        let authenticator = ScriptedAuthenticator::passing();
+        let (dir, _) = opted_in_directory(&store, Gate::Ungated);
+        let names = || {
+            let mut names: Vec<_> = std::fs::read_dir(dir.path())
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name())
+                .collect();
+            names.sort();
+            names
+        };
+        let before = names();
+
+        let keys = automatic_keys(
+            sources(&store, &authenticator),
+            dir.path(),
+            KeyUse::KeysOnly,
+        );
+
+        assert!(keys.unwrap().is_some());
+        assert_eq!(names(), before);
     }
 
     /// What a prompt answered with Enter leads to.
