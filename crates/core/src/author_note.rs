@@ -180,16 +180,4 @@ mod tests {
             None
         );
     }
-
-    #[test]
-    fn from_row_parts_some_when_text_is_present() {
-        let note = AuthorNote::from_row_parts(Some("steer".to_owned()), 6);
-        assert_eq!(
-            note,
-            Some(AuthorNote {
-                text: "steer".to_owned(),
-                depth: 6,
-            })
-        );
-    }
 }

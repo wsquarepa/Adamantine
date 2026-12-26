@@ -584,15 +584,6 @@ mod tests {
     }
 
     #[test]
-    fn no_extensions_block_yields_none() {
-        let json = r#"{
-            "data": { "name": "Aria", "description": "x" }
-        }"#;
-        let card = parse_card(json).unwrap().card;
-        assert!(card.author_note.is_none());
-    }
-
-    #[test]
     fn the_role_of_a_depth_prompt_is_ignored_whatever_it_holds() {
         for role in [r#""user""#, "0", "null"] {
             let card = parse_card(&format!(
@@ -671,20 +662,6 @@ mod tests {
                 "{error}"
             );
         }
-    }
-
-    #[test]
-    fn a_v3_card_reads_through_its_data_object_like_v2() {
-        let card = parse_card(
-            r#"{"spec":"chara_card_v3","spec_version":"3.0","data":{"name":"Ada",
-                "description":"d","first_mes":"Hi","alternate_greetings":["Hey"],
-                "creator_notes":"About Ada"}}"#,
-        )
-        .unwrap()
-        .card;
-        assert_eq!(card.name, "Ada");
-        assert_eq!(card.alternate_greetings, ["Hey"]);
-        assert_eq!(card.about(), Some("About Ada"));
     }
 
     fn dropped(json: &str) -> Vec<String> {

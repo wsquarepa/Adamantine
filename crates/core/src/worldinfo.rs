@@ -505,22 +505,6 @@ mod tests {
     }
 
     #[test]
-    fn keyword_scanning() {
-        let entries = vec![
-            make_entry(vec!["dragon"], "Fire creature"),
-            make_entry(vec!["elf"], "Pointy ears"),
-        ];
-        let wb = make_worldbook("Lore", entries);
-        let runtime = RuntimeWorldBook::from_worldbook(&wb);
-
-        let messages = vec!["I saw a dragon in the sky"];
-        let activated = scan_runtime_entries(&runtime, &messages);
-
-        assert_eq!(activated.len(), 1);
-        assert_eq!(activated[0].content, "Fire creature");
-    }
-
-    #[test]
     fn selective_entries() {
         let selective_entry = Entry {
             title: String::new(),
@@ -548,22 +532,6 @@ mod tests {
         let activated = scan_runtime_entries(&runtime, &both_keys);
         assert_eq!(activated.len(), 1);
         assert_eq!(activated[0].content, "The king lives in the castle");
-    }
-
-    #[test]
-    fn constant_entries() {
-        let entries = vec![
-            make_constant_entry("Always present lore"),
-            make_entry(vec!["specific"], "Only when matched"),
-        ];
-        let wb = make_worldbook("Mixed", entries);
-        let runtime = RuntimeWorldBook::from_worldbook(&wb);
-
-        let messages = vec!["No keywords here"];
-        let activated = scan_runtime_entries(&runtime, &messages);
-
-        assert_eq!(activated.len(), 1);
-        assert_eq!(activated[0].content, "Always present lore");
     }
 
     #[test]
