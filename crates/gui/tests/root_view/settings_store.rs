@@ -14,7 +14,7 @@ use adamantine_core::preset::{
 use adamantine_core::session::{Role, Session};
 #[cfg(unix)]
 use adamantine_gui::app_view::{AppView, Screen};
-use adamantine_gui::app_view::{FeedbackText, ForgetThisDevice, OPEN_SETTINGS_KEYS};
+use adamantine_gui::app_view::{FeedbackText, OPEN_SETTINGS_KEYS};
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 #[cfg(unix)]
 use adamantine_gui::import_view::IMPORT_COMMIT_SELECTOR;
@@ -27,9 +27,9 @@ use adamantine_gui::library::{Kind, object_selector, rail_selector};
 #[cfg(unix)]
 use adamantine_gui::passkey_dialog::CHANGE_PASSKEY_SELECTOR;
 use adamantine_gui::settings_modal::{
-    AUTH_SELECTOR, Field, Row, SUMMARY_API_URL_SELECTOR, Section, THEME_SELECT_EDIT_SELECTOR,
-    THEME_SELECTOR, auth_mode_selector, preset_option_selector, preset_select_selector,
-    section_selector, theme_option_selector,
+    AUTH_SELECTOR, FORGET_DEVICE_SELECTOR, Field, Row, SUMMARY_API_URL_SELECTOR, Section,
+    THEME_SELECT_EDIT_SELECTOR, THEME_SELECTOR, auth_mode_selector, preset_option_selector,
+    preset_select_selector, section_selector, theme_option_selector,
 };
 #[cfg(unix)]
 use adamantine_gui::settings_modal::{OPEN_PASSKEY_DIALOG_SELECTOR, restore_selector};
@@ -284,7 +284,7 @@ async fn a_refusal_stays_until_its_own_setting_is_written(cx: &mut TestAppContex
     assert_eq!(refusal(&view, &visual, Row::SummaryApiUrl), None);
 }
 
-/// A change of `config.toml` from outside the Settings dialog.
+/// A change of `config.toml` that goes with one of the themes folder or of the credential store.
 #[derive(Clone, Copy, Debug)]
 enum OutsideChange {
     DeleteChosenTheme,
@@ -302,6 +302,8 @@ impl OutsideChange {
     /// Goes to where the change is asked for, up to the last key.
     fn prepare(self, visual: &mut VisualTestContext) {
         if matches!(self, Self::ForgetDevice) {
+            open_settings_at(visual, Section::DataSecurity);
+            scroll_settings_to(visual, FORGET_DEVICE_SELECTOR);
             return;
         }
         press_library_button(visual);
@@ -315,7 +317,7 @@ impl OutsideChange {
                 press(visual, "ctrl-a");
                 type_text(visual, "Parchment");
             }
-            Self::ForgetDevice => unreachable!("it has nowhere to go"),
+            Self::ForgetDevice => unreachable!("it goes to Settings"),
         }
     }
 
@@ -323,7 +325,7 @@ impl OutsideChange {
         match self {
             Self::DeleteChosenTheme => click_unsettled(visual, CONFIRM_ACCEPT_SELECTOR),
             Self::RenameChosenTheme => press_unsettled(visual, SAVE_DRAFT_KEYS),
-            Self::ForgetDevice => visual.dispatch_action(ForgetThisDevice),
+            Self::ForgetDevice => click_unsettled(visual, FORGET_DEVICE_SELECTOR),
         }
     }
 

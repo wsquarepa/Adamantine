@@ -121,7 +121,6 @@ actions!(
         OpenSettings,
         OpenCommandDrawer,
         AttachFiles,
-        ForgetThisDevice,
         Quit
     ]
 );
@@ -648,9 +647,6 @@ impl Render for AppView {
             }))
             .on_action(cx.listener(|view, _: &AttachFiles, window, cx| {
                 view.attach_files(window, cx);
-            }))
-            .on_action(cx.listener(|view, _: &ForgetThisDevice, window, cx| {
-                view.forget_this_device(window, cx);
             }))
             .on_drag_move(
                 cx.listener(|view, event: &DragMoveEvent<ExternalPaths>, _, cx| {

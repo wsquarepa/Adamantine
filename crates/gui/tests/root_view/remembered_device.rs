@@ -9,8 +9,7 @@ use adamantine_app::writer_lock::WriterLock;
 use adamantine_core::config::Config;
 use adamantine_core::session::Role;
 use adamantine_gui::app_view::{
-    FEEDBACK_DETAILS_SELECTOR, FEEDBACK_REPORT_SELECTOR, ForgetThisDevice,
-    REMEMBERED_DEVICE_SETTINGS_SELECTOR,
+    FEEDBACK_DETAILS_SELECTOR, FEEDBACK_REPORT_SELECTOR, REMEMBERED_DEVICE_SETTINGS_SELECTOR,
 };
 use adamantine_gui::library::LIBRARY_SELECTOR;
 use adamantine_gui::screens::{
@@ -25,6 +24,11 @@ use wiremock::ResponseTemplate;
 
 use crate::fake_servers::*;
 use crate::support::*;
+
+fn forget_this_device(visual: &mut VisualTestContext) {
+    open_settings_at(visual, Section::DataSecurity);
+    click_in_settings(visual, FORGET_DEVICE_SELECTOR);
+}
 
 #[gpui::test]
 async fn the_unlock_screen_offers_to_remember_the_device_and_says_what_that_stores(
@@ -236,7 +240,7 @@ async fn an_unavailable_credential_store_is_reported_and_typing_still_works(
     visual.simulate_keystrokes("enter");
     wait_for_layout(&view, &mut visual);
     advance_feedback_clock(&visual, Duration::from_secs(1));
-    visual.dispatch_action(ForgetThisDevice);
+    forget_this_device(&mut visual);
     wait_until(&mut visual, |visual| {
         rendered(visual, FEEDBACK_DETAILS_SELECTOR).is_some()
     });
@@ -292,7 +296,7 @@ async fn forgetting_this_device_deletes_the_entry_and_the_next_launch_asks_for_t
     unlock_remembering(&view, &mut visual);
     assert!(remembered_entry_exists(&store));
 
-    visual.dispatch_action(ForgetThisDevice);
+    forget_this_device(&mut visual);
     wait_until(&mut visual, |visual| toast_count(visual) == 1);
     assert_toast_text(
         &feedback,
@@ -325,22 +329,25 @@ async fn a_device_forgotten_while_the_keyring_waits_for_the_user_stays_forgotten
         let feedback = capture_feedback(cx);
         let _data_dir = isolated_data_dir();
         let (store, unlock_keyring) = LockedStore::new();
+        let startup = encrypted_dir_startup();
+        adamantine_config::save(&remembering_config()).expect("config is saved");
         let (_window, view, mut visual) = open_visual_authenticating(
             cx,
-            Config::default(),
-            encrypted_dir_startup(),
+            saved_config(),
+            startup,
             TestInputs {
                 store: Some(store.clone()),
                 ..TestInputs::default()
             },
         );
+        wait_until(&mut visual, |visual| is_idle(&view, visual));
         click(&mut visual, REMEMBER_SELECTOR);
         visual.simulate_input(PASSKEY);
         visual.simulate_keystrokes("enter");
         wait_until(&mut visual, |_| store.has_asked());
         wait_for_layout(&view, &mut visual);
 
-        visual.dispatch_action(ForgetThisDevice);
+        forget_this_device(&mut visual);
         visual.run_until_parked();
         if is_unlocked {
             unlock_keyring.send(()).expect("the store is waiting");
@@ -540,7 +547,7 @@ async fn forgetting_when_the_setting_cannot_be_updated_says_the_entry_is_gone_bu
     unlock_remembering(&view, &mut visual);
     corrupt_config();
 
-    visual.dispatch_action(ForgetThisDevice);
+    forget_this_device(&mut visual);
     wait_until(&mut visual, |visual| {
         rendered(visual, FEEDBACK_DETAILS_SELECTOR).is_some()
     });
@@ -579,23 +586,6 @@ async fn a_remembered_device_toast_replaces_an_open_library_with_settings(cx: &m
     assert!(!dialog_open(&mut visual));
     press_library_button(&mut visual);
     assert!(rendered(&mut visual, LIBRARY_SELECTOR).is_some());
-}
-
-#[gpui::test]
-async fn forgetting_without_a_credential_store_says_there_is_nothing_to_forget(
-    cx: &mut TestAppContext,
-) {
-    let feedback = capture_feedback(cx);
-    let _data_dir = isolated_data_dir();
-    let (_, _, mut visual) = open_visual_app(cx, Config::default());
-
-    visual.dispatch_action(ForgetThisDevice);
-    advance_feedback_clock(&visual, Duration::from_secs(1));
-
-    assert_toast_text(&feedback, "Nothing to forget");
-    click(&mut visual, FEEDBACK_DETAILS_SELECTOR);
-    assert!(rendered(&mut visual, FEEDBACK_REPORT_SELECTOR).is_some());
-    assert_report_text(&feedback, "Nothing to forget", &["credential store"]);
 }
 
 #[gpui::test]

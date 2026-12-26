@@ -220,7 +220,14 @@ impl AppView {
             return;
         };
         let Some(store) = self.process.credential_store.clone() else {
-            self.forget_without_store(window, cx);
+            self.record_remembered(
+                false,
+                |_, recorded, window, cx| {
+                    let message = "this app has no credential store".to_owned();
+                    unreachable_store_problem(message, recorded).show(window, cx);
+                },
+                cx,
+            );
             return;
         };
         self.remembering = None;
@@ -228,21 +235,6 @@ impl AppView {
             remembered_device::forget(store.as_ref(), &path)
         });
         once_done(work, window, cx, Self::finish_forgetting);
-    }
-
-    fn forget_without_store(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.saved(cx).unlock.remember_device {
-            feedback::failure("Nothing to forget", NO_STORE, window, cx);
-            return;
-        }
-        self.record_remembered(
-            false,
-            |_, recorded, window, cx| {
-                unreachable_store_problem("this app has no credential store".to_owned(), recorded)
-                    .show(window, cx);
-            },
-            cx,
-        );
     }
 
     /// Turns the remembered device off once its entry is deleted, or cannot be because the
