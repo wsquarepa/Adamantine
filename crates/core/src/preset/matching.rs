@@ -164,9 +164,11 @@ pub const BEST_GUESS_THRESHOLD: f64 = 0.85;
 pub enum MatchOutcome {
     Confident {
         preset: Uuid,
+        name: String,
     },
     BestGuess {
         preset: Uuid,
+        name: String,
         score: f64,
     },
     NoMatch,
@@ -233,10 +235,14 @@ pub fn pick_best_match(
     };
 
     if top_score >= CONFIDENT_THRESHOLD {
-        MatchOutcome::Confident { preset: winner.id }
+        MatchOutcome::Confident {
+            preset: winner.id,
+            name: winner.preset.name.clone(),
+        }
     } else if top_score >= BEST_GUESS_THRESHOLD {
         MatchOutcome::BestGuess {
             preset: winner.id,
+            name: winner.preset.name.clone(),
             score: top_score,
         }
     } else {
@@ -355,7 +361,7 @@ mod tests {
             (MISTRAL_V3_JINJA, "Mistral V3-Tekken"),
         ] {
             match pick_best_match(template, &presets, Uuid::nil()) {
-                MatchOutcome::Confident { preset } | MatchOutcome::BestGuess { preset, .. } => {
+                MatchOutcome::Confident { preset, .. } | MatchOutcome::BestGuess { preset, .. } => {
                     assert_eq!(preset, id_of(name), "{name}");
                 }
                 other => panic!("expected match for the {name} template, got {other:?}"),
@@ -368,6 +374,7 @@ mod tests {
         let presets = builtin_instruct_presets();
         let chatml = MatchOutcome::Confident {
             preset: id_of("ChatML"),
+            name: "ChatML".to_owned(),
         };
         for template in [
             "{% for m in messages %}{% if not m.content.startswith('<tool_response>') %}\
@@ -405,7 +412,7 @@ mod tests {
         let presets = chatml_and_a_padded_copy();
         let outcome = pick_best_match(CHATML_JINJA, &presets, Uuid::nil());
         match outcome {
-            MatchOutcome::Confident { preset } | MatchOutcome::BestGuess { preset, .. } => {
+            MatchOutcome::Confident { preset, .. } | MatchOutcome::BestGuess { preset, .. } => {
                 assert_eq!(
                     preset, presets[1].id,
                     "expected shorter preset to win tiebreak"
@@ -421,7 +428,7 @@ mod tests {
         let presets = chatml_and_a_padded_copy();
         let outcome = pick_best_match(CHATML_JINJA, &presets, presets[0].id);
         match outcome {
-            MatchOutcome::Confident { preset } | MatchOutcome::BestGuess { preset, .. } => {
+            MatchOutcome::Confident { preset, .. } | MatchOutcome::BestGuess { preset, .. } => {
                 assert_eq!(
                     preset, presets[0].id,
                     "current-in-tie-set should win over tiebreak winner"
@@ -444,7 +451,8 @@ mod tests {
         assert_eq!(
             pick_best_match(CHATML_JINJA, &[instructed.clone()], instructed.id),
             MatchOutcome::Confident {
-                preset: instructed.id
+                preset: instructed.id,
+                name: "ChatML".to_owned(),
             }
         );
     }

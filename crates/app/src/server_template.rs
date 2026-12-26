@@ -103,37 +103,23 @@ pub fn decide(db: &Database, config: &Config, server_template: &str) -> Result<T
     }
     let library = PresetLibrary::load(db)?;
     let current = library.instruct(config);
-    let presets = library.instruct_rows();
-    #[expect(
-        clippy::expect_used,
-        reason = "pick_best_match picks a match only from the presets it is given"
-    )]
-    let name_of = |id: Uuid| {
-        presets
-            .iter()
-            .find(|row| row.id == id)
-            .map(|row| row.preset.name().to_owned())
-            .expect("a match is one of the presets it was picked from")
-    };
-    let suggestion = match pick_best_match(server_template, presets, current.id) {
-        MatchOutcome::Confident { preset } | MatchOutcome::BestGuess { preset, .. }
+    let suggestion = match pick_best_match(server_template, library.instruct_rows(), current.id) {
+        MatchOutcome::Confident { preset, .. } | MatchOutcome::BestGuess { preset, .. }
             if preset == current.id =>
         {
             return Ok(TemplateDecision::Quiet);
         }
-        MatchOutcome::Confident { preset } if mode == ServerTemplateMatch::Always => {
-            return Ok(TemplateDecision::Switch {
-                preset,
-                name: name_of(preset),
-            });
+        MatchOutcome::Confident { preset, name } if mode == ServerTemplateMatch::Always => {
+            return Ok(TemplateDecision::Switch { preset, name });
         }
-        MatchOutcome::Confident { preset } => Suggestion::Confident {
+        MatchOutcome::Confident { preset, name } => Suggestion::Confident { preset, name },
+        MatchOutcome::BestGuess {
             preset,
-            name: name_of(preset),
-        },
-        MatchOutcome::BestGuess { preset, score } => Suggestion::BestGuess {
+            name,
+            score,
+        } => Suggestion::BestGuess {
             preset,
-            name: name_of(preset),
+            name,
             percent: similarity_percent(score),
         },
         MatchOutcome::NoMatch => Suggestion::NoMatch,
