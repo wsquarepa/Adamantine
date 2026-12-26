@@ -11,6 +11,7 @@ use std::time::{Duration, SystemTime};
 
 use adamantine_app::message_header::AuthoredHit;
 use adamantine_app::sessions_store::age_label_since;
+use adamantine_core::text::folds_to_space;
 use adamantine_storage::search::{DEFAULT_MAX_HITS, HighlightSegment};
 use gpui::{
     AnyElement, App, ClickEvent, Context, Div, ElementId, FocusHandle, FontWeight, HighlightStyle,
@@ -230,8 +231,7 @@ enum Shown {
 }
 
 fn plain_char(c: char) -> Shown {
-    let separator = matches!(c, '\u{2028}' | '\u{2029}');
-    if separator || (c.is_control() && c.is_whitespace()) {
+    if folds_to_space(c) {
         Shown::Folded
     } else if c.is_control() {
         Shown::Dropped

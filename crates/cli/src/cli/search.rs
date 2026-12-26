@@ -1,6 +1,6 @@
 //! `admc search <query>`: full-text search across every stored message.
 
-use adamantine_core::text::error_chain;
+use adamantine_core::text::{error_chain, folds_to_space};
 use std::io::{self, IsTerminal, Write};
 
 use adamantine_storage::search::{
@@ -84,12 +84,29 @@ fn render_hl(segments: &[HighlightSegment], tty: bool) -> String {
         ("**", "**")
     };
     let mut out = String::new();
-    for c in strip_terminal_controls(&to_marked(segments)).chars() {
+    for c in strip_terminal_controls(&fold_line_breaks(&to_marked(segments))).chars() {
         match c {
             HIGHLIGHT_START => out.push_str(open),
             HIGHLIGHT_END => out.push_str(close),
             other => out.push(other),
         }
+    }
+    out
+}
+
+/// `text` with each run of line breaks and other whitespace controls as one space, since
+/// [`strip_terminal_controls`] drops them and would join the words on either side.
+fn fold_line_breaks(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut after_fold = false;
+    for c in text.chars() {
+        let folds = folds_to_space(c);
+        if !folds {
+            out.push(c);
+        } else if !after_fold {
+            out.push(' ');
+        }
+        after_fold = folds;
     }
     out
 }

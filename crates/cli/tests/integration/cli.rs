@@ -355,6 +355,29 @@ fn search_punctuated_words_match_indexed_text() {
 }
 
 #[test]
+fn search_keeps_the_words_of_two_lines_apart() {
+    let dir = common::seed_search_db(&[("alpha", "user", "first line\r\n\nsecond line\tthird")]);
+
+    for extra in [&[][..], &["--full"]] {
+        let output = std::process::Command::new(common::client_bin())
+            .arg("-d")
+            .arg(dir.path())
+            .arg("--no-encrypt")
+            .args(["search", "second"])
+            .args(extra)
+            .output()
+            .expect("client search did not run");
+
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert_eq!(
+            stdout.lines().nth(1),
+            Some("  first line **second** line third"),
+            "{extra:?} stdout: {stdout:?}"
+        );
+    }
+}
+
+#[test]
 fn search_punctuation_only_query_exits_two_as_empty() {
     let dir = common::seed_search_db(&[("alpha", "user", "hello")]);
 

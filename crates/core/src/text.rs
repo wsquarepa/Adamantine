@@ -77,6 +77,12 @@ pub fn copy_name<'a>(source: &str, taken: impl IntoIterator<Item = &'a str>) -> 
     )
 }
 
+/// Whether a one-line view of a text shows a space for `c`: a line or paragraph separator, or a
+/// control character that is whitespace, line breaks and tabs among them.
+pub fn folds_to_space(c: char) -> bool {
+    matches!(c, '\u{2028}' | '\u{2029}') || (c.is_control() && c.is_whitespace())
+}
+
 /// Removes terminal control sequences from `input` while keeping the full-text index's
 /// highlight markers U+0001 and U+0002, which `admc search` strips its marked hit text with and
 /// then turns into its own bold delimiters, so an escape sequence a match splits is dropped
