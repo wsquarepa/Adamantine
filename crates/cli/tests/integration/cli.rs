@@ -4,7 +4,7 @@ use std::io::Write as _;
 
 use adamantine_app::sampling_presets;
 use adamantine_app::sessions_store::NewChat;
-use adamantine_cli::cli::{Args, Command};
+use adamantine_cli::cli::{Args, Command, EditKind};
 use adamantine_core::author_note::AuthorNote;
 use adamantine_core::group_chat::CharacterAttachment;
 use adamantine_core::preset::InstructPreset;
@@ -16,6 +16,7 @@ use adamantine_core::session::{Message, Role, Session};
 use adamantine_core::system_prompt::ASSISTANT_SYSTEM_PROMPT_ID;
 #[cfg(unix)]
 use adamantine_core::system_prompt::ROLEPLAY_SYSTEM_PROMPT_ID;
+use adamantine_storage::ObjectKind;
 use adamantine_storage::db::Database;
 use adamantine_storage::db::migrations::stamp::stamp_newer_schema;
 #[cfg(target_os = "linux")]
@@ -117,7 +118,7 @@ fn parse_edit_subcommand() {
     let args = Args::try_parse_from(["admc", "edit", "character", "my_char"]).unwrap();
     match args.command {
         Some(Command::Edit { kind, name }) => {
-            assert_eq!(kind, "character");
+            assert_eq!(kind, EditKind::Character);
             assert_eq!(name, "my_char");
         }
         _ => panic!("expected Command::Edit"),
@@ -169,9 +170,32 @@ fn parse_import_with_type() {
     let args = Args::try_parse_from(["admc", "import", "-t", "persona", "note.txt"]).unwrap();
     match args.command {
         Some(Command::Import { kind, .. }) => {
-            assert_eq!(kind, Some("persona".to_string()));
+            assert_eq!(kind, Some(ObjectKind::Persona));
         }
         _ => panic!("expected Command::Import"),
+    }
+}
+
+#[test]
+fn an_unknown_import_type_or_edit_kind_exits_with_2_before_the_data_directory_is_made() {
+    let base = common::temp_dir();
+    let data = base.path().join("new");
+    for (arguments, wrong) in [
+        (["import", "--type", "bogus", "file.txt"], "bogus"),
+        (["edit", "persona", "--", "keeper"], "persona"),
+    ] {
+        let output = plaintext_run(&data)
+            .args(arguments)
+            .output()
+            .expect("spawn client");
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{arguments:?}: {stderr}");
+        assert!(
+            stderr.contains(&format!("invalid value '{wrong}'")) && stderr.contains("worldbook"),
+            "{arguments:?}: {stderr}"
+        );
+        assert!(!data.exists(), "{arguments:?}");
     }
 }
 

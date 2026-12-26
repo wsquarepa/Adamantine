@@ -13,16 +13,17 @@ use tempfile::TempDir;
 use tokio::process::Command;
 use tracing::Instrument as _;
 
+use crate::cli::EditKind;
+
 /// Opens the character card or World book `name` of `kind` in `$EDITOR` as JSON and saves what
 /// the editor leaves. Either is found by its name in any capitalisation and saved in place under
-/// its UUID, so a changed name renames it. Errors for an unknown `kind`, when nothing is named
-/// `name`, when the editor fails or the JSON does not parse, and when storage refuses the save,
-/// such as a rename onto another card's or book's name.
-pub async fn handle_edit_command(kind: &str, name: &str, db: &mut Database) -> Result<()> {
+/// its UUID, so a changed name renames it. Errors when nothing is named `name`, when the editor
+/// fails or the JSON does not parse, and when storage refuses the save, such as a rename onto
+/// another card's or book's name.
+pub async fn handle_edit_command(kind: EditKind, name: &str, db: &mut Database) -> Result<()> {
     match kind {
-        "character" | "char" => edit_character(name, db).await,
-        "worldbook" | "book" | "wb" => edit_worldbook(name, db).await,
-        _ => anyhow::bail!("Unknown content type: {kind}. Use 'character' or 'worldbook'."),
+        EditKind::Character => edit_character(name, db).await,
+        EditKind::Worldbook => edit_worldbook(name, db).await,
     }
 }
 

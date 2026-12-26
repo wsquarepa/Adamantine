@@ -16,6 +16,8 @@ use adamantine_storage::ObjectKind;
 use anyhow::{Context, anyhow, bail};
 use clap::{Parser, Subcommand};
 
+use crate::import::parse_import_kind;
+
 /// Client-side wrapper around `adamantine_core::config::AuthKind` for clap's `ValueEnum` parsing.
 /// Keeps CLI-framework concerns out of the `adamantine-cli` crate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
@@ -264,12 +266,21 @@ pub enum PresetCommand {
     },
 }
 
+/// What `admc edit` opens.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum EditKind {
+    #[value(alias = "char")]
+    Character,
+    #[value(aliases = ["book", "wb"])]
+    Worldbook,
+}
+
 #[derive(Subcommand)]
 pub enum Command {
     /// Edit a character card or world book in $EDITOR
     Edit {
-        /// Type of content to edit: "character" or "worldbook"
-        kind: String,
+        /// Type of content to edit
+        kind: EditKind,
         /// Name of the character or world book
         name: String,
     },
@@ -279,8 +290,8 @@ pub enum Command {
         files: Vec<std::path::PathBuf>,
         /// Force content type: character, char, worldbook, wb, book, persona, prompt, system-prompt,
         /// instruct, context, reasoning, sampling, macro
-        #[arg(long = "type", short = 't')]
-        kind: Option<String>,
+        #[arg(long = "type", short = 't', value_parser = parse_import_kind)]
+        kind: Option<ObjectKind>,
     },
     /// Manage database backups (list, verify, restore, rebuild-index).
     /// Without a subcommand, opens an interactive menu on a TTY or prints

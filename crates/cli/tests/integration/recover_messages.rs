@@ -499,7 +499,7 @@ fn a_command_that_would_start_fresh_beside_encrypted_backups_names_the_lost_salt
 
     for arguments in [
         &["import", "--type", "persona", persona.to_str().unwrap()][..],
-        &["edit", "persona", "keeper"],
+        &["edit", "character", "keeper"],
         &["db", "sql", "--write", "SELECT 1;"],
         &["db", "sql", "SELECT 1;"],
         &["search", "lighthouse"],

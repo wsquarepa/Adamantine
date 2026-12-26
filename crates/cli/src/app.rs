@@ -266,12 +266,12 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
 
     if let Some(cli::Command::Import { files, kind }) = &args.command {
         let db = resolve_edit_db(&args, passkey, sources)?;
-        return import::handle_import_command(files, kind.as_deref(), &db);
+        return import::handle_import_command(files, *kind, &db);
     }
 
     if let Some(cli::Command::Edit { kind, name }) = &args.command {
         let mut db = resolve_edit_db(&args, passkey, sources)?;
-        return edit::handle_edit_command(kind, name, &mut db).await;
+        return edit::handle_edit_command(*kind, name, &mut db).await;
     }
 
     if let Some(cli::Command::Preset { command }) = &args.command {

@@ -9,7 +9,7 @@ use adamantine_storage::ObjectKind;
 use adamantine_storage::db::Database;
 use anyhow::Result;
 
-/// Maps a `--type` value or alias to the kind it forces.
+/// Maps a `--type` value or alias to the kind it forces. The error of any other lists them all.
 pub fn parse_import_kind(kind: &str) -> Result<ObjectKind> {
     match kind {
         "character" | "char" => Ok(ObjectKind::Character),
@@ -22,8 +22,8 @@ pub fn parse_import_kind(kind: &str) -> Result<ObjectKind> {
         "sampling" => Ok(ObjectKind::SamplingPreset),
         "macro" => Ok(ObjectKind::Macro),
         _ => anyhow::bail!(
-            "Unknown import type: {kind}. Use: character, char, worldbook, wb, book, persona, \
-             prompt, system-prompt, instruct, context, reasoning, sampling, macro"
+            "use character, char, worldbook, wb, book, persona, prompt, system-prompt, instruct, \
+             context, reasoning, sampling, or macro"
         ),
     }
 }
@@ -93,11 +93,14 @@ fn report_items(path: &Path, results: &[ItemResult]) -> usize {
 }
 
 /// Imports every file, never overwriting a stored item, and errors when any item failed.
-pub fn handle_import_command(files: &[PathBuf], kind: Option<&str>, db: &Database) -> Result<()> {
+pub fn handle_import_command(
+    files: &[PathBuf],
+    forced: Option<ObjectKind>,
+    db: &Database,
+) -> Result<()> {
     if files.is_empty() {
         anyhow::bail!("No files specified. Usage: admc import <file>...");
     }
-    let forced = kind.map(parse_import_kind).transpose()?;
 
     tracing::info!(
         phase = "start",
