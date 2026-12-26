@@ -886,6 +886,62 @@ async fn leaving_never_asks_the_server_for_its_template(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
+async fn leaving_never_while_the_server_is_away_matches_the_model_that_comes_back(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
+    let runtime = Runtime::new().expect("runtime starts");
+    let server = template_server(&runtime, CHATML_TEMPLATE);
+    let away = Arc::new(AtomicBool::new(false));
+    let is_away = away.clone();
+    runtime.block_on(async {
+        Mock::given(move |_: &wiremock::Request| is_away.load(Ordering::SeqCst))
+            .respond_with(ResponseTemplate::new(500))
+            .with_priority(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("POST"))
+            .and(path("/tokenize"))
+            .respond_with(|request: &wiremock::Request| counted_words(request, 100))
+            .mount(&server)
+            .await;
+    });
+    let (view, mut visual, _) = open_chat_configured(
+        cx,
+        matching(ServerTemplateMatch::Never),
+        &mock_backend_url(&server),
+        &[(Role::User, "Hello")],
+    );
+    wait_for_backend_probe(&view, &mut visual);
+    away.store(true, Ordering::SeqCst);
+    // A count the tokenizer refuses makes the next count probe the server again.
+    type_message(&mut visual, "hello");
+    wait_for_strip(&view, &mut visual, |strip| {
+        strip_count(strip).is_some_and(|count| count < 100)
+    });
+    visual.simulate_input(" again");
+    wait_until(&mut visual, |visual| {
+        visual.executor().advance_clock(COUNT_PAUSE);
+        matches!(backend(&view, visual).model, ModelStatus::Failed(_))
+    });
+
+    choose_match_mode(&mut visual, ServerTemplateMatch::Ask);
+    away.store(false, Ordering::SeqCst);
+    type_message(&mut visual, " once more");
+
+    wait_until(&mut visual, |visual| {
+        visual.executor().advance_clock(COUNT_PAUSE);
+        matches!(backend(&view, visual).model, ModelStatus::Ready(_))
+            && backend(&view, visual).context_size.is_some()
+            && !template_match_busy(&view, visual)
+    });
+    assert_eq!(
+        banner_text(&view, &visual).as_deref(),
+        Some("The loaded model's chat template matches ChatML; you are using Mistral V3-Tekken.")
+    );
+}
+
+#[gpui::test]
 async fn choosing_always_switches_to_the_match_on_screen(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let runtime = Runtime::new().expect("runtime starts");

@@ -79,7 +79,7 @@ impl AppView {
     /// A new connection is probed: what the former server's template led to no longer applies,
     /// and the next model reported is matched whatever its name.
     pub(super) fn forget_server_template(&mut self, cx: &mut Context<Self>) {
-        self.server_template.schedule.connection_changed();
+        self.server_template.schedule.match_next_model();
         self.end_template_match(cx);
     }
 
@@ -121,8 +121,9 @@ impl AppView {
     }
 
     /// The match behaviour changed from `previous`: under Never the match ends and its banner
-    /// goes; leaving Never asks the server again once it has reported a model; between Ask and
-    /// Always the template already fetched is decided on again, so Always switches at once.
+    /// goes; leaving Never asks the server for the template of its loaded model, or of the next
+    /// model it reports while it is away; between Ask and Always the template already fetched is
+    /// decided on again, so Always switches at once.
     pub(super) fn template_match_mode_changed(
         &mut self,
         previous: ServerTemplateMatch,
@@ -134,6 +135,8 @@ impl AppView {
         } else if previous == ServerTemplateMatch::Never {
             if matches!(self.backend.model, ModelStatus::Ready(_)) {
                 self.match_server_template(window, cx);
+            } else {
+                self.server_template.schedule.match_next_model();
             }
         } else {
             self.decide_server_template(Outcomes::All, cx);

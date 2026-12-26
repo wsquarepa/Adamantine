@@ -255,7 +255,7 @@ fn the_template_is_matched_again_only_when_the_model_changes_or_the_connection_i
     assert!(!schedule.model_reported("tiny"), "the same model again");
     assert!(schedule.model_reported("large"), "a model swap");
 
-    schedule.connection_changed();
+    schedule.match_next_model();
 
     assert!(
         schedule.model_reported("large"),

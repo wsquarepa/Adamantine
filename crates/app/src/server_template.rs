@@ -13,16 +13,16 @@ use uuid::Uuid;
 use crate::presets::PresetLibrary;
 
 /// Decides when the template-match probe runs: at the first model the backend probe reports
-/// after startup or a saved connection, and again whenever it reports a different model, which
-/// is how a model swap behind the same URL is noticed.
+/// after startup or [`Self::match_next_model`], and again whenever it reports a different model,
+/// which is how a model swap behind the same URL is noticed.
 #[derive(Debug, Default)]
 pub struct MatchSchedule {
     matched_model: Option<String>,
 }
 
 impl MatchSchedule {
-    /// A connection setting was saved: the next model reported is matched whatever its name.
-    pub fn connection_changed(&mut self) {
+    /// The next model reported is matched whatever its name, as after a saved connection.
+    pub fn match_next_model(&mut self) {
         self.matched_model = None;
     }
 
