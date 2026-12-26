@@ -4,6 +4,8 @@
 //! from its last block on. Marks can nest in either reading that do not in the tree of the whole
 //! text without that math.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use adamantine_core::markdown::{MAX_NESTING, MarkdownError, parse_with, source_of};
 use markdown::ParseOptions;
 use markdown::mdast::Node;
@@ -100,21 +102,14 @@ fn last_block_start(markdown: &str) -> Option<usize> {
 #[derive(Default)]
 pub(crate) struct HandedMarkdown {
     markdown: String,
-    /// How the toolkit may have read the text it holds. It reads in the background, so that can be
-    /// an earlier text, which `markdown` begins with.
-    readings: Vec<Reading>,
+    /// Where the last block of the text that the toolkit holds may start, from which it reads on,
+    /// and how many bytes the longest text has in which it starts there. The toolkit reads in the
+    /// background, so it can hold an earlier text, which `markdown` begins with. Empty until a text
+    /// that replaced another is first extended, as most never are.
+    last_blocks: BTreeMap<usize, usize>,
     /// How many bytes the text had that last replaced another. Until the toolkit is known to have
     /// read more, it may read that text and what was added to it since as one.
     replacement_len: usize,
-}
-
-/// One text that the toolkit read to its end.
-#[derive(Clone, PartialEq, Eq)]
-struct Reading {
-    /// Where in the text it began to read.
-    from: usize,
-    /// How many bytes the text has.
-    len: usize,
 }
 
 impl HandedMarkdown {
@@ -129,55 +124,44 @@ impl HandedMarkdown {
     /// When a block would nest too deep read from the last one on, a blank line is put before the
     /// text, so that the toolkit replaces what it drew instead of extending it.
     pub(crate) fn hand(&mut self, mut markdown: String, read: usize) -> &str {
-        self.readings.retain(|reading| reading.len >= read);
+        self.last_blocks.retain(|_, len| *len >= read);
         let extends = !self.markdown.is_empty() && markdown.starts_with(&self.markdown);
         // The toolkit also reads a text whole that defines a footnote from its last block on.
         let may_be_read_whole = read <= self.replacement_len || markdown.contains("[^");
         let extended = extends
-            .then(|| self.readings_once_extended(&markdown, may_be_read_whole))
+            .then(|| self.last_blocks_once_extended(&markdown, may_be_read_whole))
             .flatten();
-        self.readings = extended.unwrap_or_else(|| {
+        self.last_blocks = extended.unwrap_or_else(|| {
             if extends {
                 markdown.insert(0, '\n');
             }
             self.replacement_len = markdown.len();
-            vec![Reading {
-                from: 0,
-                len: markdown.len(),
-            }]
+            BTreeMap::new()
         });
         self.markdown = markdown;
         &self.markdown
     }
 
-    /// The readings the toolkit may hold once it is handed `markdown`, which begins with the
-    /// former text. `None` when a block nests too deep in one of them.
-    ///
-    /// It reads on from the last block of what it held, or from the start if `may_be_read_whole`.
-    fn readings_once_extended(
+    /// `last_blocks` once the toolkit is handed `markdown`, which begins with the former text.
+    /// `None` when a block nests too deep where the toolkit may read on, or in the whole text if
+    /// `may_be_read_whole`.
+    fn last_blocks_once_extended(
         &self,
         markdown: &str,
         may_be_read_whole: bool,
-    ) -> Option<Vec<Reading>> {
-        let mut readings = self.readings.clone();
-        let mut add = |from| {
-            let reading = Reading {
-                from,
-                len: markdown.len(),
-            };
-            if !readings.contains(&reading) {
-                readings.push(reading);
-            }
-        };
-        if may_be_read_whole {
-            add(0);
+    ) -> Option<BTreeMap<usize, usize>> {
+        let mut last_blocks = self.last_blocks.clone();
+        if self.markdown.len() == self.replacement_len {
+            last_blocks.insert(last_block_start(&self.markdown)?, self.replacement_len);
         }
-        for held in &self.readings {
-            let from = held.from + last_block_start(&self.markdown[held.from..held.len])?;
-            last_block_start(&markdown[from..])?;
-            add(from);
+        let starts: BTreeSet<_> = (last_blocks.keys().copied())
+            .chain(may_be_read_whole.then_some(0))
+            .collect();
+        for start in starts {
+            let last_block = start + last_block_start(&markdown[start..])?;
+            last_blocks.insert(last_block, markdown.len());
         }
-        Some(readings)
+        Some(last_blocks)
     }
 }
 
@@ -212,6 +196,17 @@ mod tests {
                 assert_eq!(handed.hand(markdown.to_owned(), read), markdown);
             }
         }
+    }
+
+    #[test]
+    fn a_block_that_grows_while_the_toolkit_lags_is_read_on_from_one_place() {
+        let list = "- *a*\n- b\n- c\n- `d`";
+        let mut handed = HandedMarkdown::default();
+        for end in 1..=list.len() {
+            handed.hand(list[..end].to_owned(), 0);
+        }
+
+        assert_eq!(handed.last_blocks, BTreeMap::from([(0, list.len())]));
     }
 
     #[test]
