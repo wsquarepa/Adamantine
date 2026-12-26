@@ -78,6 +78,14 @@ pub enum DbError {
     )]
     QueryOnlyLocked,
 
+    /// The SQL to run holds nothing but whitespace, comments and semicolons.
+    #[error("db sql needs a SQL statement; the one given is blank")]
+    BlankSql,
+
+    /// The SQL to run holds more than the one statement whose rows are asked for.
+    #[error("db sql accepts a single statement; use db shell or .read for multi-statement scripts")]
+    SeveralStatements,
+
     /// The requested session was not found.
     #[error("session not found: {id}")]
     SessionNotFound { id: String },

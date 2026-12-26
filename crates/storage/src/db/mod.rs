@@ -462,15 +462,24 @@ impl Database {
             .map_err(query_error("failed to lock the read-only mode"))
     }
 
-    /// Execute a single SQL statement.
-    /// Errors propagate the underlying rusqlite error verbatim, including
-    /// `attempt to write a readonly database` when called on a connection
-    /// opened with `PRAGMA query_only = ON`.
+    /// Execute a single SQL statement, with or without its `;`.
+    /// Errors with [`DbError::BlankSql`] or [`DbError::SeveralStatements`], before anything runs,
+    /// when `sql` does not hold exactly one. Other errors propagate the underlying rusqlite error
+    /// verbatim, including `attempt to write a readonly database` when called on a connection opened
+    /// with `PRAGMA query_only = ON`.
     ///
     /// Routing every statement through here handles `INSERT ... RETURNING`, bare `VALUES`, and
     /// comment-leading SQL uniformly, so callers must not reintroduce a leading-keyword heuristic.
     pub fn execute_query(&self, sql: &str) -> Result<QueryRows> {
-        let mut statement = self.conn.prepare(sql).map_err(prepare_error)?;
+        let mut statements = Batch::new(&self.conn, sql);
+        let mut statement = statements
+            .next()
+            .map_err(prepare_error)?
+            .ok_or(DbError::BlankSql)?;
+        // A second one may not even prepare, for example because it needs what the first creates.
+        if !matches!(statements.next(), Ok(None)) {
+            return Err(DbError::SeveralStatements);
+        }
         self.run(&mut statement)
     }
 

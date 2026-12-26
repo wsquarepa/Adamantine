@@ -21,7 +21,7 @@ use rustyline::error::ReadlineError;
 
 use super::DbContext;
 use super::format::Format;
-use super::parser::is_statement_complete;
+use super::parser::is_finished;
 
 const HISTORY_FILE: &str = ".db_shell_history";
 const PROMPT_PRIMARY: &str = "admc> ";
@@ -96,7 +96,7 @@ pub fn run(ctx: &mut DbContext, write: bool, private: bool) -> Result<()> {
                     buffer.push('\n');
                 }
                 buffer.push_str(&line);
-                if is_statement_complete(&buffer) {
+                if is_finished(&buffer) {
                     let stmt = std::mem::take(&mut buffer);
                     if !buffer_first_line_starts_with_space
                         && let Err(err) = editor.add_history_entry(stmt.trim_end())
@@ -173,7 +173,7 @@ fn handle_dot_command(state: &mut ShellState, line: &str) -> Result<DotCommandOu
                     buffer.push('\n');
                 }
                 buffer.push_str(raw_line);
-                if is_statement_complete(&buffer) {
+                if is_finished(&buffer) {
                     let stmt = std::mem::take(&mut buffer);
                     run_statements(state, &stmt)?;
                 }

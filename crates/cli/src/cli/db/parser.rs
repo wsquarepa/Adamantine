@@ -1,188 +1,82 @@
-//! Lexer-driven helpers for splitting and validating SQL input.
+//! Tells whether SQL typed line by line is finished.
 //!
-//! `is_statement_complete` returns true once the first top-level `;` is
-//! observed outside of any string literal, line comment, block comment, or
-//! parenthesised expression. The shell uses it to decide when to stop
-//! accumulating continuation lines.
-//!
-//! `single_statement` accepts one statement, whose `;` may be left out. The one-shot
-//! `db sql` runner uses it to reject multi-statement and blank input.
+//! Where a statement ends is for SQLite to say, when it prepares the SQL. It cannot say whether the
+//! user has finished typing one: `rusqlite` offers no safe call of `sqlite3_complete`, and
+//! preparing SQL does not answer it, because a table that does not exist is reported before an end
+//! that is missing. So this module follows the rules of `sqlite3_complete`: a statement ends with
+//! its `;`, and a trigger with the `;` after the `END` that closes its body.
 
-use thiserror::Error;
-
-/// Why [`single_statement`] refuses SQL.
-#[derive(Debug, PartialEq, Eq, Error)]
-pub enum NotOneStatement {
-    #[error("db sql needs a SQL statement; the one given is blank")]
-    Blank,
-    #[error("db sql accepts a single statement; use db shell or .read for multi-statement scripts")]
-    Several,
-}
-
+/// Where in the statements read so far the next token comes.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum LexState {
-    Code,
-    SingleQuote,
-    DoubleQuote,
-    LineComment,
-    BlockComment,
+enum Place {
+    BetweenStatements,
+    Statement,
+    Explain,
+    Create,
+    Trigger,
+    TriggerAfterSemicolon,
+    TriggerAfterEnd,
 }
 
-struct Cursor<'a> {
-    bytes: &'a [u8],
-    idx: usize,
-    state: LexState,
-    paren_depth: u32,
-}
-
-impl<'a> Cursor<'a> {
-    fn new(buf: &'a str) -> Self {
-        Self {
-            bytes: buf.as_bytes(),
-            idx: 0,
-            state: LexState::Code,
-            paren_depth: 0,
+impl Place {
+    fn after(self, token: &str) -> Self {
+        let is = |keyword| token.eq_ignore_ascii_case(keyword);
+        match self {
+            Self::Trigger | Self::TriggerAfterSemicolon if is(";") => Self::TriggerAfterSemicolon,
+            _ if is(";") => Self::BetweenStatements,
+            Self::TriggerAfterSemicolon if is("end") => Self::TriggerAfterEnd,
+            Self::Trigger | Self::TriggerAfterSemicolon | Self::TriggerAfterEnd => Self::Trigger,
+            Self::BetweenStatements if is("explain") => Self::Explain,
+            Self::BetweenStatements | Self::Explain if is("create") => Self::Create,
+            Self::Explain if is("query") || is("plan") => Self::Explain,
+            Self::Create if is("temp") || is("temporary") => Self::Create,
+            Self::Create if is("trigger") => Self::Trigger,
+            _ => Self::Statement,
         }
     }
-
-    fn peek(&self, offset: usize) -> Option<u8> {
-        self.bytes.get(self.idx + offset).copied()
-    }
-
-    /// Returns true if a top-level `;` was just consumed.
-    fn step(&mut self) -> bool {
-        let Some(byte) = self.peek(0) else {
-            return false;
-        };
-        match self.state {
-            LexState::Code => match byte {
-                b'\'' => {
-                    self.state = LexState::SingleQuote;
-                    self.idx += 1;
-                }
-                b'"' => {
-                    self.state = LexState::DoubleQuote;
-                    self.idx += 1;
-                }
-                b'-' if self.peek(1) == Some(b'-') => {
-                    self.state = LexState::LineComment;
-                    self.idx += 2;
-                }
-                b'/' if self.peek(1) == Some(b'*') => {
-                    self.state = LexState::BlockComment;
-                    self.idx += 2;
-                }
-                b'(' => {
-                    self.paren_depth += 1;
-                    self.idx += 1;
-                }
-                b')' => {
-                    self.paren_depth = self.paren_depth.saturating_sub(1);
-                    self.idx += 1;
-                }
-                b';' if self.paren_depth == 0 => {
-                    self.idx += 1;
-                    return true;
-                }
-                _ => self.idx += 1,
-            },
-            LexState::SingleQuote => {
-                if byte == b'\'' && self.peek(1) == Some(b'\'') {
-                    self.idx += 2;
-                } else if byte == b'\'' {
-                    self.state = LexState::Code;
-                    self.idx += 1;
-                } else {
-                    self.idx += 1;
-                }
-            }
-            LexState::DoubleQuote => {
-                if byte == b'"' && self.peek(1) == Some(b'"') {
-                    self.idx += 2;
-                } else if byte == b'"' {
-                    self.state = LexState::Code;
-                    self.idx += 1;
-                } else {
-                    self.idx += 1;
-                }
-            }
-            LexState::LineComment => {
-                if byte == b'\n' {
-                    self.state = LexState::Code;
-                }
-                self.idx += 1;
-            }
-            LexState::BlockComment => {
-                if byte == b'*' && self.peek(1) == Some(b'/') {
-                    self.state = LexState::Code;
-                    self.idx += 2;
-                } else {
-                    self.idx += 1;
-                }
-            }
-        }
-        false
-    }
 }
 
-/// Where the first statement of `buf` ends: just after its first `;` outside of any quoted
-/// string, comment, or paren group, if there is one.
-fn first_statement_end(buf: &str) -> Option<usize> {
-    let mut cursor = Cursor::new(buf);
-    while cursor.idx < cursor.bytes.len() {
-        if cursor.step() {
-            return Some(cursor.idx);
+/// The first token of `sql` after any whitespace and comments, and what follows it. A quoted name
+/// or string keeps its quotes, and one that is not closed, like such a comment, is a token up to
+/// the end.
+fn next_token(mut sql: &str) -> Option<(&str, &str)> {
+    loop {
+        sql = sql.trim_ascii_start();
+        if let Some(comment) = sql.strip_prefix("--") {
+            sql = comment.split_once('\n').map_or("", |(_, rest)| rest);
+        } else if let Some((_, rest)) = sql
+            .strip_prefix("/*")
+            .and_then(|comment| comment.split_once("*/"))
+        {
+            sql = rest;
+        } else {
+            break;
         }
     }
-    None
-}
-
-pub fn is_statement_complete(buf: &str) -> bool {
-    first_statement_end(buf).is_some()
-}
-
-/// `buf` from its first byte that is neither whitespace nor part of a comment; empty when there is
-/// none.
-fn skip_blank(buf: &str) -> &str {
-    let mut cursor = Cursor::new(buf);
-    while cursor.idx < cursor.bytes.len() {
-        if cursor.state == LexState::Code {
-            let byte = cursor.bytes[cursor.idx];
-            if byte.is_ascii_whitespace() {
-                cursor.idx += 1;
-                continue;
-            }
-            if byte == b'-' && cursor.peek(1) == Some(b'-') {
-                cursor.state = LexState::LineComment;
-                cursor.idx += 2;
-                continue;
-            }
-            if byte == b'/' && cursor.peek(1) == Some(b'*') {
-                cursor.state = LexState::BlockComment;
-                cursor.idx += 2;
-                continue;
-            }
-            return &buf[cursor.idx..];
-        }
-        cursor.step();
-    }
-    ""
-}
-
-/// Accepts `buf` when it holds one statement, with or without its `;`, and nothing after it but
-/// whitespace and comments.
-pub fn single_statement(buf: &str) -> Result<(), NotOneStatement> {
-    let (statement, rest) = match first_statement_end(buf) {
-        Some(end) => (&buf[..end - 1], &buf[end..]),
-        None => (buf, ""),
+    let first = sql.chars().next()?;
+    let up_to = |close| sql[1..].find(close).map_or(sql.len(), |at| at + 2);
+    let length = match first {
+        '\'' | '"' | '`' => up_to(first),
+        '[' => up_to(']'),
+        '/' if sql.starts_with("/*") => sql.len(),
+        _ if is_in_word(first) => sql.find(|c| !is_in_word(c)).unwrap_or(sql.len()),
+        _ => first.len_utf8(),
     };
-    if !skip_blank(rest).is_empty() {
-        Err(NotOneStatement::Several)
-    } else if skip_blank(statement).is_empty() {
-        Err(NotOneStatement::Blank)
-    } else {
-        Ok(())
+    Some(sql.split_at(length))
+}
+
+fn is_in_word(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_' || c == '$' || !c.is_ascii()
+}
+
+/// Whether every statement in `sql` has its end. Holds for blank SQL and for comments alone.
+pub fn is_finished(mut sql: &str) -> bool {
+    let mut place = Place::BetweenStatements;
+    while let Some((token, rest)) = next_token(sql) {
+        place = place.after(token);
+        sql = rest;
     }
+    place == Place::BetweenStatements
 }
 
 #[cfg(test)]
@@ -190,40 +84,39 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_statement_is_complete_at_its_first_top_level_semicolon() {
-        for (sql, complete) in [
+    fn sql_is_finished_when_its_last_statement_has_its_end() {
+        for (sql, finished) in [
             ("SELECT\n  1\n;", true),
             ("SELECT 1", false),
+            ("SELECT 1; SELECT 2", false),
+            ("SELECT 1; SELECT 2; -- both", true),
             ("SELECT 'abc;", false),
             ("SELECT 'it''s';", true),
             ("SELECT /* hi; */ 1", false),
-            ("SELECT /* hi */ 1;", true),
+            ("SELECT 1; /* hi;", false),
             ("SELECT 1 -- hi;", false),
             ("SELECT 1 -- hi\n;", true),
-            ("SELECT (1; 2)", false),
-            (r#"SELECT "col;name" FROM t;"#, true),
-            (r#"SELECT "col;name"#, false),
+            (r#"SELECT "a;b"#, false),
+            ("SELECT `a;b", false),
+            ("SELECT [a;b", false),
+            (r#"SELECT "a;b", `a;b`, [a;b];"#, true),
+            ("-- nothing", true),
+            ("CREATE TABLE trigger_log(x);", true),
+            ("CREATE TRIGGER t DELETE ON a BEGIN SELECT 1;", false),
+            (
+                "create temp trigger t DELETE ON a BEGIN SELECT 1; END",
+                false,
+            ),
+            (
+                "/* c */ CREATE TEMP TRIGGER t DELETE ON a BEGIN SELECT CASE 1 WHEN 1 THEN 2 END; END;",
+                true,
+            ),
+            (
+                "EXPLAIN QUERY PLAN CREATE TRIGGER t DELETE ON a BEGIN SELECT 1;",
+                false,
+            ),
         ] {
-            assert_eq!(is_statement_complete(sql), complete, "{sql}");
-        }
-    }
-
-    #[test]
-    fn a_single_statement_needs_no_semicolon_and_nothing_may_follow_it() {
-        for (sql, accepted) in [
-            ("SELECT 1", Ok(())),
-            ("SELECT 1 -- bye;", Ok(())),
-            ("SELECT 1;   \n  ", Ok(())),
-            ("SELECT 1; /* bye */ -- bye\n", Ok(())),
-            ("SELECT 'a;b'", Ok(())),
-            ("SELECT 1; SELECT 2;", Err(NotOneStatement::Several)),
-            ("SELECT 1; SELECT 2", Err(NotOneStatement::Several)),
-            ("SELECT 1;\n-- and\nSELECT 2", Err(NotOneStatement::Several)),
-            ("", Err(NotOneStatement::Blank)),
-            (" \n-- nothing\n", Err(NotOneStatement::Blank)),
-            (" ; ", Err(NotOneStatement::Blank)),
-        ] {
-            assert_eq!(single_statement(sql), accepted, "{sql:?}");
+            assert_eq!(is_finished(sql), finished, "{sql}");
         }
     }
 }

@@ -742,9 +742,13 @@ fn sql_runs_one_statement_with_or_without_its_semicolon_and_names_what_else_it_g
 
     for (query, expected) in [
         ("SELECT 1 AS one", Ok("one\n1\n")),
-        ("SELECT 1 AS one;", Ok("one\n1\n")),
+        ("SELECT 1 AS one; -- bye;", Ok("one\n1\n")),
+        ("SELECT 1 AS `a;b`", Ok("a;b\n1\n")),
+        ("SELECT 1 AS [a;b]", Ok("a;b\n1\n")),
         ("SELECT 1; SELECT 2;", Err("single statement")),
+        ("SELECT 1; SELECT * FROM missing", Err("single statement")),
         (" ", Err("blank")),
+        (" ; -- nothing", Err("blank")),
     ] {
         let output = Command::new(client_bin())
             .arg("-d")
@@ -1050,6 +1054,59 @@ fn the_shell_runs_every_statement_of_a_line() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+}
+
+#[test]
+fn a_trigger_is_one_statement_whose_body_waits_for_its_event() {
+    const TYPED: &str = "CREATE TRIGGER t AFTER INSERT ON regex_rules BEGIN
+  SELECT 1;
+  DELETE FROM personas;
+END;
+";
+    // The table is missing, so the trigger is refused; its body must not run by itself then.
+    let refused = TYPED.replace("regex_rules", "missing");
+
+    for (sql, stored) in [(TYPED, 1), (&refused, 0)] {
+        let dir = common::temp_dir();
+        let database = dir.path().join("data.db");
+        common::seed_persona_db(&database);
+        let script = dir.path().join("script.sql");
+        std::fs::write(&script, sql).expect("write the script");
+        let count = |table: &str| -> i64 {
+            rusqlite::Connection::open(&database)
+                .and_then(|conn| {
+                    conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+                        row.get(0)
+                    })
+                })
+                .expect("count the rows")
+        };
+        let triggers = "sqlite_master WHERE type = 'trigger' AND name = 't'";
+
+        for input in [sql.to_owned(), format!(".read {}\n", script.display())] {
+            let output = run_shell(
+                dir.path(),
+                None,
+                &["--write", "--private"],
+                &format!(".write on\nDROP TRIGGER IF EXISTS t;\n{input}"),
+            );
+            assert_eq!(
+                (count("personas"), count(triggers)),
+                (1, stored),
+                "{output:?}"
+            );
+        }
+
+        let output = Command::new(client_bin())
+            .arg("-d")
+            .arg(dir.path())
+            .args(["--no-encrypt", "db", "sql", "--write"])
+            .arg(sql.replace("TRIGGER t ", "TRIGGER one_shot "))
+            .output()
+            .expect("spawn client");
+        assert_eq!(output.status.success(), stored == 1, "{output:?}");
+        assert_eq!(count("personas"), 1);
+    }
 }
 
 #[test]
