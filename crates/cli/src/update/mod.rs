@@ -7,8 +7,6 @@ mod github;
 mod install;
 mod version;
 
-pub use github::{BranchEntry, build_branch_list};
-
 use adamantine_app::update_check::{DEFAULT_API_BASE, UpdateCheckError, build_client};
 use anyhow::Result;
 

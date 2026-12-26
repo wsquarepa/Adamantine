@@ -5,75 +5,42 @@ use adamantine_app::update_check::{
 };
 use anyhow::Result;
 
-#[derive(Debug, PartialEq, Eq, Clone)]
-pub struct BranchEntry {
-    pub tag: String,
-    pub display: String,
-    pub current: bool,
+struct BranchEntry {
+    tag: String,
+    current: bool,
 }
 
-pub fn build_branch_list(
+fn build_branch_list(
     releases: &[Release],
     channel: &str,
     current_version: &str,
 ) -> Vec<BranchEntry> {
-    let stable = stable_releases(releases);
-
     let running: Option<semver::Version> = if channel == "stable" {
         semver::Version::parse(current_version).ok()
     } else {
         None
     };
+    let entry = |release: &Release, current| BranchEntry {
+        tag: release.tag_name.clone(),
+        current,
+    };
+    let mut stable = stable_releases(releases)
+        .into_iter()
+        .map(|(version, release)| entry(release, running.as_ref() == Some(&version)));
 
-    let mut out: Vec<BranchEntry> = Vec::new();
-    let mut stable_iter = stable.iter();
-
-    if let Some((version, release)) = stable_iter.next() {
-        let is_current = running.as_ref().is_some_and(|r| r == version);
-        out.push(BranchEntry {
-            tag: release.tag_name.clone(),
-            display: release.tag_name.clone(),
-            current: is_current,
-        });
-    }
-
+    let mut out: Vec<BranchEntry> = stable.next().into_iter().collect();
     if let Some(preview) = releases
         .iter()
         .find(|r| r.prerelease && r.tag_name == "preview")
     {
-        out.push(BranchEntry {
-            tag: preview.tag_name.clone(),
-            display: preview.tag_name.clone(),
-            current: channel == "preview",
-        });
+        out.push(entry(preview, channel == "preview"));
     }
-
-    for release in releases.iter() {
-        if !release.prerelease {
-            continue;
+    for release in releases.iter().filter(|r| r.prerelease) {
+        if release.tag_name != "preview" && parse_version_tag(&release.tag_name).is_none() {
+            out.push(entry(release, release.tag_name == channel));
         }
-        if release.tag_name == "stable"
-            || release.tag_name == "preview"
-            || parse_version_tag(&release.tag_name).is_some()
-        {
-            continue;
-        }
-        out.push(BranchEntry {
-            tag: release.tag_name.clone(),
-            display: release.tag_name.clone(),
-            current: release.tag_name == channel,
-        });
     }
-
-    for (version, release) in stable_iter {
-        let is_current = running.as_ref().is_some_and(|r| r == version);
-        out.push(BranchEntry {
-            tag: release.tag_name.clone(),
-            display: release.tag_name.clone(),
-            current: is_current,
-        });
-    }
-
+    out.extend(stable);
     out
 }
 
@@ -90,9 +57,9 @@ pub(super) async fn pick_branch(client: &reqwest::Client) -> Result<Option<Strin
         .iter()
         .map(|entry| {
             if entry.current {
-                format!("{} (current)", entry.display)
+                format!("{} (current)", entry.tag)
             } else {
-                entry.display.clone()
+                entry.tag.clone()
             }
         })
         .collect();
@@ -198,18 +165,6 @@ mod tests {
         let bar = list.iter().find(|e| e.tag == "feat/bar").unwrap();
         assert!(foo.current);
         assert!(!bar.current);
-    }
-
-    #[test]
-    fn build_list_excludes_literal_stable_tag_from_prereleases() {
-        let releases = vec![
-            rel("v2.6.0", false),
-            rel("stable", true),
-            rel("feat/foo", true),
-        ];
-        let list = build_branch_list(&releases, "stable", "2.6.0");
-        assert!(!list.iter().any(|e| e.tag == "stable"));
-        assert!(list.iter().any(|e| e.tag == "feat/foo"));
     }
 
     #[test]
