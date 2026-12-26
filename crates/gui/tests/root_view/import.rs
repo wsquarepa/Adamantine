@@ -256,8 +256,7 @@ async fn files_dropped_on_the_library_open_the_import_view_in_place_of_the_list(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     let (_files, paths) = files_on_disk(&[("grace.json", DROPPED_CARD)]);
     let position = in_the_library(&mut visual);
 
@@ -311,8 +310,7 @@ async fn files_dropped_on_the_library_show_at_once_whatever_is_being_stored(
 #[gpui::test]
 async fn a_drop_on_a_changed_draft_asks_first_and_cancel_drops_the_import(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     let (_files, paths) = files_on_disk(&[("grace.json", DROPPED_CARD)]);
     show_presets(&mut visual);
     press(&mut visual, NEW_ITEM_KEYS);
@@ -413,8 +411,7 @@ async fn import_in_characters_reads_each_file_as_what_it_is_and_one_it_cannot_te
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     let (_files, paths) = files_on_disk(&[
         ("lore.json", DROPPED_BOOK),
         ("bare.json", r#"{"name": "Bare"}"#),
@@ -479,8 +476,7 @@ async fn a_world_book_says_what_it_leaves_out_before_and_after_it_is_stored(
         "2": {"key": ["m"], "content": ""}}}"#;
     const LEFT_OUT: &str = "1 disabled entry left out, 1 empty entry left out. 1 entry";
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     let (_files, paths) = files_on_disk(&[("lore.json", PARTIAL_BOOK)]);
     click(&mut visual, leak(rail_selector(Kind::WorldBook)));
 
@@ -655,8 +651,7 @@ async fn the_second_click_of_a_double_click_on_import_does_not_leave_the_result(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     let (_files, paths) = files_on_disk(&[("grace.json", DROPPED_CARD)]);
     import_through_the_dialog(&mut visual, &paths);
     import_rows(&view, &mut visual);
@@ -682,8 +677,7 @@ async fn every_row_shows_its_file_and_stays_in_place_from_reading_to_its_end(
         gpui::size(px(1200.), px(800.)),
     ] {
         let _data_dir = isolated_data_dir();
-        let (startup, _) = library_startup();
-        let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+        let (view, mut visual) = open_stock_library(cx);
         visual.simulate_resize(window);
         settle_stored_work(&mut visual);
         let (_files, paths) = files_on_disk(&[
@@ -761,8 +755,7 @@ async fn the_finished_page_counts_the_files_that_failed_and_enter_leaves_it(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     let (_files, paths) =
         files_on_disk(&[("grace.json", DROPPED_CARD), ("broken.json", "{not json")]);
 
@@ -800,8 +793,7 @@ async fn the_finished_page_counts_the_files_that_failed_and_enter_leaves_it(
 #[gpui::test]
 async fn import_in_personas_reads_a_text_file_as_a_persona(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     let (_files, paths) = files_on_disk(&[(" Dana .txt", "A dancer.\nOf note.")]);
     click(&mut visual, leak(rail_selector(Kind::Persona)));
 
@@ -819,8 +811,7 @@ async fn import_in_system_prompts_reads_a_text_file_as_a_system_prompt_and_offer
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     let (_files, paths) = files_on_disk(&[
         (" Muse .txt", "Be poetic.\nBe brief."),
         ("ASSISTANT.txt", "Be helpful."),
@@ -1371,8 +1362,7 @@ async fn an_import_dialog_that_fails_says_so_in_a_toast_and_a_cancelled_one_says
 ) {
     let shown = capture_feedback(cx);
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (_view, mut visual) = open_stock_library(cx);
 
     click(&mut visual, adamantine_gui::library::IMPORT_SELECTOR);
     visual.simulate_path_prompt_response(|_| None);
@@ -1389,8 +1379,7 @@ async fn an_import_dialog_that_fails_says_so_in_a_toast_and_a_cancelled_one_says
 #[gpui::test]
 async fn an_import_is_chosen_and_committed_by_keyboard_alone(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     let (_files, paths) = files_on_disk(&[("ada.json", DROPPED_ADA), ("grace.json", DROPPED_CARD)]);
 
     // From the filter: Import….
@@ -1423,8 +1412,7 @@ async fn an_import_is_chosen_and_committed_by_keyboard_alone(cx: &mut TestAppCon
 #[gpui::test]
 async fn the_filter_keys_leave_the_focus_in_an_open_import(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     let (_files, paths) = files_on_disk(&[("grace.json", DROPPED_CARD)]);
     let place = in_the_library(&mut visual);
     drop_files(&mut visual, place, &paths);
@@ -2507,8 +2495,7 @@ async fn an_import_lists_the_new_item_in_the_open_library_list_of_its_kind(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     // Each case imports from the first section and is listed in the second.
     let cases = [
         (

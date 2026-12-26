@@ -104,8 +104,7 @@ async fn the_preset_list_is_in_name_order_filtered_and_driven_by_the_keyboard(
     let _data_dir = isolated_data_dir();
     let (startup, _, creative) = startup_with_preset();
     let beta = store_preset(&stored_database(), "beta", 0.5);
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_presets(&mut visual);
+    let (view, mut visual) = open_library_on(cx, startup, Kind::SamplingPreset);
     assert_eq!(row_labels(&view, &visual), ["beta", "Creative", "Default"]);
 
     press(&mut visual, filter_shortcut());
@@ -308,8 +307,7 @@ async fn a_row_given_a_name_the_filter_drops_gives_its_place_to_the_next(cx: &mu
     let db = stored_database();
     let [_, second, third, fourth] =
         ["Warm 1", "Warm 2", "Warm 3", "Warm 4"].map(|name| store_preset(&db, name, 0.5));
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_presets(&mut visual);
+    let (view, mut visual) = open_library_on(cx, startup, Kind::SamplingPreset);
     type_into(&mut visual, LIBRARY_FILTER_SELECTOR, "warm");
     let place = bounds_of(&mut visual, preset_row(second));
 
@@ -953,8 +951,7 @@ async fn a_rename_that_fails_after_another_began_says_so_in_a_toast(cx: &mut Tes
     let shown = capture_feedback(cx);
     let (startup, _, creative) = startup_with_preset();
     let beta = store_preset(&stored_database(), "beta", 0.5);
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_presets(&mut visual);
+    let (view, mut visual) = open_library_on(cx, startup, Kind::SamplingPreset);
     click(&mut visual, preset_row(creative));
     let (release, holder) = hold_write_lock();
     press_unsettled(&mut visual, "f2");
@@ -1337,8 +1334,7 @@ async fn the_library_keeps_the_keyboard_after_the_detail_panel_deletes_a_preset(
     let basic = sampling_presets::create(&db, "Basic", &SamplingParams::default())
         .expect("the first preset is stored");
     drop(db);
-    let (_, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_presets(&mut visual);
+    let (view, mut visual) = open_library_on(cx, startup, Kind::SamplingPreset);
     click(&mut visual, preset_row(creative));
     click(&mut visual, action(Kind::SamplingPreset, Act::Delete));
 
@@ -1434,9 +1430,7 @@ async fn the_first_and_last_overrides_sit_in_the_sequence_and_suffix_columns(
 
 /// The Library on its Instruct presets, over the built-ins alone.
 fn open_instruct_library(cx: &mut TestAppContext) -> (Entity<AppView>, VisualTestContext) {
-    let (_window, view, mut visual) = open_library(cx, plaintext_startup(), WIDE_WINDOW);
-    click(&mut visual, leak(rail_selector(Kind::InstructPreset)));
-    (view, visual)
+    open_library_on(cx, plaintext_startup(), Kind::InstructPreset)
 }
 
 #[gpui::test]
@@ -1688,7 +1682,7 @@ async fn moving_the_cursor_to_another_preset_renders_it_at_once_and_hides_the_la
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_library_on(cx, Kind::ReasoningPreset);
+    let (view, mut visual) = open_library_on(cx, plaintext_startup(), Kind::ReasoningPreset);
     let deepseek = leak(object_selector(
         Kind::ReasoningPreset,
         DEEPSEEK_REASONING_PRESET_ID,
@@ -1721,13 +1715,6 @@ async fn moving_the_cursor_to_another_preset_renders_it_at_once_and_hides_the_la
                 .is_some_and(|text| !text.ends_with("<think>\n"))
         })
     });
-}
-
-/// The Library on `kind`, over the built-ins alone.
-fn open_library_on(cx: &mut TestAppContext, kind: Kind) -> (Entity<AppView>, VisualTestContext) {
-    let (_window, view, mut visual) = open_library(cx, plaintext_startup(), WIDE_WINDOW);
-    click(&mut visual, leak(rail_selector(kind)));
-    (view, visual)
 }
 
 fn wait_for_global_presets(view: &Entity<AppView>, visual: &mut VisualTestContext) {
@@ -1789,7 +1776,7 @@ async fn the_context_and_reasoning_lists_badge_the_default_the_built_ins_and_the
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_library_on(cx, Kind::ContextPreset);
+    let (view, mut visual) = open_library_on(cx, plaintext_startup(), Kind::ContextPreset);
 
     assert_eq!(row_labels(&view, &visual), ["Default, Default, Built-in"]);
     click(&mut visual, leak(rail_selector(Kind::ReasoningPreset)));
@@ -1806,7 +1793,7 @@ async fn a_broken_story_string_shows_its_error_and_is_not_saved_while_an_unknown
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_library_on(cx, Kind::ContextPreset);
+    let (view, mut visual) = open_library_on(cx, plaintext_startup(), Kind::ContextPreset);
     let before = stored_context(DEFAULT_CONTEXT_PRESET_ID);
     click(
         &mut visual,
@@ -1886,7 +1873,7 @@ async fn a_refused_save_shows_the_errors_in_a_wide_window_too_low_for_them(
 }
 
 fn edit_default_context(cx: &mut TestAppContext) -> (Entity<AppView>, VisualTestContext) {
-    let (view, mut visual) = open_library_on(cx, Kind::ContextPreset);
+    let (view, mut visual) = open_library_on(cx, plaintext_startup(), Kind::ContextPreset);
     let default = object_selector(Kind::ContextPreset, DEFAULT_CONTEXT_PRESET_ID);
     click(&mut visual, leak(default));
     click(&mut visual, action(Kind::ContextPreset, Act::Edit));
@@ -1988,7 +1975,7 @@ async fn a_reasoning_preset_with_only_a_prefix_warns_that_no_thinking_block_is_r
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_library_on(cx, Kind::ReasoningPreset);
+    let (view, mut visual) = open_library_on(cx, plaintext_startup(), Kind::ReasoningPreset);
     click(
         &mut visual,
         leak(object_selector(
@@ -2054,9 +2041,7 @@ fn open_instruct_library_after(
     cx: &mut TestAppContext,
     prepare: impl FnOnce(&mut adamantine_storage::db::Database),
 ) -> (Entity<AppView>, VisualTestContext) {
-    let (_window, view, mut visual) = open_library(cx, startup_after(prepare), WIDE_WINDOW);
-    click(&mut visual, leak(rail_selector(Kind::InstructPreset)));
-    (view, visual)
+    open_library_on(cx, startup_after(prepare), Kind::InstructPreset)
 }
 
 #[gpui::test]

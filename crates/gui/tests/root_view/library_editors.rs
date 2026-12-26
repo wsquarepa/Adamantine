@@ -142,8 +142,7 @@ async fn what_reaches_a_form_while_its_save_runs_stays_as_an_unsaved_change_of_t
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
 
     let outcomes = STORED_KINDS.map(|(kind, table)| {
         name_a_new_one(&mut visual, kind);
@@ -205,8 +204,7 @@ fn kept_has_picture(table: &str) -> rusqlite::Result<bool> {
 #[gpui::test]
 async fn a_picture_that_arrives_around_a_save_stays_in_the_draft(cx: &mut TestAppContext) {
     let data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     let kinds = [(Kind::Character, "characters"), (Kind::Persona, "personas")];
 
     for (kind, table) in kinds {
@@ -272,8 +270,7 @@ async fn a_failed_save_leaves_the_text_caret_and_footer_of_every_form_in_place(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
 
     let outcomes = STORED_KINDS.map(|(kind, _)| {
         name_a_new_one(&mut visual, kind);
@@ -319,8 +316,7 @@ fn spoil_the_list_after_storing(stored: &str) {
 #[gpui::test]
 async fn a_save_whose_list_cannot_be_read_again_is_reported_as_stored(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     spoil_the_list_after_storing("Kept");
 
     let outcomes = STORED_KINDS.map(|(kind, table)| {
@@ -354,8 +350,7 @@ fn painted(visual: &mut VisualTestContext) -> String {
 #[gpui::test]
 async fn a_save_that_runs_shows_nothing_of_it(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (_view, mut visual) = open_stock_library(cx);
 
     let changed = STORED_KINDS.map(|(kind, _)| {
         name_a_new_one(&mut visual, kind);
@@ -386,8 +381,7 @@ fn name_error_summary(view: &Entity<AppView>, visual: &VisualTestContext) -> Opt
 #[gpui::test]
 async fn a_refused_name_is_said_at_its_field_in_every_section(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     let kinds = STORED_KINDS.map(|(kind, _)| kind).into_iter();
 
     let said: Vec<_> = kinds
@@ -456,8 +450,7 @@ async fn new_and_duplicate_answer_their_keys_from_the_filter_of_every_section(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     let kinds = STORED_KINDS.map(|(kind, _)| kind).into_iter();
 
     let answered: Vec<_> = kinds
@@ -526,8 +519,7 @@ fn stored_id(table: &str, name: &str) -> rusqlite::Result<String> {
 #[gpui::test]
 async fn the_log_names_each_changed_object_by_its_id_and_never_a_macro(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (_view, mut visual) = open_stock_library(cx);
     let (logged, _guard) = capture_log_field("item");
 
     for (kind, _) in STORED_KINDS {
@@ -556,8 +548,7 @@ async fn copies_asked_for_in_other_sections_while_one_is_stored_are_all_stored(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     for kind in COPIED_AT_ONCE {
         name_a_new_one(&mut visual, kind);
         press(&mut visual, SAVE_DRAFT_KEYS);
@@ -579,8 +570,7 @@ async fn copies_asked_for_in_other_sections_while_one_is_stored_are_all_stored(
 #[gpui::test]
 async fn new_is_refused_over_an_import_view_in_every_section(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     let (_files, paths) = files_on_disk(&[("grace.json", DROPPED_CARD)]);
 
     let opened = STORED_KINDS.map(|(kind, _)| {
@@ -671,8 +661,7 @@ fn leave_while_saving(
     answered: impl Fn(&mut VisualTestContext, &str, &str),
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     let (_files, paths) = files_on_disk(&[("grace.json", DROPPED_CARD)]);
 
     for ((kind, table), way) in STORED_KINDS.into_iter().zip(Way::PER_KIND) {
@@ -713,8 +702,7 @@ async fn a_second_close_while_a_save_runs_asks_only_about_what_was_typed_since(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
 
     for (kind, table) in STORED_KINDS {
         name_a_new_one(&mut visual, kind);
@@ -748,8 +736,7 @@ async fn a_second_close_while_a_save_runs_leaves_a_draft_that_cannot_be_saved_as
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (_view, mut visual) = open_stock_library(cx);
     name_a_new_one(&mut visual, Kind::Character);
     let held = hold_write_lock();
     press_unsettled(&mut visual, SAVE_DRAFT_KEYS);
@@ -778,8 +765,7 @@ async fn a_second_close_while_a_save_runs_asks_about_a_picture_being_chosen(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (_view, mut visual) = open_stock_library(cx);
     name_a_new_one(&mut visual, Kind::Character);
     let held = hold_write_lock();
     press_unsettled(&mut visual, SAVE_DRAFT_KEYS);

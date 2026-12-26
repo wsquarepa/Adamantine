@@ -42,6 +42,7 @@ use uuid::Uuid;
 use crate::composer::start_a_reply_from_ada;
 use crate::fake_servers::*;
 use crate::message_edits::two_chats;
+use crate::presets::open_preset_library;
 use crate::support::*;
 
 #[gpui::test]
@@ -655,9 +656,7 @@ async fn a_chip_without_room_for_its_label_keeps_its_name_and_its_menu(cx: &mut 
 #[gpui::test]
 async fn a_preset_created_in_the_library_can_be_chosen_from_the_chip(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, id, _) = startup_with_preset();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_presets(&mut visual);
+    let (view, mut visual, id, _) = open_preset_library(cx, WIDE_WINDOW);
 
     press(&mut visual, NEW_ITEM_KEYS);
     type_text(&mut visual, "Warm");

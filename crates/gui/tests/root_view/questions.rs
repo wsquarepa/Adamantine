@@ -666,8 +666,7 @@ fn drawn_at(visual: &mut VisualTestContext, area: Bounds<Pixels>, fill: Hsla) ->
 #[gpui::test]
 async fn a_question_over_the_library_dims_it_and_moves_nothing(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (_view, mut visual) = open_stock_library(cx);
     visual.update(|_, cx| cx.set_reduce_motion(true));
     let (surface, dim) = visual.update(|_, cx| (cx.theme().background, cx.theme().overlay));
     click(&mut visual, leak(library_card(Kind::Character, ADA)));

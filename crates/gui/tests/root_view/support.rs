@@ -2917,6 +2917,26 @@ pub(crate) fn open_library(
     (window, view, visual)
 }
 
+/// [`open_library`] in a window [`WIDE_WINDOW`] wide, on the section of `kind`.
+#[track_caller]
+pub(crate) fn open_library_on(
+    cx: &mut TestAppContext,
+    startup: Startup,
+    kind: Kind,
+) -> (Entity<AppView>, VisualTestContext) {
+    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    click(&mut visual, leak(rail_selector(kind)));
+    (view, visual)
+}
+
+/// [`open_library`] over [`library_startup`], in a window [`WIDE_WINDOW`] wide.
+#[track_caller]
+pub(crate) fn open_stock_library(cx: &mut TestAppContext) -> (Entity<AppView>, VisualTestContext) {
+    let (startup, _) = library_startup();
+    let (_window, view, visual) = open_library(cx, startup, WIDE_WINDOW);
+    (view, visual)
+}
+
 pub(crate) fn card_labels(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<String> {
     library(view, visual).read_with(visual, |library, _| library.card_labels())
 }

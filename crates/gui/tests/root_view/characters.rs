@@ -112,8 +112,7 @@ fn write_field(visual: &mut VisualTestContext, field: CharacterField, text: &str
 #[gpui::test]
 async fn a_character_is_edited_and_saved_entirely_by_keyboard(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     let ada = character_id(ADA);
 
     // From the filter, past Import… and New, to the grid, whose cursor starts on Ada.
@@ -224,8 +223,7 @@ async fn a_renamed_character_keeps_its_sessions_whose_rows_show_the_new_name(
 #[gpui::test]
 async fn the_editor_opens_from_the_details_and_from_the_cards_menu(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     let breadcrumb = Some("Library / Characters / Ada Lovelace".to_owned());
 
     edit_ada(&mut visual);
@@ -259,8 +257,7 @@ async fn the_editor_opens_from_the_details_and_from_the_cards_menu(cx: &mut Test
 #[gpui::test]
 async fn a_cards_menu_opened_by_key_opens_at_the_cards_corner(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (_view, mut visual) = open_stock_library(cx);
     let bob_card = leak(library_card(Kind::Character, BOB));
     click(&mut visual, bob_card);
     let card = rendered(&mut visual, bob_card).expect("Bob's card is drawn");
@@ -279,8 +276,7 @@ async fn a_cards_menu_opened_by_key_opens_at_the_cards_corner(cx: &mut TestAppCo
 #[gpui::test]
 async fn a_cards_menu_is_painted_over_the_library(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (_view, mut visual) = open_stock_library(cx);
 
     right_click(&mut visual, ada_card());
 
@@ -297,8 +293,7 @@ async fn a_cards_menu_is_painted_over_the_library(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn an_empty_or_taken_name_is_refused_at_the_name_field(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     let ada = character_id(ADA);
     edit_ada(&mut visual);
 
@@ -331,8 +326,7 @@ async fn an_empty_or_taken_name_is_refused_at_the_name_field(cx: &mut TestAppCon
 #[gpui::test]
 async fn a_picture_changed_in_the_editor_is_stored_only_by_a_save(cx: &mut TestAppContext) {
     let data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     let ada = character_id(ADA);
     let picture = data_dir.path().join("ada.png");
     std::fs::write(
@@ -408,8 +402,7 @@ async fn a_picture_changed_in_the_editor_is_stored_only_by_a_save(cx: &mut TestA
 #[gpui::test]
 async fn a_picture_chosen_for_a_closed_draft_reaches_no_other_draft(cx: &mut TestAppContext) {
     let data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     let picture = data_dir.path().join("ada.png");
     std::fs::write(
         &picture,
@@ -450,8 +443,7 @@ async fn a_picture_chosen_for_a_closed_draft_reaches_no_other_draft(cx: &mut Tes
 #[gpui::test]
 async fn the_authors_note_keeps_its_depth_and_blank_text_is_no_note(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     let ada = character_id(ADA);
     let depth_error = |view: &Entity<AppView>, visual: &VisualTestContext| {
         in_editor(view, visual, |editor, cx| editor.depth_error(cx))
@@ -517,8 +509,7 @@ async fn alternate_greetings_are_added_reordered_by_keyboard_removed_and_saved_w
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     let ada = character_id(ADA);
 
     edit_ada(&mut visual);
@@ -603,8 +594,7 @@ async fn removing_a_greeting_puts_the_focus_in_the_next_row_else_the_one_before_
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     edit_ada(&mut visual);
     for text in ["A", "B", "C"] {
         add_greeting(&mut visual, text);
@@ -656,8 +646,7 @@ fn stored_named(name: &str) -> Option<CharacterId> {
 #[gpui::test]
 async fn a_character_is_created_and_saved_entirely_by_keyboard(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
 
     // From the filter, past Import… and New, to the grid.
     press(&mut visual, "tab tab tab");
@@ -702,8 +691,7 @@ async fn a_character_is_created_and_saved_entirely_by_keyboard(cx: &mut TestAppC
 #[gpui::test]
 async fn abandoning_a_new_character_draft_stores_nothing(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
 
     click(&mut visual, NEW_SELECTOR);
     assert_eq!(
@@ -845,8 +833,7 @@ async fn deleting_a_character_asks_with_its_chats_and_enter_answers_cancel(
 ) {
     let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     let ada = character_id(ADA);
     let question = (
         "Delete character",
@@ -952,8 +939,7 @@ async fn the_delete_persona_question_names_the_default_persona(cx: &mut TestAppC
         ..Config::default()
     })
     .expect("config is saved");
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    click(&mut visual, leak(rail_selector(Kind::Persona)));
+    let (_view, mut visual) = open_library_on(cx, startup, Kind::Persona);
     click(&mut visual, leak(library_card(Kind::Persona, CHARLES)));
 
     press(&mut visual, "delete");
@@ -1147,8 +1133,7 @@ async fn a_depth_that_cannot_be_read_takes_the_place_of_its_hint_and_save_goes_t
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     edit_ada(&mut visual);
 
     for window in [(1200., 720.), (MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)] {

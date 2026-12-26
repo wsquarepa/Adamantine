@@ -74,8 +74,7 @@ async fn a_library_reopened_before_a_system_prompt_is_deleted_lists_the_prompts(
         db.insert_system_prompt(id, name, "Talk.")
             .expect("the system prompt is stored");
     }
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_section(&mut visual, Kind::SystemPrompt);
+    let (_view, mut visual) = open_library_on(cx, startup, Kind::SystemPrompt);
     click(&mut visual, system_prompt_row(PROMPT_ID));
     press(&mut visual, "delete");
     let held = hold_write_lock();

@@ -342,8 +342,7 @@ fn focused_field(visual: &mut VisualTestContext) -> Option<(String, String)> {
 #[gpui::test]
 async fn the_menu_of_a_text_field_lies_over_the_dialog_the_field_is_in(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (_view, mut visual) = open_stock_library(cx);
     let all = || Some(("engine".to_owned(), "engine".to_owned()));
     let none = || Some(("engine".to_owned(), String::new()));
 
@@ -393,8 +392,7 @@ async fn the_menu_of_a_text_field_names_ctrl_v_and_shift_insert_pastes_too(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (_view, mut visual) = open_stock_library(cx);
     press(&mut visual, filter_shortcut());
     paste_into_focus(&mut visual, "engine");
     press(&mut visual, "shift-insert");

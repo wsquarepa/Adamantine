@@ -4,10 +4,10 @@ use adamantine_core::persona::{PersonaFile, PersonaId};
 use adamantine_gui::app_view::AppView;
 use adamantine_gui::confirm::UNSAVED_DISCARD_SELECTOR;
 use adamantine_gui::keyboard::EXPAND_FIELD_KEYS;
+use adamantine_gui::library::Kind;
 use adamantine_gui::library::actions::Act;
 use adamantine_gui::library::editor::{EDITOR_CANCEL_SELECTOR, EDITOR_PICTURE_SELECTOR};
 use adamantine_gui::library::persona_editor::PersonaEditor;
-use adamantine_gui::library::{Kind, rail_selector};
 use adamantine_gui::row_menu::ROW_MENU_SELECTOR;
 use gpui::{App, Entity, TestAppContext, VisualTestContext};
 
@@ -57,9 +57,7 @@ fn stored_names() -> Vec<String> {
 fn open_personas(cx: &mut TestAppContext) -> (Entity<AppView>, VisualTestContext) {
     let (startup, _) = library_startup();
     import_persona(&stored_database(), DANA_NAME, "A reader.");
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    click(&mut visual, leak(rail_selector(Kind::Persona)));
-    (view, visual)
+    open_library_on(cx, startup, Kind::Persona)
 }
 
 fn edit_charles(visual: &mut VisualTestContext) {
@@ -180,8 +178,7 @@ async fn a_duplicate_opens_as_an_unsaved_copy_with_the_picture(cx: &mut TestAppC
     stored_database()
         .set_persona_picture(&charles, ADA_PICTURE)
         .expect("the picture is stored");
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    click(&mut visual, leak(rail_selector(Kind::Persona)));
+    let (view, mut visual) = open_library_on(cx, startup, Kind::Persona);
     let copy_breadcrumb = |name: &str| Some(format!("Library / Personas / {name}"));
 
     click(&mut visual, charles_card());

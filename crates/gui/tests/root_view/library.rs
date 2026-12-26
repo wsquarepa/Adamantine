@@ -115,8 +115,7 @@ async fn library_opens_on_its_filter_traps_tab_and_returns_focus_on_escape(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     assert!(rendered(&mut visual, LIBRARY_SELECTOR).is_some());
 
     type_text(&mut visual, "bob");
@@ -216,8 +215,7 @@ async fn library_rail_switches_kinds_with_arrows_and_shows_an_empty_kind(cx: &mu
 #[gpui::test]
 async fn library_opens_with_the_cursor_on_the_first_card(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
 
     assert_eq!(selected_card(&view, &visual).as_deref(), Some(ADA));
     type_text(&mut visual, "bob");
@@ -241,8 +239,7 @@ async fn library_opens_with_the_cursor_on_the_first_card(cx: &mut TestAppContext
 #[gpui::test]
 async fn library_rail_keeps_every_kind_name_on_one_line(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (_view, mut visual) = open_stock_library(cx);
 
     let heights = [
         Kind::Character,
@@ -283,8 +280,7 @@ fn rail_labels(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<String
 #[gpui::test]
 async fn library_rail_shows_each_kinds_count(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
 
     wait_until(&mut visual, |visual| {
         let labels = rail_labels(&view, visual);
@@ -322,8 +318,7 @@ async fn library_toolbar_names_the_kind_in_its_filter_and_offers_import_where_th
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
 
     for (kind, placeholder, imports) in [
         (Kind::Character, "Filter characters", true),
@@ -366,8 +361,7 @@ async fn an_empty_library_kind_shows_its_message_and_keeps_toolbar_new(cx: &mut 
 #[gpui::test]
 async fn the_library_filter_leaves_out_the_spaces_around_the_name(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
 
     type_text(&mut visual, &format!(" {BOB} "));
 
@@ -382,8 +376,7 @@ async fn the_change_picture_button_stands_out_from_the_detail_panel_in_both_them
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
 
     for mode in [ThemeChoice::Light, ThemeChoice::Dark] {
         set_theme(cx, &view, mode.clone());
@@ -466,8 +459,7 @@ fn ring_corners_around_card(visual: &mut VisualTestContext, name: &str) -> Vec<S
 #[gpui::test]
 async fn clicking_a_card_does_not_draw_the_grids_focus_ring(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (_view, mut visual) = open_stock_library(cx);
 
     click(&mut visual, leak(library_card(Kind::Character, ADA)));
 
@@ -477,8 +469,7 @@ async fn clicking_a_card_does_not_draw_the_grids_focus_ring(cx: &mut TestAppCont
 #[gpui::test]
 async fn the_card_grids_focus_ring_has_the_inputs_rounded_corners(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (_view, mut visual) = open_stock_library(cx);
 
     click(&mut visual, leak(library_card(Kind::Character, ADA)));
     press(&mut visual, "down");
@@ -495,8 +486,7 @@ async fn the_card_grids_focus_ring_has_the_inputs_rounded_corners(cx: &mut TestA
 #[gpui::test]
 async fn library_details_offer_the_actions_of_the_kind_on_show(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (_view, mut visual) = open_stock_library(cx);
     for kind in [Kind::Character, Kind::Persona] {
         click(&mut visual, leak(rail_selector(kind)));
         let detail = bounds_of(&mut visual, LIBRARY_DETAIL_SELECTOR);
@@ -535,8 +525,7 @@ async fn library_details_offer_the_actions_of_the_kind_on_show(cx: &mut TestAppC
 #[gpui::test]
 async fn library_draws_objects_as_the_shared_card(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (_view, mut visual) = open_stock_library(cx);
 
     let at_cursor = bounds_of(&mut visual, character_card(ADA));
     let at_rest = bounds_of(&mut visual, character_card(BOB));
@@ -572,8 +561,7 @@ async fn escape_in_the_library_filter_empties_it_before_it_closes_the_library(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     let all = card_labels(&view, &visual);
     type_text(&mut visual, "zzz");
     assert!(card_labels(&view, &visual).is_empty());
@@ -696,8 +684,7 @@ async fn the_cards_of_a_full_row_share_its_width(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn library_details_show_the_chat_count_about_and_first_message(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     assert_eq!(
         card_labels(&view, &visual),
         [
@@ -899,8 +886,7 @@ async fn deleting_the_only_card_the_filter_shows_leaves_the_focus_in_the_filter(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     type_text(&mut visual, "bob");
     click(&mut visual, character_card(BOB));
 
@@ -920,8 +906,7 @@ async fn saving_the_only_card_the_filter_shows_under_a_name_it_drops_leaves_the_
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     type_text(&mut visual, "bob");
     click(&mut visual, character_card(BOB));
 
@@ -997,8 +982,7 @@ async fn a_cards_editor_opens_on_a_double_click_or_enter_and_not_on_a_single_cli
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     let editor = Some(format!("Library / Characters / {ADA}"));
 
     click(&mut visual, character_card(ADA));
@@ -1017,8 +1001,7 @@ async fn a_cards_editor_opens_on_a_double_click_or_enter_and_not_on_a_single_cli
 #[gpui::test]
 async fn the_library_filter_has_a_button_that_clears_it(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (_view, mut visual) = open_stock_library(cx);
     type_text(&mut visual, "bob");
     assert!(rendered(&mut visual, character_card(ADA)).is_none());
 
@@ -1189,9 +1172,7 @@ async fn library_filter_shortcut_works_from_the_grid_and_a_widened_detail_view(
 #[gpui::test]
 async fn a_persona_card_asks_before_it_is_deleted_from_its_menu(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    click(&mut visual, leak(rail_selector(Kind::Persona)));
+    let (view, mut visual) = open_library_on(cx, library_startup().0, Kind::Persona);
     let cards = card_labels(&view, &visual);
 
     let charles = leak(library_card(Kind::Persona, CHARLES));
@@ -1207,8 +1188,7 @@ async fn a_persona_card_asks_before_it_is_deleted_from_its_menu(cx: &mut TestApp
 #[gpui::test]
 async fn the_library_filter_keeps_its_room_in_the_smallest_window(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (_view, mut visual) = open_stock_library(cx);
     visual.simulate_resize(size(px(MIN_WINDOW_WIDTH), px(MIN_WINDOW_HEIGHT)));
     visual.run_until_parked();
 
@@ -1251,8 +1231,7 @@ async fn the_second_click_of_a_double_click_on_a_card_does_not_change_its_pictur
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (_view, mut visual) = open_stock_library(cx);
     resize(&mut visual, NARROWEST);
     click(&mut visual, character_card(ADA));
     let button = bounds_of(&mut visual, LIBRARY_CHANGE_PICTURE_SELECTOR).center();
@@ -1267,8 +1246,7 @@ async fn the_second_click_of_a_double_click_on_a_card_does_not_change_its_pictur
 #[gpui::test]
 async fn a_picture_dialog_that_fails_says_so_in_the_library(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     click(&mut visual, leak(library_card(Kind::Character, ADA)));
 
     click(&mut visual, LIBRARY_CHANGE_PICTURE_SELECTOR);
@@ -1328,8 +1306,7 @@ fn picture_error(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<S
 #[gpui::test]
 async fn library_change_picture_updates_every_portrait_of_a_character(cx: &mut TestAppContext) {
     let data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     click(&mut visual, character_card(ADA));
     let stored = |view: &Entity<AppView>, visual: &VisualTestContext| {
         view.read_with(visual, |view, _| {
@@ -1431,8 +1408,7 @@ async fn library_change_picture_stores_a_persona_picture_that_is_shown_again(
 ) {
     let data_dir = isolated_data_dir();
     let (startup, _) = startup_with_chosen_roles(&[], Some(ADA), Some(CHARLES));
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    click(&mut visual, leak(rail_selector(Kind::Persona)));
+    let (view, mut visual) = open_library_on(cx, startup, Kind::Persona);
     click(&mut visual, leak(library_card(Kind::Persona, CHARLES)));
     let path = data_dir.path().join("charles.png");
     std::fs::write(
@@ -1593,8 +1569,7 @@ async fn the_details_show_the_picture_of_a_card_the_grid_does_not_draw(cx: &mut 
 #[gpui::test]
 async fn library_picture_failure_after_closing_is_a_toast_with_details(cx: &mut TestAppContext) {
     let data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     let shown = capture_feedback(cx);
     click(&mut visual, character_card(ADA));
     let path = data_dir.path().join("animation.gif");
@@ -1649,8 +1624,7 @@ async fn library_details_of_another_card_start_at_the_top(cx: &mut TestAppContex
 #[gpui::test]
 async fn system_prompt_drafts_create_validate_and_rename_in_place(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
 
     wait_until(&mut visual, |visual| {
         rail_labels(&view, visual)[3] == "System prompts, 2"
@@ -1730,8 +1704,7 @@ async fn a_built_in_prompts_editor_has_no_name_field_and_says_who_a_save_changes
         .unwrap();
     db.set_session_system_prompt("plain", ASSISTANT_SYSTEM_PROMPT_ID)
         .unwrap();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    click(&mut visual, leak(rail_selector(Kind::SystemPrompt)));
+    let (view, mut visual) = open_library_on(cx, startup, Kind::SystemPrompt);
     let row = system_prompt_row(ASSISTANT_SYSTEM_PROMPT_ID);
     wait_until(&mut visual, |visual| rendered(visual, row).is_some());
     click(&mut visual, row);
@@ -1830,9 +1803,7 @@ async fn system_prompt_keyboard_drafts_and_expanded_body_preserve_the_unsaved_gu
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    click(&mut visual, leak(rail_selector(Kind::SystemPrompt)));
+    let (view, mut visual) = open_library_on(cx, library_startup().0, Kind::SystemPrompt);
     let assistant = system_prompt_row(ASSISTANT_SYSTEM_PROMPT_ID);
     wait_until(&mut visual, |visual| rendered(visual, assistant).is_some());
     click(&mut visual, assistant);
@@ -1872,8 +1843,7 @@ async fn a_system_prompt_editor_asked_for_while_the_library_edits_says_why_it_di
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
     let shown = capture_feedback(cx);
     click(&mut visual, leak(rail_selector(Kind::SystemPrompt)));
     click(&mut visual, LIBRARY_NEW_SELECTOR);
@@ -2008,8 +1978,7 @@ async fn a_system_prompt_copy_opened_from_chat_returns_its_new_id_after_save(
 #[gpui::test]
 async fn macro_draft_creates_and_edits_a_stored_macro(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (_view, mut visual) = open_stock_library(cx);
 
     click(&mut visual, leak(rail_selector(Kind::Macro)));
     click(&mut visual, LIBRARY_NEW_SELECTOR);
@@ -2184,8 +2153,7 @@ async fn macro_editor_refuses_invalid_values_and_previews_sample_arguments(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (view, mut visual) = open_stock_library(cx);
 
     click(&mut visual, leak(rail_selector(Kind::Macro)));
     click(&mut visual, LIBRARY_NEW_SELECTOR);
@@ -2313,8 +2281,7 @@ async fn macro_export_in_the_detail_panel_writes_the_macro_file_and_toasts_the_p
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
     store_greet_macro();
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    click(&mut visual, leak(rail_selector(Kind::Macro)));
+    let (_view, mut visual) = open_library_on(cx, startup, Kind::Macro);
     click(&mut visual, macro_row("Greet"));
     let out = tempfile::tempdir().expect("a directory to save in");
     let file = out.path().join("Greet.json");
@@ -2338,8 +2305,7 @@ async fn macro_export_in_the_row_menu_saves_the_macro_and_a_cancelled_dialog_say
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
     store_greet_macro();
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    click(&mut visual, leak(rail_selector(Kind::Macro)));
+    let (_view, mut visual) = open_library_on(cx, startup, Kind::Macro);
     let out = tempfile::tempdir().expect("a directory to save in");
     let file = out.path().join("Greet.json");
 
@@ -2362,9 +2328,7 @@ async fn macro_export_in_the_row_menu_saves_the_macro_and_a_cancelled_dialog_say
 #[gpui::test]
 async fn why_a_template_cannot_be_expanded_takes_the_place_of_its_help(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    click(&mut visual, leak(rail_selector(Kind::Macro)));
+    let (_view, mut visual) = open_library_on(cx, library_startup().0, Kind::Macro);
     click(&mut visual, LIBRARY_NEW_SELECTOR);
     let below = [MACRO_EDITOR_ARGUMENTS_SELECTOR, "macro-editor-preview"];
 

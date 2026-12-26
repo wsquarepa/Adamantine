@@ -247,8 +247,7 @@ async fn a_duplicate_takes_the_next_free_copy_name_and_no_attachments(cx: &mut T
     let _data_dir = isolated_data_dir();
     let (startup, books) = world_books_startup();
     store_book(&stored_database(), "alpha (COPY)", Vec::new());
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
+    let (view, mut visual) = open_library_on(cx, startup, Kind::WorldBook);
     click(&mut visual, book_row(books.alpha));
 
     press(&mut visual, DUPLICATE_ITEM_KEYS);
@@ -294,8 +293,7 @@ async fn renaming_a_book_keeps_its_attachments_and_refuses_a_name_taken_in_any_c
     let _data_dir = isolated_data_dir();
     let (startup, books) = world_books_startup();
     attach_to_every_chat(&[books.alpha]);
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
+    let (view, mut visual) = open_library_on(cx, startup, Kind::WorldBook);
     click(&mut visual, book_row(books.alpha));
 
     press(&mut visual, "f2");
@@ -344,8 +342,7 @@ async fn an_editor_opened_before_a_rename_is_stored_starts_from_the_new_name(
 ) {
     let _data_dir = isolated_data_dir();
     let (startup, books) = world_books_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
+    let (view, mut visual) = open_library_on(cx, startup, Kind::WorldBook);
     click(&mut visual, book_row(books.alpha));
     let (release, holder) = hold_write_lock();
     press_unsettled(&mut visual, "f2");
@@ -383,8 +380,7 @@ async fn deleting_a_book_asks_with_its_counts_and_removes_it_from_every_chat_and
         store_session(&mut db, "Both", vec![books.alpha, books.beta])
     };
     attach_to_every_chat(&[books.beta, books.alpha]);
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
+    let (view, mut visual) = open_library_on(cx, startup, Kind::WorldBook);
     click(&mut visual, book_row(books.alpha));
 
     press(&mut visual, "delete");
@@ -431,8 +427,7 @@ async fn after_deleting_the_last_book_the_keys_still_reach_the_library(cx: &mut 
     let db = plaintext_database();
     let only = store_book(&db, "Only", Vec::new());
     drop(db);
-    let (_window, view, mut visual) = open_library(cx, acquire_startup(), WIDE_WINDOW);
-    show_world_books(&mut visual);
+    let (view, mut visual) = open_library_on(cx, acquire_startup(), Kind::WorldBook);
     click(&mut visual, book_row(only));
     press(&mut visual, "delete");
 
@@ -449,8 +444,7 @@ async fn a_configuration_that_cannot_be_read_after_a_delete_is_reported_in_the_c
     let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
     let (startup, books) = world_books_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
+    let (view, mut visual) = open_library_on(cx, startup, Kind::WorldBook);
     click(&mut visual, book_row(books.alpha));
     press(&mut visual, "delete");
     std::fs::write(adamantine_config::config_path(), "worldbooks = [")
@@ -497,8 +491,7 @@ async fn a_switch_that_cannot_save_the_configuration_says_why_beside_it_until_it
 ) {
     let _data_dir = isolated_data_dir();
     let (startup, books) = world_books_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
+    let (view, mut visual) = open_library_on(cx, startup, Kind::WorldBook);
     click(&mut visual, book_row(books.alpha));
     std::fs::write(adamantine_config::config_path(), "worldbooks = [")
         .expect("the config is overwritten");
@@ -650,8 +643,7 @@ async fn edit_opens_the_book_in_place_and_every_field_of_an_entry_is_saved(
     let _data_dir = isolated_data_dir();
     let (startup, books) = world_books_startup();
     let atlas = store_atlas(&stored_database());
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
+    let (view, mut visual) = open_library_on(cx, startup, Kind::WorldBook);
 
     click(&mut visual, book_row(atlas));
     click(&mut visual, action(Kind::WorldBook, Act::Edit));
@@ -712,8 +704,7 @@ async fn a_book_opens_in_the_editor_from_its_menu_its_row_and_a_double_click(
     let _data_dir = isolated_data_dir();
     let (startup, _) = world_books_startup();
     let atlas = store_atlas(&stored_database());
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
+    let (view, mut visual) = open_library_on(cx, startup, Kind::WorldBook);
 
     right_click(&mut visual, book_row(atlas));
     press(&mut visual, "down");
@@ -792,8 +783,7 @@ async fn new_opens_an_unsaved_draft_with_a_free_name_and_stores_nothing_until_sa
 ) {
     let _data_dir = isolated_data_dir();
     let (startup, _) = world_books_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
+    let (view, mut visual) = open_library_on(cx, startup, Kind::WorldBook);
 
     click(&mut visual, LIBRARY_NEW_SELECTOR);
 
@@ -1395,8 +1385,7 @@ async fn the_expanded_content_field_fills_the_editor_body(cx: &mut TestAppContex
         "Long",
         vec![entry(&"ships ".repeat(3000), true)],
     );
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
+    let (_view, mut visual) = open_library_on(cx, startup, Kind::WorldBook);
     edit_book(&mut visual, long);
     // The field grows to its text's rows on the frame after the text is shown, which moves
     // Expand under it.
@@ -1423,8 +1412,7 @@ fn edit_numbered_book(
         .map(|number| lore(&format!("Entry {number}"), &["key"], "Ships."))
         .collect();
     let book = store_book(&stored_database(), "Long", entries);
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
+    let (view, mut visual) = open_library_on(cx, startup, Kind::WorldBook);
     edit_book(&mut visual, book);
     (view, visual)
 }
@@ -1786,8 +1774,7 @@ async fn deleting_under_a_filter_selects_the_next_shown_entry(cx: &mut TestAppCo
     let _data_dir = isolated_data_dir();
     let (startup, books) = world_books_startup();
     let atlas = store_atlas(&stored_database());
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
+    let (view, mut visual) = open_library_on(cx, startup, Kind::WorldBook);
     edit_book(&mut visual, books.coastline);
     assert_eq!(
         form_placeholder(&view, &visual),
@@ -1834,8 +1821,7 @@ async fn import_in_world_books_reads_the_files_as_world_books_and_lists_the_new_
 ) {
     let _data_dir = isolated_data_dir();
     let (startup, _) = world_books_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
+    let (view, mut visual) = open_library_on(cx, startup, Kind::WorldBook);
     let (_files, paths) = files_on_disk(&[("lore.json", LORE_FILE)]);
 
     import_through_the_dialog(&mut visual, &paths);
@@ -1864,8 +1850,7 @@ async fn import_in_world_books_reads_the_files_as_world_books_and_lists_the_new_
 async fn a_name_collision_defaults_to_rename(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, books) = world_books_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
+    let (view, mut visual) = open_library_on(cx, startup, Kind::WorldBook);
     let taken = LORE_FILE.replace("Lore", "alpha");
     let (_files, paths) = files_on_disk(&[("alpha.json", &taken)]);
 
@@ -1893,8 +1878,7 @@ async fn replace_overwrites_the_book_in_place_and_keeps_its_attachments(cx: &mut
     let _data_dir = isolated_data_dir();
     let (startup, books) = world_books_startup();
     attach_to_every_chat(&[books.alpha]);
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
+    let (view, mut visual) = open_library_on(cx, startup, Kind::WorldBook);
     let replacement = LORE_FILE.replace("Lore", "ALPHA");
     let (_files, paths) = files_on_disk(&[("alpha.json", &replacement)]);
 
@@ -1940,8 +1924,7 @@ async fn export_in_the_detail_panel_writes_the_normalized_json_and_toasts_the_pa
     let _data_dir = isolated_data_dir();
     let (startup, _) = world_books_startup();
     let atlas = store_exportable(&stored_database());
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
+    let (view, mut visual) = open_library_on(cx, startup, Kind::WorldBook);
     click(&mut visual, book_row(atlas));
     let out = tempfile::tempdir().expect("a directory to save in");
     let file = out.path().join("atlas.json");
@@ -1978,8 +1961,7 @@ async fn export_in_the_row_menu_saves_the_book_where_the_dialog_chooses(cx: &mut
     let shown = capture_feedback(cx);
     let _data_dir = isolated_data_dir();
     let (startup, books) = world_books_startup();
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
+    let (_view, mut visual) = open_library_on(cx, startup, Kind::WorldBook);
     let out = tempfile::tempdir().expect("a directory to save in");
     let file = out.path().join("beta.json");
 
@@ -2001,8 +1983,7 @@ async fn export_in_the_row_menu_saves_the_book_where_the_dialog_chooses(cx: &mut
 async fn an_export_neither_waits_for_a_write_nor_holds_one_up(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, books) = world_books_startup();
-    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
+    let (_view, mut visual) = open_library_on(cx, startup, Kind::WorldBook);
     click(&mut visual, book_row(books.beta));
     let out = tempfile::tempdir().expect("a directory to save in");
     let file = out.path().join("beta.json");
@@ -2030,8 +2011,7 @@ async fn an_exported_file_dropped_on_the_window_is_detected_as_a_world_book_and_
     let (startup, _) = world_books_startup();
     let atlas = store_exportable(&stored_database());
     let original = stored_book(atlas);
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    show_world_books(&mut visual);
+    let (view, mut visual) = open_library_on(cx, startup, Kind::WorldBook);
     click(&mut visual, book_row(atlas));
     let out = tempfile::tempdir().expect("a directory to save in");
     let file = out.path().join("atlas.json");
