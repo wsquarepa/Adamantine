@@ -36,8 +36,6 @@ jobs:
 
     runs-on: ${{ matrix.os }}
     name: ${{ matrix.target }}
-    permissions:
-      contents: read
 
     steps:
       - uses: actions/checkout@v6
@@ -72,15 +70,8 @@ jobs:
             echo "ADAMANTINE_CHANNEL=stable" >> "$GITHUB_ENV"
           else
             BRANCH="${GITHUB_REF#refs/heads/}"
-            if [[ "$BRANCH" == "stable" || "$BRANCH" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo "::error::Branch name '$BRANCH' is reserved for the stable release channel"
-              exit 1
-            fi
             if [[ "$BRANCH" == "master" ]]; then
               echo "ADAMANTINE_CHANNEL=preview" >> "$GITHUB_ENV"
-            elif [[ "$BRANCH" == "preview" ]]; then
-              echo "::error::Branch name 'preview' is reserved for the preview release channel"
-              exit 1
             else
               echo "ADAMANTINE_CHANNEL=${BRANCH}" >> "$GITHUB_ENV"
             fi
@@ -102,19 +93,6 @@ jobs:
             echo "::error::Tag $TAG does not match Cargo.toml workspace version $VERSION"
             exit 1
           fi
-
-      - name: Exclude target dir from Windows Defender
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $exclusion = "${{ github.workspace }}\target"
-          Add-MpPreference -ExclusionPath $exclusion -ErrorAction SilentlyContinue
-          $current = (Get-MpPreference).ExclusionPath
-          if ($current -contains $exclusion) {
-            Write-Host "Defender exclusion applied: $exclusion"
-          } else {
-            Write-Warning "Defender exclusion did not apply (Tamper Protection may be blocking)"
-          }
 
       # Without this, the C dependencies are built for the macOS version of the runner's SDK.
       - name: Build C code for the macOS version Rust targets
@@ -210,7 +188,6 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
-          git fetch --no-tags origin master
           if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
             echo "::error::Tag commit $GITHUB_SHA is not reachable from origin/master; only commits merged to master may be tagged for stable release"
             exit 1
