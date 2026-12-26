@@ -55,7 +55,7 @@ impl SettingsModal {
             }))
             .children(Section::ALL.map(|section| {
                 div()
-                    .id(section.key())
+                    .id(section_selector(section))
                     .debug_selector(move || section_selector(section).to_owned())
                     .role(Role::ListBoxOption)
                     .aria_label(section.label())

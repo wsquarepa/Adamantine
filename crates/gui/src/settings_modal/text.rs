@@ -5,7 +5,6 @@ use adamantine_app::settings::{
     NumberSetting, PromptKind, SettingChange, SettingRefusal, SettingsWriteError,
 };
 use adamantine_core::config::{AuthKind, ChatWidth, ServerTemplateMatch, ThemeChoice};
-use adamantine_core::preset::PresetKind;
 use adamantine_core::text::sentence_case;
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement as _, Pixels, SharedString,
@@ -16,7 +15,9 @@ use uuid::Uuid;
 
 use super::field::Field;
 use super::rows::CONTROL_HEIGHT;
-use super::{Row, SUMMARY_API_URL_SELECTOR, SettingsModal, number_selector, prompt_selector};
+use super::{
+    PRESET_KINDS, Row, SUMMARY_API_URL_SELECTOR, SettingsModal, number_selector, prompt_selector,
+};
 use crate::screens::credential_field;
 use crate::settings::SettingsStore;
 
@@ -110,13 +111,7 @@ impl TextSetting {
 
 /// Why a change was refused, naming the setting by the title of its row.
 pub(super) fn refusal_text(refusal: &SettingRefusal) -> String {
-    format!("{} {refusal}", refused_title(refusal))
-}
-
-/// The title of the row of the refused setting.
-fn refused_title(refusal: &SettingRefusal) -> &'static str {
-    // Only a setting typed as text is ever refused.
-    setting_title(refusal.field())
+    format!("{} {refusal}", setting_title(refusal.field()))
 }
 
 /// The title of the row of the setting called `name`, or `name` for one that has no row.
@@ -130,12 +125,7 @@ pub(crate) fn setting_title(name: &'static str) -> &'static str {
 
 /// Each setting that is switched or picked rather than typed, as a change of it, with its row.
 fn chosen_settings() -> impl Iterator<Item = (SettingChange, Row)> {
-    let presets = [
-        PresetKind::Instruct,
-        PresetKind::Context,
-        PresetKind::Reasoning,
-    ];
-    let presets = presets.map(|kind| {
+    let presets = PRESET_KINDS.map(|kind| {
         (
             SettingChange::DefaultPreset(kind, Uuid::nil()),
             Row::DefaultPreset(kind),
@@ -183,7 +173,7 @@ impl Refusal {
         Self {
             full: refusal_text(refusal).into(),
             in_row: sentence_case(&requirement).into(),
-            spoken: format!("{} {requirement}", refused_title(refusal)).into(),
+            spoken: format!("{} {requirement}", setting_title(refusal.field())).into(),
             worth_retrying: false,
         }
     }

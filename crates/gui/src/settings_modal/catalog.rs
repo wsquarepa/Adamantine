@@ -8,6 +8,7 @@ use adamantine_core::text::sentence_case;
 use gpui::SharedString;
 
 use super::field::Field;
+use super::{PRESET_KINDS, number_selector, preset_select_selector, prompt_selector};
 use crate::keyboard::MODIFIER_ENTER_LABEL;
 use crate::text_filter::matches_query;
 
@@ -58,17 +59,6 @@ impl Section {
             Section::Generation => "Generation",
             Section::DataSecurity => "Data & security",
             Section::About => "About",
-        }
-    }
-
-    pub(super) fn key(self) -> &'static str {
-        match self {
-            Section::General => "general",
-            Section::Connection => "connection",
-            Section::Appearance => "appearance",
-            Section::Generation => "generation",
-            Section::DataSecurity => "data-security",
-            Section::About => "about",
         }
     }
 }
@@ -323,23 +313,14 @@ impl Row {
             Row::AuthField(field) => field.selector(),
             Row::TlsSkipVerify => "tls",
             Row::TestConnection => "test-connection",
-            Row::DefaultPreset(PresetKind::Instruct) => "instruct-preset",
-            Row::DefaultPreset(PresetKind::Context) => "context-preset",
-            Row::DefaultPreset(PresetKind::Reasoning) => "reasoning-preset",
+            Row::DefaultPreset(kind) => preset_select_selector(kind),
             Row::ServerTemplateMatch => "server-template-match",
             Row::DismissedTemplates => "dismissed-templates",
             Row::FilesEnabled => "files-enabled",
-            Row::Number(NumberSetting::PerFileBytes) => "per-file-limit",
-            Row::Number(NumberSetting::PerMessageBytes) => "per-message-limit",
-            Row::Prompt(PromptKind::File) => "file-summary-prompt",
-            Row::Number(NumberSetting::ContextSize) => "context-size",
+            Row::Number(number) => number_selector(number),
+            Row::Prompt(kind) => prompt_selector(kind),
             Row::CondensingEnabled => "condensing-enabled",
-            Row::Number(NumberSetting::TriggerPercent) => "trigger-percent",
-            Row::Number(NumberSetting::KeptMessages) => "kept-messages",
-            Row::Number(NumberSetting::MaxConsecutiveReplies) => "max-consecutive-replies",
             Row::SummaryApiUrl => "summary-api-url",
-            Row::Prompt(PromptKind::Session) => "session-summary-prompt",
-            Row::Prompt(PromptKind::SpeakerNudge) => "speaker-nudge",
             Row::Passkey => "passkey",
             Row::RememberedDevice => "remembered-device",
             Row::OsSignIn => "os-sign-in",
@@ -350,11 +331,6 @@ impl Row {
             Row::ExportDatabase => "export-database",
             Row::BackupPoints => "backup-points",
             Row::BackupsEnabled => "backups-enabled",
-            Row::Number(NumberSetting::KeepAllDays) => "keep-all-days",
-            Row::Number(NumberSetting::KeepDailyDays) => "keep-daily-days",
-            Row::Number(NumberSetting::KeepWeeklyDays) => "keep-weekly-days",
-            Row::Number(NumberSetting::RebaseThresholdPercent) => "rebase-threshold-percent",
-            Row::Number(NumberSetting::RebaseHardCeiling) => "rebase-hard-ceiling",
             Row::Version => "version",
             Row::UpdateChannel => "update-channel",
         }
@@ -412,30 +388,26 @@ pub(super) fn section_rows(section: Section, conditions: Conditions) -> Vec<Row>
             .collect()
         }
         Section::Appearance => vec![Row::Theme, Row::ChatWidth],
-        Section::Generation => [
-            PresetKind::Instruct,
-            PresetKind::Context,
-            PresetKind::Reasoning,
-        ]
-        .map(Row::DefaultPreset)
-        .into_iter()
-        .chain([
-            Row::ServerTemplateMatch,
-            Row::DismissedTemplates,
-            Row::FilesEnabled,
-            Row::Number(NumberSetting::PerFileBytes),
-            Row::Number(NumberSetting::PerMessageBytes),
-            Row::Prompt(PromptKind::File),
-            Row::Number(NumberSetting::ContextSize),
-            Row::CondensingEnabled,
-            Row::Number(NumberSetting::TriggerPercent),
-            Row::Number(NumberSetting::KeptMessages),
-            Row::SummaryApiUrl,
-            Row::Prompt(PromptKind::Session),
-            Row::Number(NumberSetting::MaxConsecutiveReplies),
-            Row::Prompt(PromptKind::SpeakerNudge),
-        ])
-        .collect(),
+        Section::Generation => PRESET_KINDS
+            .map(Row::DefaultPreset)
+            .into_iter()
+            .chain([
+                Row::ServerTemplateMatch,
+                Row::DismissedTemplates,
+                Row::FilesEnabled,
+                Row::Number(NumberSetting::PerFileBytes),
+                Row::Number(NumberSetting::PerMessageBytes),
+                Row::Prompt(PromptKind::File),
+                Row::Number(NumberSetting::ContextSize),
+                Row::CondensingEnabled,
+                Row::Number(NumberSetting::TriggerPercent),
+                Row::Number(NumberSetting::KeptMessages),
+                Row::SummaryApiUrl,
+                Row::Prompt(PromptKind::Session),
+                Row::Number(NumberSetting::MaxConsecutiveReplies),
+                Row::Prompt(PromptKind::SpeakerNudge),
+            ])
+            .collect(),
         Section::DataSecurity => conditions
             .encrypted
             .then_some(Row::Passkey)
