@@ -351,9 +351,11 @@ mod tests {
 
     #[test]
     fn a_directory_that_lost_its_database_names_the_restore_and_keeps_the_salt() {
-        for emptied in [false, true] {
+        for (encrypted, emptied) in [(true, false), (true, true), (false, false), (false, true)] {
             let dir = tempfile::tempdir().unwrap();
-            std::fs::write(dir.path().join(".salt"), [0; 16]).unwrap();
+            if encrypted {
+                std::fs::write(dir.path().join(".salt"), [0; 16]).unwrap();
+            }
             std::fs::create_dir(dir.path().join("backups")).unwrap();
             let backup = "backups/20260414T153000.000Z-base.bak";
             std::fs::write(dir.path().join(backup), "").unwrap();

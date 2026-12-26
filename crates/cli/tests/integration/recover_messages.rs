@@ -155,7 +155,12 @@ fn the_messages_lead_back_from_a_damaged_first_page() {
 
 #[test]
 fn the_messages_lead_back_from_a_damaged_plaintext_database() {
-    for damage in [Damage::CutShort, Damage::FirstPage] {
+    for damage in [
+        Damage::Missing,
+        Damage::Emptied,
+        Damage::CutShort,
+        Damage::FirstPage,
+    ] {
         let dir = common::temp_dir();
         Database::open(&dir.path().join("data.db"), None)
             .unwrap()
@@ -276,6 +281,32 @@ fn a_command_that_would_start_an_empty_database_over_a_lost_one_names_the_restor
             assert_names(&output, dir.path(), "recover list`");
             assert!(!dir.path().join("data.db").exists(), "{arguments:?}");
         }
+    }
+}
+
+#[test]
+fn a_plaintext_directory_that_lost_its_database_is_not_started_empty_but_takes_a_copy() {
+    let copy = common::temp_dir();
+    let copy = copy.path().join("copy.db");
+    drop(Database::open(&copy, None).unwrap());
+    for damage in [Damage::Missing, Damage::Emptied] {
+        let dir = common::temp_dir();
+        let database = dir.path().join("data.db");
+        drop(Database::open(&database, None).unwrap());
+        create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
+        damage.inflict(dir.path());
+        let in_plaintext =
+            |arguments: &[&str]| admc(dir.path(), None, &[&["--no-encrypt"], arguments].concat());
+
+        for arguments in [&["-m", "hi"][..], &["edit", "character", "alice"]] {
+            assert_names(&in_plaintext(arguments), dir.path(), "recover list`");
+            let stored = std::fs::read(&database).unwrap_or_default();
+            assert!(stored.is_empty(), "{damage:?}: {arguments:?}");
+        }
+
+        let imported = in_plaintext(&["db", "import", "--yes", copy.to_str().unwrap()]);
+        assert!(imported.status.success(), "{imported:?}");
+        assert!(in_plaintext(&["search", "hi"]).status.success());
     }
 }
 

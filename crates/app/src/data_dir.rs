@@ -1,11 +1,13 @@
 //! Opening and unlocking a data directory.
 //!
 //! A data directory is one of three kinds, told apart by its marker files: no `data.db` and no
-//! `.salt` is a first run, unless encrypted backups show that both are lost ([`SaltLost`]);
-//! `data.db` with a `.salt` is encrypted; `data.db` alone is plaintext. A `.salt` without a
-//! `data.db` is a half-finished set-up ([`SaltWithoutDatabase`]) or, beside backups, a lost database
-//! ([`DatabaseLost`]), and is refused. An empty `data.db`, which `SQLite` leaves when it is killed
-//! before its first write, counts as none: it would open with any passkey.
+//! `.salt` is a first run; `data.db` with a `.salt` is encrypted; `data.db` alone is plaintext. An
+//! empty `data.db`, which `SQLite` leaves when it is killed before its first write, counts as none: it
+//! would open with any passkey.
+//!
+//! Without a `data.db`, three more kinds are refused. A `.salt` alone is a half-finished set-up
+//! ([`SaltWithoutDatabase`]). Backup files show that the database is lost ([`DatabaseLost`]), and
+//! encrypted ones without a `.salt` that this file is lost with it ([`SaltLost`]).
 //!
 //! Opening a directory takes the writer lock, which the returned [`OpenedDataDir`] keeps until
 //! dropped.
@@ -154,25 +156,27 @@ pub struct SaltWithoutDatabase {
     pub(crate) path: PathBuf,
 }
 
-/// An encrypted data directory whose database is gone while backups of it remain. They open only
-/// with keys derived from its `.salt`, so nothing may suggest removing that file.
+/// A data directory whose database is gone while backups of it remain.
 #[derive(Debug, Error)]
 #[error(
-    "the database in {} is missing or empty, but there are backups of it: {way_back}. Keep the \
-     .salt file, because no backup opens without it",
+    "the database in {} is missing or empty, but there are backups of it: {way_back}. {advice}",
     .path.display()
 )]
 pub struct DatabaseLost {
     path: PathBuf,
     way_back: RestoreCommands,
+    advice: String,
 }
 
 impl DatabaseLost {
-    /// Whether the directory `path` lost its database: `data.db` is missing or empty.
+    /// Whether the directory `path` lost its database: `data.db` is missing or empty, and there are
+    /// backup files. One whose `.salt` is lost as well is a [`SaltLost`] instead. Without a `.salt`
+    /// the backups are not encrypted.
     ///
-    /// Errors with [`InspectError::DatabaseLost`] when the backup index is of another version.
+    /// Errors with [`InspectError::DatabaseLost`] when the backup index is of another version, or as
+    /// [`SaltLost::find`] does.
     pub fn find(path: &Path) -> Result<Option<Self>, InspectError> {
-        if has_database(path)? || !exists(&path.join(SALT_FILE))? {
+        if has_database(path)? || SaltLost::find(path)?.is_some() {
             return Ok(None);
         }
         refuse_other_version(&path.join(BACKUP_INDEX_FILE)).map_err(|index| {
@@ -181,11 +185,30 @@ impl DatabaseLost {
                 index: Box::new(index),
             }
         })?;
-        Ok(way_back(path)?.map(|way_back| Self {
+        let Some(way_back) = way_back(path)? else {
+            return Ok(None);
+        };
+        // Encrypted backups open only with keys derived from the `.salt`, so nothing may suggest
+        // removing it.
+        let advice = if exists(&path.join(SALT_FILE))? {
+            "Keep the .salt file, because no backup opens without it".to_owned()
+        } else {
+            format!("To start fresh, {}", start_elsewhere(path))
+        };
+        Ok(Some(Self {
             path: path.to_path_buf(),
             way_back,
+            advice,
         }))
     }
+}
+
+/// How to begin again without the backups of the directory `path`, which it must not lose.
+fn start_elsewhere(path: &Path) -> String {
+    format!(
+        "use another, empty data directory, or move the folder {} out of this one first",
+        path.join("backups").display()
+    )
 }
 
 /// A data directory that lost both its database and its `.salt` while encrypted backups of it remain.
@@ -193,13 +216,12 @@ impl DatabaseLost {
 /// the passkey instead of the loss.
 #[derive(Debug, Error)]
 #[error(
-    "{cause}. If you have no copy of the .salt file, you can start fresh: use another, empty data \
-     directory, or move the folder {} out of this one first",
-    .backups_dir.display()
+    "{cause}. If you have no copy of the .salt file, you can start fresh: {}",
+    start_elsewhere(.path)
 )]
 pub struct SaltLost {
     cause: String,
-    backups_dir: PathBuf,
+    path: PathBuf,
 }
 
 impl SaltLost {
@@ -209,7 +231,7 @@ impl SaltLost {
     /// The backup index says whether a backup is encrypted, and so do the full backup files, which
     /// an index rebuilt without the salt leaves out. Diffs do not tell (see
     /// [`holds_encrypted_base`]), so with only diffs that no index lists the directory still counts
-    /// as a first run.
+    /// as one whose backups are not encrypted ([`DatabaseLost`]).
     ///
     /// Errors with the refusal of a backup index of another version, whatever is in the folder:
     /// how the backups of that version say that they are encrypted is not known here.
@@ -252,7 +274,10 @@ impl SaltLost {
                  under Encrypted for them, and `{restore}` brings one back"
             ));
         }
-        Ok(Some(Self { cause, backups_dir }))
+        Ok(Some(Self {
+            cause,
+            path: path.to_path_buf(),
+        }))
     }
 
     /// What is wrong, how to put it right, and how to bring back a backup that opens without the
@@ -1044,14 +1069,29 @@ mod tests {
     }
 
     #[test]
-    fn unencrypted_backups_alone_are_a_first_run_whether_or_not_the_index_lists_them() {
+    fn unencrypted_backups_name_the_way_back_whether_or_not_the_index_lists_them() {
         let dir = tempfile::tempdir().unwrap();
         drop(set_up_plaintext(dir.path()).unwrap());
         create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
-        fs::remove_file(dir.path().join("data.db")).unwrap();
+        let database = dir.path().join("data.db");
+        let backups = dir.path().join("backups");
+        let command = format!("admc {} --no-encrypt recover", data_flag(dir.path()));
+        let expected = format!(
+            "the database in {} is missing or empty, but there are backups of it: `{command} list` \
+             shows the backups and `{command} restore <id>` brings one back. To start fresh, use \
+             another, empty data directory, or move the folder {} out of this one first",
+            dir.path().display(),
+            backups.display()
+        );
 
-        assert_eq!(classify(dir.path()).unwrap(), DataDirState::FirstRun);
-        fs::remove_file(dir.path().join("backups/index.json")).unwrap();
+        fs::write(&database, "").unwrap();
+        assert_eq!(classify(dir.path()).unwrap_err().to_string(), expected);
+        fs::remove_file(&database).unwrap();
+        assert_eq!(classify(dir.path()).unwrap_err().to_string(), expected);
+        fs::remove_file(backups.join("index.json")).unwrap();
+        assert_eq!(classify(dir.path()).unwrap_err().to_string(), expected);
+
+        fs::remove_dir_all(&backups).unwrap();
         assert_eq!(classify(dir.path()).unwrap(), DataDirState::FirstRun);
     }
 
