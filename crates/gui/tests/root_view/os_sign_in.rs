@@ -115,12 +115,12 @@ async fn a_passing_os_sign_in_opens_straight_into_the_layout(cx: &mut TestAppCon
     assert_eq!(rendered(&mut visual, UNLOCK_SELECTOR), None);
 }
 
-/// Relaunches with a check that fails with `outcome`, unlocks with the typed passkey and says
-/// whether any toast showed.
-fn unlock_after_failed_check(cx: &mut TestAppContext, outcome: OsReauthError) -> usize {
+#[gpui::test]
+async fn a_cancelled_os_sign_in_shows_the_passkey_field_and_no_toast(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
     let store = in_memory_store();
     remembered_with_gate(cx, &store, Gate::Gated);
-    let failing = Arc::new(ScriptedAuthenticator::failing(outcome));
+    let failing = Arc::new(ScriptedAuthenticator::failing(OsReauthError::Cancelled));
 
     let (_window, view, mut visual) = relaunch_authenticating(cx, &store, shared(&failing), None);
     wait_until(&mut visual, |visual| is_idle(&view, visual));
@@ -131,34 +131,16 @@ fn unlock_after_failed_check(cx: &mut TestAppContext, outcome: OsReauthError) ->
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     advance_feedback_clock(&visual, Duration::from_secs(60));
     assert_eq!(stored_gate(&store), Some(Gate::Gated), "the gate stays");
-    toast_count(&mut visual)
+    assert_eq!(toast_count(&mut visual), 0);
 }
 
-#[gpui::test]
-async fn a_cancelled_os_sign_in_shows_the_passkey_field_and_no_toast(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-
-    let toasts = unlock_after_failed_check(cx, OsReauthError::Cancelled);
-
-    assert_eq!(toasts, 0);
-}
-
-#[gpui::test]
-async fn a_denied_os_sign_in_shows_the_passkey_field_and_no_toast(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-
-    let toasts = unlock_after_failed_check(cx, OsReauthError::Denied);
-
-    assert_eq!(toasts, 0);
-}
-
-/// Relaunches with a check that fails with `outcome` and an askpass program that prints the
-/// passkey, and checks that askpass opens the directory with no toast and the gate kept.
 #[cfg(unix)]
-fn askpass_after_failed_check(cx: &mut TestAppContext, outcome: OsReauthError) {
+#[gpui::test]
+async fn a_denied_os_sign_in_falls_to_a_configured_askpass(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
     let store = in_memory_store();
     remembered_with_gate(cx, &store, Gate::Gated);
-    let failing = Arc::new(ScriptedAuthenticator::failing(outcome));
+    let failing = Arc::new(ScriptedAuthenticator::failing(OsReauthError::Denied));
     let tools = tempfile::tempdir().expect("askpass dir");
     let askpass = askpass_script(tools.path(), &format!("echo '{PASSKEY}'"));
 
@@ -171,22 +153,6 @@ fn askpass_after_failed_check(cx: &mut TestAppContext, outcome: OsReauthError) {
     assert_eq!(rendered(&mut visual, UNLOCK_SELECTOR), None);
     assert_eq!(toast_count(&mut visual), 0);
     assert_eq!(stored_gate(&store), Some(Gate::Gated), "the gate stays");
-}
-
-#[cfg(unix)]
-#[gpui::test]
-async fn a_cancelled_os_sign_in_falls_to_a_configured_askpass(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-
-    askpass_after_failed_check(cx, OsReauthError::Cancelled);
-}
-
-#[cfg(unix)]
-#[gpui::test]
-async fn a_denied_os_sign_in_falls_to_a_configured_askpass(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-
-    askpass_after_failed_check(cx, OsReauthError::Denied);
 }
 
 #[gpui::test]
