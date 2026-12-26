@@ -1089,7 +1089,7 @@ async fn secondary_keys_are_disabled_while_selective_is_off_and_keep_their_keys(
         ["Key ships"],
         "a disabled chip promises no key"
     );
-    let chip = "world-book-entry-secondary-key-0";
+    let chip = "world-book-entry-secondary-keys-0";
     let remove = bounds_of(&mut visual, chip);
     click_at(
         &mut visual,
@@ -1148,7 +1148,7 @@ async fn selective_and_the_first_and_last_key_move_nothing_in_the_smallest_or_a_
 
         for chip in [
             key_chip_selector(0),
-            "world-book-entry-secondary-key-0".to_owned(),
+            "world-book-entry-secondary-keys-0".to_owned(),
         ] {
             click(&mut visual, leak(chip));
             press(&mut visual, "delete");

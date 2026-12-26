@@ -12,9 +12,9 @@ use gpui_component::{ActiveTheme as _, h_flex, v_flex};
 use super::{
     DraftError, ENTRY_CASE_SELECTOR, ENTRY_CONSTANT_SELECTOR, ENTRY_CONTENT_SELECTOR,
     ENTRY_DEPTH_ERROR_SELECTOR, ENTRY_DEPTH_SELECTOR, ENTRY_ENABLED_SELECTOR,
-    ENTRY_EXPAND_SELECTOR, ENTRY_HINT_SELECTOR, ENTRY_ORDER_ERROR_SELECTOR, ENTRY_ORDER_SELECTOR,
-    ENTRY_SELECTIVE_SELECTOR, ENTRY_TITLE_SELECTOR, EditorEntry, EntryForm, Unparsed,
-    WorldBookEditor, key_selectors,
+    ENTRY_EXPAND_SELECTOR, ENTRY_HINT_SELECTOR, ENTRY_KEYS_SELECTOR, ENTRY_ORDER_ERROR_SELECTOR,
+    ENTRY_ORDER_SELECTOR, ENTRY_SECONDARY_KEYS_SELECTOR, ENTRY_SELECTIVE_SELECTOR,
+    ENTRY_TITLE_SELECTOR, EditorEntry, EntryForm, Unparsed, WorldBookEditor,
 };
 use crate::chip_field::ChipField;
 use crate::dialog_controls::{field_label, page, scrolled_into_view};
@@ -90,11 +90,12 @@ impl Flag {
 
 impl EntryForm {
     pub(super) fn new(window: &mut Window, cx: &mut Context<WorldBookEditor>) -> Self {
-        let (keys, secondary) = key_selectors();
         Self {
             title: cx.new(|cx| InputState::new(window, cx)),
-            keys: cx.new(|cx| ChipField::new("Keys", keys, window, cx)),
-            secondary: cx.new(|cx| ChipField::new("Secondary keys", secondary, window, cx)),
+            keys: cx.new(|cx| ChipField::new("Keys", ENTRY_KEYS_SELECTOR, window, cx)),
+            secondary: cx.new(|cx| {
+                ChipField::new("Secondary keys", ENTRY_SECONDARY_KEYS_SELECTOR, window, cx)
+            }),
             content: cx
                 .new(|cx| LongTextField::new("", "Content", CONTENT_SELECTORS, None, window, cx)),
             depth: cx.new(|cx| InputState::new(window, cx)),

@@ -19,10 +19,9 @@ use crate::theme;
 const CHIP_HEIGHT: Rems = rems(1.75);
 const REMOVE: &str = "Remove";
 
-/// Names a chip, or the field that adds one, so that headless tests can find it.
-pub(crate) struct ChipSelectors {
-    pub(crate) input: &'static str,
-    pub(crate) chip: fn(usize) -> String,
+/// Names the chip at `index`, counting from 0, of the field whose input is named `input`.
+pub(crate) fn chip_selector(input: &str, index: usize) -> String {
+    format!("{input}-{index}")
 }
 
 pub(crate) struct ChipsChanged;
@@ -34,7 +33,7 @@ struct Chip {
 
 pub(crate) struct ChipField {
     label: &'static str,
-    selectors: ChipSelectors,
+    selector: &'static str,
     chips: Vec<Chip>,
     input: Entity<InputState>,
     /// Whether the chips are only shown: they take no typing and cannot be removed.
@@ -47,7 +46,7 @@ impl EventEmitter<ChipsChanged> for ChipField {}
 impl ChipField {
     pub(crate) fn new(
         label: &'static str,
-        selectors: ChipSelectors,
+        selector: &'static str,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -63,7 +62,7 @@ impl ChipField {
         );
         Self {
             label,
-            selectors,
+            selector,
             chips: Vec::new(),
             input,
             disabled: false,
@@ -124,10 +123,6 @@ impl ChipField {
         self.input.read(cx).value().trim().to_owned()
     }
 
-    pub(crate) fn input_focus(&self, cx: &App) -> FocusHandle {
-        self.input.read(cx).focus_handle(cx)
-    }
-
     /// Makes the typed text a chip, if there is any, and reports the change.
     pub(crate) fn commit_pending(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.pending(cx);
@@ -152,7 +147,7 @@ impl ChipField {
         let next = index.min(self.chips.len().saturating_sub(1));
         match self.chips.get(next) {
             Some(chip) => window.focus(&chip.focus, cx),
-            None => window.focus(&self.input_focus(cx), cx),
+            None => window.focus(&self.input.read(cx).focus_handle(cx), cx),
         }
         cx.emit(ChipsChanged);
         cx.notify();
@@ -160,7 +155,7 @@ impl ChipField {
 
     fn render_chip(&self, index: usize, chip: &Chip, cx: &Context<Self>) -> impl IntoElement {
         let label = self.chip_label(chip);
-        let selector = (self.selectors.chip)(index);
+        let selector = chip_selector(self.selector, index);
         let chip = h_flex()
             .id(ElementId::from(("chip", index)))
             .debug_selector(move || selector)
@@ -202,11 +197,11 @@ impl ChipField {
 
 impl Render for ChipField {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let input = self.selectors.input;
+        let selector = self.selector;
         v_flex()
             .gap_1()
             .child(
-                div().debug_selector(move || input.to_owned()).child(
+                div().debug_selector(move || selector.to_owned()).child(
                     Input::new(&self.input)
                         .aria_label(self.label)
                         .disabled(self.disabled),

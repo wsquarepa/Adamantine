@@ -25,7 +25,7 @@ use super::world_book_draft::{
     NEW_BOOK_NAME, WorldBookDraft, entry_label, entry_matches, entry_name, never_activates_hint,
 };
 use super::{CloseDetail, Kind, LibraryEvent, NewItem, PADDING};
-use crate::chip_field::{ChipField, ChipSelectors, ChipsChanged};
+use crate::chip_field::{ChipField, ChipsChanged, chip_selector};
 use crate::dialog_controls::{page, room};
 use crate::keyboard::LIBRARY_DETAIL_VIEW_CONTEXT;
 use crate::long_text::{LongTextEvent, LongTextField};
@@ -65,11 +65,7 @@ pub fn entry_remove_selector(index: usize) -> String {
 
 /// Names one of the selected entry's key chips so headless tests can find it.
 pub fn key_chip_selector(index: usize) -> String {
-    format!("world-book-entry-key-{index}")
-}
-
-fn secondary_chip_selector(index: usize) -> String {
-    format!("world-book-entry-secondary-key-{index}")
+    chip_selector(ENTRY_KEYS_SELECTOR, index)
 }
 
 /// The width of the list beside the form.
@@ -698,18 +694,4 @@ impl Render for WorldBookEditor {
                 editor.new_entry(window, cx);
             }))
     }
-}
-
-/// The key fields' selectors, which the form builds its chip fields with.
-fn key_selectors() -> (ChipSelectors, ChipSelectors) {
-    (
-        ChipSelectors {
-            input: ENTRY_KEYS_SELECTOR,
-            chip: key_chip_selector,
-        },
-        ChipSelectors {
-            input: ENTRY_SECONDARY_KEYS_SELECTOR,
-            chip: secondary_chip_selector,
-        },
-    )
 }
