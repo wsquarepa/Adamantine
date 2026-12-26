@@ -164,14 +164,7 @@ async fn verify_shows_its_progress_again_in_a_reopened_settings_and_cancel_stops
 ) {
     let _data_dir = isolated_data_dir();
     let startup = plaintext_startup();
-    for _ in 0..2 {
-        back_up_now(
-            &adamantine_config::data_dir(),
-            None,
-            &BackupConfig::default(),
-        )
-        .expect("a point is taken");
-    }
+    take_points(2);
     let mut held = HeldFile::new(point_file(0));
     let (view, mut visual) = open_visual_app_with(cx, startup);
     open_settings_at(&mut visual, Section::DataSecurity);
@@ -289,14 +282,7 @@ async fn closing_settings_leaves_verify_running_behind_a_gear_spinner_and_ends_i
     let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
     let startup = plaintext_startup();
-    for _ in 0..2 {
-        back_up_now(
-            &adamantine_config::data_dir(),
-            None,
-            &BackupConfig::default(),
-        )
-        .expect("a point is taken");
-    }
+    take_points(2);
     let mut held = HeldFile::new(point_file(0));
     let (view, mut visual) = open_visual_app_with(cx, startup);
     open_settings_at(&mut visual, Section::DataSecurity);
@@ -328,14 +314,7 @@ async fn closing_the_window_cancels_a_running_verify_and_takes_the_closing_backu
     let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
     let startup = plaintext_startup();
-    for _ in 0..3 {
-        back_up_now(
-            &adamantine_config::data_dir(),
-            None,
-            &BackupConfig::default(),
-        )
-        .expect("a point is taken");
-    }
+    take_points(3);
     import_persona(&stored_database(), "Alice", "newer than every point");
     // The first diff: the closing backup reads only the base, so the FIFO is read once.
     let mut held = HeldFile::new(point_file(1));
@@ -494,14 +473,7 @@ async fn a_report_of_several_lines_keeps_the_row_height_and_is_read_under_detail
     let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
     let startup = plaintext_startup();
-    for _ in 0..2 {
-        back_up_now(
-            &adamantine_config::data_dir(),
-            None,
-            &BackupConfig::default(),
-        )
-        .expect("a point is taken");
-    }
+    take_points(2);
     let damaged = indexed_points_newest_first()[0].clone();
     std::fs::write(point_file(1), b"damaged").expect("the file is damaged");
     let (view, mut visual) = open_visual_app_with(cx, startup);
@@ -532,12 +504,7 @@ async fn a_report_of_several_lines_keeps_the_row_height_and_is_read_under_detail
 async fn cancel_stands_exactly_where_verify_stood(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let startup = plaintext_startup();
-    back_up_now(
-        &adamantine_config::data_dir(),
-        None,
-        &BackupConfig::default(),
-    )
-    .expect("a point is taken");
+    take_points(1);
     let mut held = HeldFile::new(point_file(0));
     let (view, mut visual) = open_visual_app_with(cx, startup);
     open_settings_at(&mut visual, Section::DataSecurity);

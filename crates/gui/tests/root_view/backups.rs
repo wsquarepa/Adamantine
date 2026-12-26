@@ -623,13 +623,10 @@ async fn an_import_replace_after_a_damaged_full_backup_says_so_in_its_status_and
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_with_a_damaged_full_backup(cx);
     let (_files, paths) = files_on_disk(&[("grace.json", DROPPED_CARD)]);
-    let position = somewhere_in_the_window(&mut visual);
-    drop_files(&mut visual, position, &paths);
-    import_rows(&view, &mut visual);
+    drop_in_the_window(&view, &mut visual, &paths);
     commit_import(&view, &mut visual);
     let ask_to_replace = |visual: &mut VisualTestContext| {
-        drop_files(visual, position, &paths);
-        import_rows(&view, visual);
+        drop_in_the_window(&view, visual, &paths);
         replace_item(visual, 0, 0);
     };
 
@@ -665,10 +662,9 @@ async fn closing_after_a_damaged_full_backup_takes_a_new_one_and_asks_nothing(
     assert_eq!(indexed_points_newest_first().len(), 2);
 }
 
-/// As [`interrupted_passkey_change_startup`], with a journal that names two other passkeys, so
+/// Writes over the journal of an interrupted passkey change one that names two other passkeys, so
 /// it matches neither the passkey that unlocks nor the one before it.
-fn unresolvable_passkey_change_startup() -> Startup {
-    let startup = interrupted_passkey_change_startup();
+fn write_unresolvable_journal() {
     let fingerprint = |text: &str| {
         adamantine_backup::crypto::compute_kek_fingerprint(derived_keys(text).backup_key())
     };
@@ -680,6 +676,12 @@ fn unresolvable_passkey_change_startup() -> Startup {
         },
     )
     .expect("the journal is rewritten");
+}
+
+/// As [`interrupted_passkey_change_startup`], with the journal of [`write_unresolvable_journal`].
+fn unresolvable_passkey_change_startup() -> Startup {
+    let startup = interrupted_passkey_change_startup();
+    write_unresolvable_journal();
     startup
 }
 
@@ -809,9 +811,7 @@ async fn while_the_backup_index_cannot_open_change_passkey_is_locked_and_the_toa
     std::fs::remove_file(rekey_journal_path()).expect("the step is done");
     visual.simulate_keystrokes("escape");
     open_settings_at(&mut visual, Section::DataSecurity);
-    wait_until(&mut visual, |visual| {
-        listed_points(&view, visual).len() == 1
-    });
+    wait_for_listed_points(&view, &mut visual, 1);
     advance_feedback_clock(&visual, Duration::from_secs(1));
 
     assert_eq!(toast_count(&mut visual), 0, "the toast is withdrawn");
@@ -847,24 +847,13 @@ async fn while_the_backup_index_cannot_open_the_hourly_and_closing_backups_are_s
 /// Interrupts a passkey change from [`PASSKEY`] in the open directory with a journal that matches
 /// neither passkey, as [`unresolvable_passkey_change_startup`] leaves one before launch.
 fn strand_a_passkey_change() {
-    let dir = adamantine_config::data_dir();
     adamantine_backup::rekey::prepare_rekey(
-        &dir,
+        &adamantine_config::data_dir(),
         &derived_keys(PASSKEY),
         &derived_keys(NEW_PASSKEY),
     )
     .expect("the change begins");
-    let fingerprint = |text: &str| {
-        adamantine_backup::crypto::compute_kek_fingerprint(derived_keys(text).backup_key())
-    };
-    adamantine_backup::rekey::write_journal(
-        &dir.join("backups"),
-        &adamantine_backup::rekey::RekeyJournal {
-            old_fp: fingerprint(ARCHIVED_PASSKEY),
-            new_fp: fingerprint(NEW_PASSKEY),
-        },
-    )
-    .expect("the journal is rewritten");
+    write_unresolvable_journal();
 }
 
 /// Unlocks a directory whose interrupted passkey change the unlock resolves, so the backup
@@ -994,9 +983,7 @@ async fn replacing_the_database_while_the_backup_index_cannot_open_says_so_and_r
     let id = adamantine_core::session::generate_session_id();
     let (_copy_dir, copy) = plaintext_copy_with_session(&id, "From the file");
     open_settings_at(&mut visual, Section::DataSecurity);
-    wait_until(&mut visual, |visual| {
-        listed_points(&view, visual).len() == 1
-    });
+    wait_for_listed_points(&view, &mut visual, 1);
     strand_a_passkey_change();
 
     replace_database(&view, &mut visual, &copy);
@@ -1027,12 +1014,9 @@ async fn an_import_replace_while_the_backup_index_cannot_open_says_so_in_its_sta
     advance_feedback_clock(&visual, Duration::from_secs(1));
     wait_until(&mut visual, |visual| toast_count(visual) == 0);
     let (_files, paths) = files_on_disk(&[("grace.json", DROPPED_CARD)]);
-    let position = somewhere_in_the_window(&mut visual);
-    drop_files(&mut visual, position, &paths);
-    import_rows(&view, &mut visual);
+    drop_in_the_window(&view, &mut visual, &paths);
     commit_import(&view, &mut visual);
-    drop_files(&mut visual, position, &paths);
-    import_rows(&view, &mut visual);
+    drop_in_the_window(&view, &mut visual, &paths);
     replace_item(&mut visual, 0, 0);
 
     commit_import(&view, &mut visual);

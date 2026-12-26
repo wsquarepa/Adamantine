@@ -232,9 +232,7 @@ async fn a_restore_by_keyboard_brings_the_point_back_and_keeps_the_open_session_
     click_row(&mut visual, &kept);
     type_message(&mut visual, "an unsent thought");
     open_settings_at(&mut visual, Section::DataSecurity);
-    wait_until(&mut visual, |visual| {
-        listed_point_count(&view, visual) == Some(1)
-    });
+    show_listed_points(&view, &mut visual, 1);
 
     tab_to_backup_points(&view, &mut visual);
     press(&mut visual, "down");
@@ -437,9 +435,7 @@ async fn a_backup_points_row_shows_its_key_whole_in_every_window(cx: &mut TestAp
     let _data_dir = isolated_data_dir();
     let (view, mut visual, archived) = open_with_an_archived_session_chain(cx);
     open_settings_at(&mut visual, Section::DataSecurity);
-    wait_until(&mut visual, |visual| {
-        listed_point_count(&view, visual) == Some(2)
-    });
+    show_listed_points(&view, &mut visual, 2);
 
     for (window, lines) in [
         (size(px(1200.), px(800.)), 1),
@@ -923,9 +919,7 @@ async fn replacing_the_database_from_a_file_backs_up_first_and_reloads_under_the
         .expect("the point holds one named session");
     assert_eq!(name, "Before");
     assert_eq!(replace_result(&view, &visual).as_deref(), Some(REPLACED));
-    wait_until(&mut visual, |visual| {
-        listed_points(&view, visual).len() == 1
-    });
+    show_listed_points(&view, &mut visual, 1);
 }
 
 #[gpui::test]
@@ -1256,9 +1250,7 @@ async fn asking_to_restore_saves_a_retention_number_still_being_typed(cx: &mut T
     let point = take_a_point();
     let (view, mut visual) = open_visual_app_with(cx, startup);
     open_settings_at(&mut visual, Section::DataSecurity);
-    wait_until(&mut visual, |visual| {
-        listed_points(&view, visual).len() == 1
-    });
+    show_listed_points(&view, &mut visual, 1);
     type_without_leaving(
         &mut visual,
         number_selector(NumberSetting::KeepAllDays),
