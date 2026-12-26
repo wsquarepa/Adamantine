@@ -177,10 +177,10 @@ pub enum DbError {
     #[error("no database yet at {}; run a writing command first", path.display())]
     Missing { path: PathBuf },
 
-    /// A database opened for reading has an older schema than this build, and only a writer, which
-    /// holds the data directory's lock, may migrate it.
+    /// A database opened for reading holds nothing yet, as after a set-up that was killed, or has
+    /// migrations to apply. Only a writer, which holds the data directory's lock, may do that.
     #[error(
-        "the database {} has schema version {found}, older than this build's {current}; run any writing admc command or open the desktop app once to upgrade it",
+        "the database {} is not ready for this version of the app: it has schema version {found} and not {current}; run any writing admc command or open the desktop app once",
         path.display()
     )]
     SchemaOutdated {

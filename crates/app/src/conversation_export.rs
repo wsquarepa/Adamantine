@@ -96,8 +96,8 @@ pub enum ConversationExportError {
 /// model" line is marked condensed, even when the range ends above the last Summary. A reply
 /// with no recorded speaker in a group is the cast member at position 0. It names the instruct
 /// preset `config` chooses as the Template, and the reasoning preset it chooses splits the
-/// thinking. The Model is the Session's own, else `loaded_model`, which the caller passes only
-/// for the open Session, else none.
+/// thinking. The Model is `loaded_model`, which the caller passes only for the open
+/// Session.
 ///
 /// Errors with [`ConversationExportError::EmptyBranchPath`] when the range holds no message,
 /// `MessageNotFound` for an `end` the Session does not have, and a session store or database

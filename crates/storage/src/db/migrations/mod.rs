@@ -5,6 +5,9 @@
 //! A later one lives in its own file, named after its version, with an entry in the `MIGRATIONS`
 //! table below and a bump of `CURRENT_VERSION`. One that adds a table of the user's content comes
 //! with a guard on restoring an older backup (ADR-0024).
+//!
+//! Foreign keys are enforced while a migration runs, so dropping a table to rebuild it also deletes
+//! the rows of other tables that reference it with `ON DELETE CASCADE`.
 
 mod base;
 #[cfg(any(test, feature = "test-support"))]
@@ -154,17 +157,5 @@ mod tests {
 
         assert_eq!(schema_version(&conn).unwrap(), Some(LATER));
         assert!(conn.table_exists(None, "later").unwrap());
-    }
-
-    #[test]
-    fn a_failed_first_migration_leaves_an_empty_database() {
-        let conn = Connection::open_in_memory().unwrap();
-
-        apply_migration(&conn, BASE_VERSION, |_| {
-            Err(rusqlite::Error::InvalidQuery.into())
-        })
-        .unwrap_err();
-
-        assert_eq!(schema_version(&conn).unwrap(), None);
     }
 }

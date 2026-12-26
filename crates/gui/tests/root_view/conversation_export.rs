@@ -130,7 +130,7 @@ async fn a_session_that_is_not_open_exports_from_its_right_click_menu(cx: &mut T
 }
 
 #[gpui::test]
-async fn only_the_open_sessions_export_falls_back_to_the_loaded_model(cx: &mut TestAppContext) {
+async fn only_the_open_sessions_export_names_the_loaded_model(cx: &mut TestAppContext) {
     let runtime = Runtime::new().expect("test runtime starts");
     let server = start_mock_backend(&runtime);
     let _data_dir = isolated_data_dir();

@@ -12,7 +12,8 @@ use crate::character::CharacterId;
 use crate::persona::PersonaId;
 use crate::system_prompt::CharacterPresence;
 
-/// A conversation session: a message tree plus metadata (characters, World books, author's note and so on).
+/// A conversation session: a message tree plus metadata (characters, World books, author's note
+/// and so on).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Session {
     pub tree: MessageTree,

@@ -49,7 +49,7 @@ pub(crate) fn copy_for_fork(conn: &Connection, source_id: &str, fork_id: &str) -
 impl Database {
     /// The stored summary of the file whose text hashes to `content_hash` in session
     /// `session_id`, or `None` when it has none. Errors when it cannot be read, or its status is
-    /// not one a build ever stored.
+    /// neither done nor failed.
     pub fn file_summary(
         &self,
         session_id: &str,
@@ -178,7 +178,7 @@ mod tests {
     }
 
     #[test]
-    fn a_status_no_build_stored_is_an_error_that_names_it() {
+    fn a_status_that_is_neither_done_nor_failed_is_an_error_that_names_it() {
         let db = setup();
         db.execute_batch(
             "INSERT INTO file_summaries

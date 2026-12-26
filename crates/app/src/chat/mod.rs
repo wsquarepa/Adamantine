@@ -667,7 +667,7 @@ pub(crate) enum ReplyTarget {
 }
 
 /// A group reply as it is stored: by `speaker`, recording `snapshot`, the action values from
-/// before its turn, or none for the retry of a reply that recorded none.
+/// before its turn, or none for a Continue.
 pub(crate) struct GroupReply {
     pub(crate) speaker: CharacterId,
     pub(crate) snapshot: Option<ActionValueSnapshot>,
