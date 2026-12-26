@@ -1134,6 +1134,7 @@ const LOCKED_PRESET_NOTICE: &str =
     "using built-in sampling because the Default preset is in the encrypted database";
 
 /// Sets `dir` up encrypted under the passkey `test-passkey` and returns its keys.
+#[cfg(unix)]
 fn encrypted_directory(dir: &std::path::Path) -> KeySet {
     let passkey = zeroize::Zeroizing::new("test-passkey".to_owned());
     adamantine_app::data_dir::set_up_passkey(dir, passkey)
