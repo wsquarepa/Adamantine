@@ -8,14 +8,16 @@ pub mod parser;
 pub mod shell;
 pub mod sql;
 
+use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 
 use adamantine_core::crypto::DerivedKey;
 use adamantine_storage::DbError;
-use adamantine_storage::db::Database;
+use adamantine_storage::db::{Database, QueryRows};
 use anyhow::{Context as _, Result, anyhow};
 use zeroize::Zeroizing;
 
+use self::format::Format;
 use crate::cli::{Args, DbSubcommand};
 use crate::exit::ExitError;
 use crate::validation::{self, KeyUse, UnlockSources};
@@ -91,6 +93,17 @@ fn advise(error: anyhow::Error) -> anyhow::Error {
         _ => return error,
     };
     anyhow!("{error}; {advice}")
+}
+
+/// Writes the rows a statement gave to stdout, or how many it changed to stderr. Returns the error
+/// of writing to stdout.
+fn print_result(result: &QueryRows, format: Format, show_headers: bool) -> io::Result<()> {
+    if result.headers.is_empty() {
+        eprintln!("{} row(s) affected", result.affected);
+        return Ok(());
+    }
+    let output = format.render(&result.headers, &result.rows, show_headers);
+    io::stdout().write_all(output.as_bytes())
 }
 
 fn opening_use(write: bool) -> KeyUse {

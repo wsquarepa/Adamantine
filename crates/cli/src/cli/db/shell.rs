@@ -11,7 +11,7 @@
 //! Only a plaintext directory keeps history on disk: the file is never encrypted, and statements
 //! quote what the database holds.
 
-use std::io::{self, IsTerminal as _, Write};
+use std::io::{self, IsTerminal as _};
 
 use adamantine_core::text::error_chain;
 use adamantine_storage::db::{Database, QueryRows};
@@ -22,7 +22,7 @@ use rustyline::error::ReadlineError;
 
 use super::format::Format;
 use super::parser::{is_finished, split_open_statement};
-use super::{DbContext, advise};
+use super::{DbContext, advise, print_result};
 
 const HISTORY_FILE: &str = ".db_shell_history";
 const PROMPT_PRIMARY: &str = "admc> ";
@@ -224,11 +224,7 @@ fn run_statements(state: &ShellState, sql: &str) -> Result<()> {
     let (sql, closed) = split_open_statement(sql);
     let mut started = std::time::Instant::now();
     let print = |rows: QueryRows| {
-        if rows.headers.is_empty() {
-            eprintln!("{} row(s) affected", rows.affected);
-        } else {
-            print_rows(state, &rows)?;
-        }
+        print_rows(state, &rows)?;
         if state.timer {
             let elapsed = started.elapsed();
             eprintln!("({elapsed:?})");
@@ -241,10 +237,5 @@ fn run_statements(state: &ShellState, sql: &str) -> Result<()> {
 }
 
 fn print_rows(state: &ShellState, rows: &QueryRows) -> Result<()> {
-    let output = state
-        .format
-        .render(&rows.headers, &rows.rows, state.show_headers);
-    io::stdout()
-        .write_all(output.as_bytes())
-        .context("failed to write query output")
+    print_result(rows, state.format, state.show_headers).context("failed to write query output")
 }
