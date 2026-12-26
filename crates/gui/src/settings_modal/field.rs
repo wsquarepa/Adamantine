@@ -1,7 +1,7 @@
 //! The connection settings typed as text.
 
 use adamantine_app::chat::failure::UrlSetting;
-use adamantine_app::settings::{Connection, Environment, EnvironmentSetting, SettingChange};
+use adamantine_app::settings::{Connection, Environment, SettingChange};
 use adamantine_core::config::{Auth, AuthKind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,14 +78,7 @@ impl Field {
 
     /// The variable of `environment` that sets this field, which then cannot be edited.
     pub(super) fn set_by(self, environment: &Environment) -> Option<&'static str> {
-        environment.variable_for(match self {
-            Field::ApiUrl => EnvironmentSetting::ApiUrl,
-            Field::BasicPassword => EnvironmentSetting::BasicPassword,
-            Field::BearerToken => EnvironmentSetting::BearerToken,
-            Field::HeaderValue => EnvironmentSetting::HeaderValue,
-            Field::QueryValue => EnvironmentSetting::QueryValue,
-            Field::BasicUsername | Field::HeaderName | Field::QueryName => return None,
-        })
+        environment.variable_for(&self.change(String::new()))
     }
 
     pub(super) fn change(self, text: String) -> SettingChange {

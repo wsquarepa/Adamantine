@@ -27,16 +27,6 @@ const AUTH_QUERY_VALUE_ENV: &str = "ADAMANTINE_AUTH_QUERY_VALUE";
 /// Names another releases API for the desktop app's update check. Empty counts as unset.
 pub const UPDATE_API_BASE_ENV: &str = "ADAMANTINE_UPDATE_API_BASE";
 
-/// A setting that an environment variable can set.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EnvironmentSetting {
-    ApiUrl,
-    BasicPassword,
-    BearerToken,
-    HeaderValue,
-    QueryValue,
-}
-
 /// The environment variables for settings and update authentication, read once from the caller's
 /// chosen source.
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -80,15 +70,16 @@ impl Environment {
         Self::from_lookup(|name| std::env::var(name).ok())
     }
 
-    /// The variable that sets `setting`, or `None` when it is unset. A setting with one cannot
-    /// be edited.
-    pub fn variable_for(&self, setting: EnvironmentSetting) -> Option<&'static str> {
-        let (value, variable) = match setting {
-            EnvironmentSetting::ApiUrl => (&self.api_url, API_URL_ENV),
-            EnvironmentSetting::BasicPassword => (&self.basic_password, AUTH_BASIC_PASSWORD_ENV),
-            EnvironmentSetting::BearerToken => (&self.bearer_token, AUTH_BEARER_TOKEN_ENV),
-            EnvironmentSetting::HeaderValue => (&self.header_value, AUTH_HEADER_VALUE_ENV),
-            EnvironmentSetting::QueryValue => (&self.query_value, AUTH_QUERY_VALUE_ENV),
+    /// The variable that sets the setting `change` edits, whatever its new value, or `None` when it
+    /// is unset or the setting has none. A setting with one cannot be edited.
+    pub fn variable_for(&self, change: &SettingChange) -> Option<&'static str> {
+        let (value, variable) = match change {
+            SettingChange::ApiUrl(_) => (&self.api_url, API_URL_ENV),
+            SettingChange::BasicPassword(_) => (&self.basic_password, AUTH_BASIC_PASSWORD_ENV),
+            SettingChange::BearerToken(_) => (&self.bearer_token, AUTH_BEARER_TOKEN_ENV),
+            SettingChange::HeaderValue(_) => (&self.header_value, AUTH_HEADER_VALUE_ENV),
+            SettingChange::QueryValue(_) => (&self.query_value, AUTH_QUERY_VALUE_ENV),
+            _ => return None,
         };
         value.is_some().then_some(variable)
     }
@@ -512,19 +503,6 @@ impl SettingChange {
             Self::Prompt(kind, _) => kind.field(),
         }
     }
-
-    /// The setting it edits, if an environment variable can set that. No other edit is ever
-    /// refused as overridden.
-    fn environment_setting(&self) -> Option<EnvironmentSetting> {
-        match self {
-            Self::ApiUrl(_) => Some(EnvironmentSetting::ApiUrl),
-            Self::BasicPassword(_) => Some(EnvironmentSetting::BasicPassword),
-            Self::BearerToken(_) => Some(EnvironmentSetting::BearerToken),
-            Self::HeaderValue(_) => Some(EnvironmentSetting::HeaderValue),
-            Self::QueryValue(_) => Some(EnvironmentSetting::QueryValue),
-            _ => None,
-        }
-    }
 }
 
 /// Why one change was not made, in words that follow the setting's name, such as "must start with
@@ -655,10 +633,7 @@ fn apply_change(
     env: &Environment,
     change: SettingChange,
 ) -> Result<(), SettingRefusal> {
-    if let Some(variable) = change
-        .environment_setting()
-        .and_then(|setting| env.variable_for(setting))
-    {
+    if let Some(variable) = env.variable_for(&change) {
         return Err(SettingRefusal::Overridden {
             field: change.field(),
             variable,
@@ -934,7 +909,7 @@ mod tests {
             }
         );
         assert_eq!(
-            env.variable_for(EnvironmentSetting::BearerToken),
+            env.variable_for(&SettingChange::BearerToken(String::new())),
             Some("ADAMANTINE_AUTH_BEARER_TOKEN")
         );
     }
@@ -1066,36 +1041,28 @@ mod tests {
         adamantine_config::save(&bearer_config()).unwrap();
         let before = std::fs::read_to_string(adamantine_config::config_path()).unwrap();
         let typed = || "http://typed.test/v1".to_owned();
-        for (change, setting, variable) in [
-            (
-                SettingChange::ApiUrl(typed()),
-                EnvironmentSetting::ApiUrl,
-                "ADAMANTINE_API_URL",
-            ),
+        for (change, variable) in [
+            (SettingChange::ApiUrl(typed()), "ADAMANTINE_API_URL"),
             (
                 SettingChange::BasicPassword(typed()),
-                EnvironmentSetting::BasicPassword,
                 "ADAMANTINE_AUTH_BASIC_PASSWORD",
             ),
             (
                 SettingChange::BearerToken(typed()),
-                EnvironmentSetting::BearerToken,
                 "ADAMANTINE_AUTH_BEARER_TOKEN",
             ),
             (
                 SettingChange::HeaderValue(typed()),
-                EnvironmentSetting::HeaderValue,
                 "ADAMANTINE_AUTH_HEADER_VALUE",
             ),
             (
                 SettingChange::QueryValue(typed()),
-                EnvironmentSetting::QueryValue,
                 "ADAMANTINE_AUTH_QUERY_VALUE",
             ),
         ] {
             let env = environment(&[(variable, "environment")]);
-            assert_eq!(env.variable_for(setting), Some(variable));
-            assert_eq!(Environment::default().variable_for(setting), None);
+            assert_eq!(env.variable_for(&change), Some(variable));
+            assert_eq!(Environment::default().variable_for(&change), None);
             let refusal = format!(
                 "{} cannot be changed here, because {variable} sets it",
                 change.field()
