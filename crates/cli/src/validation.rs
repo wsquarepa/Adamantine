@@ -10,7 +10,7 @@ use adamantine_app::data_dir::{
 };
 use adamantine_app::data_dir_validation::require_salt;
 use adamantine_app::os_reauth::OsAuthenticator;
-use adamantine_app::passkey_check::{can_check_passkey, read_version};
+use adamantine_app::passkey_check::{can_check_passkey, require_key_opens};
 use adamantine_app::remembered_device::{self, CredentialStore, RememberedDeviceError};
 use adamantine_core::crypto;
 use adamantine_core::crypto::{DerivedKey, KeySet, SALT_LEN, derive_key, derive_key_set};
@@ -372,7 +372,7 @@ fn consult_remembered(
     let path = data_dir.join("data.db");
     let database = match key_use {
         KeyUse::ReadDatabase => Database::open_for_reading(&path, Some(keys.db_key())).map(Some),
-        _ => match read_version(&path, keys.db_key()) {
+        _ => match require_key_opens(&path, keys.db_key()) {
             // The keys read the version, so they are the right ones.
             Ok(()) | Err(DbError::OlderDatabase(_) | DbError::SchemaNewer { .. }) => Ok(None),
             Err(error) => Err(error),

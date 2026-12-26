@@ -76,7 +76,7 @@ pub fn require_right_passkey(
         };
     }
     let database = data_dir.join(DATABASE_FILE);
-    match read_version(&database, keys.db_key()) {
+    match require_key_opens(&database, keys.db_key()) {
         // The right keys, as they read the version.
         Ok(()) | Err(DbError::OlderDatabase(_) | DbError::SchemaNewer { .. }) => Ok(()),
         Err(error) => match error.sqlite_error_code() {
@@ -119,12 +119,13 @@ fn lists_an_encrypted_backup(index: &BackupIndex) -> bool {
         .any(|point| point.key_status.is_archived())
 }
 
-/// Reads the schema version of the database at `path`, which only the right `key` does. The ordinary
-/// open leaves the files of a write-ahead log behind, so it is used only when another program has the
-/// database open, and to say better why it cannot be read. It says nothing of the key while an
-/// interrupted change waits to be undone, so the file is then read as it is. `SQLite` may find it
-/// malformed in that state, which still takes the right key.
-pub fn read_version(path: &Path, key: &DerivedKey) -> Result<(), DbError> {
+/// Proves that `key` opens the database at `path` by reading its schema version, which only the right
+/// key does, and errors with why it could not. The ordinary open leaves the files of a write-ahead log
+/// behind, so it is used only when another program has the database open, and to say better why it
+/// cannot be read. It says nothing of the key while an interrupted change waits to be undone, so the
+/// file is then read as it is. `SQLite` may find it malformed in that state, which still takes the
+/// right key.
+pub fn require_key_opens(path: &Path, key: &DerivedKey) -> Result<(), DbError> {
     suppress_sqlcipher_log();
     let version_in = |connection| schema_version(&connection).map(drop);
     connect_without_a_trace(path, Some(key))
