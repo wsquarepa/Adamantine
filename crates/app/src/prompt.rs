@@ -618,20 +618,20 @@ impl TurnPrompt {
             .iter()
             .map(|message| self.named(&message.content))
             .collect();
-        let (with_lore, activations) =
+        let (mut injected, activations) =
             inject_loaded_worldbook_entries(&kept, &scanned, &self.worldbooks);
-        let mut named: Vec<Message> = with_lore
+        inject_author_notes(
+            &mut injected,
+            self.card_note.as_ref(),
+            self.session_note.as_ref(),
+        );
+        let mut named: Vec<Message> = injected
             .into_iter()
             .map(|message| Message {
                 content: self.named(&message.content),
                 ..message
             })
             .collect();
-        inject_author_notes(
-            &mut named,
-            self.card_note.as_ref(),
-            self.session_note.as_ref(),
-        );
         if let Some(instructions) = &self.post_history {
             let at = match self.end {
                 PromptEnd::NewReply => named.len(),
@@ -1441,6 +1441,34 @@ mod tests {
             .text;
 
         assert_eq!(text, "<U>hello</U><S>Stay in character.</S><A>Hi, I");
+    }
+
+    #[test]
+    fn both_author_notes_are_sent_with_the_names_filled() {
+        let (_dir, db) = database();
+        let note = |text: &str| {
+            Some(AuthorNote {
+                text: text.to_owned(),
+                depth: 1,
+            })
+        };
+        let ada = store_card(
+            &db,
+            &CharacterCard {
+                author_note: note("{{char}} is wary of {{user}}."),
+                ..named_card("Ada")
+            },
+        );
+        let mut session = solo_session(&ada);
+        session.author_note = note("{{user}} bores {{char}}.");
+        let card = session_card(&session, &db).expect("card is read");
+
+        let text = turn_prompt(&session, &db, card.as_ref()).render(0).text;
+
+        assert_eq!(
+            text,
+            "<S>Ada is wary of User.</S><S>User bores Ada.</S><U>hello</U><A><think>"
+        );
     }
 
     #[test]
