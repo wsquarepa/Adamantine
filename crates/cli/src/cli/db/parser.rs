@@ -7,8 +7,8 @@
 //!
 //! `rusqlite` offers no safe call of `sqlite3_complete`, so this module follows its rules: a
 //! statement ends with its `;`, and a trigger with the `;` after the `END` that closes its body. It
-//! departs from them for a byte order mark and a vertical tab before a token, which SQLite skips
-//! when it prepares the SQL and `sqlite3_complete` takes for part of the statement.
+//! departs from them for a byte order mark, and for a vertical tab after other whitespace, which
+//! SQLite skips when it prepares the SQL and `sqlite3_complete` takes for part of the statement.
 
 use adamantine_storage::DbError;
 use thiserror::Error;

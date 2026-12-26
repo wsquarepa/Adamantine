@@ -819,12 +819,14 @@ fn no_spelling_of_a_pragma_changes_the_key_or_writes_a_file() {
 
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(stderr.lines().count(), pragmas.len(), "{stderr}");
-        assert!(
-            stderr
-                .lines()
-                .all(|line| line.contains("is refused") && line.contains("Data & security")),
-            "{stderr}"
-        );
+        for (line, pragma) in stderr.lines().zip(&pragmas) {
+            assert!(line.contains("is refused"), "{line}");
+            assert_eq!(
+                line.contains("Data & security"),
+                !pragma.contains("cipher_"),
+                "{line}"
+            );
+        }
         assert_eq!(
             String::from_utf8_lossy(&output.stdout),
             "cipher_page_size\n4096\n"

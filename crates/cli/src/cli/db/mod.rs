@@ -71,7 +71,7 @@ pub(crate) fn dispatch(
 /// Adds to the refusal of SQL the user wrote what to do instead. Any other error stays as it is.
 fn advise(error: anyhow::Error) -> anyhow::Error {
     let advice = match error.downcast_ref() {
-        Some(DbError::KeyLocked { .. }) => {
+        Some(DbError::KeyLocked { pragma }) if !pragma.starts_with("cipher_") => {
             "change the passkey in the desktop app, in Settings › Data & security"
         }
         Some(DbError::QueryOnlyLocked) => "run the command with --write to enable writes",
