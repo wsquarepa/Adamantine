@@ -68,12 +68,12 @@ impl ExportCancel {
 /// plaintext database), to `destination`, replacing any file there.
 ///
 /// The copy is written to a new file with a name of its own in the folder of `destination`, with
-/// owner-only permissions, then renamed into place and restricted again. The source is attached
-/// read-only and copied with `sqlcipher_export` inside one read transaction, so a write another
-/// connection commits meanwhile is copied wholly or not at all. It takes no writer lock.
+/// owner-only permissions, then renamed into place. The source is attached read-only and copied with
+/// `sqlcipher_export` inside one read transaction, so a write another connection commits meanwhile
+/// is copied wholly or not at all. It takes no writer lock.
 ///
 /// On any error or cancel, the run leaves neither its temporary file nor its copy, and a file
-/// already at `destination` is left as it was unless the copy had replaced it. Errors:
+/// already at `destination` is left as it was. Errors:
 /// - [`DbError::ExportOntoSource`] when `destination` is `source` or one of its WAL files
 ///   ([`refuse_source_as_destination`]), before anything is written;
 /// - [`DbError::ExportCancelled`] when `cancel` was cancelled;
@@ -102,19 +102,38 @@ pub fn export_database(
         ; {
             refuse_source_as_destination(source, destination)?;
             refuse_before_opening(source, key)?;
-            let temp = create_temporary(destination)?;
-            let copied = copy_to(source, key, &temp, cancel).and_then(|()| {
-                if cancel.is_cancelled() {
-                    return Err(DbError::ExportCancelled);
-                }
-                rename_into_place(&temp, destination)
-            });
-            if copied.is_err() {
-                discard(&temp);
-            }
-            copied
+            replace_with_copy(source, key, destination, cancel, chmod_0600)
         }
     )
+}
+
+/// Copies the source into a new file and renames it over `destination`. `restrict` makes the file
+/// private to its owner before anything is in it: a file system without permissions ignores those
+/// the file is created with, and may refuse to change them.
+fn replace_with_copy(
+    source: &Path,
+    key: Option<&DerivedKey>,
+    destination: &Path,
+    cancel: &ExportCancel,
+    restrict: fn(&Path) -> std::io::Result<()>,
+) -> Result<()> {
+    let temp = create_temporary(destination)?;
+    let copied = restrict(&temp)
+        .map_err(|source| DbError::Io {
+            context: format!("failed to restrict permissions: {}", temp.display()),
+            source,
+        })
+        .and_then(|()| copy_to(source, key, &temp, cancel))
+        .and_then(|()| {
+            if cancel.is_cancelled() {
+                return Err(DbError::ExportCancelled);
+            }
+            rename_into_place(&temp, destination)
+        });
+    if copied.is_err() {
+        discard(&temp);
+    }
+    copied
 }
 
 /// The files of the database at `source` that the copy, renamed into place, must not replace.
@@ -291,14 +310,6 @@ fn rename_into_place(temp: &Path, destination: &Path) -> Result<()> {
             destination.display()
         ),
         source,
-    })?;
-    restrict(destination).inspect_err(|_| discard(destination))
-}
-
-fn restrict(path: &Path) -> Result<()> {
-    chmod_0600(path).map_err(|source| DbError::Io {
-        context: format!("failed to restrict permissions: {}", path.display()),
-        source,
     })
 }
 
@@ -390,5 +401,36 @@ pub mod hold {
             .wake
             .wait_timeout_while(released, HOLD_LIMIT, |released| !*released)
             .unwrap_or_else(PoisonError::into_inner);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::Database;
+
+    #[test]
+    fn a_file_system_that_refuses_permissions_leaves_the_file_at_the_destination() {
+        let source_dir = tempfile::tempdir().unwrap();
+        let source = source_dir.path().join("data.db");
+        drop(Database::open(&source, None).unwrap());
+        let folder = tempfile::tempdir().unwrap();
+        let destination = folder.path().join("notes");
+        std::fs::write(&destination, b"mine").unwrap();
+
+        let copied = replace_with_copy(
+            &source,
+            None,
+            &destination,
+            &ExportCancel::default(),
+            |_| Err(std::io::ErrorKind::PermissionDenied.into()),
+        );
+
+        assert!(matches!(copied, Err(DbError::Io { .. })), "{copied:?}");
+        assert_eq!(
+            std::fs::read(&destination).ok().as_deref(),
+            Some(&b"mine"[..])
+        );
+        assert_eq!(std::fs::read_dir(folder.path()).unwrap().count(), 1);
     }
 }
