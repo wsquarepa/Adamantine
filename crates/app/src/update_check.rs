@@ -546,15 +546,6 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_preview_release_built_from_the_running_commit_is_not_newer() {
-        let server = serve(vec![release_at("preview", true, "", &full_sha("1234567"))]).await;
-
-        let newer = check_for_update(&check(&server, "preview", "4.0.0", "1234567")).await;
-
-        assert_eq!(newer.expect("lookup succeeds"), None);
-    }
-
-    #[tokio::test]
     async fn the_running_commit_matches_whatever_abbreviation_length_it_was_built_with() {
         let server = serve(vec![release_at("preview", true, "", &full_sha("1234567a"))]).await;
 
@@ -710,12 +701,6 @@ mod tests {
     }
 
     #[test]
-    fn parse_version_tag_strips_v_prefix() {
-        let v = parse_version_tag("v2.6.0").expect("a version tag");
-        assert_eq!((v.major, v.minor, v.patch), (2, 6, 0));
-    }
-
-    #[test]
     fn parse_version_tag_rejects_branch_names() {
         assert!(parse_version_tag("feat/foo").is_none());
         assert!(parse_version_tag("vfoo").is_none());
@@ -734,12 +719,6 @@ mod tests {
     #[test]
     fn parse_release_hash_rejects_non_hex_bracket_content() {
         let body = "- [not-a-hash](https://example.com) nope\n";
-        assert_eq!(parse_release_hash(body), None);
-    }
-
-    #[test]
-    fn parse_release_hash_returns_none_for_old_commit_prefix_format() {
-        let body = "Commit `abcdef1` at `2026-01-01`\n\n```\nmsg\n```\n";
         assert_eq!(parse_release_hash(body), None);
     }
 

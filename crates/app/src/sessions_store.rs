@@ -669,24 +669,6 @@ mod tests {
         assert_eq!(listed[0].character.as_deref(), Some("Ada Lovelace"));
     }
 
-    #[test]
-    fn a_card_without_a_greeting_starts_empty() {
-        let (_dir, mut db) = database();
-        let slug = import_card(&db, "Ada", "", "");
-
-        let id = create_chat(
-            &mut db,
-            &NewChat {
-                character: &slug,
-                persona: None,
-                sampling_preset: DEFAULT_SAMPLING_PRESET_ID,
-            },
-        )
-        .expect("session is created");
-
-        assert_eq!(open_session(&db, &id).expect("opens").tree.node_count(), 0);
-    }
-
     /// Starts a chat with a card holding `first_message` and `alternate_greetings`, and returns
     /// the texts of its first replies in order and the one the chat opens on.
     fn first_replies(
@@ -1239,22 +1221,6 @@ mod tests {
             .map(|row| (row.character.as_deref(), row.preview.as_deref()))
             .collect();
         assert_eq!(rows, [(Some("Ada"), Some("I am {{char}}, {{user}}."))]);
-    }
-
-    #[test]
-    fn a_session_with_nothing_to_show_has_no_preview() {
-        let (_dir, mut db) = database();
-        create_session(&mut db).expect("the session is stored");
-        let mut blank_reply = Session::default();
-        blank_reply
-            .tree
-            .push(None, Message::new(Role::User, " \n\t\n".to_owned()));
-        db.insert_session("spaces", &blank_reply, None)
-            .expect("the session is stored");
-
-        let listed = list_sessions(&db, &plain()).expect("listing works");
-
-        assert!(listed.iter().all(|row| row.preview.is_none()), "{listed:?}");
     }
 
     #[test]

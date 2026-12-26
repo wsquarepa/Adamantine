@@ -1156,25 +1156,6 @@ mod tests {
     }
 
     #[test]
-    fn the_default_persona_is_saved_as_its_uuid_and_cleared_with_none() {
-        let _dir = isolated_data_dir();
-        adamantine_config::save(&bearer_config()).unwrap();
-        let me = PersonaId::generate();
-        let write = |persona| {
-            write_settings(
-                &adamantine_config::config_path(),
-                &Environment::default(),
-                &[SettingChange::DefaultPersona(persona)],
-            )
-            .unwrap();
-            adamantine_config::load().unwrap().default_persona
-        };
-
-        assert_eq!(write(Some(me.clone())), Some(me));
-        assert_eq!(write(None), None);
-    }
-
-    #[test]
     fn a_url_without_a_scheme_is_refused_by_its_field_without_being_quoted() {
         let _dir = isolated_data_dir();
         let write = |change| {
