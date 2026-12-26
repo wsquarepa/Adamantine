@@ -1906,7 +1906,8 @@ pub(crate) mod tests {
             })
             .expect("World book is stored");
         let server =
-            mock_completions(ResponseTemplate::new(200).set_body_string(sse_body(&["ok"]))).await;
+            mock_completions(ResponseTemplate::new(200).set_body_string(sse_body(&["o", "k"])))
+                .await;
         let mut ctx = context(&store, &api_url(&server));
         // Only the newest padded message fits beside the question, so the oldest, which names
         // the lighthouse, is left out; a trial render that kept it activated that entry.
@@ -1934,6 +1935,10 @@ pub(crate) mod tests {
                 }],
             }),
         );
+        let reports = events
+            .iter()
+            .filter(|event| matches!(event, TurnEvent::PromptSent { .. }));
+        assert_eq!(reports.count(), 1, "{events:?}");
         let requests = server
             .received_requests()
             .await
@@ -2032,37 +2037,6 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn the_prompt_is_reported_sent_once_before_the_first_fragment_of_the_reply() {
-        let store = store();
-        let server = mock_completions(
-            ResponseTemplate::new(200).set_body_string(sse_body(&["Hi", " there"])),
-        )
-        .await;
-
-        let mut running = start(
-            &context(&store, &api_url(&server)),
-            &store.session_id,
-            say("Hello"),
-            StopHandle::default(),
-        );
-        let events = raw_events(&mut running).await;
-
-        let reports: Vec<usize> = events
-            .iter()
-            .enumerate()
-            .filter(|(_, event)| matches!(event, TurnEvent::PromptSent { .. }))
-            .map(|(position, _)| position)
-            .collect();
-        assert_eq!(reports, [1], "{events:?}");
-        assert!(
-            events
-                .iter()
-                .any(|event| matches!(event, TurnEvent::Token(_))),
-            "{events:?}"
-        );
-    }
-
-    #[tokio::test]
     async fn a_stop_before_the_server_accepts_the_prompt_reports_no_prompt_sent() {
         let store = store();
         let server = mock_completions(
@@ -2117,32 +2091,6 @@ pub(crate) mod tests {
                 TurnEvent::Posted,
                 TurnEvent::Ended(TurnEnd::Stopped { node_id: None }),
             ],
-        );
-    }
-
-    #[tokio::test]
-    async fn a_request_the_server_refuses_reports_no_prompt_sent() {
-        let store = store();
-        let server =
-            mock_completions(ResponseTemplate::new(503).set_body_string("loading model")).await;
-
-        let mut running = start(
-            &context(&store, &api_url(&server)),
-            &store.session_id,
-            say("Hello"),
-            StopHandle::default(),
-        );
-        let events = raw_events(&mut running).await;
-
-        assert!(
-            matches!(
-                events.as_slice(),
-                [
-                    TurnEvent::Posted,
-                    TurnEvent::Ended(TurnEnd::Failed { node_id: None, .. })
-                ]
-            ),
-            "{events:?}"
         );
     }
 
@@ -2246,9 +2194,10 @@ pub(crate) mod tests {
             StopHandle::default(),
         );
 
-        let events = all_events(&mut running).await;
+        let events = raw_events(&mut running).await;
 
         let [
+            TurnEvent::Posted,
             TurnEvent::Ended(TurnEnd::Failed {
                 failure,
                 node_id: None,
