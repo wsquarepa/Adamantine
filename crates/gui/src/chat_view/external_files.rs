@@ -323,7 +323,8 @@ impl ChatView {
     }
 
     /// Ends the paste offer, its lookup included, and gives the keyboard back to the composer
-    /// if the row had it. The pasted text stays in the draft. Returns the offer.
+    /// if the row had it, at once: the window gives a lost focus back only after it has drawn, and
+    /// the next key would go nowhere. The pasted text stays in the draft. Returns the offer.
     pub(super) fn end_paste_offer(
         &mut self,
         window: &mut Window,

@@ -1574,6 +1574,28 @@ async fn a_pasted_path_is_pasted_then_asked_about_with_paste_as_text_focused_and
 }
 
 #[gpui::test]
+async fn a_key_typed_right_after_escape_closes_the_paste_question_reaches_the_draft(
+    cx: &mut TestAppContext,
+) {
+    let runtime = Runtime::new().expect("test runtime starts");
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual, _, _server) = open_counting_chat(cx, &runtime, &[]);
+    let (_files, paths) = files_on_disk(&[("notes.md", "zebra")]);
+    let text = paths[0].display().to_string();
+    paste_path(&view, &mut visual, &text);
+
+    // In one update, as the test window draws after each, and these keys come before it can.
+    visual.update(|window, cx| {
+        for key in ["escape", "!"] {
+            let keystroke = Keystroke::parse(key).expect("the keystroke parses");
+            window.dispatch_keystroke(keystroke, cx);
+        }
+    });
+
+    assert_eq!(composer_text(&view, &visual), format!("{text}!"));
+}
+
+#[gpui::test]
 async fn attach_on_the_confirm_takes_exactly_the_pasted_text_out_and_attaches_the_file(
     cx: &mut TestAppContext,
 ) {
