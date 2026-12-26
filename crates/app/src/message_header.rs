@@ -50,6 +50,8 @@ pub struct Author<'a> {
 struct Member<Id> {
     id: Id,
     name: String,
+    /// Whether it was deleted, or is a persona that is not stored.
+    deleted: bool,
 }
 
 /// The names behind a session's message headers. The default knows nobody, so every message is
@@ -58,16 +60,12 @@ struct Member<Id> {
 pub struct MessageAuthors {
     /// The session's persona, named as the unnamed user when it no longer exists.
     persona: Option<Member<PersonaId>>,
-    /// Whether the session's persona was deleted or is missing.
-    persona_deleted: bool,
-    /// The solo character.
+    /// The solo character. The name of a deleted one fills no placeholder.
     character: Option<Member<CharacterId>>,
-    /// Whether the solo character is a deleted character, whose name fills no placeholder.
-    character_deleted: bool,
     /// The characters that messages record as their speaker, live or deleted, by id.
     speakers: BTreeMap<CharacterId, ResolvedCharacter>,
-    /// A group's members in cast order, each with its stored name; empty for a session that is
-    /// not a group.
+    /// A group's members in cast order, each with its stored name and none of them deleted; empty
+    /// for a session that is not a group.
     cast: Vec<Member<CharacterId>>,
 }
 
@@ -93,31 +91,24 @@ impl MessageAuthors {
         recorded: impl IntoIterator<Item = &'a CharacterId>,
         db: &Database,
     ) -> Result<Self, DbError> {
-        let (persona, persona_deleted) = match session.persona.as_ref() {
+        let persona = match session.persona.as_ref() {
             Some(id) => {
                 let loaded = optional(db.resolve_persona(id))?;
-                (
-                    Some(Member {
-                        id: id.clone(),
-                        name: user_name(loaded.as_ref().map(|(persona, _)| persona)),
-                    }),
-                    loaded.is_none_or(|(_, deleted)| deleted),
-                )
+                Some(Member {
+                    id: id.clone(),
+                    name: user_name(loaded.as_ref().map(|(persona, _)| persona)),
+                    deleted: loaded.is_none_or(|(_, deleted)| deleted),
+                })
             }
-            None => (None, false),
+            None => None,
         };
-        let (character, character_deleted) = match session.character() {
+        let character = match session.character() {
             Some(id) => {
-                let resolved = db.resolve_character(id)?;
-                (
-                    Some(Member {
-                        id: id.clone(),
-                        name: resolved.name,
-                    }),
-                    resolved.deleted,
-                )
+                let ResolvedCharacter { name, deleted } = db.resolve_character(id)?;
+                let id = id.clone();
+                Some(Member { id, name, deleted })
             }
-            None => (None, false),
+            None => None,
         };
         let mut speakers = BTreeMap::new();
         for id in recorded {
@@ -135,14 +126,13 @@ impl MessageAuthors {
                 cast.push(Member {
                     id: member.id.clone(),
                     name,
+                    deleted: false,
                 });
             }
         }
         Ok(Self {
             persona,
-            persona_deleted,
             character,
-            character_deleted,
             speakers,
             cast,
         })
@@ -196,13 +186,15 @@ impl MessageAuthors {
 
     /// Whether the solo character is a deleted character. `false` for a session without one.
     pub fn character_deleted(&self) -> bool {
-        self.character_deleted
+        self.character
+            .as_ref()
+            .is_some_and(|character| character.deleted)
     }
 
     /// The name of the solo character while it is live. `None` for a session without one or with
     /// a deleted character.
     pub fn live_character_name(&self) -> Option<&str> {
-        self.character_name().filter(|_| !self.character_deleted)
+        self.character_name().filter(|_| !self.character_deleted())
     }
 
     /// The name of the session's persona, or the unnamed user's for one that no longer exists.
@@ -214,7 +206,10 @@ impl MessageAuthors {
     /// The name of the session's persona while it exists. `None` for a session without one or
     /// with one that no longer exists.
     pub fn live_persona_name(&self) -> Option<&str> {
-        self.persona_name().filter(|_| !self.persona_deleted)
+        self.persona
+            .as_ref()
+            .filter(|persona| !persona.deleted)
+            .map(|persona| persona.name.as_str())
     }
 
     /// The names that fill `{{char}}` and `{{user}}` in a message of `role` recording `speaker`,
@@ -249,11 +244,8 @@ impl MessageAuthors {
     }
 
     fn session_names(&self) -> Option<RoleNames> {
-        if self.character_deleted {
-            return None;
-        }
-        let character = self.character.as_ref()?;
-        Some(RoleNames::new(&character.name, self.user_name()))
+        let character = self.live_character_name()?;
+        Some(RoleNames::new(character, self.user_name()))
     }
 
     fn user_name(&self) -> &str {
