@@ -88,7 +88,7 @@ pub fn normalize_assistant_content<'a>(
     if open.is_empty() || content.starts_with(open) {
         return Cow::Borrowed(content);
     }
-    Cow::Owned(format!("{}{}", preset.prefix, content))
+    Cow::Owned(format!("{}{}", preset.prefix.trim_start(), content))
 }
 
 pub fn measured_thought_seconds(
@@ -203,6 +203,20 @@ mod tests {
         let p = deepseek();
         let out = normalize_assistant_content("thinking body</think>answer", Some(&p));
         assert_eq!(out, "<think>\nthinking body</think>answer");
+    }
+
+    #[test]
+    fn a_prefix_that_starts_with_whitespace_still_tells_the_thought_from_the_reply() {
+        let p = preset("\n <think>\n", "</think>");
+        let stored = normalize_assistant_content("plan</think>answer", Some(&p));
+        assert_eq!(
+            split_first_think_block(&stored, Some(&p)),
+            ThinkSplit {
+                thought: Some("\nplan"),
+                after: "answer",
+                closed: true,
+            }
+        );
     }
 
     #[test]
