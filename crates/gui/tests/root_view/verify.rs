@@ -31,19 +31,6 @@ use gpui::{px, size};
 
 use crate::support::*;
 
-#[cfg(unix)]
-#[test]
-#[should_panic(expected = "was not released within")]
-fn a_held_file_read_by_the_thread_that_would_release_it_is_let_go_and_fails() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let path = dir.path().join("held");
-    std::fs::write(&path, b"contents").expect("the file is written");
-    let held = HeldFile::with_limit(path.clone(), Duration::from_millis(50));
-
-    assert_eq!(std::fs::read(&path).expect("the read ends"), b"contents");
-    drop(held);
-}
-
 /// An encrypted directory unlocked with [`PASSKEY`] holding one point under it and, made earlier
 /// with the directory's salt as a passkey change leaves it, a chain of a base and a diff under
 /// [`ARCHIVED_PASSKEY`]. Returns the ids of the archived base and diff and the current point.

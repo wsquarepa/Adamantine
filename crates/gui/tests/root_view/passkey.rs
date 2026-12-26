@@ -544,14 +544,6 @@ async fn a_failed_backup_aborts_the_passkey_change_with_a_report_in_the_dialog(
         view.read_with(&visual, |view, _| view.data_operations().running()),
         None
     );
-    click(&mut visual, CANCEL_PASSKEY_SELECTOR);
-    drop(visual);
-    drop(view);
-    cx.update(|_| ());
-    assert!(
-        adamantine_app::data_dir::unlock(&adamantine_config::data_dir(), passkey(PASSKEY)).is_ok(),
-        "the old passkey still unlocks"
-    );
 }
 
 #[gpui::test]

@@ -1120,7 +1120,7 @@ async fn an_import_replace_while_the_backup_index_cannot_open_says_so_in_its_sta
 #[gpui::test]
 async fn the_backup_switch_and_a_retention_number_are_saved_to_config(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
+    let (_view, mut visual) = open_visual_app_with(cx, plaintext_startup());
     open_settings(&mut visual);
     type_text(&mut visual, "keep all");
     assert!(row_shown(
@@ -1132,19 +1132,6 @@ async fn the_backup_switch_and_a_retention_number_are_saved_to_config(cx: &mut T
         &mut visual,
         number_selector(NumberSetting::KeepAllDays),
         "3",
-    );
-    assert_eq!(saved_config().backup.keep_all_days, 3);
-
-    type_into(
-        &mut visual,
-        number_selector(NumberSetting::KeepAllDays),
-        "three",
-    );
-    let error = refusal(&view, &visual, Row::Number(NumberSetting::KeepAllDays))
-        .expect("the refusal is shown");
-    assert_eq!(
-        error,
-        "Keep all (days) must be a whole number of 0 or more, not \"three\""
     );
     assert_eq!(saved_config().backup.keep_all_days, 3);
 

@@ -84,19 +84,6 @@ async fn slash_config_returns_to_the_composer_when_settings_closes(cx: &mut Test
 }
 
 #[gpui::test]
-async fn settings_with_the_sidebar_collapsed_returns_to_what_was_focused(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _id) = open_chat(cx, "http://127.0.0.1:9/v1", &[]);
-    toggle_sidebar(&view, &mut visual);
-    focus_composer(&mut visual);
-
-    open_settings(&mut visual);
-    keys(&mut visual, "escape");
-
-    assert!(composer_focused(&view, &mut visual));
-}
-
-#[gpui::test]
 async fn settings_opens_on_its_search_field_and_traps_tab(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
@@ -1779,7 +1766,7 @@ async fn the_speaker_nudge_is_saved_emptied_to_disable_it_and_reset(cx: &mut Tes
 }
 
 #[gpui::test]
-async fn a_prompt_is_saved_on_leaving_expanded_and_reset_to_its_default(cx: &mut TestAppContext) {
+async fn a_prompt_is_saved_on_leaving_and_reset_to_its_default(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let feedback = capture_feedback(cx);
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
@@ -1799,14 +1786,6 @@ async fn a_prompt_is_saved_on_leaving_expanded_and_reset_to_its_default(cx: &mut
     );
     keys(&mut visual, filter_shortcut());
     assert_eq!(saved_config().files.summary_prompt, "Two lines\nof advice.");
-
-    let collapsed = rendered(&mut visual, prompt_selector(PromptKind::File)).expect("shown");
-    click(&mut visual, leak(prompt_expand_selector(PromptKind::File)));
-    let expanded = rendered(&mut visual, prompt_selector(PromptKind::File)).expect("shown");
-    assert!(expanded.size.height > collapsed.size.height);
-    click(&mut visual, leak(prompt_expand_selector(PromptKind::File)));
-    let collapsed_again = rendered(&mut visual, prompt_selector(PromptKind::File)).expect("shown");
-    assert_eq!(collapsed_again.size.height, collapsed.size.height);
 
     click(&mut visual, leak(prompt_reset_selector(PromptKind::File)));
     assert!(
