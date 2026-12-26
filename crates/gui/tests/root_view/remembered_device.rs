@@ -381,7 +381,6 @@ async fn a_device_forgotten_while_the_keyring_waits_for_the_user_stays_forgotten
         wait_for_layout(&view, &mut visual);
 
         forget_this_device(&mut visual);
-        visual.run_until_parked();
         if is_unlocked {
             unlock_keyring.send(()).expect("the store is waiting");
         }

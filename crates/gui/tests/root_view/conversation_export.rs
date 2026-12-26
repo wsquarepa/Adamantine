@@ -182,12 +182,10 @@ fn click_html_by_pointer(visual: &mut VisualTestContext, id: &str) {
     let menu = rendered(visual, ROW_MENU_SELECTOR).expect("the menu opens");
     let export_as = menu.center();
     visual.simulate_mouse_move(export_as, None, Modifiers::none());
-    visual.run_until_parked();
     visual.simulate_click(
         point(menu.right() + SUBMENU_REACH, export_as.y),
         Modifiers::none(),
     );
-    visual.run_until_parked();
 }
 
 #[gpui::test]

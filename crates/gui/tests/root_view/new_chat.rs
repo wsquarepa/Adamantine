@@ -559,7 +559,6 @@ async fn focusing_a_wizard_grid_with_the_mouse_leaves_its_cursor_alone(cx: &mut 
     let below_the_cards = point(card.center().x, card.bottom() + px(60.));
 
     visual.simulate_click(below_the_cards, Modifiers::none());
-    visual.run_until_parked();
     press(&mut visual, "right");
 
     assert_eq!(
@@ -915,7 +914,6 @@ async fn space_places_the_persona_cursor_before_picking_a_card(cx: &mut TestAppC
     let card = bounds_of(&mut visual, leak(new_chat_persona(None)));
     let below_the_cards = point(card.center().x, card.bottom() + px(60.));
     visual.simulate_click(below_the_cards, Modifiers::none());
-    visual.run_until_parked();
     assert_eq!(
         wizard_about(&view, &visual).as_deref(),
         Some("An inventor of engines.")

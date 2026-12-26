@@ -23,7 +23,6 @@ use crate::support::*;
 fn open_editor_and_append(visual: &mut VisualTestContext, index: usize, addition: &str) {
     click(visual, leak(edit_selector(index)));
     visual.simulate_input(addition);
-    visual.run_until_parked();
 }
 
 fn editing_in_composer(view: &Entity<AppView>, visual: &VisualTestContext) -> bool {
@@ -161,7 +160,6 @@ async fn editing_an_assistant_message_branches_without_sending_a_request(cx: &mu
     open_editor_and_append(&mut visual, 1, " and more");
     press_enter(&mut visual);
     wait_for_idle_chat(&view, &mut visual);
-    visual.run_until_parked();
 
     assert_eq!(shown_texts(&view, &visual), ["Hello", "alpha and more"]);
     assert_eq!(
@@ -232,7 +230,6 @@ async fn an_edit_made_while_a_reply_streams_is_sent_once_the_reply_is_stopped(
 
     open_editor_and_append(&mut visual, 0, " again");
     press_enter(&mut visual);
-    visual.run_until_parked();
     assert!(
         editing_in_composer(&view, &visual),
         "an edit waits for the reply as a send does"
@@ -373,7 +370,6 @@ async fn edit_is_offered_again_once_the_message_sent_is_stored(cx: &mut TestAppC
     };
     let (release, holder) = hold_write_lock();
     send(&mut visual, "Next question");
-    visual.run_until_parked();
 
     for row in [0, 1] {
         click(&mut visual, leak(edit_selector(row)));

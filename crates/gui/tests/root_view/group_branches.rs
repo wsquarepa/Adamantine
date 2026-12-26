@@ -128,7 +128,6 @@ async fn an_edited_user_message_in_a_group_is_answered_by_the_turn_chain(cx: &mu
 
     click(&mut visual, leak(edit_selector(0)));
     visual.simulate_input(" again");
-    visual.run_until_parked();
     press_enter(&mut visual);
     wait_for_idle_chat(&view, &mut visual);
 

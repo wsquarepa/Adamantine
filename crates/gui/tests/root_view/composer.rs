@@ -299,7 +299,6 @@ async fn the_field_grows_with_its_text_to_eight_lines_and_then_scrolls(cx: &mut 
             .size
             .height;
         visual.simulate_keystrokes("ctrl-a backspace");
-        visual.run_until_parked();
         height
     };
 
@@ -423,7 +422,6 @@ async fn a_click_beside_the_field_inside_the_card_focuses_it(cx: &mut TestAppCon
     let body = rendered(&mut visual, COMPOSER_SELECTOR).expect("the body renders");
 
     visual.simulate_click(body.origin + point(px(3.), px(3.)), Modifiers::none());
-    visual.run_until_parked();
 
     assert!(composer_focused(&view, &mut visual));
 }
@@ -689,7 +687,6 @@ async fn a_reply_stopped_before_it_said_anything_leaves_retry_behind(cx: &mut Te
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
     type_message(&mut visual, "Go");
     press_enter(&mut visual);
-    visual.run_until_parked();
     assert_eq!(rendered(&mut visual, UNANSWERED_SELECTOR), None);
 
     press(&mut visual, "escape");

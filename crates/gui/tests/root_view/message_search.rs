@@ -80,7 +80,6 @@ fn search(visual: &mut VisualTestContext, query: &str) {
     click(visual, SEARCH_FIELD_SELECTOR);
     press(visual, "ctrl-a backspace");
     visual.simulate_input(query);
-    visual.run_until_parked();
     visual.executor().advance_clock(SEARCH_DELAY);
     settle_stored_work(visual);
 }
@@ -619,7 +618,6 @@ async fn escape_in_the_field_and_the_clear_button_both_empty_the_query(cx: &mut 
         point(field.right() - px(16.), field.center().y),
         Modifiers::none(),
     );
-    visual.run_until_parked();
 
     assert_eq!(query(&view, &visual), "");
     assert_eq!(messages_heading(&view, &visual), None);
@@ -714,7 +712,6 @@ async fn hit_rows_draw_their_focus_ring_only_for_the_keyboard(cx: &mut TestAppCo
     // The pointer moving leaves the keyboard focus on the row but hides its ring.
     let row = bounds_of(&mut visual, leak(hit_row_selector(0)));
     visual.simulate_mouse_move(row.center(), None, Modifiers::none());
-    visual.run_until_parked();
     assert!(!ring_drawn_around(&mut visual, leak(hit_row_selector(0))));
     press(&mut visual, "escape");
     assert_eq!(

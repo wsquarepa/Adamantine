@@ -92,7 +92,6 @@ async fn a_wrong_passkey_is_refused_inline_and_a_retry_unlocks(cx: &mut TestAppC
     );
 
     visual.simulate_input(PASSKEY);
-    visual.run_until_parked();
     assert_eq!(
         screen.read_with(&visual, |screen, _| screen.error().map(str::to_owned)),
         None,
@@ -410,7 +409,6 @@ async fn first_run_refuses_mismatched_passkeys(cx: &mut TestAppContext) {
     visual.update(|window, cx| confirmation.focus(window, cx));
     visual.simulate_input("something else");
     visual.simulate_keystrokes("enter");
-    visual.run_until_parked();
 
     assert_eq!(bounds_of(&mut visual, FIRST_RUN_ERROR_SELECTOR), slot);
     assert_eq!(
@@ -421,7 +419,6 @@ async fn first_run_refuses_mismatched_passkeys(cx: &mut TestAppContext) {
     assert!(!showing_layout(&view, &visual));
 
     visual.simulate_input("!");
-    visual.run_until_parked();
     assert_eq!(
         screen.read_with(&visual, |screen, _| screen.error().map(str::to_owned)),
         None,
@@ -831,7 +828,6 @@ async fn an_askpass_that_answers_after_the_user_typed_instead_changes_nothing(
         let turns = view.read_with(&visual, |view, _| view.opening_turns());
         askpass.answer();
         wait_until(&mut visual, |_| Arc::strong_count(&turns) == VIEW_AND_TEST);
-        visual.run_until_parked();
 
         assert!(is_idle(&view, &mut visual));
         assert_eq!(unlock_error(&view, &visual), None, "{late_answer}");

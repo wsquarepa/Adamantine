@@ -961,7 +961,6 @@ async fn a_failed_condensing_lets_the_send_through_and_offers_retry_and_details(
     );
     assert_report_text(&feedback, "The session could not be condensed", &[&status]);
     visual.simulate_keystrokes("escape");
-    visual.run_until_parked();
 
     click(&mut visual, CONDENSE_RETRY_SELECTOR);
     wait_until(&mut visual, |_| !stored_summaries(&id).is_empty());
@@ -1623,7 +1622,6 @@ async fn a_failed_summary_regeneration_moves_no_message_and_its_details_stay_in_
             &["The server failed: summarizer down.\nHTTP status 500 from "],
         );
         visual.simulate_keystrokes("escape");
-        visual.run_until_parked();
     }
 }
 

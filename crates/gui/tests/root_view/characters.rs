@@ -903,7 +903,6 @@ async fn deleting_from_the_narrow_card_details_returns_to_the_grid_or_the_filter
     let shown = library(&view, &visual);
     click(&mut visual, ada_card());
     press_enter(&mut visual);
-    visual.run_until_parked();
     assert!(rendered(&mut visual, BACK_SELECTOR).is_some());
 
     click(&mut visual, action(Kind::Character, Act::Delete));
@@ -916,7 +915,6 @@ async fn deleting_from_the_narrow_card_details_returns_to_the_grid_or_the_filter
         ["Bob Builder, Used by no sessions"]
     );
     press_enter(&mut visual);
-    visual.run_until_parked();
     assert!(
         rendered(&mut visual, BACK_SELECTOR).is_some(),
         "the grid has the focus, so Enter opens the details of the card left"
@@ -930,7 +928,6 @@ async fn deleting_from_the_narrow_card_details_returns_to_the_grid_or_the_filter
     click(&mut visual, leak(rail_selector(Kind::Persona)));
     click(&mut visual, leak(library_card(Kind::Persona, CHARLES)));
     press_enter(&mut visual);
-    visual.run_until_parked();
     assert!(rendered(&mut visual, BACK_SELECTOR).is_some());
     click(&mut visual, action(Kind::Persona, Act::Delete));
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);

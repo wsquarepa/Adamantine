@@ -634,7 +634,6 @@ async fn a_link_in_the_users_message_opens_where_its_block_hangs_at_the_right(
         point(text.right() - px(4.), text.center().y),
         Modifiers::none(),
     );
-    visual.run_until_parked();
 
     assert_eq!(
         visual.opened_url().as_deref(),
@@ -672,7 +671,6 @@ async fn a_link_on_a_shorter_line_of_the_users_message_opens_at_the_left_of_its_
         point(text.left() + px(4.), text.bottom() - text.size.height / 4.),
         Modifiers::none(),
     );
-    visual.run_until_parked();
 
     assert_eq!(
         visual.opened_url().as_deref(),
@@ -869,7 +867,6 @@ async fn the_streaming_row_is_headed_by_the_character(cx: &mut TestAppContext) {
     type_message(&mut visual, "Go");
     press_enter(&mut visual);
     wait_for_draft(&view, &mut visual, "Partial");
-    visual.run_until_parked();
 
     assert_eq!(header_of(&view, &visual, 0).name, "You");
     let draft = header_of(&view, &visual, 1);
@@ -899,7 +896,6 @@ async fn the_action_pill_follows_a_scroll_under_a_still_pointer(cx: &mut TestApp
     let pointer = list.center();
     scroll(&mut visual, pointer, px(100_000.));
     visual.simulate_mouse_move(pointer, None, Modifiers::none());
-    visual.run_until_parked();
     let at_top = rows_showing_actions(&mut visual, 3);
     assert_eq!(
         at_top.len(),
@@ -955,7 +951,6 @@ async fn the_streaming_row_shows_its_action_on_hover_and_focus_and_keeps_the_foc
     type_message(&mut visual, "Go");
     press_enter(&mut visual);
     wait_for_draft(&view, &mut visual, "Partial");
-    visual.run_until_parked();
     assert_eq!(rows_showing_actions(&mut visual, 2), Vec::<usize>::new());
 
     hover(&mut visual, DRAFT_SELECTOR);
@@ -973,7 +968,6 @@ async fn the_streaming_row_shows_its_action_on_hover_and_focus_and_keeps_the_foc
 
     stream.release();
     wait_for_idle_chat(&view, &mut visual);
-    visual.run_until_parked();
 
     assert_eq!(
         rows_showing_actions(&mut visual, 2),
@@ -997,13 +991,11 @@ async fn when_the_focused_row_goes_away_the_message_list_takes_the_focus(cx: &mu
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
     type_message(&mut visual, "Go");
     press_enter(&mut visual);
-    visual.run_until_parked();
     focus_message(&mut visual, 1);
     assert_eq!(rows_showing_actions(&mut visual, 2), [1]);
 
     press(&mut visual, "escape");
     wait_for_idle_chat(&view, &mut visual);
-    visual.run_until_parked();
     press(&mut visual, "down");
 
     assert_eq!(rows_showing_actions(&mut visual, 2), [0]);
@@ -1180,7 +1172,6 @@ async fn the_menu_keys_work_from_a_message_button_and_leave_text_fields_alone(
     activate_window(&mut visual);
     press(&mut visual, "shift-f10");
     visual.deactivate_window();
-    visual.run_until_parked();
     assert!(
         menu_is_open(&mut visual),
         "another window being active changes nothing"
@@ -1214,7 +1205,6 @@ async fn escape_closes_a_streaming_messages_menu_before_it_stops_the_reply(
     type_message(&mut visual, "Go");
     press_enter(&mut visual);
     wait_for_draft(&view, &mut visual, "Partial");
-    visual.run_until_parked();
     focus_message(&mut visual, 1);
 
     // The streaming reply's only entry is Copy, which a second Down wraps around to.
@@ -1243,7 +1233,6 @@ async fn the_menu_of_a_row_that_goes_away_closes_and_leaves_the_list_focused(
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
     type_message(&mut visual, "Go");
     press_enter(&mut visual);
-    visual.run_until_parked();
     focus_message(&mut visual, 1);
     press(&mut visual, "shift-f10");
     assert!(menu_is_open(&mut visual));
@@ -1252,7 +1241,6 @@ async fn the_menu_of_a_row_that_goes_away_closes_and_leaves_the_list_focused(
     let chat = view.read_with(&visual, |view, _| view.chat().clone());
     chat.update(&mut visual, |chat, _| chat.stop_generation());
     wait_for_idle_chat(&view, &mut visual);
-    visual.run_until_parked();
 
     assert!(!menu_is_open(&mut visual));
     press(&mut visual, "down");
@@ -1414,7 +1402,6 @@ async fn the_command_drawer_takes_the_keys_of_a_focused_message_and_escape_close
     type_message(&mut visual, "Go");
     press_enter(&mut visual);
     wait_for_draft(&view, &mut visual, "Partial");
-    visual.run_until_parked();
     focus_message(&mut visual, 1);
     forget_clipboard(&mut visual);
 
@@ -1434,7 +1421,6 @@ async fn the_command_drawer_takes_the_keys_of_a_focused_message_and_escape_close
     );
     press(&mut visual, "escape");
     wait_for_idle_chat(&view, &mut visual);
-    visual.run_until_parked();
 
     focus_message(&mut visual, 1);
     open_drawer_with_keys(&view, &mut visual);
@@ -1525,12 +1511,10 @@ async fn keyboard_message_cursor_keeps_its_row_in_view(cx: &mut TestAppContext) 
     let (_view, mut visual, _) = open_chat(cx, "http://127.0.0.1:9/v1", &messages);
     visual.simulate_keystrokes(PANE_FOCUS_KEYS[1]);
     visual.simulate_keystrokes("down");
-    visual.run_until_parked();
     let viewport = rendered(&mut visual, MESSAGE_LIST_SELECTOR).expect("messages are visible");
     let first = rendered(&mut visual, leak(message_selector(0))).expect("first message is drawn");
     assert!(first.top() >= viewport.top() && first.bottom() <= viewport.bottom());
     visual.simulate_keystrokes(&"down ".repeat(39));
-    visual.run_until_parked();
     let last = rendered(&mut visual, leak(message_selector(39))).expect("last message is drawn");
     assert!(last.top() >= viewport.top() && last.bottom() <= viewport.bottom());
 }

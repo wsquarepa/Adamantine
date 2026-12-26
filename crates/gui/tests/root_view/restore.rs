@@ -355,7 +355,6 @@ async fn the_window_takes_no_input_while_a_restore_runs_and_a_close_waits_for_it
     for selector in [SEARCH_SELECTOR, leak(row_selector(&ids[0]))] {
         let control = bounds_of(&mut visual, selector);
         visual.simulate_click(control.center(), Modifiers::none());
-        visual.run_until_parked();
         type_text(&mut visual, "typed during");
     }
     press(&mut visual, TOGGLE_SIDEBAR_KEYS);

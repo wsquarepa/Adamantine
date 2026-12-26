@@ -410,7 +410,6 @@ async fn a_detail_panel_blocks_copy_shows_on_focus_or_hover_and_copies_exactly_i
     // The code block ends the message, so its last pixels are the block's.
     let in_block = point(message.center().x, message.bottom() - px(8.));
     visual.simulate_mouse_move(in_block, None, Modifiers::none());
-    visual.run_until_parked();
     assert!(
         code_copy_shown(&mut visual),
         "hovering the block shows Copy"
@@ -418,7 +417,6 @@ async fn a_detail_panel_blocks_copy_shows_on_focus_or_hover_and_copies_exactly_i
     // "Run:" starts the message, above the block.
     let above_block = point(message.center().x, message.top() + px(4.));
     visual.simulate_mouse_move(above_block, None, Modifiers::none());
-    visual.run_until_parked();
     assert!(
         !code_copy_shown(&mut visual),
         "the text around the block is not the block"
@@ -437,7 +435,6 @@ async fn a_detail_panel_blocks_copy_hides_when_the_pointer_leaves_the_window(
     // The code block ends the message, so its last pixels are the block's.
     let in_block = point(message.center().x, message.bottom() - px(8.));
     visual.simulate_mouse_move(in_block, None, Modifiers::none());
-    visual.run_until_parked();
     assert!(
         code_copy_shown(&mut visual),
         "hovering the block shows Copy"
@@ -449,7 +446,6 @@ async fn a_detail_panel_blocks_copy_hides_when_the_pointer_leaves_the_window(
         pressed_button: None,
         modifiers: Modifiers::none(),
     });
-    visual.run_until_parked();
 
     assert!(
         !code_copy_shown(&mut visual),
@@ -478,7 +474,6 @@ async fn a_detail_panel_blocks_copy_follows_a_scroll_under_a_still_pointer(
     let pointer = point(header.center().x, header.center().y + px(8.));
     scroll(&mut visual, scrolling, px(100_000.));
     visual.simulate_mouse_move(pointer, None, Modifiers::none());
-    visual.run_until_parked();
     assert!(
         !code_copy_shown(&mut visual),
         "the block starts out of view"

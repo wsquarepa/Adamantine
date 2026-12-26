@@ -530,7 +530,6 @@ async fn a_close_waiting_for_its_backup_asks_about_a_draft_changed_meanwhile(
     let backups = backup_index_path();
     drop(rebuilding);
     wait_until(&mut visual, |_| backups.exists());
-    visual.run_until_parked();
 
     assert!(guard_open(&mut visual), "the draft is asked about");
     assert!(!cx.update(|cx| cx.windows().is_empty()), "the window waits");
@@ -609,7 +608,6 @@ async fn a_message_is_asked_about_by_a_second_close_while_a_draft_is_saved(
         });
         if !discards {
             wait_for_the_closing_backup_to_end(&view, &mut visual);
-            visual.run_until_parked();
             assert_eq!(cx.update(|cx| cx.windows().len()), 1);
             assert_eq!(last_question(&feedback), "");
             visual.update(|window, _| window.remove_window());
@@ -1886,7 +1884,6 @@ async fn a_refused_save_shows_the_errors_in_a_wide_window_too_low_for_them(
     assert!(hidden(bounds_of(&mut visual, error)), "else nothing to do");
 
     click(&mut visual, EDITOR_SAVE_SELECTOR);
-    visual.run_until_parked();
 
     assert!(!hidden(bounds_of(&mut visual, error)));
 }

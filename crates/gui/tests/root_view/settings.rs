@@ -845,7 +845,6 @@ async fn the_send_with_enter_switch_starts_on_saves_and_changes_what_the_compose
     press(&mut visual, "escape");
     type_message(&mut visual, "one");
     press_enter(&mut visual);
-    visual.run_until_parked();
     assert_eq!(composer_text(&view, &visual), "one\n");
     assert_eq!(stored_messages(&id), Vec::new());
 
@@ -1090,7 +1089,6 @@ async fn a_field_left_by_pressing_test_connection_is_saved_before_the_test(
     choose_auth(&mut visual, AuthKind::Bearer);
     click(&mut visual, Field::BearerToken.selector());
     visual.simulate_input(BEARER_TOKEN);
-    visual.run_until_parked();
     assert_ne!(
         saved_config().auth,
         Auth::Bearer {
@@ -1277,7 +1275,6 @@ async fn a_refused_value_does_not_keep_the_others_typed_with_it_from_being_saved
         click(&mut visual, field.selector());
         press(&mut visual, "ctrl-a");
         visual.simulate_input(text);
-        visual.run_until_parked();
     }
 
     click(&mut visual, TEST_CONNECTION_SELECTOR);
@@ -1521,7 +1518,6 @@ async fn cancelling_a_mode_switch_keeps_the_saved_credentials(cx: &mut TestAppCo
     assert!(dialog_open(&mut visual), "the switch asks first");
     assert_eq!(saved_config_text(), before);
     visual.simulate_keystrokes("escape");
-    visual.run_until_parked();
 
     assert_eq!(rendered(&mut visual, CONFIRM_ACCEPT_SELECTOR), None);
     assert_eq!(saved_config_text(), before);
@@ -2321,7 +2317,6 @@ async fn choices_made_before_the_first_is_written_are_all_saved_in_order(cx: &mu
         ] {
             let bounds = rendered(visual, selector).expect("the select is drawn");
             visual.simulate_click(bounds.center(), Modifiers::none());
-            visual.run_until_parked();
         }
     };
 
@@ -2669,7 +2664,6 @@ fn type_unsettled(visual: &mut VisualTestContext, selector: &'static str, text: 
     click_unsettled(visual, selector);
     visual.simulate_keystrokes(SELECT_ALL_KEYS);
     visual.simulate_input(text);
-    visual.run_until_parked();
 }
 
 fn shown_field(view: &Entity<AppView>, visual: &VisualTestContext, field: Field) -> String {
@@ -2707,9 +2701,7 @@ async fn text_typed_on_after_it_was_entered_survives_the_write_of_what_was_enter
 
     type_unsettled(&mut visual, Field::ApiUrl.selector(), "http://a.test/v1");
     visual.simulate_keystrokes("enter");
-    visual.run_until_parked();
     visual.simulate_input("/more");
-    visual.run_until_parked();
     assert!(held.release());
     settle_stored_work(&mut visual);
 
@@ -2757,7 +2749,6 @@ async fn text_typed_back_to_what_failed_to_be_written_is_kept(cx: &mut TestAppCo
     type_unsettled(&mut visual, Field::ApiUrl.selector(), "http://a.test/v1");
     press_unsettled(&mut visual, "enter");
     visual.simulate_input("/more");
-    visual.run_until_parked();
     std::fs::write(adamantine_config::config_path(), "api_url = nope").expect("config is broken");
     assert!(held.release());
     settle_stored_work(&mut visual);

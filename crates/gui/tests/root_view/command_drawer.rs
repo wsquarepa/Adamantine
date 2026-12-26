@@ -69,17 +69,14 @@ async fn the_drawer_opens_from_every_pane_and_again_on_the_command_being_typed(
 
     for pane in PANE_FOCUS_KEYS {
         visual.simulate_keystrokes(pane);
-        visual.run_until_parked();
         open_drawer_with_keys(&view, &mut visual);
         type_text(&mut visual, "ret");
         visual.simulate_keystrokes("escape");
-        visual.run_until_parked();
         assert!(!drawer_open(&view, &visual), "{pane}");
         open_drawer_with_keys(&view, &mut visual);
         assert_eq!(composer_text(&view, &visual), "/ret", "{pane}");
         assert_eq!(drawer_commands(&view, &visual).first(), Some(&"/retry"));
         visual.simulate_keystrokes("escape");
-        visual.run_until_parked();
         assert!(!drawer_open(&view, &visual), "{pane}");
         assert!(composer_focused(&view, &mut visual), "{pane}");
         replace_composer_text(&mut visual, "");
@@ -106,7 +103,6 @@ async fn the_drawer_shortcut_does_nothing_while_settings_or_the_library_is_open(
         assert_drawer_stays_closed(&view, &mut visual);
 
         visual.simulate_keystrokes("escape");
-        visual.run_until_parked();
         assert!(!dialog_open(&mut visual), "{name} is closed again");
     }
 }
@@ -164,7 +160,6 @@ async fn the_drawer_filters_by_name_alias_and_description(cx: &mut TestAppContex
     replace_composer_text(&mut visual, "/zzz");
     assert!(!drawer_open(&view, &visual), "nothing matches");
     press_enter(&mut visual);
-    visual.run_until_parked();
     assert_said_by_the_hint(&view, &mut visual, "Unknown command /zzz");
 }
 
@@ -213,7 +208,6 @@ async fn escape_in_the_drawer_leaves_the_reply_streaming(cx: &mut TestAppContext
     open_drawer_with_keys(&view, &mut visual);
 
     visual.simulate_keystrokes("escape");
-    visual.run_until_parked();
 
     assert!(!drawer_open(&view, &visual));
     assert!(is_generating(&view, &visual), "Esc closes one layer");
@@ -298,7 +292,6 @@ async fn the_drawer_scrolls_to_keep_the_highlighted_row_in_view(cx: &mut TestApp
     );
 
     visual.simulate_keystrokes("up");
-    visual.run_until_parked();
 
     let row = bounds_of(&mut visual, leak(drawer_row_selector(last)));
     assert!(
@@ -322,7 +315,6 @@ async fn the_drawer_highlights_the_current_row(cx: &mut TestAppContext) {
     ] {
         if let Some(keys) = keys {
             visual.simulate_keystrokes(keys);
-            visual.run_until_parked();
         }
         for name in ["/retry", "/continue"] {
             let row = bounds_of(&mut visual, leak(drawer_row_selector(name)));
@@ -343,7 +335,6 @@ async fn the_drawer_stays_inside_the_chat_in_the_smallest_window(cx: &mut TestAp
     visual.run_until_parked();
 
     open_drawer_with_keys(&view, &mut visual);
-    visual.run_until_parked();
 
     let chat = bounds_of(&mut visual, CHAT_SELECTOR);
     let drawer = bounds_of(&mut visual, DRAWER_SELECTOR);
@@ -498,7 +489,6 @@ async fn the_open_drawer_covers_the_banner_that_stays_in_the_flow(cx: &mut TestA
     assert!(drawer.top() <= banner.top(), "{drawer:?} {banner:?}");
 
     visual.simulate_keystrokes("escape");
-    visual.run_until_parked();
 
     assert_eq!(bounds_of(&mut visual, DOCKED_BANNER_SELECTOR), banner);
     assert_docked_on_the_card(&mut visual, DOCKED_BANNER_SELECTOR);
@@ -514,13 +504,11 @@ async fn moving_the_focus_elsewhere_closes_the_drawer(cx: &mut TestAppContext) {
     open_drawer_with_keys(&view, &mut visual);
 
     visual.deactivate_window();
-    visual.run_until_parked();
     assert!(drawer_open(&view, &visual), "switching windows keeps it");
     visual.update(|window, _| window.activate_window());
     visual.run_until_parked();
 
     visual.simulate_keystrokes(PANE_FOCUS_KEYS[0]);
-    visual.run_until_parked();
 
     assert!(!drawer_open(&view, &visual));
     assert!(
@@ -539,7 +527,6 @@ async fn switching_windows_leaves_the_highlight(cx: &mut TestAppContext) {
     assert_eq!(highlighted_command(&view, &visual), Some("/clear"));
 
     visual.deactivate_window();
-    visual.run_until_parked();
     activate_window(&mut visual);
 
     assert_eq!(highlighted_command(&view, &visual), Some("/clear"));
@@ -571,13 +558,11 @@ async fn a_slash_in_an_empty_composer_opens_the_drawer(cx: &mut TestAppContext) 
     assert_eq!(composer_text(&view, &visual), "/ret");
 
     visual.simulate_keystrokes("escape");
-    visual.run_until_parked();
     assert!(!drawer_open(&view, &visual));
     assert!(composer_focused(&view, &mut visual));
     assert_eq!(composer_text(&view, &visual), "/ret");
 
     visual.simulate_keystrokes("backspace");
-    visual.run_until_parked();
     assert!(drawer_open(&view, &visual), "the next edit opens it again");
 }
 

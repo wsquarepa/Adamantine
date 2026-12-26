@@ -282,7 +282,6 @@ fn click_slider_end(visual: &mut VisualTestContext, position: usize) {
         point(track.right() - px(1.), track.center().y),
         Modifiers::none(),
     );
-    visual.run_until_parked();
 }
 
 #[gpui::test]

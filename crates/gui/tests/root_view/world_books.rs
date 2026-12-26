@@ -2025,7 +2025,6 @@ async fn an_export_neither_waits_for_a_write_nor_holds_one_up(cx: &mut TestAppCo
     let file = out.path().join("beta.json");
     let (release, holder) = hold_write_lock();
     visual.simulate_keystrokes(DUPLICATE_ITEM_KEYS);
-    visual.run_until_parked();
 
     // `click` would wait for the write, so the click is dispatched without it.
     let export = bounds_of(&mut visual, action(Kind::WorldBook, Act::Export));

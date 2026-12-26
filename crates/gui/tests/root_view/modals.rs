@@ -379,7 +379,6 @@ async fn the_menu_of_a_text_field_lies_over_the_dialog_the_field_is_in(cx: &mut 
             menu.bottom_left() + point(px(20.), px(-16.)),
             Modifiers::none(),
         );
-        visual.run_until_parked();
         assert_eq!(focused_field(&mut visual), all(), "{search}");
 
         press(&mut visual, "end");

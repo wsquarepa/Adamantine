@@ -185,6 +185,5 @@ async fn a_failed_check_shows_nothing_and_the_app_keeps_working(cx: &mut TestApp
     assert_eq!(rendered(&mut visual, UPDATE_BUTTON_SELECTOR), None);
     assert!(rendered(&mut visual, CHAT_SELECTOR).is_some());
     visual.dispatch_action(ToggleSidebar);
-    visual.run_until_parked();
     assert_eq!(rendered(&mut visual, SIDEBAR_SELECTOR), None);
 }

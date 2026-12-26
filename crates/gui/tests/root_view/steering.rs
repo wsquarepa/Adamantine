@@ -241,7 +241,6 @@ async fn a_mention_with_text_posts_it_under_the_plain_name_and_that_muted_member
     assert_eq!(mentions_listed(&view, &visual), [BOB]);
     assert!(rendered(&mut visual, leak(drawer_row_selector(BOB))).is_some());
     press_enter(&mut visual);
-    visual.run_until_parked();
 
     assert_eq!(mention_chip(&view, &visual).as_deref(), Some(BOB));
     assert_eq!(composer_text(&view, &visual), "Bob Builder ");
@@ -280,7 +279,6 @@ async fn a_mention_alone_has_that_member_reply_and_posts_nothing(cx: &mut TestAp
 
     type_message(&mut visual, "@");
     press_enter(&mut visual);
-    visual.run_until_parked();
     assert_eq!(mention_chip(&view, &visual).as_deref(), Some(ADA));
     press_enter(&mut visual);
     release_until_idle(&view, &mut visual, &replies);
@@ -308,7 +306,6 @@ async fn in_a_one_character_chat_choosing_the_mention_inserts_the_plain_name(
     assert_eq!(listed_under(&view, &visual, "Characters"), [ADA]);
     assert!(rendered(&mut visual, DRAWER_SELECTOR).is_some());
     press_enter(&mut visual);
-    visual.run_until_parked();
 
     assert_eq!(composer_text(&view, &visual), "Hi Ada Lovelace ");
     assert_eq!(mention_chip(&view, &visual), None);
@@ -519,7 +516,6 @@ async fn up_and_down_wrap_through_the_mention_drawer_escape_closes_it_and_a_clic
     type_text(&mut visual, "B");
     assert_eq!(mentions_listed(&view, &visual), [BOB]);
     click(&mut visual, leak(drawer_row_selector(BOB)));
-    visual.run_until_parked();
 
     assert_eq!(mention_chip(&view, &visual).as_deref(), Some(BOB));
     assert_eq!(composer_text(&view, &visual), "Bob Builder ");
@@ -533,7 +529,6 @@ async fn a_refused_forced_send_comes_back_with_its_mention_chip(cx: &mut TestApp
     let (view, mut visual, id) = open_group_on(cx, &replies.api_url, GroupSetup::default(), &[]);
     type_message(&mut visual, "@b");
     press_enter(&mut visual);
-    visual.run_until_parked();
     type_text(&mut visual, "hi");
     std::fs::write(adamantine_config::config_path(), "tls_skip_verify = nope\n")
         .expect("config.toml is writable");

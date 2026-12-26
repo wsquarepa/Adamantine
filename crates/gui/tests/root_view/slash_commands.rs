@@ -190,7 +190,6 @@ async fn with_send_with_enter_off_enter_adds_a_line_and_shift_enter_sends(cx: &m
     type_message(&mut visual, "first line");
 
     press_enter(&mut visual);
-    visual.run_until_parked();
     type_text(&mut visual, "second line");
     assert_eq!(composer_text(&view, &visual), "first line\nsecond line");
     assert_eq!(stored_messages(&id), Vec::new(), "Enter does not send");
@@ -243,6 +242,5 @@ async fn escape_closes_the_suggestions_and_enter_then_submits_the_text(cx: &mut 
     assert_eq!(composer_text(&view, &visual), "/cl");
 
     press_enter(&mut visual);
-    visual.run_until_parked();
     assert_said_by_the_hint(&view, &mut visual, "Unknown command /cl");
 }

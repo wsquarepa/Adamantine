@@ -1012,7 +1012,6 @@ pub(crate) fn open_pointing_at(
 
 pub(crate) fn open_settings(visual: &mut VisualTestContext) {
     visual.simulate_keystrokes(OPEN_SETTINGS_KEYS);
-    visual.run_until_parked();
 }
 
 pub(crate) fn open_settings_at(visual: &mut VisualTestContext, section: Section) {
@@ -1757,7 +1756,6 @@ pub(crate) fn press_shift_enter(visual: &mut VisualTestContext) {
         is_held: false,
         prefer_character_input: false,
     });
-    visual.run_until_parked();
 }
 
 /// Opens a chat on `server` with Send with Enter switched off in the saved config.
@@ -1777,7 +1775,6 @@ pub(crate) fn open_chat_sending_with_shift_enter(
 pub(crate) fn type_message(visual: &mut VisualTestContext, text: &str) {
     focus_composer(visual);
     visual.simulate_input(text);
-    visual.run_until_parked();
 }
 
 #[track_caller]
@@ -2191,14 +2188,12 @@ pub(crate) fn press(visual: &mut VisualTestContext, keystrokes: &str) {
 /// [`press`] that leaves the work it starts in flight.
 pub(crate) fn press_unsettled(visual: &mut VisualTestContext, keystrokes: &str) {
     visual.simulate_keystrokes(keystrokes);
-    visual.run_until_parked();
 }
 
 /// [`click`] that leaves the work it starts in flight.
 pub(crate) fn click_unsettled(visual: &mut VisualTestContext, selector: &'static str) {
     let place = bounds_of(visual, selector).center();
     visual.simulate_click(place, Modifiers::none());
-    visual.run_until_parked();
 }
 
 /// Waits for the reads and writes of every window's queue, `config.toml` writes included. Data
@@ -2488,7 +2483,6 @@ pub(crate) fn type_anew(visual: &mut VisualTestContext, text: &str) {
     press_unsettled(visual, SELECT_ALL_KEYS);
     press_unsettled(visual, "backspace");
     visual.simulate_input(text);
-    visual.run_until_parked();
 }
 
 /// Checks that with what the composer holds now Enter only says `reason`, that Send and the hint
@@ -2503,7 +2497,6 @@ pub(crate) fn assert_refused(view: &Entity<AppView>, visual: &mut VisualTestCont
     assert_eq!(send_hint(view, visual), reason, "{typed:?}");
     assert_eq!(chat_note(view, visual), None, "{typed:?}");
     press_enter(visual);
-    visual.run_until_parked();
     assert_said_by_the_hint(view, visual, reason);
     assert_eq!(composer_text(view, visual), typed);
 }
@@ -2557,7 +2550,6 @@ pub(crate) fn paste_into_composer(visual: &mut VisualTestContext, text: &str) {
     click_unsettled(visual, COMPOSER_SELECTOR);
     visual.write_to_clipboard(ClipboardItem::new_string(text.to_owned()));
     visual.simulate_keystrokes(PASTE_KEYS);
-    visual.run_until_parked();
 }
 
 pub(crate) fn clipboard_text(visual: &mut VisualTestContext) -> Option<String> {
@@ -2685,13 +2677,11 @@ pub(crate) fn drawer_macros(
 
 pub(crate) fn open_drawer_with_keys(view: &Entity<AppView>, visual: &mut VisualTestContext) {
     visual.simulate_keystrokes(OPEN_COMMAND_DRAWER_KEYS);
-    visual.run_until_parked();
     assert!(drawer_open(view, visual), "the shortcut opens the drawer");
 }
 
 pub(crate) fn assert_drawer_stays_closed(view: &Entity<AppView>, visual: &mut VisualTestContext) {
     visual.simulate_keystrokes(OPEN_COMMAND_DRAWER_KEYS);
-    visual.run_until_parked();
     assert!(!drawer_open(view, visual));
     assert_eq!(rendered(visual, DRAWER_SELECTOR), None);
 }
@@ -2769,7 +2759,6 @@ pub(crate) fn wheel(visual: &mut VisualTestContext, delta_y: f32) {
 pub(crate) fn hover(visual: &mut VisualTestContext, selector: &'static str) {
     let bounds = bounds_of(visual, selector);
     visual.simulate_mouse_move(bounds.center(), None, Modifiers::none());
-    visual.run_until_parked();
 }
 
 pub(crate) fn menu_is_open(visual: &mut VisualTestContext) -> bool {
@@ -2789,7 +2778,6 @@ pub(crate) fn choose_from_menu(visual: &mut VisualTestContext, downs: usize) {
 pub(crate) fn right_click_at(visual: &mut VisualTestContext, position: gpui::Point<Pixels>) {
     visual.simulate_mouse_down(position, MouseButton::Right, Modifiers::none());
     visual.simulate_mouse_up(position, MouseButton::Right, Modifiers::none());
-    visual.run_until_parked();
 }
 
 /// Makes the window the active one, which GPUI needs before it reports focus changes to
@@ -2879,7 +2867,6 @@ pub(crate) fn card_labels(view: &Entity<AppView>, visual: &VisualTestContext) ->
 
 pub(crate) fn type_text(visual: &mut VisualTestContext, text: &str) {
     visual.simulate_input(text);
-    visual.run_until_parked();
 }
 
 pub(crate) fn primary_enter() -> &'static str {

@@ -561,7 +561,6 @@ fn search_chats(visual: &mut VisualTestContext, query: &str) {
     click(visual, SEARCH_FIELD_SELECTOR);
     press(visual, "ctrl-a backspace");
     visual.simulate_input(query);
-    visual.run_until_parked();
 }
 
 /// Whether typing goes into the search field, shown by typing there.
@@ -649,7 +648,6 @@ async fn the_arrows_move_only_over_the_rows_the_filter_shows(cx: &mut TestAppCon
     press(&mut visual, PANE_FOCUS_KEYS[0]);
     press(&mut visual, "down down");
     activate_focused(&mut visual);
-    visual.run_until_parked();
 
     assert_eq!(open_id(&view, &visual).as_deref(), Some(ids[0].as_str()));
 }
@@ -746,7 +744,6 @@ async fn ctrl_f_focuses_the_sidebar_search_from_anywhere_in_the_main_window(
 
         press(&mut visual, filter_shortcut());
         visual.simulate_input("alp");
-        visual.run_until_parked();
 
         assert_eq!(shown_names(&view, &visual), ["Alpha"], "from pane {index}");
         press(&mut visual, "ctrl-a backspace");
@@ -763,7 +760,6 @@ async fn ctrl_f_brings_a_collapsed_sidebar_back_to_search_it(cx: &mut TestAppCon
 
     press(&mut visual, filter_shortcut());
     visual.simulate_input("alp");
-    visual.run_until_parked();
 
     assert!(!view.read_with(&visual, |view, cx| view.sidebar_collapsed(cx)));
     assert_eq!(shown_names(&view, &visual), ["Alpha"]);
@@ -780,7 +776,6 @@ async fn ctrl_f_does_nothing_while_a_dialog_is_open(cx: &mut TestAppContext) {
 
     press(&mut visual, filter_shortcut());
     visual.simulate_input("alp");
-    visual.run_until_parked();
 
     assert!(dialog_open(&mut visual));
     assert!(view.read_with(&visual, |view, cx| view.sidebar_collapsed(cx)));
@@ -1057,7 +1052,6 @@ async fn right_click_opens_that_rows_menu_at_the_pointer_and_its_entries_click(
         point(menu.center().x, menu.top() + menu.size.height / 4.),
         Modifiers::none(),
     );
-    visual.run_until_parked();
 
     assert!(!menu_is_open(&mut visual));
     assert!(is_renaming(&view, &visual), "clicking Rename renames");
@@ -1219,7 +1213,6 @@ async fn a_delete_asked_by_key_starts_on_cancel_and_enter_does_not_confirm_it(
     assert_eq!(shown.borrow().last(), Some(&delete_question("Second")));
 
     activate_focused(&mut visual);
-    visual.run_until_parked();
 
     assert!(!dialog_open(&mut visual), "Enter pressed Cancel");
     assert_eq!(stored_sessions().len(), 3);
@@ -1228,7 +1221,6 @@ async fn a_delete_asked_by_key_starts_on_cancel_and_enter_does_not_confirm_it(
     assert!(dialog_open(&mut visual), "the row has the focus again");
     press(&mut visual, "tab");
     activate_focused(&mut visual);
-    visual.run_until_parked();
 
     assert!(!dialog_open(&mut visual));
     assert_eq!(listed_names(&view, &visual), ["Third", "First"]);
@@ -1380,7 +1372,6 @@ async fn sidebar_arrows_select_without_opening_and_enter_opens_the_focused_row(
     let originally_open = open_id(&view, &visual);
     visual.simulate_keystrokes(PANE_FOCUS_KEYS[0]);
     visual.simulate_keystrokes("down down");
-    visual.run_until_parked();
     assert_eq!(open_id(&view, &visual), originally_open);
     activate_focused(&mut visual);
     assert_eq!(open_id(&view, &visual).as_deref(), Some(ids[1].as_str()));

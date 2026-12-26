@@ -923,7 +923,6 @@ async fn a_four_mebibyte_attachment_lays_out_only_the_rows_in_view(cx: &mut Test
     );
 
     click(&mut visual, leak(attachment_chip_selector(0, 0)));
-    visual.run_until_parked();
 
     let rows = viewed(&view, &visual)
         .and_then(|viewed| viewed.shown_rows)
@@ -958,7 +957,6 @@ async fn the_remove_button_of_a_thumbnail_removes_it_without_opening_the_viewer(
         point(thumbnail.right() - px(14.), thumbnail.center().y),
         Modifiers::none(),
     );
-    visual.run_until_parked();
 
     assert!(thumbnails(&view, &visual).is_empty(), "the file is removed");
     assert!(viewed(&view, &visual).is_none(), "the viewer stays shut");
@@ -1350,7 +1348,6 @@ fn paste_files(visual: &mut VisualTestContext, paths: &[PathBuf]) {
         ))],
     });
     visual.simulate_keystrokes(PASTE_KEYS);
-    visual.run_until_parked();
 }
 
 #[gpui::test]

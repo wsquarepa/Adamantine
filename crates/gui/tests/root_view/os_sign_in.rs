@@ -230,7 +230,6 @@ async fn the_os_sign_in_row_is_locked_with_its_reason_when_the_check_cannot_run(
 
     open_data_and_security(&view, &mut visual);
     click_in_settings(&mut visual, OS_SIGN_IN_SELECTOR);
-    visual.run_until_parked();
 
     assert!(row_shown(&mut visual, Row::OsSignIn));
     assert_eq!(locked_reason(&view, &visual).as_deref(), Some(NO_AGENT));
@@ -825,7 +824,6 @@ async fn installing_the_polkit_action_shows_progress_then_unlocks_the_row(cx: &m
     assert_eq!(row_height(&mut setup.visual), height);
     assert!(says_something(&mut setup.visual));
     click_in_settings(&mut setup.visual, OS_SIGN_IN_INSTALL_SELECTOR);
-    setup.visual.run_until_parked();
     assert_eq!(
         setup.installer.installs(),
         1,
@@ -974,7 +972,6 @@ async fn settings_reopened_during_the_install_still_show_it_running(cx: &mut Tes
     assert!(row(&setup.view, &setup.visual).busy());
     assert!(says_something(&mut setup.visual));
     click_in_settings(&mut setup.visual, OS_SIGN_IN_INSTALL_SELECTOR);
-    setup.visual.run_until_parked();
     assert_eq!(
         setup.installer.installs(),
         1,

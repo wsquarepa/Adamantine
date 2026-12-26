@@ -190,7 +190,6 @@ fn let_a_close_end(
     store_what_waits(held, visual);
     if !visual.windows().is_empty() {
         wait_for_the_closing_backup_to_end(view, visual);
-        visual.run_until_parked();
     }
 }
 

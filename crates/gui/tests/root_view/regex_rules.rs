@@ -488,7 +488,6 @@ async fn moves_made_while_one_is_stored_wait_their_turn(cx: &mut TestAppContext)
     let (release, holder) = hold_write_lock();
 
     visual.simulate_keystrokes("alt-down alt-down");
-    visual.run_until_parked();
     assert!(view.read_with(&visual, |view, _| view.work_busy()));
     release.send(()).expect("the lock holder is waiting");
     holder.join().expect("the lock holder ends");
@@ -556,7 +555,6 @@ async fn a_failed_change_says_why_and_the_one_asked_for_after_it_is_still_stored
         .expect("the rule is deleted behind the app");
     let (release, holder) = hold_write_lock();
     visual.simulate_keystrokes("space down space");
-    visual.run_until_parked();
     release.send(()).expect("the lock holder is waiting");
     holder.join().expect("the lock holder ends");
     settle_stored_work(&mut visual);
@@ -786,7 +784,6 @@ async fn a_delete_stored_once_an_import_is_open_leaves_the_focus(cx: &mut TestAp
         let position = bounds_of(visual, LIBRARY_SELECTOR).center();
         drag_files_over(visual, position, &paths);
         visual.simulate_event(FileDropEvent::Submit { position });
-        visual.run_until_parked();
         assert!(import_view(&view, visual).is_some());
     });
 }
@@ -821,11 +818,9 @@ async fn a_change_that_fails_after_the_library_closed_is_raised_as_a_toast(
         .expect("the rule is deleted behind the app");
     let (release, holder) = hold_write_lock();
     visual.simulate_keystrokes("space");
-    visual.run_until_parked();
 
     let close = rendered(&mut visual, LIBRARY_CLOSE_SELECTOR).expect("Close is drawn");
     visual.simulate_click(close.center(), Modifiers::none());
-    visual.run_until_parked();
     assert!(library_closed(&view, &visual));
     release.send(()).expect("the lock holder is waiting");
     holder.join().expect("the lock holder ends");

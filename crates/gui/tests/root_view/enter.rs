@@ -501,7 +501,6 @@ async fn enter_says_to_wait_while_a_chat_is_opened(cx: &mut TestAppContext) {
     type_message(&mut visual, "Hello");
     let held = hold_write_lock();
     press_enter(&mut visual);
-    visual.run_until_parked();
 
     assert_refused(&view, &mut visual, OPENING);
 

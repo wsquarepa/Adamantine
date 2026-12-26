@@ -47,7 +47,6 @@ async fn a_streamed_reply_appears_as_it_arrives_and_is_stored(cx: &mut TestAppCo
 
     type_message(&mut visual, "Say hello");
     press_enter(&mut visual);
-    visual.run_until_parked();
 
     assert!(is_generating(&view, &visual));
     assert_eq!(
@@ -185,7 +184,6 @@ async fn a_server_error_is_shown_under_the_messages_with_url_and_status(cx: &mut
     let url = format!("{}/v1/completions", server.uri());
     assert_report_text(&feedback, "What went wrong", &["HTTP status 500", &url]);
     visual.simulate_keystrokes("escape");
-    visual.run_until_parked();
     assert!(rendered(&mut visual, CHAT_ERROR_SELECTOR).is_some());
     let message = rendered(&mut visual, leak(message_selector(0))).expect("the message stays");
     let error_bounds = rendered(&mut visual, CHAT_ERROR_SELECTOR).expect("the error renders");
@@ -685,7 +683,6 @@ async fn shift_enter_adds_a_line_and_enter_sends_every_line(cx: &mut TestAppCont
     visual.simulate_input("first line");
     visual.simulate_keystrokes("shift-enter");
     visual.simulate_input("second line");
-    visual.run_until_parked();
 
     assert_eq!(composer_text(&view, &visual), "first line\nsecond line");
     assert_eq!(
@@ -739,7 +736,6 @@ async fn the_list_follows_new_text_only_while_it_is_at_the_bottom(cx: &mut TestA
     wait_until(&mut visual, |visual| {
         draft(&view, visual).is_some_and(|text| text.contains("line 119"))
     });
-    visual.run_until_parked();
 
     assert!(following(&view, &visual));
     assert!(at_bottom(&view, &visual), "the end of the reply is in view");
@@ -752,7 +748,6 @@ async fn the_list_follows_new_text_only_while_it_is_at_the_bottom(cx: &mut TestA
     wait_until(&mut visual, |visual| {
         draft(&view, visual).is_some_and(|text| text.contains("more 39"))
     });
-    visual.run_until_parked();
     assert!(!following(&view, &visual));
     assert!(
         !at_bottom(&view, &visual),

@@ -126,7 +126,6 @@ async fn library_opens_on_its_filter_traps_tab_and_returns_focus_on_escape(
     );
 
     press_enter(&mut visual);
-    visual.run_until_parked();
     assert!(
         dialog_open(&mut visual),
         "Enter in the filter keeps the Library open"
@@ -1080,14 +1079,12 @@ async fn library_narrow_layout_opens_details_with_enter_and_goes_back(cx: &mut T
         "moving the cursor keeps the grid"
     );
     press_enter(&mut visual);
-    visual.run_until_parked();
     let detail = rendered(&mut visual, LIBRARY_DETAIL_SELECTOR).expect("Enter opens the details");
     let modal = rendered(&mut visual, LIBRARY_SELECTOR).expect("the Library is open");
     assert!(detail.size.width > modal.size.width * 0.9);
     assert!(rendered(&mut visual, character_card(BOB)).is_none());
 
     activate_focused(&mut visual);
-    visual.run_until_parked();
     assert!(
         rendered(&mut visual, character_card(BOB)).is_some(),
         "Back holds focus, so Enter activates it"
@@ -1095,12 +1092,10 @@ async fn library_narrow_layout_opens_details_with_enter_and_goes_back(cx: &mut T
     assert!(rendered(&mut visual, LIBRARY_DETAIL_SELECTOR).is_none());
 
     press_enter(&mut visual);
-    visual.run_until_parked();
     click(&mut visual, LIBRARY_BACK_SELECTOR);
     assert!(rendered(&mut visual, character_card(BOB)).is_some());
 
     press_enter(&mut visual);
-    visual.run_until_parked();
     press(&mut visual, "escape");
     assert!(
         dialog_open(&mut visual),
@@ -1110,7 +1105,6 @@ async fn library_narrow_layout_opens_details_with_enter_and_goes_back(cx: &mut T
     assert_eq!(selected_card(&view, &visual).as_deref(), Some(BOB));
 
     press_enter(&mut visual);
-    visual.run_until_parked();
     press(&mut visual, filter_shortcut());
     assert!(rendered(&mut visual, LIBRARY_DETAIL_SELECTOR).is_none());
     type_text(&mut visual, "x");
@@ -1180,7 +1174,6 @@ async fn library_filter_shortcut_works_from_the_grid_and_a_widened_detail_view(
 
     click(&mut visual, character_card(ADA));
     press_enter(&mut visual);
-    visual.run_until_parked();
     assert!(
         rendered(&mut visual, LIBRARY_BACK_SELECTOR).is_some(),
         "the narrow window shows the detail view on its own"
@@ -1456,7 +1449,6 @@ async fn library_change_picture_stores_a_persona_picture_that_is_shown_again(
 
     press(&mut visual, "tab");
     activate_focused(&mut visual);
-    visual.run_until_parked();
     assert!(
         visual.did_prompt_for_paths(),
         "Change picture works from the keyboard"
@@ -2262,7 +2254,6 @@ async fn macro_detail_opens_only_allowed_links_and_the_preview_none(cx: &mut Tes
     let click_link = |visual: &mut VisualTestContext, selector| {
         let origin = bounds_of(visual, selector).origin;
         visual.simulate_click(origin + point(px(9.), px(9.)), Modifiers::none());
-        visual.run_until_parked();
     };
 
     click(&mut visual, leak(rail_selector(Kind::Macro)));

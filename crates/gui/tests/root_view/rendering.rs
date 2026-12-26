@@ -51,7 +51,6 @@ async fn a_reply_is_rendered_as_markdown(cx: &mut TestAppContext) {
             (Role::Assistant, MARKDOWN_REPLY),
         ],
     );
-    visual.run_until_parked();
 
     assert_eq!(
         rendered_text(&view, &visual, 0)
@@ -158,7 +157,6 @@ fn a_reply_that_nests_too_deep_only_from_its_last_block_on_is_drawn_as_a_whole(
 
         stream.release();
         wait_for_draft(&view, &mut visual, &format!("{first}{rest}"));
-        visual.run_until_parked();
 
         let shown = chat_value(&view, &visual, |chat, cx| chat.rendered_draft_text(cx));
         assert!(
@@ -200,7 +198,6 @@ async fn inline_tags_the_toolkit_draws_are_formatting_and_all_others_are_text(
     ];
     let messages = cases.map(|(written, _)| (Role::Assistant, written));
     let (view, visual, _) = open_chat(cx, "http://127.0.0.1:9/v1", &messages);
-    visual.run_until_parked();
 
     for (index, (written, expected)) in cases.into_iter().enumerate() {
         let shown = rendered_text(&view, &visual, index).expect("the reply is rendered");
@@ -310,7 +307,6 @@ async fn a_display_rule_stored_while_the_app_runs_shows_from_the_next_turn(
     type_message(&mut visual, "Go");
     press_enter(&mut visual);
     wait_for_draft(&view, &mut visual, "the colour red");
-    visual.run_until_parked();
 
     assert_eq!(
         chat_value(&view, &visual, |chat, cx| chat.rendered_draft_text(cx))
@@ -406,7 +402,6 @@ async fn the_display_rule_badge_names_the_rules_and_toggles_raw_text(cx: &mut Te
     visual.simulate_event(KeyUpEvent {
         keystroke: Keystroke::parse("space").expect("Space is a keystroke"),
     });
-    visual.run_until_parked();
     assert_eq!(
         raw_text(&view, &visual, 1).as_deref(),
         Some("# Colour chart")
@@ -425,7 +420,6 @@ async fn the_raw_toggle_shows_the_exact_stored_text_and_toggling_back_restores_t
         &[(Role::User, "Show me"), (Role::Assistant, RAW_REPLY)],
         &[display_rule("Title", "Heading", RuleTarget::Assistant)],
     );
-    visual.run_until_parked();
     let rendered_before = rendered_text(&view, &visual, 1).expect("the reply is rendered");
     assert!(rendered_before.contains("Heading"), "{rendered_before:?}");
     assert_eq!(raw_text(&view, &visual, 1), None);
@@ -458,7 +452,6 @@ async fn the_raw_toggle_shows_the_exact_stored_text_and_toggling_back_restores_t
     );
 
     click(&mut visual, leak(raw_toggle_selector(1)));
-    visual.run_until_parked();
 
     assert_eq!(raw_text(&view, &visual, 1), None);
     assert_eq!(rendered_text(&view, &visual, 1), Some(rendered_before));
@@ -516,7 +509,6 @@ async fn the_thought_toggle_sits_under_the_name_and_opens_onto_ruled_thinking(
         &mock_backend_url(&server),
         &[(Role::User, "Why?"), (Role::Assistant, THINKING_REPLY)],
     );
-    visual.run_until_parked();
     let message = chat_value(&view, &visual, |chat, _| chat.messages()[1].clone());
     assert_eq!(message.reasoning.as_deref(), Some("plan the answer"));
     assert_eq!(message.text, "The **answer**.");
@@ -598,7 +590,6 @@ async fn a_reply_that_thought_in_this_run_says_for_how_long(cx: &mut TestAppCont
     wait_until(&mut visual, |visual| {
         chat_value(&view, visual, |chat, _| chat.reasoning().contains("plan"))
     });
-    visual.run_until_parked();
     assert_eq!(
         reasoning_label(&view, &visual, 1).as_deref(),
         Some("Thinking"),
@@ -610,7 +601,6 @@ async fn a_reply_that_thought_in_this_run_says_for_how_long(cx: &mut TestAppCont
     wait_until(&mut visual, |visual| {
         draft(&view, visual).is_some_and(|text| text.trim() == "Done.")
     });
-    visual.run_until_parked();
     assert_eq!(
         reasoning_label(&view, &visual, 1).as_deref(),
         Some("Thought for 7s")
@@ -620,7 +610,6 @@ async fn a_reply_that_thought_in_this_run_says_for_how_long(cx: &mut TestAppCont
     stream.release();
     wait_for_idle_chat(&view, &mut visual);
     wait_until(&mut visual, |_| stored_messages(&id).len() == 2);
-    visual.run_until_parked();
 
     assert_eq!(
         reasoning_label(&view, &visual, 1).as_deref(),
@@ -728,7 +717,6 @@ async fn with_show_thinking_saved_the_streaming_reasoning_starts_open_and_a_reco
     wait_until(&mut visual, |visual| {
         chat_value(&view, visual, |chat, _| chat.reasoning().contains("plan"))
     });
-    visual.run_until_parked();
 
     assert!(rendered(&mut visual, DRAFT_REASONING_BODY_SELECTOR).is_some());
     click(&mut visual, DRAFT_REASONING_TOGGLE_SELECTOR);
@@ -746,14 +734,12 @@ async fn a_focused_reasoning_toggle_is_still_focused_once_the_reply_is_stored(
     type_message(&mut visual, "Why?");
     press_enter(&mut visual);
     wait_for_draft(&view, &mut visual, "Done");
-    visual.run_until_parked();
     focus_message(&mut visual, 1);
     // The streaming reply's Copy, then the toggle.
     tab(&mut visual, 2);
 
     stream.release();
     wait_for_idle_chat(&view, &mut visual);
-    visual.run_until_parked();
     activate_focused(&mut visual);
 
     assert!(rendered(&mut visual, leak(reasoning_body_selector(1))).is_some());
@@ -797,7 +783,6 @@ async fn reasoning_off_renders_thinking_tags_literally(cx: &mut TestAppContext) 
             ),
         ],
     );
-    visual.run_until_parked();
 
     assert_eq!(
         rendered_text(&view, &visual, 0)
@@ -834,7 +819,6 @@ async fn reasoning_off_renders_multiline_thinking_tags_literally(cx: &mut TestAp
         (Role::Assistant, "<b>\nnative HTML\n</b>"),
     ];
     let (view, visual, _) = open_chat_configured(cx, config, &mock_backend_url(&server), &messages);
-    visual.run_until_parked();
 
     for (index, source) in replies.iter().enumerate() {
         let actual = rendered_text(&view, &visual, index).expect("the reply is rendered");
@@ -864,7 +848,6 @@ async fn reasoning_streams_into_a_collapsed_section_above_the_reply(cx: &mut Tes
             chat.reasoning().contains("plan the answer")
         })
     });
-    visual.run_until_parked();
 
     let toggle = rendered(&mut visual, DRAFT_REASONING_TOGGLE_SELECTOR)
         .expect("the reasoning is offered while it streams");
@@ -931,7 +914,6 @@ async fn single_line_breaks_stay_visible_and_code_blocks_are_left_as_written(
         &mock_backend_url(&server),
         &[(Role::User, "one\ntwo"), (Role::Assistant, stored)],
     );
-    visual.run_until_parked();
 
     assert_eq!(
         rendered_text(&view, &visual, 0)
@@ -957,7 +939,6 @@ async fn a_streaming_reply_keeps_its_single_line_breaks(cx: &mut TestAppContext)
     type_message(&mut visual, "Go");
     press_enter(&mut visual);
     wait_for_draft(&view, &mut visual, "one\ntwo\nthree");
-    visual.run_until_parked();
 
     assert_eq!(
         chat_value(&view, &visual, |chat, cx| chat.rendered_draft_text(cx))
@@ -979,7 +960,6 @@ async fn text_selected_in_a_streaming_reply_stays_selected_past_a_line_break(
     type_message(&mut visual, "Go");
     press_enter(&mut visual);
     wait_for_draft(&view, &mut visual, "one");
-    visual.run_until_parked();
     let body = rendered(&mut visual, DRAFT_BODY_SELECTOR).expect("the draft renders");
     let first_word = body.origin + point(px(4.), px(6.));
     for click_count in [1, 2] {
@@ -988,10 +968,8 @@ async fn text_selected_in_a_streaming_reply_stays_selected_past_a_line_break(
 
     stream.release();
     wait_for_draft(&view, &mut visual, "one\n");
-    visual.run_until_parked();
     stream.release();
     wait_for_draft(&view, &mut visual, "one\ntwo");
-    visual.run_until_parked();
     visual.simulate_keystrokes("secondary-c");
 
     assert_eq!(clipboard_text(&mut visual).as_deref(), Some("one"));
@@ -1004,7 +982,6 @@ async fn text_selected_in_a_streaming_reply_stays_selected_past_a_line_break(
 fn click_start_of_message(visual: &mut VisualTestContext, index: usize) {
     let body = rendered(visual, leak(body_selector(index))).expect("the message renders");
     visual.simulate_click(body.origin + point(px(4.), px(6.)), Modifiers::none());
-    visual.run_until_parked();
 }
 
 #[gpui::test]
@@ -1025,7 +1002,6 @@ async fn a_click_opens_a_web_link_and_never_a_file_link(cx: &mut TestAppContext)
             (Role::User, "<a href=\"https://example.com/tag\">site</a>"),
         ],
     );
-    visual.run_until_parked();
     assert_eq!(visual.opened_url(), None, "nothing opens without a click");
 
     for refused in 0..3 {
@@ -1340,7 +1316,6 @@ async fn a_link_that_a_reply_still_being_written_draws_anew_leaves_the_focus_on_
         &mut visual,
         &format!("{first}) and more.\n\nThe end."),
     );
-    visual.run_until_parked();
 
     let focused = focused_name(&mut visual);
     assert!(
@@ -1370,7 +1345,6 @@ async fn a_streaming_reply_is_shown_the_way_it_will_be_once_stored(cx: &mut Test
             chat.reasoning().contains("plan it")
         })
     });
-    visual.run_until_parked();
     assert_eq!(
         rendered(&mut visual, DRAFT_REASONING_TOGGLE_SELECTOR),
         None,
@@ -1381,7 +1355,6 @@ async fn a_streaming_reply_is_shown_the_way_it_will_be_once_stored(cx: &mut Test
     wait_until(&mut visual, |visual| {
         draft(&view, visual).is_some_and(|text| text.trim() == "Done.")
     });
-    visual.run_until_parked();
     let streaming = chat_value(&view, &visual, |chat, cx| chat.rendered_draft_text(cx));
     let badge = leak(display_rules_badge_selector(1));
     click_unsettled(&mut visual, badge);
@@ -1412,7 +1385,6 @@ async fn a_streaming_reply_has_the_names_filled_in_like_a_stored_one(cx: &mut Te
     type_message(&mut visual, "Who are you?");
     press_enter(&mut visual);
     wait_for_draft(&view, &mut visual, "Hi {{user}}, I am {{char}}");
-    visual.run_until_parked();
 
     let streaming = chat_value(&view, &visual, |chat, cx| chat.rendered_draft_text(cx));
     assert_eq!(

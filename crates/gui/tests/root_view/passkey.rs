@@ -238,7 +238,6 @@ async fn a_passkey_changed_in_settings_cannot_be_abandoned_midway_and_returns_to
     wait_until(&mut visual, |visual| {
         view.read_with(visual, |view, cx| view.passkey_dialog(cx).is_none())
     });
-    visual.run_until_parked();
     assert!(rendered(&mut visual, SETTINGS_SELECTOR).is_some());
     assert!(row_shown(&mut visual, Row::Passkey));
     view.read_with(&visual, |view, _| {

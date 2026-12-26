@@ -26,7 +26,6 @@ pub(crate) fn edit_row(visual: &mut VisualTestContext, index: usize, addition: &
     focus_message(visual, index);
     press(visual, "e");
     visual.simulate_input(addition);
-    visual.run_until_parked();
 }
 
 fn editor(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
@@ -177,7 +176,6 @@ async fn an_edit_that_is_being_stored_or_fails_keeps_its_editor_and_nothing_move
         let (release, holder) = hold_write_lock_then(refusing_message("Answer, edited"));
 
         press_enter(&mut visual);
-        visual.run_until_parked();
 
         assert_eq!(
             editor(&view, &visual).as_deref(),
@@ -453,7 +451,6 @@ async fn an_edit_on_its_way_to_the_database_is_stored_however_the_app_ends(
         let text = Place::Row.edit(&mut visual);
         let (release, holder) = hold_write_lock();
         press_enter(&mut visual);
-        visual.run_until_parked();
         let releasing = std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(50));
             release.send(()).expect("the lock holder is waiting");

@@ -301,7 +301,6 @@ async fn files_dropped_on_the_library_show_at_once_whatever_is_being_stored(
 
     drag_files_over(&mut visual, position, &paths);
     visual.simulate_event(FileDropEvent::Submit { position });
-    visual.run_until_parked();
     let shown = import_view(&view, &visual).is_some();
     store_what_waits(held, &mut visual);
 

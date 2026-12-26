@@ -637,7 +637,6 @@ impl Way {
                 let position = bounds_of(visual, LIBRARY_SELECTOR).center();
                 drag_files_over(visual, position, files);
                 visual.simulate_event(FileDropEvent::Submit { position });
-                visual.run_until_parked();
             }
             Self::WindowClose => assert!(!visual.simulate_close(), "the save is under way"),
         }

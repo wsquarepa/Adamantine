@@ -535,7 +535,6 @@ async fn pane_shortcuts_move_focus_and_expand_collapsed_panes(cx: &mut TestAppCo
     for (index, key) in PANE_FOCUS_KEYS.into_iter().enumerate() {
         let before = visual.update(|window, cx| window.focused(cx));
         visual.simulate_keystrokes(key);
-        visual.run_until_parked();
         let after = visual.update(|window, cx| window.focused(cx));
         assert_ne!(before, after, "{key} must move focus to its pane");
         visual.update(|window, cx| {

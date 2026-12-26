@@ -1647,11 +1647,9 @@ async fn a_prompt_menu_reopened_while_its_note_is_stored_starts_from_that_note(
     let (release, holder) = hold_write_lock();
 
     visual.simulate_keystrokes("escape");
-    visual.run_until_parked();
     assert_eq!(open_menu(&view, &visual), None);
     let chip = rendered(&mut visual, PROMPT_CHIP_SELECTOR).expect("the chip renders");
     visual.simulate_click(chip.center(), Modifiers::none());
-    visual.run_until_parked();
 
     let note = composer_chips(&view, &visual).read_with(&visual, |chips, cx| chips.note_text(cx));
     assert_eq!(note.as_deref(), Some(NOTE_TEXT));

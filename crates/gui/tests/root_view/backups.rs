@@ -634,7 +634,6 @@ async fn back_up_now_after_a_damaged_full_backup_says_so_in_its_row_and_moves_no
         assert_eq!(reporting_rows(&mut visual), idle);
         damage_the_newest_point();
         visual.simulate_keystrokes("escape");
-        visual.run_until_parked();
     }
 }
 
@@ -852,7 +851,6 @@ async fn a_passkey_change_matching_neither_passkey_is_a_sticky_toast_opening_the
 
     std::fs::remove_file(rekey_journal_path()).expect("the step is done");
     visual.simulate_keystrokes("escape");
-    visual.run_until_parked();
     assert!(view.read_with(&visual, |view, _| view.settings_modal().is_none()));
     open_settings_at(&mut visual, Section::DataSecurity);
 
@@ -889,7 +887,6 @@ async fn while_the_backup_index_cannot_open_change_passkey_is_locked_and_the_toa
 
     std::fs::remove_file(rekey_journal_path()).expect("the step is done");
     visual.simulate_keystrokes("escape");
-    visual.run_until_parked();
     open_settings_at(&mut visual, Section::DataSecurity);
     wait_until(&mut visual, |visual| {
         listed_points(&view, visual).len() == 1
@@ -1271,9 +1268,7 @@ async fn a_window_kept_open_after_its_closing_backup_failed_stays_open(cx: &mut 
 
     assert!(!visual.simulate_close(), "the window waits for the answer");
     visual.simulate_keystrokes("escape");
-    visual.run_until_parked();
     wait_for_the_closing_backup_to_end(&view, &mut visual);
-    visual.run_until_parked();
 
     assert_eq!(cx.update(|cx| cx.windows().len()), 1);
     assert!(close_waits(&mut visual));
