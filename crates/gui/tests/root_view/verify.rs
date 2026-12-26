@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use adamantine_app::backup_points::back_up_now;
 use adamantine_app::backup_verify::VerifyScope;
-use adamantine_app::data_dir::{read_salt, set_up_passkey};
 use adamantine_core::config::BackupConfig;
 use adamantine_gui::app_view::{
     AppView, FEEDBACK_DETAILS_SELECTOR, FEEDBACK_REPORT_SELECTOR, FeedbackText,
@@ -36,16 +35,10 @@ use crate::support::*;
 pub(crate) fn open_with_an_archived_chain(
     cx: &mut TestAppContext,
 ) -> (Entity<AppView>, VisualTestContext, [String; 3]) {
-    let dir = adamantine_config::data_dir();
-    let (database, keys) =
-        set_up_passkey(&dir, passkey(PASSKEY)).expect("encrypted database is created");
-    drop(database);
-    back_up_now(&dir, Some(&keys), &BackupConfig::default()).expect("a current point");
+    encrypted_dir_with_a_point();
 
     let earlier = tempfile::tempdir().expect("temp dir");
-    let salt = read_salt(&dir).expect("the salt reads");
-    let archived = adamantine_core::crypto::derive_key_set(passkey(ARCHIVED_PASSKEY), &salt)
-        .expect("the archived keys derive");
+    let archived = derived_keys(ARCHIVED_PASSKEY);
     let connection =
         rusqlite::Connection::open(earlier.path().join("data.db")).expect("database opens");
     connection
@@ -61,34 +54,14 @@ pub(crate) fn open_with_an_archived_chain(
     drop(connection);
     back_up_now(earlier.path(), Some(&archived), &BackupConfig::default()).expect("a diff");
 
-    let backups = dir.join("backups");
-    let earlier_index =
-        adamantine_backup::index::load_index(&earlier.path().join("backups/index.json"))
-            .expect("index reads");
-    for entry in &earlier_index.entries {
-        std::fs::copy(
-            earlier.path().join("backups").join(&entry.filename),
-            backups.join(&entry.filename),
-        )
-        .expect("the file is copied");
-    }
-    let mut index =
-        adamantine_backup::index::load_index(&backups.join("index.json")).expect("index reads");
-    let current = index.entries[0].id.clone();
-    // Ahead of the current point, so a later backup keeps extending the current chain.
-    index
-        .entries
-        .splice(0..0, earlier_index.entries.iter().cloned());
-    adamantine_backup::index::save_index(&backups.join("index.json"), &index).expect("index saved");
+    let ids = prepend_points_of(earlier.path());
 
     let startup = acquire_startup();
     let (view, mut visual) = open_visual_app_with(cx, startup);
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
-    let ids = [
-        earlier_index.entries[0].id.clone(),
-        earlier_index.entries[1].id.clone(),
-        current,
-    ];
+    let ids = ids
+        .try_into()
+        .expect("two archived points and the current one");
     (view, visual, ids)
 }
 
@@ -294,11 +267,7 @@ async fn a_check_that_ends_while_its_row_is_scrolled_out_brings_the_row_into_vie
 async fn a_check_that_ends_behind_the_passkey_form_is_a_toast(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
-    let dir = adamantine_config::data_dir();
-    let (database, keys) =
-        set_up_passkey(&dir, passkey(PASSKEY)).expect("encrypted database is created");
-    drop(database);
-    back_up_now(&dir, Some(&keys), &BackupConfig::default()).expect("a point is taken");
+    encrypted_dir_with_a_point();
     let mut held = HeldFile::new(point_file(0));
     let startup = acquire_startup();
     let (view, mut visual) = open_visual_app_with(cx, startup);

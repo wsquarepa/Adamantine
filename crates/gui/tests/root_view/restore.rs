@@ -413,42 +413,19 @@ fn open_with_an_archived_session_chain(
 /// The directory [`open_with_an_archived_session_chain`] opens, still locked, and the archived
 /// base's id.
 fn archived_session_chain() -> (Startup, String) {
-    let dir = adamantine_config::data_dir();
-    let (database, keys) =
-        set_up_passkey(&dir, passkey(PASSKEY)).expect("encrypted database is created");
-    drop(database);
-    back_up_now(&dir, Some(&keys), &BackupConfig::default()).expect("a current point");
+    encrypted_dir_with_a_point();
 
     let earlier = tempfile::tempdir().expect("temp dir");
-    let salt = read_salt(&dir).expect("the salt reads");
-    let archived = adamantine_core::crypto::derive_key_set(passkey(ARCHIVED_PASSKEY), &salt)
-        .expect("the archived keys derive");
+    let archived = derived_keys(ARCHIVED_PASSKEY);
     let mut old = Database::open(&earlier.path().join("data.db"), Some(archived.db_key()))
         .expect("the old database is created");
     store_named_session(&mut old, "From the old passkey", &Session::default());
     drop(old);
     back_up_now(earlier.path(), Some(&archived), &BackupConfig::default()).expect("a base");
 
-    let backups = dir.join("backups");
-    let earlier_index =
-        adamantine_backup::index::load_index(&earlier.path().join("backups/index.json"))
-            .expect("index reads");
-    for entry in &earlier_index.entries {
-        std::fs::copy(
-            earlier.path().join("backups").join(&entry.filename),
-            backups.join(&entry.filename),
-        )
-        .expect("the file is copied");
-    }
-    let mut index =
-        adamantine_backup::index::load_index(&backups.join("index.json")).expect("index reads");
-    index
-        .entries
-        .splice(0..0, earlier_index.entries.iter().cloned());
-    adamantine_backup::index::save_index(&backups.join("index.json"), &index).expect("index saved");
+    let ids = prepend_points_of(earlier.path());
 
-    let startup = acquire_startup();
-    (startup, earlier_index.entries[0].id.clone())
+    (acquire_startup(), ids[0].clone())
 }
 
 fn open_session_names(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<String> {
@@ -1221,11 +1198,7 @@ async fn a_file_that_cannot_replace_the_database_is_said_to_be_what_it_is(cx: &m
 #[gpui::test]
 async fn a_restore_from_a_damaged_file_says_so_before_its_path(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let dir = adamantine_config::data_dir();
-    let (database, keys) =
-        set_up_passkey(&dir, passkey(PASSKEY)).expect("encrypted database is created");
-    drop(database);
-    back_up_now(&dir, Some(&keys), &BackupConfig::default()).expect("a point is taken");
+    encrypted_dir_with_a_point();
     let point = indexed_points_newest_first().remove(0);
     let file = point_file(0);
     let mut sealed = std::fs::read(&file).expect("the backup file reads");

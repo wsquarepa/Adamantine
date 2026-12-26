@@ -1026,9 +1026,8 @@ async fn a_backup_index_of_another_version_is_named_beside_a_database_that_does_
 ) {
     for version in OTHER_INDEX_VERSIONS {
         let dir = isolated_data_dir();
-        let startup = encrypted_dir_startup();
-        let keys = derived_keys(PASSKEY);
-        back_up_now(dir.path(), Some(&keys), &BackupConfig::default()).expect("a point is taken");
+        encrypted_dir_with_a_point();
+        let startup = acquire_startup();
         let refusal = replace_index_with_version(version);
         let database = dir.path().join("data.db");
         std::fs::write(&database, [0x5a; PAGE]).expect("the database is damaged");
@@ -1055,10 +1054,9 @@ async fn a_backup_index_of_another_version_is_named_beside_a_database_that_does_
 /// A screen reader reads the alert out as it appears, after every typo.
 #[gpui::test]
 async fn a_wrong_passkey_is_announced_without_the_advice_behind_details(cx: &mut TestAppContext) {
-    let dir = isolated_data_dir();
-    let startup = encrypted_dir_startup();
-    let keys = derived_keys(PASSKEY);
-    back_up_now(dir.path(), Some(&keys), &BackupConfig::default()).expect("a point is taken");
+    let _dir = isolated_data_dir();
+    encrypted_dir_with_a_point();
+    let startup = acquire_startup();
     let (view, mut visual) = open_visual_app_with(cx, startup);
     visual.simulate_accessibility_activation();
 
@@ -1073,9 +1071,8 @@ async fn a_wrong_passkey_is_announced_without_the_advice_behind_details(cx: &mut
 async fn details_of_a_wrong_passkey_put_each_command_on_a_line_of_its_own(cx: &mut TestAppContext) {
     let shown = capture_feedback(cx);
     let dir = isolated_data_dir();
-    let startup = encrypted_dir_startup();
-    let keys = derived_keys(PASSKEY);
-    back_up_now(dir.path(), Some(&keys), &BackupConfig::default()).expect("a point is taken");
+    encrypted_dir_with_a_point();
+    let startup = acquire_startup();
     let (view, mut visual) = open_visual_app_with(cx, startup);
     unlock_with_typed_passkey(&view, &mut visual, "a typo");
 
@@ -1122,9 +1119,7 @@ async fn an_encrypted_directory_that_lost_its_salt_is_told_to_put_it_back_first(
     cx: &mut TestAppContext,
 ) {
     let dir = isolated_data_dir();
-    drop(encrypted_dir_startup());
-    let keys = derived_keys(PASSKEY);
-    back_up_now(dir.path(), Some(&keys), &BackupConfig::default()).expect("a point is taken");
+    encrypted_dir_with_a_point();
     std::fs::remove_file(dir.path().join(".salt")).expect("the salt is lost");
 
     let startup = acquire_startup();

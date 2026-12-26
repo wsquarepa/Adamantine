@@ -1339,16 +1339,41 @@ pub(crate) fn rekey_journal_path() -> PathBuf {
     adamantine_backup::rekey::journal_path(&adamantine_config::data_dir().join("backups"))
 }
 
-/// An encrypted directory holding one point under [`PASSKEY`] and a passkey change to
-/// [`NEW_PASSKEY`] interrupted after it wrote its journal, before the database was rekeyed:
-/// unlocking with [`PASSKEY`] rolls it back.
-pub(crate) fn interrupted_passkey_change_startup() -> Startup {
+/// Sets up the data directory under [`PASSKEY`] with one backup point, and returns it.
+#[track_caller]
+pub(crate) fn encrypted_dir_with_a_point() -> PathBuf {
     let dir = adamantine_config::data_dir();
     let (database, keys) =
         set_up_passkey(&dir, passkey(PASSKEY)).expect("encrypted database is created");
     drop(database);
     back_up_now(&dir, Some(&keys), &BackupConfig::default()).expect("a point is taken");
-    let new_keys = derived_keys(NEW_PASSKEY);
+    dir
+}
+
+/// Lists the backups of the directory `earlier` in the data directory's own, ahead of what it has,
+/// and returns every point's id in the order of the list.
+#[track_caller]
+pub(crate) fn prepend_points_of(earlier: &Path) -> Vec<String> {
+    let earlier = earlier.join("backups");
+    let backups = adamantine_config::data_dir().join("backups");
+    let points = load_index(&earlier.join("index.json")).expect("index reads");
+    for entry in &points.entries {
+        std::fs::copy(earlier.join(&entry.filename), backups.join(&entry.filename))
+            .expect("the file is copied");
+    }
+    let mut index = backup_index();
+    // Ahead of the current point, so a later backup keeps extending the current chain.
+    index.entries.splice(0..0, points.entries);
+    adamantine_backup::index::save_index(&backup_index_path(), &index).expect("index saved");
+    index.entries.into_iter().map(|entry| entry.id).collect()
+}
+
+/// An encrypted directory holding one point under [`PASSKEY`] and a passkey change to
+/// [`NEW_PASSKEY`] interrupted after it wrote its journal, before the database was rekeyed:
+/// unlocking with [`PASSKEY`] rolls it back.
+pub(crate) fn interrupted_passkey_change_startup() -> Startup {
+    let dir = encrypted_dir_with_a_point();
+    let (keys, new_keys) = (derived_keys(PASSKEY), derived_keys(NEW_PASSKEY));
     adamantine_backup::rekey::prepare_rekey(&dir, &keys, &new_keys).expect("the change begins");
     acquire_startup()
 }
