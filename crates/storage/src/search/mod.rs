@@ -177,6 +177,10 @@ fn run(
         "JOIN messages m ON m.rowid = messages_fts.rowid"
     };
 
+    // SQLite counts rows in an i64, so a larger limit asks for every hit, as its largest does.
+    params.push(Value::Integer(i64::try_from(limit).unwrap_or(i64::MAX)));
+    let limit_param = params.len();
+
     // The limit may precede the lookups below because the foreign key and the index's triggers
     // give every indexed row its message and session. `CROSS JOIN` makes SQLite read the ranked
     // hits first, which keeps the order of equal scores.
@@ -196,7 +200,7 @@ fn run(
                       bm25(messages_fts) AS score \
                FROM messages_fts {filter_join} \
                WHERE messages_fts MATCH ?1{filters} \
-               ORDER BY bm25(messages_fts) LIMIT {limit}) hit \
+               ORDER BY bm25(messages_fts) LIMIT ?{limit_param}) hit \
          CROSS JOIN messages m ON m.rowid = hit.message_rowid \
          CROSS JOIN sessions s ON s.id = m.session_id \
          ORDER BY hit.score"
@@ -366,6 +370,13 @@ mod executor_tests {
         )
         .unwrap();
         (db, file)
+    }
+
+    #[test]
+    fn a_limit_above_what_sqlite_takes_returns_every_hit() {
+        let (db, _file) = seed();
+        let q = query::compile("redact", &db).unwrap();
+        assert_eq!(search(&db, &q, usize::MAX).unwrap().len(), 3);
     }
 
     #[test]
