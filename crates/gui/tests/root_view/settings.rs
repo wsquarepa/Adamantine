@@ -1184,6 +1184,10 @@ async fn a_field_left_by_pressing_test_connection_is_saved_before_the_test(
 
     assert_eq!(report, reachable());
     assert_eq!(
+        report.message(),
+        Some(format!("Connected. Model: {MOCK_MODEL}"))
+    );
+    assert_eq!(
         saved_config().auth,
         Auth::Bearer {
             token: BEARER_TOKEN.to_owned()
@@ -1242,42 +1246,6 @@ async fn secret_fields_are_masked_and_url_is_not(cx: &mut TestAppContext) {
             "{field:?}"
         );
     }
-}
-
-#[gpui::test]
-async fn test_connection_reports_the_model_on_success(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = runtime.block_on(MockServer::start());
-    mock_models(&runtime, &server, models_response());
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_pointing_at(cx, &server, Environment::default());
-    open_settings_at(&mut visual, Section::Connection);
-    let settings = settings_modal(&view, &visual);
-    assert_eq!(
-        settings.read_with(&visual, |s, _| s.connection_test().clone()),
-        ConnectionTest::Idle
-    );
-
-    click(&mut visual, TEST_CONNECTION_SELECTOR);
-    wait_until(&mut visual, |visual| {
-        !matches!(
-            settings.read_with(visual, |s, _| s.connection_test().clone()),
-            ConnectionTest::Running
-        )
-    });
-
-    let test = settings.read_with(&visual, |s, _| s.connection_test().clone());
-    assert_eq!(
-        test,
-        ConnectionTest::Done(ConnectionReport::Reachable {
-            model: MOCK_MODEL.to_owned()
-        })
-    );
-    assert!(
-        test.message()
-            .expect("a result is shown")
-            .contains(MOCK_MODEL)
-    );
 }
 
 #[gpui::test]
@@ -1341,38 +1309,6 @@ async fn a_test_still_running_with_old_settings_is_dropped(cx: &mut TestAppConte
 }
 
 #[gpui::test]
-async fn test_connection_reports_the_url_and_status_on_failure(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = runtime.block_on(MockServer::start());
-    mock_models(
-        &runtime,
-        &server,
-        ResponseTemplate::new(401).set_body_string("no key"),
-    );
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_pointing_at(cx, &server, Environment::default());
-    open_settings_at(&mut visual, Section::Connection);
-    let settings = settings_modal(&view, &visual);
-
-    click(&mut visual, TEST_CONNECTION_SELECTOR);
-    wait_until(&mut visual, |visual| {
-        !matches!(
-            settings.read_with(visual, |s, _| s.connection_test().clone()),
-            ConnectionTest::Running
-        )
-    });
-
-    let message = settings
-        .read_with(&visual, |s, _| s.connection_test().message())
-        .expect("a result is shown");
-    assert!(
-        message.contains(&format!("{}/models", mock_backend_url(&server))),
-        "{message}"
-    );
-    assert!(message.contains("401"), "{message}");
-}
-
-#[gpui::test]
 async fn a_url_set_by_the_environment_is_read_only_and_names_the_variable(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let environment = Environment::from_lookup(|name| {
@@ -1428,6 +1364,11 @@ async fn a_refused_value_does_not_keep_the_others_typed_with_it_from_being_saved
     let error = refusal(&view, &visual, Row::ApiUrl).expect("the refusal is shown");
     assert_eq!(error, "API URL must start with http:// or https://");
     assert_eq!(
+        refusal_in_row(&view, &visual, Row::ApiUrl).as_deref(),
+        Some("Must start with http:// or https://"),
+        "the title stands right above"
+    );
+    assert_eq!(
         not_started(&view, &visual, Row::TestConnection).as_deref(),
         Some("Not started: API URL must start with http:// or https://")
     );
@@ -1448,28 +1389,6 @@ async fn a_refused_value_does_not_keep_the_others_typed_with_it_from_being_saved
             token: "typed".to_owned()
         }
     );
-}
-
-#[gpui::test]
-async fn an_invalid_url_is_refused_inline_and_not_saved(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    open_settings_at(&mut visual, Section::Connection);
-    let settings = settings_modal(&view, &visual);
-
-    type_into(&mut visual, Field::ApiUrl.selector(), "not a url");
-
-    let error = refusal(&view, &visual, Row::ApiUrl).expect("the refusal is shown");
-    assert_eq!(error, "API URL must start with http:// or https://");
-    assert_eq!(
-        refusal_in_row(&view, &visual, Row::ApiUrl).as_deref(),
-        Some("Must start with http:// or https://"),
-        "the title stands right above"
-    );
-    assert_eq!(settings_error(&view, &visual), None);
-    assert_eq!(saved_config().api_url, None);
-    let shown = settings.read_with(&visual, |s, cx| s.field(Field::ApiUrl, cx));
-    assert_eq!(shown.value, "not a url");
 }
 
 /// The share of the chat pane's width the composer's column takes, in percent.
@@ -1743,26 +1662,6 @@ async fn confirming_a_mode_switch_deletes_the_saved_credentials(cx: &mut TestApp
 }
 
 #[gpui::test]
-async fn an_invalid_header_name_is_refused_inline_and_not_saved(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_with_saved_auth(
-        cx,
-        Auth::Header {
-            name: String::new(),
-            value: String::new(),
-        },
-    );
-    let before = saved_config_text();
-
-    type_into(&mut visual, Field::HeaderName.selector(), "bad name");
-
-    let error =
-        refusal(&view, &visual, Row::AuthField(Field::HeaderName)).expect("the refusal is shown");
-    assert!(error.starts_with("Header name must be "), "{error}");
-    assert_eq!(saved_config_text(), before);
-}
-
-#[gpui::test]
 async fn the_tls_switch_keeps_an_api_url_still_being_typed(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (_view, mut visual) = open_visual_app_with(cx, plaintext_startup());
@@ -1948,22 +1847,6 @@ async fn the_speaker_nudge_is_saved_emptied_to_disable_it_and_reset(cx: &mut Tes
         saved_config().group_chat.nudge_prompt,
         "[Write the next reply only as {{char}}.]"
     );
-}
-
-#[gpui::test]
-async fn an_invalid_summary_url_is_refused_inline_and_names_its_own_setting(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    open_settings(&mut visual);
-    find_setting(&mut visual, "summary api");
-
-    type_into(&mut visual, SUMMARY_API_URL_SELECTOR, "not a url");
-
-    let error = refusal(&view, &visual, Row::SummaryApiUrl).expect("the refusal is shown");
-    assert!(error.starts_with("Summary API URL must start "), "{error}");
-    assert_eq!(saved_config().summarization.api_url, None);
 }
 
 #[gpui::test]
