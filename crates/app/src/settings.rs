@@ -190,7 +190,6 @@ pub enum NumberSetting {
     MaxConsecutiveReplies,
 }
 
-/// One row of the table of numbers.
 struct NumberRow {
     field: &'static str,
     min: usize,
@@ -221,7 +220,6 @@ fn store<T: TryFrom<usize>>(slot: &mut T, value: usize) -> Option<()> {
 }
 
 impl NumberSetting {
-    /// Every number, in the order of the variants.
     pub const ALL: [Self; 11] = [
         Self::KeepAllDays,
         Self::KeepDailyDays,
@@ -394,7 +392,6 @@ pub enum PromptKind {
 }
 
 impl PromptKind {
-    /// Every prompt, in the order of the variants.
     pub const ALL: [PromptKind; 3] = [
         PromptKind::File,
         PromptKind::Session,
