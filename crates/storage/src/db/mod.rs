@@ -412,7 +412,7 @@ impl Database {
     /// beside the database, and [`DbError::OlderDatabase`] or [`DbError::SchemaNewer`] as
     /// [`Self::open`] does. Other errors include failed reads and incorrect keys.
     pub fn open_for_reading(path: &Path, key: Option<&DerivedKey>) -> Result<Self> {
-        let (database, version) = Self::open_read_only_allowing_older(path, key)?;
+        let (database, version) = Self::open_for_reading_before_migration(path, key)?;
         require_current_schema(version, path)?;
         Ok(database)
     }
@@ -420,7 +420,7 @@ impl Database {
     /// [`Self::open_for_reading`] also for a database with migrations to apply, returning the schema
     /// version found, `None` for an empty one. The caller may only read what a database of that version
     /// holds.
-    pub fn open_read_only_allowing_older(
+    pub fn open_for_reading_before_migration(
         path: &Path,
         key: Option<&DerivedKey>,
     ) -> Result<(Self, Option<i64>)> {
@@ -502,7 +502,9 @@ impl Database {
     pub fn rekey(&mut self, old_key: &DerivedKey, new_key: &DerivedKey) -> Result<()> {
         adamantine_core::timed_result!(tracing::Level::INFO, "db.rekey", ; {
             let rekeyed = rekey_in_one_transaction(&mut self.conn, new_key);
-            let Err(unopened) = Self::open_read_only_allowing_older(&self.path, Some(new_key)) else {
+            let Err(unopened) =
+                Self::open_for_reading_before_migration(&self.path, Some(new_key))
+            else {
                 return Ok(());
             };
             let path = self.path.clone();

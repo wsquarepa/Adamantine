@@ -130,7 +130,7 @@ pub fn read_version(path: &Path, key: &DerivedKey) -> Result<(), DbError> {
     connect_without_a_trace(path, Some(key))
         .and_then(version_in)
         .or_else(
-            |_| match Database::open_read_only_allowing_older(path, Some(key)) {
+            |_| match Database::open_for_reading_before_migration(path, Some(key)) {
                 Err(DbError::InterruptedChange { .. }) => {
                     match connect_to_file_alone(path, Some(key)).and_then(version_in) {
                         Err(error)

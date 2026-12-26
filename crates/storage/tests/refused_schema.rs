@@ -30,8 +30,8 @@ const OPENERS: [(&str, Opener); 5] = [
     ("open_for_reading", |path, key| {
         Database::open_for_reading(path, key).map(drop)
     }),
-    ("open_read_only_allowing_older", |path, key| {
-        Database::open_read_only_allowing_older(path, key).map(drop)
+    ("open_for_reading_before_migration", |path, key| {
+        Database::open_for_reading_before_migration(path, key).map(drop)
     }),
     ("export_database", |path, key| {
         let copies = tempfile::tempdir().unwrap();
