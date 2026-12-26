@@ -19,16 +19,12 @@ const DEFAULT_SIDEBAR_WIDTH: f32 = 260.0;
 pub struct WindowConfig {
     pub width: f32,
     pub height: f32,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub x: Option<f32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub y: Option<f32>,
     pub sidebar_width: f32,
     pub sidebar_collapsed: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub last_session: Option<String>,
     /// The release hidden with Skip this version in the desktop update popover.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub dismissed_release: Option<String>,
 }
 
@@ -82,18 +78,5 @@ mod tests {
         };
         let text = toml::to_string(&window).unwrap();
         assert_eq!(toml::from_str::<WindowConfig>(&text).unwrap(), window);
-    }
-
-    #[test]
-    fn unset_last_session_is_not_written() {
-        let text = toml::to_string(&WindowConfig::default()).unwrap();
-        assert!(!text.contains("last_session"), "{text}");
-    }
-
-    #[test]
-    fn unset_position_is_not_written() {
-        let text = toml::to_string(&WindowConfig::default()).unwrap();
-        assert!(!text.contains("x ="), "{text}");
-        assert!(!text.contains("y ="), "{text}");
     }
 }

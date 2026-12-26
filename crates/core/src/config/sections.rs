@@ -12,7 +12,6 @@ pub const MAX_SUMMARIZATION_CONTEXT_SIZE: usize = 131_072;
 #[serde(default)]
 pub struct SummarizationConfig {
     pub enabled: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub api_url: Option<String>,
     pub context_size: usize,
     pub trigger_percent: u8,

@@ -37,13 +37,10 @@ use crate::persona::PersonaId;
 pub struct Config {
     pub api_url: Option<String>,
     /// The UUID of the context preset for new sessions; unset means Default.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub template_preset: Option<String>,
     /// The UUID of the instruct preset; unset means Mistral V3-Tekken.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub instruct_preset: Option<String>,
     /// The UUID of the reasoning preset; unset means Off.
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub reasoning_preset: Option<String>,
     #[serde(skip_serializing_if = "ServerTemplateMatch::is_default")]
     pub server_template_match: ServerTemplateMatch,
@@ -52,10 +49,7 @@ pub struct Config {
     pub worldbooks: Vec<String>,
     pub tls_skip_verify: bool,
     /// The persona new sessions start with; unset means none.
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "persona_reference"
-    )]
+    #[serde(deserialize_with = "persona_reference")]
     pub default_persona: Option<PersonaId>,
     pub backup: BackupConfig,
     pub summarization: SummarizationConfig,
