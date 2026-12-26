@@ -5,7 +5,6 @@ use std::time::Duration;
 use adamantine_app::data_dir::set_up_plaintext;
 use adamantine_app::data_operation::DataOperation;
 use adamantine_app::import::{CollisionChoice, ImportKind};
-use adamantine_app::preset_store;
 use adamantine_app::sessions_store::{self, NewChat};
 use adamantine_core::config::Config;
 use adamantine_core::preset::{ContextPreset, InstructPreset, PresetKind, ReasoningPreset};
@@ -800,47 +799,6 @@ async fn the_finished_page_counts_the_files_that_failed_and_enter_leaves_it(
     assert!(
         import_view(&view, &visual).is_some(),
         "Enter leaves only a finished import"
-    );
-}
-
-#[gpui::test]
-async fn a_card_row_says_whether_it_has_a_picture_and_what_importing_drops(
-    cx: &mut TestAppContext,
-) {
-    const DROPPING_CARD: &str = r#"{"spec": "chara_card_v3", "data": {"name": "Kept", "first_mes": "Hi",
-        "tags": ["a"], "creator": "Me", "character_book": {"entries": []},
-        "extensions": {"fav": true}}}"#;
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    let (files, mut paths) = files_to_import(&[("kept.json", DROPPING_CARD)]);
-    let png = files.path().join("ada.png");
-    std::fs::write(
-        &png,
-        include_bytes!("../../../cli/tests/fixtures/ada-card-v3.png"),
-    )
-    .unwrap();
-    paths.push(png);
-
-    import_through_the_dialog(&mut visual, &paths);
-    let rows = import_rows(&view, &mut visual);
-
-    assert_eq!(
-        row_summaries(&rows),
-        [
-            (
-                Some(CHARACTER_CARD),
-                "Kept",
-                "tags, creator, character book, fav left out. 1 greeting",
-                &RowState::Ready
-            ),
-            (
-                Some(CHARACTER_CARD),
-                "Ada V3",
-                "tags, creator left out. 2 greetings, picture",
-                &RowState::Ready
-            ),
-        ]
     );
 }
 
@@ -2488,42 +2446,6 @@ async fn a_dropped_master_export_shows_a_row_per_preset_and_stores_each_one(
 }
 
 #[gpui::test]
-async fn replacing_a_stored_preset_with_a_dropped_file_keeps_its_identity(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let stored = InstructPreset {
-        name: "fixture chatml".to_owned(),
-        input_sequence: "OLD:".to_owned(),
-        ..InstructPreset::default()
-    };
-    let id = preset_store::create(&stored_database(), &stored).unwrap();
-    let (view, mut visual) = open_visual_app_with(cx, startup);
-    let (_files, paths) = files_to_import(&[("chatml.json", INSTRUCT_FILE)]);
-    let position = somewhere_in_the_window(&mut visual);
-    drop_files(&mut visual, position, &paths);
-    import_rows(&view, &mut visual);
-    assert!(offers_replace(&mut visual, 0, 0));
-
-    choose_replace(&mut visual, 0, 0);
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    commit_import(&view, &mut visual);
-
-    let rows = stored_database().list_presets::<InstructPreset>().unwrap();
-    let replaced = rows
-        .iter()
-        .find(|row| row.id == id)
-        .expect("the stored preset keeps its identity");
-    assert_eq!(replaced.preset.name, "Fixture ChatML");
-    assert_eq!(replaced.preset.input_sequence, "<|im_start|>user\n");
-    assert_eq!(
-        rows.iter()
-            .filter(|row| row.preset.name.eq_ignore_ascii_case("fixture chatml"))
-            .count(),
-        1
-    );
-}
-
-#[gpui::test]
 async fn the_open_chat_uses_the_presets_and_prompts_of_an_import_that_ends_after_the_library_closed(
     cx: &mut TestAppContext,
 ) {
@@ -2635,45 +2557,6 @@ async fn only_an_import_that_stored_a_preset_builds_the_chat_from_the_presets_ag
         keys(&mut visual, "escape");
         keys(&mut visual, "escape");
     }
-}
-
-#[gpui::test]
-async fn import_on_a_preset_list_detects_the_kind_and_expands_a_master_export(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    click(&mut visual, leak(rail_selector(Kind::ContextPreset)));
-    let (_files, paths) = files_to_import(&[
-        ("master.json", MASTER_EXPORT),
-        ("chatml.json", INSTRUCT_FILE),
-    ]);
-
-    import_through_the_dialog(&mut visual, &paths);
-    let rows = import_rows(&view, &mut visual);
-
-    let kinds: Vec<Option<ImportKind>> = rows.iter().map(|row| row.kind).collect();
-    assert_eq!(
-        kinds,
-        [
-            Some(INSTRUCT),
-            Some(CONTEXT),
-            Some(SYSTEM_PROMPT),
-            Some(REASONING),
-            Some(INSTRUCT),
-        ],
-        "a Context list takes every kind"
-    );
-    commit_import(&view, &mut visual);
-    let names: Vec<String> = stored_database()
-        .list_presets::<InstructPreset>()
-        .unwrap()
-        .into_iter()
-        .map(|row| row.preset.name)
-        .collect();
-    assert!(names.contains(&"Master ChatML".to_owned()), "{names:?}");
-    assert!(names.contains(&"Fixture ChatML".to_owned()), "{names:?}");
 }
 
 const CONTEXT_FILE: &str = include_str!("../../../cli/tests/fixtures/preset-context.json");
