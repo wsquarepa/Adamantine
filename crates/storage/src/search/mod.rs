@@ -177,7 +177,7 @@ fn run(
         "JOIN messages m ON m.rowid = messages_fts.rowid"
     };
 
-    // SQLite counts rows in an i64, so a larger limit asks for every hit, as its largest does.
+    // SQLite counts rows in an i64, so a larger limit means every hit.
     params.push(Value::Integer(i64::try_from(limit).unwrap_or(i64::MAX)));
     let limit_param = params.len();
 
