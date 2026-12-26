@@ -82,6 +82,10 @@ const STATE_TYPES: &[&str] = &[
 /// guards is process-wide. Anything else keeps its state in an owner passed explicitly.
 const SANCTIONED_GLOBALS: &[(&str, &str)] = &[
     (
+        "crates/app/src/remembered_device.rs",
+        "the lock on changes of an entry in the credential store serves the whole process",
+    ),
+    (
         "crates/config/src/lib.rs",
         "the data-directory override and the config write lock serve the whole process",
     ),

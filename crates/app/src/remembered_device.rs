@@ -34,7 +34,7 @@ use std::collections::HashMap;
 use std::fmt::{self, Write as _};
 use std::num::TryFromIntError;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use adamantine_config::ConfigError;
 use adamantine_core::crypto::{CryptoError, KEY_SET_BYTES, KeySet, SALT_LEN};
@@ -283,8 +283,19 @@ pub fn remember(
     store.set(&binding.account, &entry).map_err(unavailable)
 }
 
-/// Deletes the entry for `data_dir`. Succeeds when there is none.
+/// Keeps every deletion of an entry in this process out of the read and the write that change its
+/// gate, so that the write cannot bring back an entry deleted after the read.
+static CHANGE_LOCK: Mutex<()> = Mutex::new(());
+
+fn change_lock() -> MutexGuard<'static, ()> {
+    // The lock guards no data, so a holder that panicked left nothing half-changed in it.
+    CHANGE_LOCK.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Deletes the entry for `data_dir`, once a gate change being written is over. Succeeds when there
+/// is none.
 pub fn forget(store: &dyn CredentialStore, data_dir: &Path) -> Result<(), RememberedDeviceError> {
+    let _lock = change_lock();
     store
         .delete(&Binding::of(data_dir)?.account)
         .map_err(unavailable)
@@ -415,6 +426,7 @@ pub fn set_gate(
     if gate == Gate::Gated {
         reauthenticate(authenticator)?;
     }
+    let _lock = change_lock();
     if remembered_gate(store, path)?.is_none() {
         return Err(GateChangeError::NotRemembered);
     }
@@ -551,17 +563,12 @@ impl InMemoryCredentialStore {
         }
     }
 
-    fn entries(
-        &self,
-    ) -> Result<std::sync::MutexGuard<'_, HashMap<String, Vec<u8>>>, CredentialStoreError> {
+    fn entries(&self) -> Result<MutexGuard<'_, HashMap<String, Vec<u8>>>, CredentialStoreError> {
         match &self.unavailable {
             Some(message) => Err(CredentialStoreError {
                 message: message.clone(),
             }),
-            None => Ok(self
-                .entries
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)),
+            None => Ok(self.entries.lock().unwrap_or_else(PoisonError::into_inner)),
         }
     }
 }

@@ -7,7 +7,10 @@
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
 
 use adamantine_app::data_dir::{DataDirError, UnlockError, read_salt, set_up_passkey};
 use adamantine_app::os_reauth::{OsAuthenticator, OsReauthError, ScriptedAuthenticator};
@@ -890,6 +893,64 @@ fn a_gate_change_of_a_forgotten_entry_stores_nothing() {
         );
         assert_eq!(remembered_gate(&store, directory.path()).unwrap(), None);
     }
+}
+
+/// A store that says when it is asked to write and waits for the test to let it.
+#[derive(Debug)]
+struct HeldWriteStore<'a> {
+    entries: &'a InMemoryCredentialStore,
+    writing: Sender<()>,
+    release: Mutex<Receiver<()>>,
+}
+
+impl CredentialStore for HeldWriteStore<'_> {
+    fn get(&self, account: &str) -> Result<Option<Zeroizing<Vec<u8>>>, CredentialStoreError> {
+        self.entries.get(account)
+    }
+
+    fn set(&self, account: &str, secret: &[u8]) -> Result<(), CredentialStoreError> {
+        self.writing.send(()).unwrap();
+        self.release.lock().unwrap().recv().unwrap();
+        self.entries.set(account, secret)
+    }
+
+    fn delete(&self, account: &str) -> Result<(), CredentialStoreError> {
+        self.entries.delete(account)
+    }
+}
+
+#[test]
+fn an_entry_forgotten_while_its_gate_is_written_stays_forgotten() {
+    let directory = encrypted_dir(PASSKEY);
+    let entries = InMemoryCredentialStore::new();
+    remembered(&entries, &directory);
+    let (writing, is_writing) = mpsc::channel();
+    let (release, released) = mpsc::channel();
+    let store = HeldWriteStore {
+        entries: &entries,
+        writing,
+        release: Mutex::new(released),
+    };
+
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            set_gate(
+                &store,
+                &ScriptedAuthenticator::passing(),
+                directory.path(),
+                &directory.keys,
+                Gate::Gated,
+            )
+            .unwrap();
+        });
+        is_writing.recv().unwrap();
+        scope.spawn(|| forget(&store, directory.path()).unwrap());
+        // Long enough for a deletion that does not wait to be over before the write.
+        thread::sleep(Duration::from_millis(100));
+        release.send(()).unwrap();
+    });
+
+    assert_eq!(remembered_gate(&entries, directory.path()).unwrap(), None);
 }
 
 #[test]
