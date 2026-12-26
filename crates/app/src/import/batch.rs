@@ -95,10 +95,6 @@ pub struct StoredNames {
     unreadable: HashMap<ImportKind, ImportError>,
 }
 
-/// The comparison keys the earlier entries of a batch take, per kind, and what each was taken
-/// from.
-type BatchKeys = HashMap<ImportKind, HashMap<String, Taken>>;
-
 impl StoredNames {
     /// Reads the comparison keys of every kind's stored items: the objects of `db`, and the names
     /// `themes` takes beside its built-in themes. A themes folder that cannot be listed is kept as
@@ -150,18 +146,18 @@ impl StoredNames {
     }
 }
 
-/// A batch being resolved: the stored names it is compared against and the keys its entries so
-/// far have taken.
+/// A batch being resolved: the stored names it is compared against and the comparison keys its
+/// entries so far have taken.
 pub struct Batch<'a> {
     stored: &'a StoredNames,
-    keys: BatchKeys,
+    keys: HashMap<ImportKind, HashSet<String>>,
 }
 
 impl<'a> Batch<'a> {
     pub fn new(stored: &'a StoredNames) -> Self {
         Self {
             stored,
-            keys: BatchKeys::new(),
+            keys: HashMap::new(),
         }
     }
 
@@ -176,9 +172,13 @@ impl<'a> Batch<'a> {
         let keys = self.keys.entry(kind).or_default();
         let key = kind.name_key(entry.name);
         // An earlier entry that replaces the stored item takes its key from the batch.
-        let taken = keys.get(&key).copied().or_else(|| stored.taken(kind, &key));
+        let taken = if keys.contains(&key) {
+            Some(Taken::ByEarlierRow)
+        } else {
+            stored.taken(kind, &key)
+        };
         let Some(by) = taken else {
-            keys.insert(key, Taken::ByEarlierRow);
+            keys.insert(key);
             return Resolution::Store {
                 name: entry.name.to_owned(),
                 taken: None,
@@ -187,16 +187,16 @@ impl<'a> Batch<'a> {
         match (entry.choice, by) {
             (CollisionChoice::Skip, _) => Resolution::Skip { taken: by },
             (CollisionChoice::Replace, Taken::ByStoredItem) => {
-                keys.insert(key, Taken::ByEarlierRow);
+                keys.insert(key);
                 Resolution::Replace {
                     name: entry.name.to_owned(),
                 }
             }
             (CollisionChoice::Rename | CollisionChoice::Replace, _) => {
                 let name = free_name(kind, entry.name, |key| {
-                    keys.contains_key(key) || stored.taken(kind, key).is_some()
+                    keys.contains(key) || stored.taken(kind, key).is_some()
                 });
-                keys.insert(kind.name_key(&name), Taken::ByEarlierRow);
+                keys.insert(kind.name_key(&name));
                 Resolution::Store {
                     name,
                     taken: Some(by),
