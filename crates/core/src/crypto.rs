@@ -7,17 +7,14 @@ use crate::text::error_chain;
 use argon2::Argon2;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
-/// Errors from key derivation, salt management, and atomic file writes.
 #[derive(Debug, thiserror::Error)]
 pub enum CryptoError {
-    /// A salt file exists but is not exactly `SALT_LEN` bytes.
     #[error("invalid salt file length for {path}: expected {expected} bytes, got {actual}")]
     InvalidSaltLength {
         path: PathBuf,
         expected: usize,
         actual: usize,
     },
-    /// The salt file could not be read.
     #[error("failed to read salt file {path}")]
     ReadSaltFile {
         path: PathBuf,
@@ -33,43 +30,35 @@ pub enum CryptoError {
         db_path: PathBuf,
         salt_path: PathBuf,
     },
-    /// The directory for the salt file could not be created.
     #[error("failed to create directory for salt file {path}")]
     CreateSaltDir {
         path: PathBuf,
         #[source]
         source: std::io::Error,
     },
-    /// The salt file could not be written.
     #[error("failed to write salt file {path}")]
     WriteSaltFile {
         path: PathBuf,
         #[source]
         source: std::io::Error,
     },
-    /// The salt file disappeared between a concurrent create and the re-read.
     #[error("salt file vanished after concurrent create: {path}")]
     SaltVanished { path: PathBuf },
-    /// Serialized key-set bytes are not exactly `KEY_SET_BYTES` long.
     #[error("invalid key set length: expected {expected} bytes, got {actual}")]
     InvalidKeySetLength { expected: usize, actual: usize },
-    /// Argon2id key derivation failed.
     #[error("key derivation failed: {0}")]
     KeyDerivation(argon2::Error),
-    /// The thread that derives the backup key could not be started.
     #[error("failed to start the backup key derivation thread")]
     SpawnDerivationThread(#[source] std::io::Error),
     /// A path passed to [`write_atomic`] has no file-name component.
     #[error("path has no file name: {path}")]
     NoFileName { path: PathBuf },
-    /// The temporary file for an atomic write could not be written.
     #[error("failed to write temp file {path}")]
     WriteTempFile {
         path: PathBuf,
         #[source]
         source: std::io::Error,
     },
-    /// The atomic rename of the temporary file over the target failed.
     #[error("failed to replace file atomically {path}")]
     AtomicRename {
         path: PathBuf,

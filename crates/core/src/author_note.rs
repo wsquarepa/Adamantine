@@ -1,7 +1,5 @@
 //! Author's notes: per-session and per-character-card instruction blocks
-//! injected into the prompt at a configurable depth. Owns the `AuthorNote`
-//! type, the depths a note can have, and the `inject_author_notes` function
-//! that inserts both notes into a message vec before the API call.
+//! injected into the prompt at a configurable depth.
 
 use std::cmp::Reverse;
 

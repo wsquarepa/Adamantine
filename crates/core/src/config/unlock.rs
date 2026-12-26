@@ -1,5 +1,3 @@
-//! Unlock settings: whether this data directory has a remembered device.
-
 use serde::{Deserialize, Serialize};
 
 /// Unlock settings, nested under `[unlock]` in config.toml.

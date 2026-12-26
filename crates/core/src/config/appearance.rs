@@ -1,5 +1,3 @@
-//! Desktop appearance settings: which theme the window shows.
-
 use serde::{Deserialize, Serialize};
 
 /// The names no custom theme may take, because a `theme` setting spelled with one means the

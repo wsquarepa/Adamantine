@@ -1,5 +1,3 @@
-//! Desktop window geometry and pane layout settings.
-
 use serde::{Deserialize, Serialize};
 
 const DEFAULT_WIDTH: f32 = 1200.0;

@@ -1,5 +1,3 @@
-//! What one `admc` run uses in place of the saved settings.
-
 /// Flag values that apply to one run in place of the corresponding config fields.
 #[derive(Clone, Default)]
 pub struct CliOverrides {

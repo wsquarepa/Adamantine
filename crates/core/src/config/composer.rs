@@ -1,5 +1,3 @@
-//! Composer settings of the desktop app.
-
 use serde::{Deserialize, Serialize};
 
 /// Composer settings, nested under `[composer]` in config.toml.

@@ -19,20 +19,17 @@ use adamantine_core::redact::serde_message;
 use adamantine_core::text::error_chain;
 use toml_edit::{DocumentMut, Item, Table, TableLike, Value};
 
-/// Errors from process-boundary config operations.
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
     /// `set_data_dir` was called more than once in a production process.
     #[error("data directory override already set")]
     DataDirAlreadySet,
-    /// The data directory could not be created.
     #[error("failed to create data directory {path}")]
     CreateDataDir {
         path: PathBuf,
         #[source]
         source: std::io::Error,
     },
-    /// The config file could not be read.
     #[error("failed to read config {path}")]
     Read {
         path: PathBuf,
@@ -49,7 +46,6 @@ pub enum ConfigError {
         /// it holds the text of the file, which can hold credentials.
         message: String,
     },
-    /// The config could not be parsed as an editable TOML document.
     #[error("failed to parse editable config at {path}, line {line}, column {column}: {message}")]
     RewriteParse {
         path: PathBuf,
@@ -58,10 +54,8 @@ pub enum ConfigError {
         /// As in [`ConfigError::Parse`].
         message: String,
     },
-    /// The config could not be serialized to TOML.
     #[error("failed to serialize config")]
     Serialize(#[source] toml::ser::Error),
-    /// The config file could not be written to disk.
     #[error("failed to write config {path}")]
     Write {
         path: PathBuf,

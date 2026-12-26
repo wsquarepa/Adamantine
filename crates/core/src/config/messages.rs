@@ -1,5 +1,3 @@
-//! Settings of the desktop app's message list.
-
 use serde::{Deserialize, Serialize};
 
 /// Message list settings, nested under `[messages]` in config.toml.

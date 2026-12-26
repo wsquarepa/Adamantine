@@ -1,5 +1,3 @@
-//! Configuration sub-sections: summarization, backup, file-ingestion, and group-chat settings.
-//!
 //! A section written without some of its keys takes those from its `Default`.
 
 use serde::{Deserialize, Serialize};

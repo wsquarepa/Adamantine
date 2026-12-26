@@ -11,7 +11,6 @@ use uuid::Uuid;
 use crate::author_note::{AuthorNote, DEFAULT_DEPTH, MAX_NOTE_DEPTH};
 use crate::redact::JsonError;
 
-/// Errors from character card parsing and PNG extraction.
 #[derive(Debug, thiserror::Error)]
 pub enum CharacterError {
     #[error("failed to parse character card JSON")]

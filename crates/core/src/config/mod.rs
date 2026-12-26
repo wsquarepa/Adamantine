@@ -1,6 +1,3 @@
-//! Application configuration types: [`Config`], authentication, section defaults, desktop
-//! appearance and window settings, and CLI flag overrides that shadow config fields.
-
 mod appearance;
 mod auth;
 mod composer;
