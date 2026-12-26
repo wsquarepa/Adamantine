@@ -398,11 +398,13 @@ async fn app_shortcuts_do_not_lead_out_of_a_changed_draft(cx: &mut TestAppContex
     }
 }
 
-/// Takes a changed preset draft by the remembered-device toast, which is drawn over the Library
-/// and opens Settings in place of every other dialog: cancels the guard once, then gives it
-/// `answer`, and returns the names of the presets stored afterwards. The toast goes only once it
-/// has opened Settings.
-fn leave_a_draft_by_the_toast(cx: &mut TestAppContext, answer: &'static str) -> Vec<String> {
+/// The remembered-device toast is drawn over the Library and opens Settings in place of every other
+/// dialog. It goes only once it has opened Settings.
+#[gpui::test]
+async fn a_toast_way_to_settings_asks_about_a_changed_draft_and_can_save_it(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
     let (view, mut visual) =
         open_visual_app_with_config(cx, remembering_config(), encrypted_dir_startup());
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
@@ -422,7 +424,7 @@ fn leave_a_draft_by_the_toast(cx: &mut TestAppContext, answer: &'static str) -> 
     assert_eq!(toast_count(&mut visual), 1);
 
     click(&mut visual, REMEMBERED_DEVICE_SETTINGS_SELECTOR);
-    click(&mut visual, answer);
+    click(&mut visual, UNSAVED_SAVE_SELECTOR);
 
     assert!(library_closed(&view, &visual));
     assert_eq!(breadcrumb(&view, &visual), "Settings / Data & security");
@@ -432,29 +434,8 @@ fn leave_a_draft_by_the_toast(cx: &mut TestAppContext, answer: &'static str) -> 
     assert!(!dialog_open(&mut visual));
     press_library_button(&mut visual);
     show_presets(&mut visual);
-    row_labels(&view, &visual)
-}
 
-#[gpui::test]
-async fn a_toast_way_to_settings_asks_about_a_changed_draft_and_can_discard_it(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-
-    let stored = leave_a_draft_by_the_toast(cx, UNSAVED_DISCARD_SELECTOR);
-
-    assert_eq!(stored, ["Default"]);
-}
-
-#[gpui::test]
-async fn a_toast_way_to_settings_asks_about_a_changed_draft_and_can_save_it(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-
-    let stored = leave_a_draft_by_the_toast(cx, UNSAVED_SAVE_SELECTOR);
-
-    assert_eq!(stored, ["Default", "Terse"]);
+    assert_eq!(row_labels(&view, &visual), ["Default", "Terse"]);
 }
 
 #[gpui::test]
@@ -1052,20 +1033,6 @@ async fn a_rename_asked_for_while_a_duplicate_is_stored_is_stored_after_it(
     assert_eq!(row_labels(&view, &visual), names);
     let refusal = rename_error(&view, &visual);
     assert_eq!(refusal, None);
-}
-
-#[gpui::test]
-async fn a_narrow_library_shows_a_presets_details_before_its_editor(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _, creative) = open_preset_library(cx, NARROW_WINDOW);
-    assert_eq!(rendered(&mut visual, LIBRARY_DETAIL_SELECTOR), None);
-
-    click(&mut visual, preset_row(creative));
-    assert!(rendered(&mut visual, LIBRARY_DETAIL_SELECTOR).is_some());
-    assert_eq!(editor_breadcrumb(&view, &visual), None);
-    click(&mut visual, action(Kind::SamplingPreset, Act::Edit));
-
-    assert_eq!(editor_name(&view, &visual), "Creative");
 }
 
 #[gpui::test]

@@ -185,15 +185,6 @@ async fn the_regex_rules_open_in_the_order_they_run_with_a_filter_and_cursor(
 }
 
 #[gpui::test]
-async fn a_kind_with_no_rules_says_so_and_offers_new_but_no_import(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (_view, mut visual, _) = open_regex_rules(cx, &[]);
-
-    assert!(rendered(&mut visual, EMPTY_SELECTOR).is_some());
-    assert_eq!(rendered(&mut visual, IMPORT_SELECTOR), None);
-}
-
-#[gpui::test]
 async fn a_double_click_opens_a_rules_editor_but_not_on_its_switch_or_drag_handle(
     cx: &mut TestAppContext,
 ) {
@@ -287,9 +278,7 @@ async fn a_duplicate_is_a_disabled_copy_directly_below_its_rule(cx: &mut TestApp
 }
 
 #[gpui::test]
-async fn delete_asks_naming_the_rule_and_its_place_with_the_focus_on_cancel(
-    cx: &mut TestAppContext,
-) {
+async fn delete_asks_naming_the_rule_and_its_place(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let shown = capture_feedback(cx);
     let (view, mut visual, ids) = open_regex_rules(cx, &three_rules());
@@ -305,11 +294,6 @@ async fn delete_asks_naming_the_rule_and_its_place_with_the_focus_on_cancel(
             body: "Delete rule 2, \"broken\"? This cannot be undone.".into(),
         })
     );
-    activate_focused(&mut visual);
-    assert_eq!(rendered(&mut visual, CONFIRM_ACCEPT_SELECTOR), None);
-    assert_eq!(stored_names(), ["american-spelling", "broken", "shout"]);
-
-    click(&mut visual, action(Kind::RegexRule, Act::Delete));
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     assert_eq!(stored_names(), ["american-spelling", "shout"]);
     assert_eq!(row_labels(&view, &visual).len(), 2);

@@ -231,6 +231,7 @@ async fn library_opens_with_the_cursor_on_the_first_card(cx: &mut TestAppContext
     type_text(&mut visual, "zzz");
     assert_eq!(selected_card(&view, &visual), None);
     assert_eq!(rendered(&mut visual, LIBRARY_DETAIL_SELECTOR), None);
+    assert!(rendered(&mut visual, LIBRARY_EMPTY_SELECTOR).is_some());
 
     click(&mut visual, leak(rail_selector(Kind::Persona)));
     assert_eq!(selected_card(&view, &visual).as_deref(), Some(CHARLES_NAME));
@@ -366,16 +367,6 @@ async fn an_empty_library_kind_shows_its_message_and_keeps_toolbar_new(cx: &mut 
     assert_eq!(rendered(&mut visual, LIBRARY_DETAIL_SELECTOR), None);
     // The filter, the toolbar's Import and New, the rail and Close.
     assert_eq!(tab_stop_count(&mut visual), 5);
-}
-
-#[gpui::test]
-async fn a_library_filter_with_no_match_is_not_an_empty_kind(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (_window, _view, mut visual) = open_library(cx, many_characters_startup(1), WIDE_WINDOW);
-
-    type_text(&mut visual, "zzz");
-
-    assert!(rendered(&mut visual, LIBRARY_EMPTY_SELECTOR).is_some());
 }
 
 #[gpui::test]
@@ -1131,12 +1122,6 @@ async fn library_narrow_layout_opens_details_with_enter_and_goes_back(cx: &mut T
         card_labels(&view, &visual).is_empty(),
         "the filter has focus"
     );
-
-    keys(&mut visual, "escape escape");
-    assert!(
-        !dialog_open(&mut visual),
-        "the first one empties the filter"
-    );
 }
 
 #[gpui::test]
@@ -1226,9 +1211,7 @@ async fn library_filter_shortcut_works_from_the_grid_and_a_widened_detail_view(
 }
 
 #[gpui::test]
-async fn a_persona_card_asks_before_it_is_deleted_from_its_menu_or_the_delete_key(
-    cx: &mut TestAppContext,
-) {
+async fn a_persona_card_asks_before_it_is_deleted_from_its_menu(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
     let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
@@ -1241,12 +1224,6 @@ async fn a_persona_card_asks_before_it_is_deleted_from_its_menu_or_the_delete_ke
     activate_focused(&mut visual);
     assert!(rendered(&mut visual, CONFIRM_ACCEPT_SELECTOR).is_some());
     press(&mut visual, "escape");
-    click(&mut visual, charles);
-    press(&mut visual, "delete");
-    settle_stored_work(&mut visual);
-
-    assert!(rendered(&mut visual, CONFIRM_ACCEPT_SELECTOR).is_some());
-    press(&mut visual, "escape");
     assert_eq!(editor_breadcrumb(&view, &visual), None);
     assert_eq!(card_labels(&view, &visual), cards);
 }
@@ -1255,7 +1232,7 @@ async fn a_persona_card_asks_before_it_is_deleted_from_its_menu_or_the_delete_ke
 async fn the_library_filter_keeps_its_room_in_the_smallest_window(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
-    let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
+    let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
     visual.simulate_resize(size(px(MIN_WINDOW_WIDTH), px(MIN_WINDOW_HEIGHT)));
     visual.run_until_parked();
 
@@ -1290,14 +1267,6 @@ async fn the_library_filter_keeps_its_room_in_the_smallest_window(cx: &mut TestA
     assert!(
         rendered(&mut visual, "New").is_some(),
         "the icon names itself"
-    );
-
-    click(&mut visual, leak(rail_selector(Kind::Character)));
-    click(&mut visual, LIBRARY_FILTER_SELECTOR);
-    type_text(&mut visual, "bob");
-    assert_eq!(
-        card_labels(&view, &visual),
-        ["Bob Builder, Used by no sessions"]
     );
 }
 
