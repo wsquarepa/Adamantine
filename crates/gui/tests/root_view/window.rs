@@ -72,31 +72,36 @@ fn window_declares_title_and_app_id(cx: &mut TestAppContext) {
 /// app draws with. It holds no system fonts, so only a bundled face can answer.
 #[cfg(target_os = "linux")]
 #[test]
-fn text_at_weights_400_500_600_and_700_is_shaped_by_four_different_bundled_faces() {
+fn upright_text_at_four_weights_and_italic_text_are_shaped_by_different_bundled_faces() {
     let platform_text = gpui_renderer_wgpu::CosmicTextSystem::new_without_system_fonts("Noto Sans");
     let mut cx = gpui::HeadlessAppContext::new(Arc::new(platform_text));
     cx.update(|cx| init(cx).expect("GUI initialises"));
     let text_system = gpui::WindowTextSystem::new(Arc::clone(cx.text_system()));
 
     let shaped = [
-        gpui::FontWeight::NORMAL,
-        gpui::FontWeight::MEDIUM,
-        gpui::FontWeight::SEMIBOLD,
-        gpui::FontWeight::BOLD,
+        (gpui::FontWeight::NORMAL, gpui::FontStyle::Normal),
+        (gpui::FontWeight::MEDIUM, gpui::FontStyle::Normal),
+        (gpui::FontWeight::SEMIBOLD, gpui::FontStyle::Normal),
+        (gpui::FontWeight::BOLD, gpui::FontStyle::Normal),
+        (gpui::FontWeight::NORMAL, gpui::FontStyle::Italic),
     ]
-    .map(|weight| {
+    .map(|(weight, style)| {
         let text = gpui::SharedString::from("Medium and SemiBold differ");
         let run = gpui::TextRun {
             len: text.len(),
             font: gpui::Font {
                 weight,
+                style,
                 ..gpui::font("Noto Sans")
             },
             ..Default::default()
         };
         let line = text_system.shape_line(text, px(16.), &[run], None);
         let [face] = line.runs.as_slice() else {
-            panic!("one face shapes the line at {weight:?}: {:?}", line.runs);
+            panic!(
+                "one face shapes the line at {weight:?} {style:?}: {:?}",
+                line.runs
+            );
         };
         (face.font_id, line.width)
     });
@@ -105,7 +110,7 @@ fn text_at_weights_400_500_600_and_700_is_shaped_by_four_different_bundled_faces
     assert_eq!(faces.len(), shaped.len(), "{shaped:?}");
     // Each heavier face of Noto Sans is wider, so no weight was given another's face.
     assert!(
-        shaped.windows(2).all(|pair| pair[0].1 < pair[1].1),
+        shaped[..4].windows(2).all(|pair| pair[0].1 < pair[1].1),
         "{shaped:?}"
     );
 }
