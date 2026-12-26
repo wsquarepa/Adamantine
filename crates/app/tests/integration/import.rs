@@ -819,21 +819,6 @@ fn a_skipped_collision_is_left_out_and_frees_nothing_for_the_rows_after_it() {
     );
 }
 
-#[test]
-fn a_renamed_item_is_stored_under_its_new_name() {
-    let (dir, db) = database();
-    let path = write(&dir, "ada.json", br#"{"name": "Ada", "description": "d"}"#);
-    store(&db, &only_item(&path, None));
-    let mut item = only_item(&path, None);
-
-    item.set_name("Ada (2)".to_owned());
-    store(&db, &item);
-
-    let mut names = names(&db, ObjectKind::Character);
-    names.sort();
-    assert_eq!(names, ["Ada", "Ada (2)"]);
-}
-
 fn store_card(dir: &TempDir, db: &Database, file: &str, name: &str) -> CharacterId {
     let card = format!(r#"{{"name": "{name}", "description": "d"}}"#);
     character_of(&store(

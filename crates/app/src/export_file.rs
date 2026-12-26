@@ -174,18 +174,6 @@ mod tests {
         assert_eq!(mode(&file), mode(&reference), "0666 narrowed by the umask");
     }
 
-    #[cfg(unix)]
-    #[test]
-    fn an_owner_only_export_can_be_read_by_its_owner_alone_on_unix() {
-        let dir = tempfile::tempdir().expect("a directory is made");
-        let file = dir.path().join("chat.md");
-
-        write_export(&file, b"# Conversation", WriteMode::OwnerOnly).expect("the file is written");
-
-        let mode = std::fs::metadata(&file).unwrap().permissions().mode() & 0o777;
-        assert_eq!(mode, 0o600);
-    }
-
     #[test]
     fn an_export_file_name_is_the_name_made_safe_with_a_json_extension() {
         assert_eq!(

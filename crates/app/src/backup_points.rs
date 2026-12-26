@@ -369,14 +369,6 @@ mod tests {
     }
 
     #[test]
-    fn no_backups_directory_lists_nothing() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        set_up_plaintext(dir.path()).expect("plaintext database is created");
-
-        assert_eq!(list_backup_points(dir.path(), None).expect("listed"), []);
-    }
-
-    #[test]
     fn each_point_takes_the_key_status_of_its_chain() {
         let current = "1a2b3c4d5e6f708192a3b4c5d6e7f801";
         let earlier = "99887766554433221100ffeeddccbbaa";

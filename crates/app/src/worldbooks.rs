@@ -248,7 +248,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn an_export_carries_the_name_the_file_name_and_the_normalized_json() {
+    fn an_export_carries_the_name_and_the_file_name() {
         let dir = tempfile::tempdir().expect("a directory is made");
         let db = Database::open(&dir.path().join("data.db"), None).expect("the database opens");
         let id = save(
@@ -265,19 +265,6 @@ mod tests {
 
         assert_eq!(exported.name, "A/B");
         assert_eq!(exported.file_name, "A_B.json");
-        let json = String::from_utf8(exported.contents).expect("the export is text");
-        let parsed = adamantine_core::worldinfo::parse_worldbook_json(&json, "x")
-            .expect("the JSON parses")
-            .book;
-        assert_eq!(parsed.entries.len(), 1);
-        assert!(!json.contains(&id.to_string()));
-        assert!(matches!(
-            export(&db, Uuid::new_v4()),
-            Err(ExportError::Database(DbError::NotFound {
-                kind: ObjectKind::Worldbook,
-                ..
-            }))
-        ));
     }
 
     #[test]

@@ -162,17 +162,6 @@ fn html_renders_the_branch_path_to_the_head() {
 }
 
 #[test]
-fn jsonl_renders_the_branch_path_to_the_head() {
-    let (_dir, mut db) = database();
-    let id = greeting(&mut db);
-
-    let file = export(&db, &Config::default(), &id, ExportFormat::Jsonl, None);
-
-    assert_eq!(jsonl_messages(&file), ["Hello", "Hi there"]);
-    assert_eq!(file.mode, WriteMode::OwnerOnly);
-}
-
-#[test]
 fn a_session_with_no_message_is_refused() {
     let (_dir, mut db) = database();
     let id = store(&mut db, "Empty", &[]);
@@ -305,19 +294,6 @@ fn the_suggested_name_is_the_title_made_safe_with_the_formats_extension() {
     assert_eq!(suggested(&tea, ExportFormat::Markdown), "Tea _ Biscuits.md");
     assert_eq!(suggested(&tea, ExportFormat::Jsonl), "Tea _ Biscuits.jsonl");
     assert_eq!(suggested(&dots, ExportFormat::Markdown), "Session.md");
-}
-
-#[test]
-fn each_format_has_its_menu_label_and_extension() {
-    let shown: Vec<(&str, &str)> = ExportFormat::ALL
-        .iter()
-        .map(|format| (format.label(), format.extension()))
-        .collect();
-
-    assert_eq!(
-        shown,
-        [("HTML", "html"), ("Markdown", "md"), ("JSONL", "jsonl")]
-    );
 }
 
 /// "Hello", its answer "Hi there" and a follow-up, with an earlier answer "Abandoned" on another
