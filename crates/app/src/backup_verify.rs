@@ -250,8 +250,8 @@ pub fn archived_chain_keys(
 
 /// Checks the files of the chain of the backup point `point_id` and replays it under
 /// `archived`, the keys from [`archived_chain_keys`]. `keys` are the directory's current keys,
-/// which open the index. Errors with the [`BackupError`] of opening the index, or
-/// [`BackupError::UnknownPoint`] when the point is gone.
+/// which open the index. Errors with the [`BackupError`] of opening the index, or as
+/// [`BackupIndex::point`] does when the point or its base is gone.
 pub fn check_archived_chain(
     data_dir: &Path,
     keys: Option<&KeySet>,
@@ -260,12 +260,7 @@ pub fn check_archived_chain(
     progress: &OperationProgress,
 ) -> Result<VerifyReport, BackupError> {
     let index = open_listed_index(data_dir, keys)?;
-    let point = index
-        .find_entry(point_id)
-        .ok_or_else(|| BackupError::UnknownPoint {
-            id: point_id.to_owned(),
-        })?;
-    let root = chain_root(&index, point);
+    let root = index.point(point_id)?.base;
     let chain: Vec<&BackupEntry> = index
         .entries
         .iter()
