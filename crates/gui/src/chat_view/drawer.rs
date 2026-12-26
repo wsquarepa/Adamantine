@@ -453,6 +453,7 @@ mod tests {
         for text in ["/macro ", "/m anything"] {
             assert_eq!(listed(text, &NONE_STORED).expect(text), [NEW_MACRO_LABEL]);
             assert_eq!(first_row(text, &NONE_STORED).enter, Accept::NewMacro);
+            assert_eq!(first_row(text, &NONE_STORED).click, Accept::NewMacro);
         }
     }
 

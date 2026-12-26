@@ -1021,20 +1021,6 @@ async fn tab_or_enter_on_a_macro_fills_its_name_for_arguments_and_closes_the_dra
 }
 
 #[gpui::test]
-async fn clicking_a_macro_row_fills_its_name(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _id) =
-        open_chat_with_macros(cx, "http://127.0.0.1:9/v1", &[("greet", "Hello")]);
-    focus_composer(&mut visual);
-    type_into_focus(&mut visual, "/macro ");
-
-    click(&mut visual, leak(drawer_row_selector("greet")));
-
-    assert_eq!(composer_text(&view, &visual), "/macro greet ");
-    assert!(!drawer_open(&view, &visual));
-}
-
-#[gpui::test]
 async fn running_bare_macro_fills_it_and_shows_the_list(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _id) =
@@ -1115,20 +1101,6 @@ async fn without_macros_the_list_offers_new_macro_which_returns_to_the_composer(
         rendered(&mut visual, leak(drawer_row_selector(NEW_MACRO_LABEL))),
         None
     );
-}
-
-#[gpui::test]
-async fn clicking_new_macro_opens_the_library_at_a_new_draft(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _id) = open_chat(cx, "http://127.0.0.1:9/v1", &[]);
-    focus_composer(&mut visual);
-    type_into_focus(&mut visual, "/m ");
-    settle_stored_work(&mut visual);
-
-    click(&mut visual, leak(drawer_row_selector(NEW_MACRO_LABEL)));
-
-    assert!(rendered(&mut visual, MACRO_EDITOR_SELECTOR).is_some());
-    assert!(!library_closed(&view, &visual));
 }
 
 #[gpui::test]

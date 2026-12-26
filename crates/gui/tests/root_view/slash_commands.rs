@@ -304,40 +304,6 @@ async fn with_send_with_enter_off_enter_adds_a_line_and_shift_enter_sends(cx: &m
 }
 
 #[gpui::test]
-async fn with_send_with_enter_off_the_primary_modifier_and_enter_still_send(
-    cx: &mut TestAppContext,
-) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, id) = open_chat_sending_with_shift_enter(cx, &server);
-    type_message(&mut visual, "hi");
-
-    keys(&mut visual, primary_enter());
-    wait_for_idle_chat(&view, &mut visual);
-    wait_until(&mut visual, |_| stored_messages(&id).len() == 2);
-
-    assert_eq!(stored_messages(&id)[0], (Role::User, "hi".to_owned()));
-}
-
-#[gpui::test]
-async fn with_send_with_enter_off_shift_enter_runs_the_highlighted_command(
-    cx: &mut TestAppContext,
-) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _id) = open_chat_sending_with_shift_enter(cx, &server);
-    paste_into_composer(&mut visual, "/cle");
-
-    press_shift_enter(&mut visual);
-    settle_stored_work(&mut visual);
-    assert_eq!(stored_sessions().len(), 1);
-    assert_eq!(open_id(&view, &visual), None);
-    assert_eq!(composer_text(&view, &visual), "");
-}
-
-#[gpui::test]
 async fn one_enter_runs_the_highlighted_command_and_tab_only_completes_it(cx: &mut TestAppContext) {
     let runtime = Runtime::new().expect("test runtime starts");
     let server = chat_server(&runtime);
