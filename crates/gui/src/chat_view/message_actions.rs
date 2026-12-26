@@ -30,7 +30,7 @@ use crate::keyboard::{
     CopyMessage, EditMessage, ForkMessage, MESSAGE_CONTEXT, NextBranch, OpenContextMenu,
     PreviousBranch, ROW_MENU_CONTEXT, RetryMessage,
 };
-use crate::row_menu::export_up_to_here_as;
+use crate::row_menu::export_entry;
 use crate::tooltip::tooltipped;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -515,7 +515,7 @@ impl ChatView {
                     });
                 }
             });
-            items.push(export_up_to_here_as(export, window, cx));
+            items.push(export_entry("Export up to here as", export, window, cx));
         }
         let files = self
             .messages()

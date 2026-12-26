@@ -20,30 +20,10 @@ pub const ROW_MENU_SELECTOR: &str = "row-menu";
 
 const WINDOW_MARGIN: Pixels = px(8.);
 
-const EXPORT_AS_LABEL: &str = "Export as";
-const EXPORT_UP_TO_HERE_AS_LABEL: &str = "Export up to here as";
-
-/// The "Export as" entry of a session: a submenu of one entry per format, each calling `export`
-/// with its format. Without `export` there is nothing to export, and the entry is disabled and
-/// has no submenu.
-pub(crate) fn export_as(
-    export: Option<impl Fn(ExportFormat, &mut App) + Clone + 'static>,
-    window: &mut Window,
-    cx: &mut App,
-) -> PopupMenuItem {
-    export_entry(EXPORT_AS_LABEL, export, window, cx)
-}
-
-/// The "Export up to here as" entry of a message, which works as [`export_as`] does.
-pub(crate) fn export_up_to_here_as(
-    export: Option<impl Fn(ExportFormat, &mut App) + Clone + 'static>,
-    window: &mut Window,
-    cx: &mut App,
-) -> PopupMenuItem {
-    export_entry(EXPORT_UP_TO_HERE_AS_LABEL, export, window, cx)
-}
-
-fn export_entry(
+/// The entry called `label`, which exports a session or a part of one: a submenu of one entry per
+/// format, each calling `export` with its format. Without `export` there is nothing to export, and
+/// the entry is disabled and has no submenu.
+pub(crate) fn export_entry(
     label: &'static str,
     export: Option<impl Fn(ExportFormat, &mut App) + Clone + 'static>,
     window: &mut Window,

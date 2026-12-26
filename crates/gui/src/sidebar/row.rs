@@ -22,7 +22,7 @@ use crate::keyboard::{
     SESSION_ROW_CONTEXT,
 };
 use crate::portrait::{MonogramText, PORTRAIT_ASPECT, rounded_portrait};
-use crate::row_menu::export_as;
+use crate::row_menu::export_entry;
 use crate::theme;
 use crate::theme::type_scale::{BASE_LINE_HEIGHT, SECONDARY_SIZE};
 
@@ -231,7 +231,7 @@ impl Sidebar {
                             })
                             .ok();
                     });
-                    let export = export_as(export, window, cx);
+                    let export = export_entry("Export as", export, window, cx);
                     menu.item(rename).item(export).item(delete)
                 },
                 window,

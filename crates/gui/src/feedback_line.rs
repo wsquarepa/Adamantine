@@ -231,14 +231,6 @@ pub(crate) fn beside(label: impl IntoElement, message: Option<impl IntoElement>)
                 .flex_1()
                 .min_w_0()
                 .self_stretch()
-                .children(message.map(|message| {
-                    h_flex()
-                        .absolute()
-                        .top_0()
-                        .bottom_0()
-                        .left_0()
-                        .right_0()
-                        .child(message)
-                })),
+                .children(message.map(|message| h_flex().absolute().inset_0().child(message))),
         )
 }

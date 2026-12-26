@@ -28,7 +28,6 @@ use crate::theme::{self, type_scale::HEADING_SIZE};
 pub(crate) const CONTROL_SIZE: Pixels = px(32.);
 pub(crate) const CONTROL_ICON_SIZE: Pixels = px(14.);
 const ICON_BUTTON_ICON_SIZE: Pixels = px(16.);
-const CLOSE_ICON_SIZE: Pixels = px(16.);
 const BUTTON_PADDING: Pixels = px(12.);
 const BUTTON_GAP: Pixels = px(6.);
 /// The dialog surface's border, on each side.
@@ -327,20 +326,12 @@ pub(crate) fn labelled_button(
 
 /// The button that closes a dialog as Escape does, unless the caller gives it another click.
 pub(crate) fn close_button(selector: &'static str, cx: &App) -> Button {
-    Button::new(selector)
+    let icon = Icon::new(IconName::Close).text_color(cx.theme().foreground);
+    icon_button(selector, icon, "Close")
         .debug_selector(move || selector.to_owned())
         .flex_shrink_0()
         .on_click(|_, window, cx| window.dispatch_action(Box::new(Cancel), cx))
         .ghost()
-        .size(CONTROL_SIZE)
-        .p_0()
-        // The toolkit's icon slot derives its size from the theme font size.
-        .child(
-            Icon::new(IconName::Close)
-                .with_size(CLOSE_ICON_SIZE)
-                .text_color(cx.theme().foreground),
-        )
-        .accessibility_label("Close")
 }
 
 /// The button that adds a row to a list of a draft. Its place decides its width, so the caller

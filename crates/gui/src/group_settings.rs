@@ -195,22 +195,12 @@ impl GroupSettings {
             .drain(..)
             .map(|member| (member.id, member.talkativeness))
             .collect();
-        let members = members
-            .iter()
-            .map(|member| {
-                let chosen = chosen.get(&member.id).copied();
-                (member.clone(), chosen.unwrap_or(DEFAULT_TALKATIVENESS))
-            })
-            .collect();
-        self.show_members(members, cx);
-    }
-
-    /// Shows a slider for each of `members`, in order, at its talkativeness.
-    fn show_members(&mut self, members: Vec<(CastMember, f32)>, cx: &mut Context<Self>) {
         let notches = talkativeness_notches(members.len());
         self.members = members
-            .into_iter()
-            .map(|(CastMember { id, name }, talkativeness)| {
+            .iter()
+            .cloned()
+            .map(|CastMember { id, name }| {
+                let talkativeness = chosen.get(&id).copied().unwrap_or(DEFAULT_TALKATIVENESS);
                 let slider = cx.new(|_| {
                     SliderState::new()
                         .min(0.)
@@ -250,7 +240,7 @@ impl GroupSettings {
             members: members.collect(),
             talkativeness: self.talkativeness(),
             chat_mode: self.chat_mode(),
-            scenario: self.scenario(cx),
+            scenario: self.scenario.read(cx).value(cx),
         }
     }
 
@@ -289,11 +279,6 @@ impl GroupSettings {
             .iter()
             .map(|member| (member.name.to_string(), member.talkativeness))
             .collect()
-    }
-
-    /// The scenario as typed, which may be blank.
-    pub fn scenario(&self, cx: &App) -> String {
-        self.scenario.read(cx).value(cx)
     }
 
     /// Whether the Scenario field is expanded, which leaves it the only thing shown.

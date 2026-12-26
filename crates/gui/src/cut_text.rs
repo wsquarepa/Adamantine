@@ -3,29 +3,8 @@
 
 use gpui::{App, ElementId, IntoElement, SharedString, Styled as _, TextLayout, Window, canvas};
 
-/// An empty element that, once `layout` has laid out `text`, runs `record` with whether the text
-/// was cut short, if that differs from `was_cut`. Layout is only known while the frame is drawn,
-/// which no longer takes changes, so `record` waits for the next frame.
-fn watch_cut(
-    layout: TextLayout,
-    text: SharedString,
-    was_cut: bool,
-    record: impl FnOnce(bool, &mut App) + 'static,
-) -> impl IntoElement {
-    canvas(
-        |_, _, _| {},
-        move |_, (), window, _| {
-            let cut = layout.text() != text.as_ref();
-            if cut != was_cut {
-                window.on_next_frame(move |_, cx| record(cut, cx));
-            }
-        },
-    )
-    .absolute()
-}
-
 /// Whether the text of `layout` was cut short when last drawn, kept under `key`, and the
-/// [`watch_cut`] element that keeps that so.
+/// empty element that keeps that so.
 pub(crate) fn kept_cut(
     key: ElementId,
     layout: TextLayout,
@@ -34,12 +13,22 @@ pub(crate) fn kept_cut(
     cx: &mut App,
 ) -> (bool, impl IntoElement + use<>) {
     let cut = window.use_keyed_state(key, cx, |_, _| false);
-    let is_cut = *cut.read(cx);
-    let watch = watch_cut(layout, text, is_cut, move |now_cut, cx| {
-        cut.update(cx, |cut, cx| {
-            *cut = now_cut;
-            cx.notify();
-        });
-    });
-    (is_cut, watch)
+    let was_cut = *cut.read(cx);
+    let watch = canvas(
+        |_, _, _| {},
+        move |_, (), window, _| {
+            let is_cut = layout.text() != text.as_ref();
+            if is_cut != was_cut {
+                // The layout is only known while the frame is drawn, which no longer takes changes.
+                window.on_next_frame(move |_, cx| {
+                    cut.update(cx, |cut, cx| {
+                        *cut = is_cut;
+                        cx.notify();
+                    });
+                });
+            }
+        },
+    )
+    .absolute();
+    (was_cut, watch)
 }
