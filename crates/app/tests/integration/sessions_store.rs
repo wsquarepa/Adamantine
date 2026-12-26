@@ -202,10 +202,16 @@ fn forking_leaves_the_original_unchanged() {
     store_branched_session(&mut db);
     let before = whole_session(&db, "branched");
     let listed_before = list_sessions(&db, &plain()).unwrap();
+    let changed_at = |db: &Database| {
+        let mut stored = db.list_sessions().unwrap().into_iter();
+        stored.find(|it| it.id == "branched").unwrap().updated_at
+    };
+    let changed_before = changed_at(&db);
 
     fork_session(&mut db, "branched", 2).unwrap();
 
     assert_eq!(whole_session(&db, "branched"), before);
+    assert_eq!(changed_at(&db), changed_before);
     let listed_after = list_sessions(&db, &plain()).unwrap();
     assert_eq!(listed_after.len(), 2);
     assert!(listed_after.contains(&listed_before[0]));

@@ -128,12 +128,8 @@ pub struct SessionSummary {
     /// flickers.` A reply in any other session names nobody. `None` for a session with no
     /// message, or one whose last message shows no text.
     pub preview: Option<String>,
-    /// RFC 3339 timestamp of the last message, if the session has one.
-    pub last_message_at: Option<String>,
     /// Whether the session's Branch path holds a message, so there is a conversation to export.
     pub has_branch_path: bool,
-    /// RFC 3339 timestamp of the last change to the session.
-    pub last_activity: String,
     age_timestamp: Option<DateTime<FixedOffset>>,
 }
 
@@ -427,9 +423,7 @@ pub fn list_sessions(
                 character_id: character.cloned(),
                 cast,
                 preview,
-                last_message_at,
                 has_branch_path,
-                last_activity: entry.updated_at,
                 age_timestamp,
             }
         })
@@ -1079,7 +1073,6 @@ mod tests {
             Role::Assistant,
             "<think>Who asks?</think>\n\n  Of course, {{user}}. I am {{char}}.  \nMore.".to_owned(),
         );
-        let sent_at = reply.timestamp.clone();
         talked.tree.push(Some(asked), reply);
         db.insert_session("talked", &talked, None)
             .expect("the session is stored");
@@ -1095,7 +1088,6 @@ mod tests {
             listed[0].preview.as_deref(),
             Some("Of course, Charles. I am Ada.")
         );
-        assert_eq!(listed[0].last_message_at.as_deref(), Some(sent_at.as_str()));
     }
 
     #[test]
