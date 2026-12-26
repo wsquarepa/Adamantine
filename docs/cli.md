@@ -25,7 +25,7 @@ These go before a subcommand, as in `admc -d ./data recover list`, and override 
 | `--talkativeness <VALUES>` | Per-character weights of a new group chat, such as `alice=0.7,bob=0.3`; exits with code 2 in a chat that is not a group |
 | `--speaker <NAME>` | Make this member of a group chat's cast reply, printed as `Name: text`; exits with code 2 outside a group or for a name not in the cast |
 | `--no-summarize` | Do not condense the session for this run, even when condensing is on |
-| `-t`, `--template <NAME>` | Instruct preset by its exact, case-sensitive name, such as `Mistral V3-Tekken`, `ChatML`, or `Raw`; an unknown name fails and lists the valid ones |
+| `-t`, `--template <NAME>` | Instruct preset by its exact, case-sensitive name, such as `Mistral V3-Tekken`, `ChatML`, or `Raw`; exits with code 2 for an unknown name and lists the valid ones |
 | `--temperature`, `--top-k`, `--top-p`, `--min-p`, `--repeat-last-n`, `--repeat-penalty` `<N>` | Sampling values. A repeat window of `0` or a repeat penalty of `1` turns the penalty off; a negative window or a penalty that is not above `0` is refused, as llama.cpp refuses it (see [Sampling](configuration.md#sampling)) |
 | `--max-tokens <N>` | Maximum tokens to generate; `-1` means unlimited |
 | `--api-url <URL>` | API base URL without `/completions`; also `ADAMANTINE_API_URL` |
@@ -49,7 +49,7 @@ ADAMANTINE_AUTH_HEADER_VALUE=secret admc --auth-type header --auth-header-name X
 |---|---|
 | `0` | Success, also when you leave a picker or a menu without choosing |
 | `1` | Any other failure, such as a missing database or one written by a newer version |
-| `2` | The request is not valid, or you answered no to a question. An empty answer and the end of the input give the default, which is no for these questions |
+| `2` | The request is not valid, such as a value that cannot be read or an unknown name or ID of stored data, or you answered no to a question. An empty answer and the end of the input give the default, which is no for these questions |
 | `3` | The database, the file given to `db import` or the backup given to `recover restore` was made by a version before 4.0.0, or the schema of the file given to `db import` does not match |
 | `4` | [Another process is writing](#writer-lock) to the data directory |
 | `5` | A read-only command found a database that is empty or that needs an upgrade; run a writing command or open the desktop app once |
@@ -230,7 +230,7 @@ admc db dump backup.db
 admc db import edited.db
 ```
 
-`sql` runs one statement, with or without its final `;`, and refuses one with a quote or comment that is never closed. `--format` prints its rows as `table` (the default), `pipe`, `csv` or `json`. Without `--write`, `sql` and `shell` are read-only. With it, `shell` still starts read-only until you type `.write on`. Both always refuse the pragmas that change the encryption key or a cipher setting or write a file of their own, such as `PRAGMA rekey`; change the passkey in the desktop app, in Settings › Data & security.
+`sql` runs one statement, with or without its final `;`. Anything else, such as two statements or one with a quote or comment that is never closed, is refused with exit code 2. `--format` prints its rows as `table` (the default), `pipe`, `csv` or `json`. Without `--write`, `sql` and `shell` are read-only. With it, `shell` still starts read-only until you type `.write on`. Both always refuse the pragmas that change the encryption key or a cipher setting or write a file of their own, such as `PRAGMA rekey`; change the passkey in the desktop app, in Settings › Data & security.
 
 `shell` runs what you type once its last statement has its `;`, and a trigger once its body is closed with `END;`. At the end of piped input or of a `.read` file the last statement may go without. A quote or comment that is never closed there leaves out its statement and all that follows, and `shell` says so. A statement that fails stops the rest of the same line or file.
 
