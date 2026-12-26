@@ -802,9 +802,7 @@ async fn the_next_drawer_lists_what_the_library_saved_deleted_and_imported(
 
     let third = r#"{"kind": "macro", "name": "third", "template": "Three"}"#;
     let (_files, paths) = files_on_disk(&[("third.json", third)]);
-    let over = somewhere_in_the_window(&mut visual);
-    drop_files(&mut visual, over, &paths);
-    import_rows(&view, &mut visual);
+    drop_in_the_window(&view, &mut visual, &paths);
     commit_import(&view, &mut visual);
     press(&mut visual, "escape");
     press(&mut visual, "escape");

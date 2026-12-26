@@ -416,9 +416,7 @@ impl BackedUp {
             Self::ImportOverStored => {
                 let ada = r#"{"name": "Ada Lovelace", "description": "Counts."}"#;
                 let (folder, paths) = files_on_disk(&[("ada.json", ada)]);
-                let position = somewhere_in_the_window(visual);
-                drop_files(visual, position, &paths);
-                import_rows(view, visual);
+                drop_in_the_window(view, visual, &paths);
                 choose_replace(visual, 0, 0);
                 click(visual, CONFIRM_ACCEPT_SELECTOR);
                 Some(folder)

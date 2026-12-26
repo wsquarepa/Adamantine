@@ -349,9 +349,7 @@ async fn every_question_opens_on_cancel_and_takes_the_same_keys(cx: &mut TestApp
             {
                 let view = view.clone();
                 move |visual| {
-                    let position = somewhere_in_the_window(visual);
-                    drop_files(visual, position, &cards);
-                    import_rows(&view, visual);
+                    drop_in_the_window(&view, visual, &cards);
                 }
             },
             |visual| choose_replace(visual, 0, 0),

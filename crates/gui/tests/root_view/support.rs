@@ -3396,6 +3396,18 @@ pub(crate) fn somewhere_in_the_window(visual: &mut VisualTestContext) -> gpui::P
         .center()
 }
 
+/// Drops `paths` somewhere in the window and returns the rows of the Import view that opens.
+#[track_caller]
+pub(crate) fn drop_in_the_window(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    paths: &[PathBuf],
+) -> Vec<ImportRow> {
+    let position = somewhere_in_the_window(visual);
+    drop_files(visual, position, paths);
+    import_rows(view, visual)
+}
+
 /// Clicks Import… and answers the file dialog with `paths`.
 pub(crate) fn import_through_the_dialog(visual: &mut VisualTestContext, paths: &[PathBuf]) {
     click(visual, adamantine_gui::library::IMPORT_SELECTOR);
