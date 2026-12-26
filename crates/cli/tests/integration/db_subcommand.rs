@@ -1677,6 +1677,32 @@ fn dump_onto_the_live_database_is_refused_before_asking_to_overwrite() {
     assert_eq!(std::fs::read(&db_path).unwrap(), before);
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_declined_dump_or_import_exits_with_2_and_replaces_nothing() {
+    let dir = common::temp_dir();
+    let db_path = dir.path().join("data.db");
+    drop(Database::open(&db_path, None).unwrap());
+    let copies = common::temp_dir();
+    let copy = copies.path().join("copy.db");
+    common::seed_persona_db(&copy);
+    let files = || [&db_path, &copy].map(|path| std::fs::read(path).unwrap());
+    let before = files();
+
+    for (command, question) in [("dump", "Overwrite "), ("import", "Replace contents of ")] {
+        let mut admc = Command::new(client_bin());
+        admc.arg("-d")
+            .arg(dir.path())
+            .args(["--no-encrypt", "db", command])
+            .arg(&copy);
+
+        let (code, screen) = common::answer_at_terminal(admc, &[(question, "n\n")]);
+
+        assert_eq!(code, Some(2), "{screen}");
+        assert!(files() == before, "{command}");
+    }
+}
+
 /// Runs `admc` with `args` on `data_dir`, unlocked by `test-passkey`, and returns how many keys
 /// its timings report says it derived.
 #[expect(
