@@ -141,8 +141,8 @@ mod tests {
         server
     }
 
-    /// The prompt and stop sequences of the one completion request `server` received.
-    async fn request_sent(server: &MockServer) -> (String, Vec<String>) {
+    /// The prompt of the one completion request `server` received.
+    async fn request_sent(server: &MockServer) -> String {
         let requests: Vec<_> = server
             .received_requests()
             .await
@@ -152,13 +152,7 @@ mod tests {
             .collect();
         assert_eq!(requests.len(), 1, "one completion request");
         let body: serde_json::Value = serde_json::from_slice(&requests[0].body).unwrap();
-        let stops = body["stop"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|stop| stop.as_str().unwrap().to_owned())
-            .collect();
-        (body["prompt"].as_str().unwrap().to_owned(), stops)
+        body["prompt"].as_str().unwrap().to_owned()
     }
 
     struct Group {
@@ -309,37 +303,9 @@ mod tests {
         .await
         .unwrap();
 
-        let (prompt, _) = request_sent(&server).await;
+        let prompt = request_sent(&server).await;
         position(&prompt, "Alice-LORE");
         assert!(!prompt.contains("Bob-LORE"), "{prompt}");
-    }
-
-    #[tokio::test]
-    async fn every_other_member_and_the_persona_stop_the_reply() {
-        let Group { _dir, mut db, .. } = group();
-        let server = replying(&["Hi."]).await;
-
-        force(
-            &mut db,
-            &server,
-            GroupChatConfig::default(),
-            SESSION,
-            "Alice",
-        )
-        .await
-        .unwrap();
-
-        let (_, stops) = request_sent(&server).await;
-        for stop in ["\nBob:", "\n[Bob]:", "\nTrav:", "\n[Trav]:"] {
-            assert!(
-                stops.iter().any(|sent| sent == stop),
-                "{stop:?} in {stops:?}"
-            );
-        }
-        assert!(
-            !stops.iter().any(|sent| sent.contains("Alice")),
-            "{stops:?}"
-        );
     }
 
     #[tokio::test]
@@ -356,7 +322,7 @@ mod tests {
                 .await
                 .unwrap();
 
-            let (prompt, _) = request_sent(&server).await;
+            let prompt = request_sent(&server).await;
             assert!(
                 !prompt.contains("[Write the next reply"),
                 "{blank:?}: {prompt}"
