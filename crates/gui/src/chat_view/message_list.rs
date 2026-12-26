@@ -546,12 +546,11 @@ impl ChatView {
             let space = div().h(message_row::lane_padding_top());
             return Some(space.into_any_element());
         }
-        (self.shows_not_sent_divider() && row == self.open.unsent).then(|| {
+        (row == self.open.unsent).then(|| {
             message_row::in_column(Self::not_sent_divider(cx), self.chat_width).into_any_element()
         })
     }
 
-    /// Item `item` of the list.
     pub(super) fn list_item(
         &mut self,
         item: usize,
@@ -784,7 +783,6 @@ impl ChatView {
     }
 }
 
-/// How high `element` is in `width`.
 pub(super) fn height_of(
     mut element: AnyElement,
     width: Pixels,

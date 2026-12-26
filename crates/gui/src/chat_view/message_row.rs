@@ -7,14 +7,13 @@ use adamantine_app::message_header::{role_name, sent_label};
 use adamantine_core::config::ChatWidth;
 use adamantine_core::session::{Role, now_iso8601};
 use gpui::{
-    AnyElement, App, Bounds, Context, Div, Entity, InteractiveElement as _, IntoElement,
-    MouseButton, MouseDownEvent, ParentElement as _, Pixels, Rems, SharedString,
+    AnyElement, App, Bounds, Context, Div, InteractiveElement as _, IntoElement, MouseButton,
+    MouseDownEvent, ParentElement as _, Pixels, Rems, SharedString,
     StatefulInteractiveElement as _, Styled, Window, div, prelude::FluentBuilder as _, px,
     relative, rems,
 };
 use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::input::Textarea;
-use gpui_component::text::TextViewState;
 use gpui_component::{
     ActiveTheme as _, Disableable as _, Icon, Selectable as _, Sizable as _, Size, StyledExt as _,
     h_flex, v_flex,
@@ -22,6 +21,7 @@ use gpui_component::{
 use gpui_kit_assets::IconName;
 
 use super::MESSAGE_COLUMN_SELECTOR;
+use super::code_blocks::update_chat;
 use super::file_rows::FILE_ROW_LABEL;
 use super::message_actions::Pill;
 use super::summary_row::UNSENT_OPACITY;
@@ -456,17 +456,6 @@ fn text_box() -> Div {
         .line_height(MESSAGE_LINE_HEIGHT)
 }
 
-/// Sets a message's text, drawn as `markdown`, in its column. `selector` names the box around it.
-fn message_text(
-    placement: TextPlacement,
-    selector: String,
-    text: &Entity<TextViewState>,
-    markdown: impl IntoElement,
-) -> Div {
-    let text_box = locates_links(text_box(), text);
-    text_slot(placement).child(text_box.debug_selector(|| selector).child(markdown))
-}
-
 /// The editor of a Summary, Assistant or System row, set where the row's text was and in its
 /// size and line height, so that opening it moves nothing. The editor's own padding is
 /// cancelled by a margin on the same sides, and it has no border or background.
@@ -510,10 +499,7 @@ impl ChatView {
         let role = match self.messages().get(index) {
             Some(message) if message.is_file_row() => return Some(FILE_ROW_LABEL.to_owned()),
             Some(message) => message.role,
-            None if self.open.turn.draft().is_some() && index == self.messages().len() => {
-                Role::Assistant
-            }
-            None => return None,
+            None => Role::Assistant,
         };
         announced(role, self.message_header(index, cx).as_ref())
     }
@@ -539,7 +525,6 @@ impl ChatView {
         let files = message
             .filter(|_| !file_row)
             .map_or(&[][..], |message| &message.attachments);
-        // A Summary and a "File" row name themselves in their own label line and have no author.
         let header = (role != Role::Summary && !file_row)
             .then(|| self.message_header(index, cx))
             .flatten();
@@ -630,11 +615,9 @@ impl ChatView {
                             if covered != measured {
                                 let view = view.clone();
                                 window.defer(cx, move |_, cx| {
-                                    // A chat view that is gone has no row to draw again.
-                                    view.update(cx, |view, cx| {
-                                        view.set_covered(index, covered, cx)
-                                    })
-                                    .ok();
+                                    update_chat(&view, cx, |view, cx| {
+                                        view.set_covered(index, covered, cx);
+                                    });
                                 });
                             }
                         })
@@ -697,6 +680,25 @@ impl ChatView {
         Some(tooltipped(display_rules_badge_selector(index), Some(label), button).flex_shrink_0())
     }
 
+    /// The rendered text of row `index`, a message of `role`, set in its column, once there is
+    /// any. `selector` names the box around it.
+    fn text_part(
+        &self,
+        index: usize,
+        role: Role,
+        selector: String,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> Option<AnyElement> {
+        let body = self.open.rows[index].body.as_ref()?;
+        let header = self.code_block_header(index, window, cx);
+        let text = locates_links(text_box(), &body.state)
+            .debug_selector(|| selector)
+            .child(read_only_markdown(&body.state, header, window, cx));
+        let slot = text_slot(TextPlacement::of(role, body.has_table));
+        Some(slot.child(text).into_any_element())
+    }
+
     pub(super) fn stored_row(
         &self,
         index: usize,
@@ -704,14 +706,8 @@ impl ChatView {
         window: &Window,
         cx: &Context<Self>,
     ) -> gpui::Stateful<Div> {
-        let body = self.open.rows[index].body.as_ref();
         let reasoning_open = self.is_reasoning_open(index);
-        let editing_here = self
-            .open
-            .editing
-            .as_ref()
-            .filter(|editing| message.node_id == Some(editing.node_id));
-        let shown: Vec<AnyElement> = match editing_here {
+        let shown: Vec<AnyElement> = match self.row_edit(index) {
             Some(editing) => vec![row_editor(editing, message.role)],
             None => match self.raw_state(index) {
                 Some(raw) => vec![
@@ -731,21 +727,8 @@ impl ChatView {
                 None if message.is_file_row() => {
                     self.file_row_parts(index, &message.attachments, cx)
                 }
-                None => body
-                    .map(|body| {
-                        message_text(
-                            TextPlacement::of(message.role, body.has_table),
-                            body_selector(index),
-                            &body.state,
-                            read_only_markdown(
-                                &body.state,
-                                self.code_block_header(index, window, cx),
-                                window,
-                                cx,
-                            ),
-                        )
-                        .into_any_element()
-                    })
+                None => self
+                    .text_part(index, message.role, body_selector(index), window, cx)
                     .into_iter()
                     .collect(),
             },
@@ -851,20 +834,8 @@ impl ChatView {
                 cx,
             )
         });
-        parts.extend(self.open.rows[index].body.as_ref().map(|body| {
-            message_text(
-                TextPlacement::Start,
-                DRAFT_BODY_SELECTOR.to_owned(),
-                &body.state,
-                read_only_markdown(
-                    &body.state,
-                    self.code_block_header(index, window, cx),
-                    window,
-                    cx,
-                ),
-            )
-            .into_any_element()
-        }));
+        let selector = DRAFT_BODY_SELECTOR.to_owned();
+        parts.extend(self.text_part(index, Role::Assistant, selector, window, cx));
         if self.is_draft_unsaved() {
             parts.push(
                 div()

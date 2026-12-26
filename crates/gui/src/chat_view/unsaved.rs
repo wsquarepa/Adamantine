@@ -89,7 +89,6 @@ impl Unkept {
     }
 }
 
-/// Something that is not stored.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Unsaved {
     /// What the open edit reads.

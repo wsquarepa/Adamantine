@@ -18,7 +18,6 @@ use crate::feedback_line::{Tone, kept_line, summed_up_line};
 use crate::theme::type_scale::{MESSAGE_BODY_SIZE, MESSAGE_LINE_HEIGHT, SECONDARY_SIZE};
 
 pub const NOT_SENT_DIVIDER_SELECTOR: &str = "chat-not-sent-divider";
-/// The title of the report of a regeneration that failed.
 const REGENERATE_FAILED_TITLE: &str = "The summary could not be regenerated";
 const NOT_SENT_LABEL: &str = "Messages above are not sent to the model";
 /// The lines a Summary shows until it is expanded.
@@ -45,12 +44,6 @@ impl ChatView {
     /// longer sent to the model.
     pub fn unsent_count(&self) -> usize {
         condensed_count(self.messages().iter().map(|message| message.role))
-    }
-
-    /// Whether the line between the last Summary and the messages above it is drawn, over the row
-    /// of that Summary.
-    pub(super) fn shows_not_sent_divider(&self) -> bool {
-        self.open.unsent > 0
     }
 
     /// Whether the Summary at row `index` shows all of its text.

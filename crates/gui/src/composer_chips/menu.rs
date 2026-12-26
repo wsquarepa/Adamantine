@@ -112,7 +112,6 @@ pub(super) enum Footer {
 
 #[derive(Default)]
 pub(super) struct Row {
-    /// Names the row so headless tests can find it.
     pub(super) selector: String,
     /// The row's name, which is what the filter matches.
     pub(super) label: SharedString,
@@ -148,7 +147,6 @@ pub(super) enum Check {
 }
 
 impl Check {
-    /// [`Check::Checked`] when `checked`, else [`Check::Unchecked`].
     pub(super) fn when(checked: bool) -> Self {
         if checked {
             Self::Checked
@@ -315,7 +313,6 @@ impl ComposerChips {
         cx.notify();
     }
 
-    /// What the open menu holds.
     fn open_contents(&self, cx: &App) -> Option<Menu> {
         self.contents(self.menu.as_ref()?.target, cx)
     }

@@ -2045,9 +2045,6 @@ impl ChatView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.is_generating() {
-            return;
-        }
         if let Some(blocked) = self.holds_place(cx) {
             return self.refuse(blocked, cx);
         }
