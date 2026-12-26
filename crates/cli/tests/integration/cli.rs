@@ -1599,6 +1599,19 @@ async fn a_continued_one_shot_includes_world_book_entries_and_positions_the_auth
     );
 }
 
+/// A server that answers a completion with `status` and `body` and, when dropped, fails unless it
+/// was asked exactly once.
+async fn answering_once(status: u16, body: &str) -> MockServer {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/completions"))
+        .respond_with(ResponseTemplate::new(status).set_body_string(body))
+        .expect(1)
+        .mount(&server)
+        .await;
+    server
+}
+
 #[tokio::test]
 async fn a_failed_one_shot_leaves_the_existing_branch_unchanged() {
     let data = tempfile::tempdir().unwrap();
@@ -1611,13 +1624,7 @@ async fn a_failed_one_shot_leaves_the_existing_branch_unchanged() {
     db.insert_session("existing", &session, None).unwrap();
     drop(db);
 
-    let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/completions"))
-        .respond_with(ResponseTemplate::new(404).set_body_string("model unavailable"))
-        .expect(1)
-        .mount(&server)
-        .await;
+    let server = answering_once(404, "model unavailable").await;
     let mut command = plaintext_run(data.path());
     command.args([
         "--api-url",
@@ -1663,15 +1670,11 @@ async fn a_one_shot_reply_the_receive_rules_remove_says_so_without_saving_a_sess
     )
     .unwrap();
     drop(db);
-    let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/completions"))
-        .respond_with(ResponseTemplate::new(200).set_body_string(
-            "data: {\"choices\":[{\"text\":\"reply-marker\"}]}\n\ndata: [DONE]\n\n",
-        ))
-        .expect(1)
-        .mount(&server)
-        .await;
+    let server = answering_once(
+        200,
+        "data: {\"choices\":[{\"text\":\"reply-marker\"}]}\n\ndata: [DONE]\n\n",
+    )
+    .await;
     let mut command = plaintext_run(data.path());
     command.args(["--api-url", &server.uri(), "-m", "hello"]);
     let output = output_of(command).await;
@@ -1832,16 +1835,10 @@ async fn a_reply_that_cannot_be_written_out_is_not_saved() -> anyhow::Result<()>
 
 async fn check_unsaved_reply(body: &str, stdout: &[u8], error: &str) -> anyhow::Result<()> {
     let data = tempfile::tempdir()?;
-    let server = MockServer::start().await;
-    Mock::given(method("POST"))
-        .and(path("/completions"))
-        .respond_with(ResponseTemplate::new(200).set_body_string(body))
-        .expect(1)
-        .mount(&server)
-        .await;
+    let server = answering_once(200, body).await;
     let mut command = plaintext_run(data.path());
     command.args(["--api-url", &server.uri(), "-m", "hello"]);
-    let output = tokio::task::spawn_blocking(move || command.output()).await??;
+    let output = output_of(command).await;
 
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
