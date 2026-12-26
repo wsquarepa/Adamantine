@@ -1045,6 +1045,7 @@ mod tests {
             .summarize(
                 None,
                 &[],
+                &std::collections::HashMap::new(),
                 4096,
                 &crate::tokenizer::TokenCounter::new_with_backend(
                     crate::tokenizer::TokenizerBackend::Heuristic(

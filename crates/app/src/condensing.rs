@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::ops::Range;
 
+use adamantine_core::character::CharacterId;
 use adamantine_core::files::{files_to_summarize_from_messages, is_snapshot};
 use adamantine_core::session::{Message, Node, NodeId, Role, Session};
 use adamantine_protocol::ApiError;
@@ -19,7 +20,7 @@ use crate::chat::failure::ReplyFailure;
 use crate::chat::turn::{Ask, Storing, Turn, TurnEvent, asked, open_turn};
 use crate::chat::{ChatContext, ChatError, StopHandle, TurnOverrides, open_session};
 use crate::file_summarizer::{FileSummarizer, FileSummaryError};
-use crate::prompt::{RoleNames, TurnPrompt};
+use crate::prompt::{RoleNames, TurnPrompt, reply_speakers};
 
 /// What a front end tells the user while condensing runs: the desktop app's status line, and
 /// `admc`'s stderr.
@@ -135,9 +136,12 @@ enum SummaryDestination {
 pub(crate) struct CondensePlan {
     session_id: String,
     destination: SummaryDestination,
+    /// The session's scenario, with the names filled in.
     scenario: Option<String>,
     /// The previous Summary, if any, then the condensed messages, with the names filled in.
     request: Vec<Message>,
+    /// The name of each character who recorded a reply on the branch.
+    speakers: HashMap<CharacterId, String>,
     condensed: usize,
 }
 
@@ -292,14 +296,14 @@ async fn plan_regeneration(
             });
         }
         let span = after_last_summary(&branch)..branch.len();
-        let names = RoleNames::of(&session, &db)?;
-        Ok(CondensePlan {
+        let destination = SummaryDestination::Replace(summary);
+        Ok(CondensePlan::over(
             session_id,
-            destination: SummaryDestination::Replace(summary),
-            scenario: session.scenario.clone(),
-            request: summary_request(&branch, span.clone(), names.as_ref()),
-            condensed: span.len(),
-        })
+            destination,
+            &session,
+            &db,
+            span,
+        )?)
     })
     .await
     .map_err(CondenseError::Interrupted)?
@@ -327,37 +331,10 @@ fn read_branch(
         .tree
         .node(parent)
         .ok_or(CondenseError::Read(ChatError::NodeNotFound { id: parent }))?;
-    let names = RoleNames::of(session, db)?;
-    let plan = CondensePlan {
-        session_id: turn.session_id.clone(),
-        destination: SummaryDestination::SpliceAfter(parent.clone()),
-        scenario: session.scenario.clone(),
-        request: summary_request(&branch, span.clone(), names.as_ref()),
-        condensed: span.len(),
-    };
+    let destination = SummaryDestination::SpliceAfter(parent.clone());
+    let plan = CondensePlan::over(turn.session_id.clone(), destination, session, db, span)?;
     let prompt = asked.prompt(ctx, db, turn).map_err(CondenseError::Read)?;
     Ok(Some((prompt, plan)))
-}
-
-fn summary_request(
-    branch: &[&Message],
-    span: Range<usize>,
-    names: Option<&RoleNames>,
-) -> Vec<Message> {
-    branch[span.start.saturating_sub(1)..span.end]
-        .iter()
-        .map(|&message| {
-            // A file snapshot keeps its file's text as stored, which its summary is keyed by.
-            let content = match names {
-                Some(names) if !is_file_snapshot(message) => names.fill(&message.content),
-                _ => message.content.clone(),
-            };
-            Message {
-                content,
-                ..message.clone()
-            }
-        })
-        .collect()
 }
 
 fn after_last_summary(branch: &[&Message]) -> usize {
@@ -397,10 +374,67 @@ pub(crate) fn is_file_snapshot(message: &Message) -> bool {
 }
 
 impl CondensePlan {
+    /// The plan for a Summary of the messages in `span` of `session`'s branch path.
+    ///
+    /// `{{char}}` in a message is the character who gives the reply, and in one that is no reply
+    /// the one who speaks next, as in the turn prompt it was answered from. In the scenario, and
+    /// where nobody speaks next, it is the session's character, the first member in a group.
+    ///
+    /// Errors when the names cannot be read.
+    fn over(
+        session_id: String,
+        destination: SummaryDestination,
+        session: &Session,
+        db: &Database,
+        span: Range<usize>,
+    ) -> Result<Self, DbError> {
+        let speakers = reply_speakers(session, db)?;
+        let mut names = RoleNames::of(session, db)?;
+        let fill = |names: &Option<RoleNames>, text: &str| match names {
+            Some(names) => names.fill(text),
+            None => text.to_owned(),
+        };
+        let scenario = session.scenario.as_ref().map(|text| fill(&names, text));
+        let mut request = Vec::new();
+        let from = span.start.saturating_sub(1);
+        for (index, &message) in session
+            .tree
+            .branch_path()
+            .iter()
+            .enumerate()
+            .skip(from)
+            .rev()
+        {
+            let speaker = message.speaker.as_ref().and_then(|id| speakers.get(id));
+            if let (Some(names), Some(speaker)) = (&mut names, speaker) {
+                names.character = Some(speaker.clone());
+            }
+            if index >= span.end {
+                continue;
+            }
+            let mut message = message.clone();
+            // A file snapshot keeps its file's text as stored, which its summary is keyed by.
+            if !is_file_snapshot(&message) {
+                message.content = fill(&names, &message.content);
+            }
+            request.push(message);
+        }
+        request.reverse();
+        Ok(Self {
+            session_id,
+            destination,
+            scenario,
+            request,
+            speakers,
+            condensed: span.len(),
+        })
+    }
+
     /// Asks for the Summary and stores it above the oldest kept message for a new Summary
     /// or replaces the existing node's text for a regeneration.
     /// The request goes to `[summarization] api_url`, or the main URL when it
-    /// is unset, with the main authentication and `[summarization] prompt`. The previous Summary
+    /// is unset, with the main authentication and `[summarization] prompt`. A reply that records
+    /// its speaker is sent after that name, any other message after its role. The previous Summary
     /// is sent as "Previous summary", and each file snapshot as its file summary, made first
     /// where it is missing (see [`FileSummarizer::ensure_ready`]), or as a note that its summary
     /// is unavailable when that failed. Messages are left out oldest first until the request
@@ -444,6 +478,7 @@ impl CondensePlan {
                         .summarize(
                             self.scenario.as_deref(),
                             &request,
+                            &self.speakers,
                             budget,
                             &ctx.token_counter,
                             &file_summaries,
@@ -509,7 +544,10 @@ mod tests {
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
+    use adamantine_core::character::{CharacterCard, CharacterId};
     use adamantine_core::files::build_snapshot_body;
+    use adamantine_core::group_chat::CharacterAttachment;
+    use adamantine_core::persona::PersonaFile;
     use adamantine_core::text::error_chain;
 
     use adamantine_storage::db::{SessionChanges, Under};
@@ -1317,6 +1355,105 @@ mod tests {
                 .node(reply_node.parent.expect("a parent"))
                 .map(|node| node.message.content.as_str()),
             Some("And then?")
+        );
+    }
+
+    /// A store whose open session has the persona Trav, the characters `names`, whose ids it
+    /// gives, and `scenario`.
+    fn store_with_cast(names: &[&str], scenario: Option<&str>) -> (Store, Vec<CharacterId>) {
+        let mut store = store();
+        let cast: Vec<_> = names
+            .iter()
+            .map(|name| {
+                let card = CharacterCard {
+                    name: (*name).to_owned(),
+                    ..CharacterCard::default()
+                };
+                store.reader.insert_character(&card).expect("stored")
+            })
+            .collect();
+        let persona = PersonaFile {
+            name: "Trav".to_owned(),
+            persona: String::new(),
+        };
+        let session = Session {
+            characters: cast.iter().cloned().map(CharacterAttachment::new).collect(),
+            persona: Some(store.reader.insert_persona(&persona).expect("stored")),
+            scenario: scenario.map(str::to_owned),
+            ..Session::default()
+        };
+        "cast".clone_into(&mut store.session_id);
+        let stored = store
+            .reader
+            .insert_session(&store.session_id, &session, None);
+        stored.expect("the session is stored");
+        (store, cast)
+    }
+
+    /// The scenario and conversation in the request for a Summary of `messages`, which leaves out
+    /// the last two. Asking for the text of that Summary again sends the same request.
+    async fn conversation_condensed(store: &mut Store, messages: Vec<Message>) -> String {
+        store_branch(store, messages);
+        let server = summarizing_server("They talked.").await;
+        let mut ctx = condensing_context(store, &server);
+        ctx.summarization.trigger_percent = 1;
+        let Condensed::Stored { summary, .. } = condensed(store, &ctx).await else {
+            panic!("a summary is stored");
+        };
+        plan_regeneration(&ctx, &store.session_id, summary)
+            .await
+            .expect("planned")
+            .run(&ctx, &StopHandle::default())
+            .await
+            .expect("the text is made again");
+
+        let prompts = prompts(&server).await;
+        assert_eq!(prompts[0], prompts[1]);
+        let (conversation, _) = prompts[0]
+            .split_once("--- END CONVERSATION ---")
+            .expect("the conversation ends");
+        conversation.to_owned()
+    }
+
+    #[tokio::test]
+    async fn a_group_is_condensed_from_text_that_names_who_spoke_and_who_was_spoken_to() {
+        let (mut store, cast) = store_with_cast(&["Ada", "Bob"], Some("{{user}} visits {{char}}."));
+        let reply = |speaker: usize, text: &str| Message {
+            speaker: Some(cast[speaker].clone()),
+            ..Message::new(Role::Assistant, text.to_owned())
+        };
+        let messages = vec![
+            Message::new(
+                Role::User,
+                "I am {{user}}. Who are you, {{char}}?".to_owned(),
+            ),
+            reply(1, "I am {{char}}, {{user}}."),
+            reply(0, "I hid the key."),
+            Message::new(Role::User, "Where, {{char}}?".to_owned()),
+            reply(0, "Here."),
+        ];
+
+        assert_eq!(
+            conversation_condensed(&mut store, messages).await,
+            "Scenario:\nTrav visits Ada.\n\n--- CONVERSATION ---\n\
+             User: I am Trav. Who are you, Bob?\nBob: I am Bob, Trav.\nAda: I hid the key.\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_chat_with_one_character_is_condensed_with_its_names_filled_and_its_roles_named() {
+        let (mut store, _) = store_with_cast(&["Ada"], None);
+        let messages = [
+            (Role::User, "I am {{user}}. Who are you, {{char}}?"),
+            (Role::Assistant, "I am {{char}}, {{user}}."),
+            (Role::User, "Where is the key?"),
+            (Role::Assistant, "Here."),
+        ]
+        .map(|(role, text)| Message::new(role, text.to_owned()));
+
+        assert_eq!(
+            conversation_condensed(&mut store, messages.into()).await,
+            "--- CONVERSATION ---\nUser: I am Trav. Who are you, Ada?\nAssistant: I am Ada, Trav.\n"
         );
     }
 }

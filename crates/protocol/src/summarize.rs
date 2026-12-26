@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use crate::client::ApiClient;
 use crate::error::Result as ApiResult;
+use adamantine_core::character::CharacterId;
 use adamantine_core::files::FileSummary;
 use adamantine_core::sampling::SamplingParams;
 use adamantine_core::session::{Message, Role};
@@ -43,10 +44,13 @@ impl Summarizer {
     ///
     /// `Role::Summary` messages are rendered as `Previous summary:` blocks so a rolling
     /// summary can build on the prior one instead of starting from scratch each time.
+    /// A reply that records one of `speakers` is labelled with that name, so the summary can
+    /// tell the characters of a group apart.
     pub fn format_prompt(
         scenario: Option<&str>,
         instruction: &str,
         messages: &[&Message],
+        speakers: &HashMap<CharacterId, String>,
         file_summaries: &HashMap<String, FileSummary>,
     ) -> String {
         let mut prompt = String::new();
@@ -59,9 +63,10 @@ impl Summarizer {
         }
         prompt.push_str("--- CONVERSATION ---\n");
         for msg in messages {
+            let speaker = msg.speaker.as_ref().and_then(|id| speakers.get(id));
             let label = match msg.role {
                 Role::User => "User",
-                Role::Assistant => "Assistant",
+                Role::Assistant => speaker.map_or("Assistant", String::as_str),
                 Role::System => "System",
                 Role::Summary => "Previous summary",
             };
@@ -76,7 +81,7 @@ impl Summarizer {
         prompt
     }
 
-    /// Shrinks `messages` until `format_prompt(scenario, instruction, trimmed, file_summaries)` is ≤ `token_budget`
+    /// Shrinks `messages` until `format_prompt` renders them in ≤ `token_budget` tokens
     /// according to `counter`. Binary-searches the smallest `k` such that dropping the `k`
     /// oldest non-Summary messages puts the rendered prompt under budget. Always keeps at
     /// least one message if the input is non-empty.
@@ -84,6 +89,7 @@ impl Summarizer {
         scenario: Option<&str>,
         instruction: &str,
         messages: &[&'a Message],
+        speakers: &HashMap<CharacterId, String>,
         token_budget: usize,
         counter: &crate::tokenizer::TokenCounter,
         file_summaries: &HashMap<String, FileSummary>,
@@ -97,7 +103,7 @@ impl Summarizer {
 
         let render_at = |k: usize| -> String {
             let subset = adamantine_core::context::drop_oldest_non_summary(messages, k);
-            Self::format_prompt(scenario, instruction, &subset, file_summaries)
+            Self::format_prompt(scenario, instruction, &subset, speakers, file_summaries)
         };
 
         let full = render_at(0);
@@ -132,6 +138,7 @@ impl Summarizer {
         &self,
         scenario: Option<&str>,
         messages: &[&Message],
+        speakers: &HashMap<CharacterId, String>,
         token_budget: usize,
         counter: &crate::tokenizer::TokenCounter,
         file_summaries: &HashMap<String, FileSummary>,
@@ -148,6 +155,7 @@ impl Summarizer {
             scenario,
             &self.prompt_instruction,
             messages,
+            speakers,
             token_budget,
             counter,
             file_summaries,
@@ -162,8 +170,13 @@ impl Summarizer {
             "summarize.run"
         );
 
-        let prompt =
-            Self::format_prompt(scenario, &self.prompt_instruction, &trimmed, file_summaries);
+        let prompt = Self::format_prompt(
+            scenario,
+            &self.prompt_instruction,
+            &trimmed,
+            speakers,
+            file_summaries,
+        );
         tracing::info!(
             phase = "prompt",
             prompt_bytes = prompt.len(),
@@ -244,7 +257,13 @@ mod tests {
             Message::new(Role::User, "How are you?".to_owned()),
         ];
         let refs: Vec<&Message> = msgs.iter().collect();
-        let prompt = Summarizer::format_prompt(None, "Summarize this.", &refs, &HashMap::new());
+        let prompt = Summarizer::format_prompt(
+            None,
+            "Summarize this.",
+            &refs,
+            &HashMap::new(),
+            &HashMap::new(),
+        );
         assert!(prompt.contains("Summarize this."));
         assert!(prompt.contains("User: Hello"));
         assert!(prompt.contains("Assistant: Hi there!"));
@@ -256,7 +275,13 @@ mod tests {
     fn format_prompt_places_conversation_before_instruction() {
         let msgs = [Message::new(Role::User, "Hi".to_owned())];
         let refs: Vec<&Message> = msgs.iter().collect();
-        let prompt = Summarizer::format_prompt(None, "DO_SUMMARIZE", &refs, &HashMap::new());
+        let prompt = Summarizer::format_prompt(
+            None,
+            "DO_SUMMARIZE",
+            &refs,
+            &HashMap::new(),
+            &HashMap::new(),
+        );
         let conversation_idx = prompt.find("User: Hi").expect("conversation body");
         let instruction_idx = prompt.find("DO_SUMMARIZE").expect("instruction");
         assert!(
@@ -272,7 +297,8 @@ mod tests {
             Message::new(Role::User, "New message".to_owned()),
         ];
         let refs: Vec<&Message> = msgs.iter().collect();
-        let prompt = Summarizer::format_prompt(None, "Summarize.", &refs, &HashMap::new());
+        let prompt =
+            Summarizer::format_prompt(None, "Summarize.", &refs, &HashMap::new(), &HashMap::new());
         assert!(prompt.contains("Previous summary: Old summary"));
         assert!(prompt.contains("User: New message"));
     }
@@ -290,12 +316,25 @@ mod tests {
         let refs: Vec<&Message> = vec![&m1, &m2, &m3];
 
         let instruction = "Summarize.";
-        let trimmed =
-            Summarizer::shed_to_fit(None, instruction, &refs, 150, &counter, &HashMap::new())
-                .await
-                .expect("shed_to_fit");
+        let trimmed = Summarizer::shed_to_fit(
+            None,
+            instruction,
+            &refs,
+            &HashMap::new(),
+            150,
+            &counter,
+            &HashMap::new(),
+        )
+        .await
+        .expect("shed_to_fit");
 
-        let rendered = Summarizer::format_prompt(None, instruction, &trimmed, &HashMap::new());
+        let rendered = Summarizer::format_prompt(
+            None,
+            instruction,
+            &trimmed,
+            &HashMap::new(),
+            &HashMap::new(),
+        );
         let final_count = counter.count_authoritative(&rendered).await.unwrap();
         assert!(
             final_count <= 150,
@@ -332,7 +371,8 @@ mod tests {
                 .into_iter()
                 .collect();
 
-            let prompt = Summarizer::format_prompt(None, "Summarise.", &refs, &summaries);
+            let prompt =
+                Summarizer::format_prompt(None, "Summarise.", &refs, &HashMap::new(), &summaries);
 
             assert!(
                 prompt.contains(&format!("User: hi\nSystem: {shown}\nAssistant: reply\n")),
@@ -345,7 +385,8 @@ mod tests {
     fn format_prompt_leaves_non_snapshot_system_messages_alone() {
         let msgs = [Message::new(Role::System, "You are helpful.".to_owned())];
         let refs: Vec<&Message> = msgs.iter().collect();
-        let prompt = Summarizer::format_prompt(None, "Summarise.", &refs, &HashMap::new());
+        let prompt =
+            Summarizer::format_prompt(None, "Summarise.", &refs, &HashMap::new(), &HashMap::new());
         assert!(prompt.contains("System: You are helpful."));
     }
 
@@ -358,7 +399,8 @@ mod tests {
         let msgs = [Message::new(Role::System, crafted.clone())];
         let refs: Vec<&Message> = msgs.iter().collect();
 
-        let prompt = Summarizer::format_prompt(None, "Summarise.", &refs, &HashMap::new());
+        let prompt =
+            Summarizer::format_prompt(None, "Summarise.", &refs, &HashMap::new(), &HashMap::new());
 
         assert!(prompt.contains(&format!("System: {crafted}")));
         assert!(!prompt.contains("summary unavailable"));
@@ -372,6 +414,7 @@ mod tests {
             "Summarize.",
             &refs,
             &HashMap::new(),
+            &HashMap::new(),
         );
         assert!(prompt.starts_with("Scenario:\nA medieval tavern at dusk.\n\n"));
     }
@@ -379,15 +422,21 @@ mod tests {
     #[test]
     fn format_prompt_omits_scenario_block_when_absent() {
         let refs: Vec<&Message> = vec![];
-        let prompt = Summarizer::format_prompt(None, "Summarize.", &refs, &HashMap::new());
+        let prompt =
+            Summarizer::format_prompt(None, "Summarize.", &refs, &HashMap::new(), &HashMap::new());
         assert!(!prompt.contains("Scenario:"));
     }
 
     #[test]
     fn format_prompt_omits_scenario_block_when_whitespace_only() {
         let refs: Vec<&Message> = vec![];
-        let prompt =
-            Summarizer::format_prompt(Some("   \n  "), "Summarize.", &refs, &HashMap::new());
+        let prompt = Summarizer::format_prompt(
+            Some("   \n  "),
+            "Summarize.",
+            &refs,
+            &HashMap::new(),
+            &HashMap::new(),
+        );
         assert!(!prompt.contains("Scenario:"));
     }
 }

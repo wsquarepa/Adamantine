@@ -50,7 +50,7 @@ const CHAR_PLACEHOLDER: &str = "{{char}}";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoleNames {
     /// `None` leaves `{{char}}` as typed, as a group does where no character is speaking.
-    character: Option<String>,
+    pub(crate) character: Option<String>,
     user: String,
 }
 
@@ -76,15 +76,15 @@ impl RoleNames {
         Self::new(sample_character().name, sample_persona().name)
     }
 
-    /// The names of `session`'s current character and persona, or `None` for a session with no
-    /// character or with a deleted character, whose messages keep their placeholders raw. The
-    /// character is named by the name stored for it, and a persona that no longer exists as the
-    /// unnamed user. Errors when either cannot be read.
+    /// The names of `session`'s current persona and its character, the first member in a group, or
+    /// `None` for a session with no character or with a deleted character, whose messages keep
+    /// their placeholders raw. The character is named by the name stored for it, and a persona that
+    /// no longer exists as the unnamed user. Errors when either cannot be read.
     pub fn of(session: &Session, db: &Database) -> Result<Option<Self>, DbError> {
-        let Some(character) = session.character() else {
+        let Some(character) = session.characters.first() else {
             return Ok(None);
         };
-        let character = db.resolve_character(character)?;
+        let character = db.resolve_character(&character.id)?;
         if character.deleted {
             return Ok(None);
         }
@@ -773,7 +773,7 @@ impl GroupVoices {
 
 /// The stored name of each character who recorded a reply on `session`'s branch, live or deleted.
 /// Errors when one cannot be read.
-fn reply_speakers(
+pub(crate) fn reply_speakers(
     session: &Session,
     db: &Database,
 ) -> Result<HashMap<CharacterId, String>, DbError> {
