@@ -77,18 +77,15 @@ impl RoleNames {
     }
 
     /// The names of `session`'s current persona and its character, the first member in a group, or
-    /// `None` for a session with no character or with a deleted character, whose messages keep
-    /// their placeholders raw. The character is named by the name stored for it, and a persona that
-    /// no longer exists as the unnamed user. Errors when either cannot be read.
+    /// `None` for a session with no character, whose messages keep their placeholders raw. The
+    /// character, live or deleted, is named by the name stored for it, and a persona that no longer
+    /// exists as the unnamed user. Errors when either cannot be read.
     pub fn of(session: &Session, db: &Database) -> Result<Option<Self>, DbError> {
         let Some(character) = session.characters.first() else {
             return Ok(None);
         };
-        let character = db.resolve_character(&character.id)?;
-        if character.deleted {
-            return Ok(None);
-        }
-        Ok(Some(Self::new(character.name, persona_name(session, db)?)))
+        let character = db.load_character_name(&character.id)?;
+        Ok(Some(Self::new(character, persona_name(session, db)?)))
     }
 
     pub fn fill(&self, text: &str) -> String {
@@ -1119,10 +1116,6 @@ mod tests {
         db.delete_character(&ada).expect("the card is deleted");
         let session = character_session(&ada, None);
 
-        assert_eq!(
-            RoleNames::of(&session, &db).expect("the name is read"),
-            None
-        );
         assert_eq!(
             crate::message_header::MessageAuthors::of(&session, &db)
                 .expect("the authors are read")

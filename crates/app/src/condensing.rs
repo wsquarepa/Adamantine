@@ -1442,18 +1442,26 @@ mod tests {
 
     #[tokio::test]
     async fn a_chat_with_one_character_is_condensed_with_its_names_filled_and_its_roles_named() {
-        let (mut store, _) = store_with_cast(&["Ada"], None);
-        let messages = [
-            (Role::User, "I am {{user}}. Who are you, {{char}}?"),
-            (Role::Assistant, "I am {{char}}, {{user}}."),
-            (Role::User, "Where is the key?"),
-            (Role::Assistant, "Here."),
-        ]
-        .map(|(role, text)| Message::new(role, text.to_owned()));
+        for deleted in [false, true] {
+            let (mut store, cast) = store_with_cast(&["Ada"], None);
+            if deleted {
+                let gone = store.reader.delete_character(&cast[0]);
+                gone.expect("the character is deleted");
+            }
+            let messages = [
+                (Role::User, "I am {{user}}. Who are you, {{char}}?"),
+                (Role::Assistant, "I am {{char}}, {{user}}."),
+                (Role::User, "Where is the key?"),
+                (Role::Assistant, "Here."),
+            ]
+            .map(|(role, text)| Message::new(role, text.to_owned()));
 
-        assert_eq!(
-            conversation_condensed(&mut store, messages.into()).await,
-            "--- CONVERSATION ---\nUser: I am Trav. Who are you, Ada?\nAssistant: I am Ada, Trav.\n"
-        );
+            assert_eq!(
+                conversation_condensed(&mut store, messages.into()).await,
+                "--- CONVERSATION ---\n\
+                 User: I am Trav. Who are you, Ada?\nAssistant: I am Ada, Trav.\n",
+                "deleted: {deleted}"
+            );
+        }
     }
 }

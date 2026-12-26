@@ -231,11 +231,10 @@ impl MessageAuthors {
     }
 
     /// The names that fill `{{char}}` and `{{user}}` in a message of `role` recording `speaker`,
-    /// from the names read here. Outside a group they are the session's, as [`RoleNames::of`]
-    /// reads them: `None` for a session with no character or with a deleted character. In a
-    /// group `{{user}}` is the persona everywhere, and `{{char}}` is the reply's own live
-    /// speaker (the cast member at position 0 for a reply recording none), left as typed in
-    /// every other message.
+    /// from the names read here. Outside a group they are the session's: `None` for a session with
+    /// no character or with a deleted character. In a group `{{user}}` is the persona everywhere,
+    /// and `{{char}}` is the reply's own live speaker (the cast member at position 0 for a reply
+    /// recording none), left as typed in every other message.
     pub fn role_names(&self, role: Role, speaker: Option<&CharacterId>) -> Option<RoleNames> {
         if self.cast.is_empty() {
             return self.session_names();
