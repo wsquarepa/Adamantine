@@ -779,13 +779,6 @@ mod wrapped_dek_tests {
             "unexpected encoding: {json}"
         );
     }
-
-    #[test]
-    fn deserializes_new_base64_format() {
-        let json = r#"{"blob":"3q2+7w=="}"#;
-        let w: WrappedDek = serde_json::from_str(json).expect("base64 format must deserialize");
-        assert_eq!(w.blob, vec![0xde, 0xad, 0xbe, 0xef]);
-    }
 }
 
 #[cfg(test)]

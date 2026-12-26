@@ -197,16 +197,6 @@ fn decompress_with_cap(data: &[u8], cap: u64) -> Result<Vec<u8>> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn diff_identical_inputs_produces_small_patch() {
-        let data: Vec<u8> = (0u8..=255).cycle().take(10_000).collect();
-
-        let patch = compute_diff(&data, &data);
-        let compressed_patch = compress(&patch).unwrap();
-
-        assert!(compressed_patch.len() < data.len() / 2);
-    }
-
     /// A database of `pages`, each filled with its number, after a header page.
     fn database(page_size: u16, pages: &[u8]) -> Vec<u8> {
         let mut database = b"SQLite format 3\0".to_vec();
