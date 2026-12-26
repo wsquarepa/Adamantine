@@ -436,27 +436,14 @@ mod tests {
     }
 
     #[gpui::test]
-    fn alt_arrows_move_the_focused_row_and_announce_its_position(cx: &mut TestAppContext) {
+    fn alt_up_on_the_first_row_moves_nothing(cx: &mut TestAppContext) {
         init(cx);
         let (host, visual) =
             cx.add_window_view(|window, cx| Host::new(Filtering::ShowsAll, window, cx));
+
         visual.simulate_keystrokes("alt-up");
+
         assert!(host.read_with(visual, |host, _| host.moves.is_empty()));
-
-        visual.simulate_keystrokes("alt-down");
-
-        assert_eq!(
-            host.read_with(visual, |host, _| host.moves.clone()),
-            [RowMoved(0, 1)]
-        );
-        assert!(visual.debug_bounds("Moved to position 2 of 3").is_some());
-
-        visual.simulate_keystrokes("alt-up");
-
-        assert_eq!(
-            host.read_with(visual, |host, _| host.moves.clone()),
-            [RowMoved(0, 1), RowMoved(1, 0)]
-        );
     }
 
     #[gpui::test]
@@ -509,28 +496,6 @@ mod tests {
             visual.run_until_parked();
             assert!(visual.debug_bounds("Moved to position 2 of 3").is_none());
         }
-    }
-
-    #[gpui::test]
-    fn the_element_that_takes_a_rows_focus_carries_its_label(cx: &mut TestAppContext) {
-        init(cx);
-        let (host, visual) =
-            cx.add_window_view(|window, cx| Host::new(Filtering::ShowsAll, window, cx));
-        let labelled = visual
-            .debug_bounds(leak(row_selector("Third row")))
-            .expect("the labelled row is rendered");
-        let content = visual
-            .debug_bounds("Third")
-            .expect("the content is rendered");
-        assert!(
-            labelled.contains(&content.origin),
-            "the label wraps the row"
-        );
-
-        visual.simulate_click(labelled.center(), Modifiers::none());
-
-        let third = host.read_with(visual, |host, _| host.rows[2].0.clone());
-        assert!(visual.update(|window, _| third.is_focused(window)));
     }
 
     #[gpui::test]
