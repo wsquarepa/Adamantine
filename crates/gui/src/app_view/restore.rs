@@ -89,6 +89,20 @@ fn report_of(error: &RestoreError) -> RowReport {
     }
 }
 
+/// Logs how the restore of the point `point_id` went, and what to say of it.
+fn how_it_went(point_id: &str, outcome: Result<(), RestoreError>) -> RowReport {
+    match outcome {
+        Ok(()) => {
+            tracing::info!(point_id, result = "restored", "app_view.restore");
+            RowReport::Said(RESTORED.to_owned())
+        }
+        Err(error) => {
+            tracing::error!(point_id, error = %error_chain(&error), "app_view.restore");
+            report_of(&error)
+        }
+    }
+}
+
 impl AppView {
     /// Asks whether to restore `point`, over Settings, or says inline why it cannot be restored
     /// now.
@@ -182,32 +196,14 @@ impl AppView {
             RESTORE_PROGRESS,
             move |path, keys| {
                 let outcome = restore_backup(path, &point_id, keys, archived.as_ref());
-                (point_id, outcome)
+                (how_it_went(&point_id, outcome), ())
             },
-            Self::finish_restore,
+            |view, (report, ()), window, cx| {
+                view.finish_row_operation(Row::BackupPoints, report, window, cx);
+            },
             window,
             cx,
         );
-    }
-
-    /// Says how the restore went.
-    fn finish_restore(
-        &mut self,
-        (point_id, outcome): (String, Result<(), RestoreError>),
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let report = match outcome {
-            Ok(()) => {
-                tracing::info!(point_id = %point_id, result = "restored", "app_view.restore");
-                RowReport::Said(RESTORED.to_owned())
-            }
-            Err(error) => {
-                tracing::error!(point_id = %point_id, error = %error_chain(&error), "app_view.restore");
-                report_of(&error)
-            }
-        };
-        self.finish_row_operation(Row::BackupPoints, report, window, cx);
     }
 }
 

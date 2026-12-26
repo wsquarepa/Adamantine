@@ -16,6 +16,7 @@ use adamantine_core::text::error_chain;
 use gpui::{Context, Role, Window, div, prelude::*, px};
 use gpui_component::dialog::DialogEntrance;
 
+use super::row_operation::RowReport;
 use super::unlock::{OpenedDatabase, fatal_failure};
 use super::work::in_window;
 use super::{AppView, OpenDirectory};
@@ -73,19 +74,21 @@ impl AppView {
     /// `operation` holds, while the window takes no input and shows `progress`. The loan begins
     /// once every write asked for so far is over, and input is blocked before that, so no write is
     /// lost with the file that is replaced. `work` gets the data directory and the keys (`None` for
-    /// a plaintext directory), and cannot be cancelled. It runs with the session's connection
-    /// closed, and those that [`Self::hand_over_database`] waits for. Afterwards the database is
-    /// reopened, migrations and all, whether or not `work` succeeded, the sidebar and the open
-    /// session reload, and then `finished` gets the outcome with the window taking input again.
+    /// a plaintext directory), says how it went, and cannot be cancelled. It runs with the
+    /// session's connection closed, and those that [`Self::hand_over_database`] waits for.
+    /// Afterwards the database is reopened, migrations and all, whether or not `work` succeeded,
+    /// the sidebar and the open session reload, and then `finished` gets what `work` returned with
+    /// the window taking input again.
     ///
     /// A database that cannot be reopened, or a worker that never returns it, leaves the app
-    /// with no database: the error screen says so and `finished` does not run.
+    /// with no database: the error screen says so, after how the work went when it ended, and
+    /// `finished` does not run.
     pub(super) fn lend_database<T: Send + 'static>(
         &mut self,
         operation: DataOperationGuard,
         progress: &'static str,
-        work: impl FnOnce(&Path, Option<&KeySet>) -> T + Send + 'static,
-        finished: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
+        work: impl FnOnce(&Path, Option<&KeySet>) -> (RowReport, T) + Send + 'static,
+        finished: impl FnOnce(&mut Self, (RowReport, T), &mut Window, &mut Context<Self>) + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -103,8 +106,8 @@ impl AppView {
         &mut self,
         operation: DataOperationGuard,
         progress: &'static str,
-        work: impl FnOnce(&Path, Option<&KeySet>) -> T + Send + 'static,
-        finished: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
+        work: impl FnOnce(&Path, Option<&KeySet>) -> (RowReport, T) + Send + 'static,
+        finished: impl FnOnce(&mut Self, (RowReport, T), &mut Window, &mut Context<Self>) + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -132,7 +135,7 @@ impl AppView {
                 let outcome = work(path, keys.as_ref());
                 match data_dir::open_database(path, keys.as_ref().map(KeySet::db_key)) {
                     Ok(opened) => Ok((OpenedDatabase::read(directory, opened, keys), outcome)),
-                    Err(error) => Err(fatal_failure(path, &error)),
+                    Err(error) => Err((outcome.0, fatal_failure(path, &error))),
                 }
             },
             move |view, returned, window, cx| match returned {
@@ -141,8 +144,11 @@ impl AppView {
                     view.reload_after_loan(window, cx);
                     finished(view, outcome, window, cx);
                 }
-                Err(error) => view.lose_database(
-                    format!("The database could not be opened again: {error}"),
+                Err((report, error)) => view.lose_database(
+                    format!(
+                        "{}\n\nThe database could not be opened again: {error}",
+                        report.text()
+                    ),
                     window,
                     cx,
                 ),

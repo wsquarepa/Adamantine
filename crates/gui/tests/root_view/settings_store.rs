@@ -500,6 +500,18 @@ async fn nothing_is_written_once_a_restore_has_lost_the_database(cx: &mut TestAp
     std::fs::write(dir.join("data.db"), b"not a database").expect("the database is damaged");
     held.release();
     wait_until(&mut visual, |visual| shows_the_error_screen(&view, visual));
+    view.read_with(&visual, |view, cx| {
+        let Screen::Error(screen) = view.screen() else {
+            panic!("the error screen shows");
+        };
+        let message = screen.read(cx).message();
+        for reason in [
+            "The restore did not run: the folder for the safety copy could not be created",
+            "The database could not be opened again: ",
+        ] {
+            assert!(message.contains(reason), "{reason:?} is missing: {message}");
+        }
+    });
     assert!(view.read_with(&visual, |view, _| view.settings_modal().is_none()));
     assert!(!adamantine_config::config_path().exists());
 
