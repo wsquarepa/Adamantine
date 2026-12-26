@@ -77,29 +77,6 @@ fn template_server(runtime: &Runtime, template: &str) -> MockServer {
     server
 }
 
-/// Props that report ChatML for the first probe of the server, the context size and the
-/// template requests, and no template after.
-fn mount_props_reporting_the_template_first(runtime: &Runtime, server: &MockServer) {
-    runtime.block_on(async {
-        Mock::given(method("GET"))
-            .and(path("/props"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "chat_template": CHATML_TEMPLATE,
-                "default_generation_settings": { "n_ctx": 4096 },
-            })))
-            .up_to_n_times(2)
-            .mount(server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/props"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "default_generation_settings": { "n_ctx": 4096 },
-            })))
-            .mount(server)
-            .await;
-    });
-}
-
 fn matching(mode: ServerTemplateMatch) -> Config {
     Config {
         server_template_match: mode,
@@ -202,82 +179,6 @@ async fn a_confident_match_is_offered_and_switch_makes_it_the_instruct_default(
     assert_eq!(instruct_default(), Some(chatml().to_string()));
     assert_eq!(banner_text(&view, &visual), None);
     assert!(rendered(&mut visual, DOCKED_BANNER_SELECTOR).is_none());
-}
-
-#[gpui::test]
-async fn choosing_the_match_in_settings_takes_its_banner_away(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let runtime = Runtime::new().expect("runtime starts");
-    let server = runtime.block_on(MockServer::start());
-    mock_models(&runtime, &server, models_response());
-    mount_props_reporting_the_template_first(&runtime, &server);
-    let (view, mut visual, _) = open_chat_configured(
-        cx,
-        matching(ServerTemplateMatch::Ask),
-        &mock_backend_url(&server),
-        &[(Role::User, "Hello")],
-    );
-    wait_for_banner(&view, &mut visual);
-    open_settings_at(&mut visual, Section::Generation);
-
-    pick(
-        &mut visual,
-        preset_select_selector(PresetKind::Instruct),
-        preset_option_selector(chatml()),
-    );
-
-    wait_until(&mut visual, |visual| {
-        banner_text(&view, visual).is_none() && !template_match_busy(&view, visual)
-    });
-}
-
-#[gpui::test]
-async fn another_preset_chosen_while_the_server_is_away_is_named_on_the_banner(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let runtime = Runtime::new().expect("runtime starts");
-    let server = runtime.block_on(MockServer::start());
-    mock_models(&runtime, &server, models_response());
-    runtime.block_on(async {
-        Mock::given(method("GET"))
-            .and(path("/props"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "chat_template": CHATML_TEMPLATE,
-                "default_generation_settings": { "n_ctx": 4096 },
-            })))
-            .up_to_n_times(2)
-            .mount(&server)
-            .await;
-        Mock::given(method("GET"))
-            .and(path("/props"))
-            .respond_with(ResponseTemplate::new(503))
-            .mount(&server)
-            .await;
-    });
-    let (view, mut visual, _) = open_chat_configured(
-        cx,
-        matching(ServerTemplateMatch::Ask),
-        &mock_backend_url(&server),
-        &[(Role::User, "Hello")],
-    );
-    wait_for_banner(&view, &mut visual);
-    wait_for_backend_probe(&view, &mut visual);
-    open_settings_at(&mut visual, Section::Generation);
-
-    pick(
-        &mut visual,
-        preset_select_selector(PresetKind::Instruct),
-        preset_option_selector(builtin_instruct("Llama 3 Instruct")),
-    );
-
-    let expected =
-        "The loaded model's chat template matches ChatML; you are using Llama 3 Instruct.";
-    wait_until(&mut visual, |visual| {
-        banner_text(&view, visual).as_deref() == Some(expected)
-            && !template_match_busy(&view, visual)
-    });
-    assert_eq!(props_requests(&runtime, &server), 2);
 }
 
 /// Opens a chat under Ask against a server whose first model reports ChatML, waits for its
@@ -825,16 +726,31 @@ async fn moving_off_the_matching_preset_raises_the_banner(cx: &mut TestAppContex
     assert_eq!(banner_text(&view, &visual), None);
     open_settings_at(&mut visual, Section::Generation);
 
-    pick(
-        &mut visual,
-        preset_select_selector(PresetKind::Instruct),
-        preset_option_selector(builtin_instruct("Llama 3 Instruct")),
-    );
+    for (preset, banner) in [
+        (
+            "Llama 3 Instruct",
+            Some(
+                "The loaded model's chat template matches ChatML; you are using Llama 3 Instruct.",
+            ),
+        ),
+        (
+            "Mistral V3-Tekken",
+            Some(
+                "The loaded model's chat template matches ChatML; you are using Mistral V3-Tekken.",
+            ),
+        ),
+        ("ChatML", None),
+    ] {
+        pick(
+            &mut visual,
+            preset_select_selector(PresetKind::Instruct),
+            preset_option_selector(builtin_instruct(preset)),
+        );
 
-    assert_eq!(
-        wait_for_banner(&view, &mut visual),
-        "The loaded model's chat template matches ChatML; you are using Llama 3 Instruct."
-    );
+        wait_until(&mut visual, |visual| {
+            banner_text(&view, visual).as_deref() == banner && !template_match_busy(&view, visual)
+        });
+    }
     assert_eq!(props_requests(&runtime, &server), 2, "no new probe");
 }
 
