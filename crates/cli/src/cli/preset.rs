@@ -15,7 +15,9 @@ use adamantine_app::sampling_presets::{self, SamplingDocument};
 use adamantine_app::server_template;
 use adamantine_app::settings::{self, Environment, SettingChange};
 use adamantine_core::preset::{ContextPreset, InstructPreset, PresetKind, ReasoningPreset};
-use adamantine_core::sampling::{DEFAULT_SAMPLING_PRESET_ID, SamplingPreset};
+use adamantine_core::sampling::{
+    DEFAULT_SAMPLING_PRESET_ID, REPEAT_WINDOWS, SamplingPreset, is_repeat_penalty,
+};
 use adamantine_core::text::error_chain;
 use adamantine_storage::DbError;
 use adamantine_storage::db::Database;
@@ -419,6 +421,21 @@ impl Library for Sampling {
     fn save_json(&self, db: &Database, id: Uuid, json: &str) -> anyhow::Result<()> {
         let document: SamplingDocument =
             serde_json::from_str(json).context("Invalid sampling preset JSON")?;
+        let window = document.params.repeat_last_n;
+        if !REPEAT_WINDOWS.contains(&window) {
+            bail!(
+                "repeat_last_n is {window}, which llama.cpp refuses: it must be from {} to {}",
+                REPEAT_WINDOWS.start(),
+                REPEAT_WINDOWS.end()
+            );
+        }
+        let penalty = document.params.repeat_penalty;
+        if !is_repeat_penalty(penalty) {
+            bail!(
+                "repeat_penalty is {penalty}, which llama.cpp refuses: use a number above 0, \
+                 where 1 is no penalty"
+            );
+        }
         Ok(db.save_sampling_preset(id, &document.name, &document.params)?)
     }
 

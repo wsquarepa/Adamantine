@@ -548,6 +548,24 @@ fn edit_refuses_what_the_app_refuses_and_keeps_the_stored_preset() {
     assert_eq!(shown(dir.path(), &INSTRUCT, "ChatML")["name"], "ChatML");
 }
 
+#[cfg(unix)]
+#[test]
+fn edit_refuses_a_repeat_value_the_server_refuses_and_keeps_the_stored_preset() {
+    let dir = new_data_dir();
+    let before = shown(dir.path(), &SAMPLING, "Default");
+
+    for (field, value) in [("repeat_last_n", -1), ("repeat_penalty", 0)] {
+        let mut edited = before.clone();
+        edited["temperature"] = 1.5.into();
+        edited[field] = value.into();
+
+        let error = refused(edit(dir.path(), &SAMPLING, "Default", &edited.to_string()));
+
+        assert!(error.contains(&format!("{field} is {value}")), "{error}");
+        assert_eq!(shown(dir.path(), &SAMPLING, "Default"), before, "{field}");
+    }
+}
+
 /// The global kinds with a built-in that can be edited and deleted, and its name.
 const RESTORABLE: [(Kind, &str); 3] = [
     (INSTRUCT, "ChatML"),
