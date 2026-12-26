@@ -1,7 +1,5 @@
 //! Verifying backup points from Settings.
 
-use std::time::Duration;
-
 use adamantine_app::backup_points::back_up_now;
 use adamantine_app::backup_verify::VerifyScope;
 use adamantine_core::config::BackupConfig;
@@ -73,9 +71,7 @@ async fn a_full_check_replays_the_current_chain_and_reports_the_archived_one_wit
     let (view, mut visual, _) = open_with_an_archived_chain(cx);
     open_settings_at(&mut visual, Section::DataSecurity);
 
-    hover(&mut visual, FULL_CHECK_SELECTOR);
-    visual.executor().advance_clock(Duration::from_secs(1));
-    visual.run_until_parked();
+    rest_on(&mut visual, FULL_CHECK_SELECTOR);
     let help = "A full check also rebuilds every backup point, except those made under an earlier \
                 passkey";
     assert!(

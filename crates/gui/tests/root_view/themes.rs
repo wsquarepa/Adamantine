@@ -1013,9 +1013,7 @@ async fn default_marks_the_built_in_it_shows_as_in_use_and_each_swatch_names_its
     assert!(rendered(&mut visual, leak(theme_in_use_selector("Light"))).is_some());
     assert!(rendered(&mut visual, leak(theme_in_use_selector("Dark"))).is_none());
 
-    hover(&mut visual, theme_row_part("Light", "accent"));
-    visual.executor().advance_clock(Duration::from_secs(1));
-    visual.run_until_parked();
+    rest_on(&mut visual, theme_row_part("Light", "accent"));
 
     assert!(rendered(&mut visual, "Accent").is_some());
 }

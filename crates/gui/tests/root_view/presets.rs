@@ -757,9 +757,7 @@ async fn the_preset_details_icon_buttons_have_tooltips(cx: &mut TestAppContext) 
         click(&mut visual, preset_row(preset));
         assert_eq!(rendered(&mut visual, tooltip), None, "{tooltip}");
 
-        hover(&mut visual, button);
-        visual.executor().advance_clock(Duration::from_secs(1));
-        visual.run_until_parked();
+        rest_on(&mut visual, button);
 
         assert!(rendered(&mut visual, tooltip).is_some(), "{tooltip}");
     }
@@ -1241,9 +1239,7 @@ async fn the_row_actions_of_the_sampling_menu_have_tooltips(cx: &mut TestAppCont
         let button = rendered(&mut visual, action).expect("the action renders");
         assert_eq!(button.size, size(px(26.), px(26.)), "{action}");
 
-        hover(&mut visual, action);
-        visual.executor().advance_clock(Duration::from_secs(1));
-        visual.run_until_parked();
+        rest_on(&mut visual, action);
 
         assert!(rendered(&mut visual, tooltip).is_some(), "{tooltip}");
     }
@@ -2246,9 +2242,7 @@ async fn a_locked_preset_can_be_exported_and_a_cancelled_dialog_writes_nothing(
         None
     );
     assert_eq!(rendered(&mut visual, "Export\u{2026}"), None);
-    hover(&mut visual, action(Kind::InstructPreset, Act::Export));
-    visual.executor().advance_clock(Duration::from_secs(1));
-    visual.run_until_parked();
+    rest_on(&mut visual, action(Kind::InstructPreset, Act::Export));
     assert!(rendered(&mut visual, "Export\u{2026}").is_some());
 
     click(&mut visual, action(Kind::InstructPreset, Act::Export));

@@ -1455,9 +1455,7 @@ async fn regenerate_says_that_it_waits_for_the_condensing_under_way(cx: &mut Tes
 
     click(&mut visual, regenerate);
     hover(&mut visual, leak(message_selector(1)));
-    hover(&mut visual, regenerate);
-    visual.executor().advance_clock(Duration::from_secs(1));
-    visual.run_until_parked();
+    rest_on(&mut visual, regenerate);
 
     assert!(rendered(&mut visual, "Wait for condensing to finish.").is_some());
     held.release();

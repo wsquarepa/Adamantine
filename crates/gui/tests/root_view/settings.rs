@@ -310,11 +310,7 @@ async fn every_edit_button_says_what_it_opens(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (_, mut visual) = open_with_themes(cx, Config::default(), [paper()]);
     let tooltip_of = |visual: &mut VisualTestContext, button: &'static str, text| {
-        hover(visual, button);
-        visual
-            .executor()
-            .advance_clock(std::time::Duration::from_secs(1));
-        visual.run_until_parked();
+        rest_on(visual, button);
         assert!(rendered(visual, text).is_some(), "{button}: {text}");
     };
 

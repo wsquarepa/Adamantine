@@ -546,9 +546,7 @@ async fn a_card_names_itself_in_a_tooltip_only_where_its_name_is_cut(cx: &mut Te
     draw_next_frame(&mut visual);
 
     for (name, named) in [(LONG, true), ("Bo", false)] {
-        hover(&mut visual, character_card(name));
-        visual.executor().advance_clock(Duration::from_secs(1));
-        visual.run_until_parked();
+        rest_on(&mut visual, character_card(name));
 
         assert_eq!(rendered(&mut visual, name).is_some(), named, "{name}");
     }
@@ -1214,9 +1212,7 @@ async fn the_library_filter_keeps_its_room_in_the_smallest_window(cx: &mut TestA
     assert_eq!(new.left() - import.right(), px(8.));
     assert!(modal.contains(&new.bottom_right()), "{modal:?} {new:?}");
     assert_eq!(rendered(&mut visual, "New"), None);
-    hover(&mut visual, LIBRARY_NEW_SELECTOR);
-    visual.executor().advance_clock(Duration::from_secs(1));
-    visual.run_until_parked();
+    rest_on(&mut visual, LIBRARY_NEW_SELECTOR);
     assert!(
         rendered(&mut visual, "New").is_some(),
         "the icon names itself"

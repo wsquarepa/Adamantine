@@ -3,7 +3,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
 
 use adamantine_app::data_operation::DataOperation;
 use adamantine_app::sampling_parameters::Parameter;
@@ -637,9 +636,7 @@ async fn a_chip_without_room_for_its_label_keeps_its_name_and_its_menu(cx: &mut 
     let spoken = accessibility_tree(&mut visual).to_string();
     let name = format!("Sampling preset: {LONG_PRESET}");
     assert!(spoken.contains(&name), "{name}: {spoken}");
-    hover(&mut visual, SAMPLING_CHIP_SELECTOR);
-    visual.executor().advance_clock(Duration::from_secs(1));
-    visual.run_until_parked();
+    rest_on(&mut visual, SAMPLING_CHIP_SELECTOR);
     assert!(rendered(&mut visual, leak(name)).is_some());
 
     let mut presses = 0;

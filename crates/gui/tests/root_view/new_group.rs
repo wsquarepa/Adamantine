@@ -12,7 +12,6 @@ use adamantine_gui::new_chat::{
     WIZARD_BACK_SELECTOR, WIZARD_DETAIL_SELECTOR, WIZARD_ERROR_SELECTOR, WIZARD_FOOTER_SELECTOR,
     WIZARD_NEXT_SELECTOR, WIZARD_PRESET_SELECTOR, new_chat_card_selector,
 };
-use std::time::Duration;
 
 use gpui::{Entity, Modifiers, TestAppContext, VisualTestContext, point, px};
 use uuid::Uuid;
@@ -259,14 +258,10 @@ async fn the_group_settings_explain_their_modes_names_and_idle_sliders(cx: &mut 
     assert!(slider.size.width >= px(160.), "{slider:?}");
     assert_eq!(rendered(&mut visual, TALKATIVENESS_OFF_SELECTOR), None);
 
-    hover(&mut visual, leak(talkativeness_name_selector(0)));
-    visual.executor().advance_clock(Duration::from_secs(1));
-    visual.run_until_parked();
+    rest_on(&mut visual, leak(talkativeness_name_selector(0)));
     assert!(rendered(&mut visual, ADA).is_some());
 
-    hover(&mut visual, speaker_mode_selector(ChatMode::Directed));
-    visual.executor().advance_clock(Duration::from_secs(1));
-    visual.run_until_parked();
+    rest_on(&mut visual, speaker_mode_selector(ChatMode::Directed));
     assert!(rendered(&mut visual, "You choose who speaks next.").is_some());
 
     click(&mut visual, speaker_mode_selector(ChatMode::Directed));

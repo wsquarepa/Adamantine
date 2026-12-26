@@ -3,7 +3,6 @@
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use std::time::Duration;
 
 use adamantine_core::config::Config;
 use adamantine_core::regex_rules::{RegexRule, Scope, Target as RuleTarget};
@@ -816,9 +815,7 @@ async fn a_replys_buttons_stay_put_as_it_ends_and_those_that_wait_say_so(cx: &mu
         hover(&mut visual, DRAFT_SELECTOR);
         let streaming = buttons.map(|button| bounds_of(&mut visual, button));
 
-        hover(&mut visual, leak(raw_toggle_selector(1)));
-        visual.executor().advance_clock(Duration::from_secs(1));
-        visual.run_until_parked();
+        rest_on(&mut visual, leak(raw_toggle_selector(1)));
         let waits = "Wait for the reply, or press Esc to stop it.";
         assert!(rendered(&mut visual, waits).is_some(), "{window:?}");
 

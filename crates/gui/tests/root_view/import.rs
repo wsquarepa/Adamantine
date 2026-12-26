@@ -224,16 +224,12 @@ async fn an_import_button_held_off_by_a_data_operation_says_why(cx: &mut TestApp
     let reason: &'static str = leak(DataOperation::Restore.wait_note());
 
     open_wizard(&view, &mut visual);
-    hover(&mut visual, WIZARD_IMPORT_SELECTOR);
-    visual.executor().advance_clock(Duration::from_secs(1));
-    visual.run_until_parked();
+    rest_on(&mut visual, WIZARD_IMPORT_SELECTOR);
     assert!(rendered(&mut visual, reason).is_some(), "in the wizard");
 
     press(&mut visual, "escape");
     press_library_button(&mut visual);
-    hover(&mut visual, LIBRARY_IMPORT_SELECTOR);
-    visual.executor().advance_clock(Duration::from_secs(1));
-    visual.run_until_parked();
+    rest_on(&mut visual, LIBRARY_IMPORT_SELECTOR);
     assert!(rendered(&mut visual, reason).is_some(), "in the Library");
 }
 

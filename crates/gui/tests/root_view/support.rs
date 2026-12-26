@@ -2866,6 +2866,13 @@ pub(crate) fn hover(visual: &mut VisualTestContext, selector: &'static str) {
     visual.simulate_mouse_move(bounds.center(), None, Modifiers::none());
 }
 
+/// Rests the pointer on `selector` until its tooltip has had time to show.
+#[track_caller]
+pub(crate) fn rest_on(visual: &mut VisualTestContext, selector: &'static str) {
+    hover(visual, selector);
+    advance_feedback_clock(visual, Duration::from_secs(1));
+}
+
 /// Whether the corner of `menu` is at `at`, where a row menu opens: the corner of its row when
 /// opened by key, the pointer when opened by right-click.
 pub(crate) fn opens_at(menu: Bounds<Pixels>, at: Point<Pixels>) -> bool {

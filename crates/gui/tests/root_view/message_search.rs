@@ -523,9 +523,7 @@ async fn each_example_in_the_search_tooltip_finds_what_it_names_and_nothing_else
     let (view, mut visual) = open_visual_app_with(cx, startup);
     assert_eq!(rendered(&mut visual, SEARCH_TOOLTIP_SELECTOR), None);
 
-    hover(&mut visual, SEARCH_FIELD_SELECTOR);
-    visual.executor().advance_clock(Duration::from_secs(1));
-    visual.run_until_parked();
+    rest_on(&mut visual, SEARCH_FIELD_SELECTOR);
 
     assert!(rendered(&mut visual, SEARCH_TOOLTIP_SELECTOR).is_some());
     let markers = [

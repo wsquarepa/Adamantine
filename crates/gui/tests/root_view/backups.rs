@@ -1252,9 +1252,7 @@ async fn a_backup_point_lines_up_with_the_rows_above_and_tells_how_it_is_stored_
 
     let stored = leak(point.storage_label());
     assert_eq!(rendered(&mut visual, stored), None);
-    hover(&mut visual, leak(backup_point_date_selector(&point.id)));
-    visual.executor().advance_clock(Duration::from_secs(1));
-    visual.run_until_parked();
+    rest_on(&mut visual, leak(backup_point_date_selector(&point.id)));
     assert!(rendered(&mut visual, stored).is_some(), "{stored}");
 }
 

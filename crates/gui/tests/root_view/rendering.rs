@@ -371,9 +371,7 @@ async fn the_display_rule_badge_names_the_rules_and_toggles_raw_text(cx: &mut Te
     let [_, _, timestamp] = header_bounds(&mut visual, 1);
     assert!(badge_bounds.left() >= timestamp.right());
     assert!(badge_bounds.top() < body_text_bounds(&mut visual, 1).top());
-    hover(&mut visual, badge);
-    visual.executor().advance_clock(Duration::from_secs(1));
-    visual.run_until_parked();
+    rest_on(&mut visual, badge);
     assert!(rendered(&mut visual, label).is_some());
 
     click(&mut visual, badge);
