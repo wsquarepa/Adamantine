@@ -510,11 +510,27 @@ pub(crate) fn selection_fill<E: InteractiveElement + Styled>(
 
 #[cfg(test)]
 mod tests {
-    use gpui::{Hsla, Rgba, TestAppContext};
+    use gpui::{App, Hsla, Rgba, TestAppContext};
     use gpui_component::Theme;
 
     use super::contrast::{WCAG_AA_TEXT_CONTRAST, WCAG_NON_TEXT_CONTRAST, contrast_ratio};
     use super::{BuiltInThemes, Mode, install, load_built_ins};
+
+    /// Runs `check` with each built-in theme installed in turn.
+    pub(super) fn under_each_built_in(
+        cx: &mut TestAppContext,
+        mut check: impl FnMut(Mode, &mut App),
+    ) {
+        cx.update(|cx| {
+            gpui_component::theme::init(cx);
+            load_built_ins(cx);
+            for mode in [Mode::Light, Mode::Dark] {
+                let built = cx.global::<BuiltInThemes>().get(mode).built.clone();
+                install(&built, cx);
+                check(mode, cx);
+            }
+        });
+    }
 
     /// Each colour the app writes or draws in, with every fill it draws it on. The tint of a
     /// docked banner is left out: it lies between the background and the sidebar's accent.
@@ -522,104 +538,87 @@ mod tests {
     fn every_colour_the_app_draws_reads_on_its_fills_in_the_built_in_themes(
         cx: &mut TestAppContext,
     ) {
-        cx.update(|cx| {
-            gpui_component::theme::init(cx);
-            load_built_ins(cx);
-
-            let mut failures = Vec::new();
-            for mode in [Mode::Light, Mode::Dark] {
-                let built = cx.global::<BuiltInThemes>().get(mode).built.clone();
-                install(&built, cx);
-                let c = &Theme::global(cx).colors;
-                let surfaces = [c.background, c.popover, c.sidebar, c.muted, c.accent];
-                let danger_button = [
-                    c.button_danger,
-                    c.button_danger_hover,
-                    c.button_danger_active,
-                ];
-                let stop_button = [c.danger, c.danger_hover, c.danger_active];
-                let (text, mark) = (WCAG_AA_TEXT_CONTRAST, WCAG_NON_TEXT_CONTRAST);
-                let drawn: [(&str, Hsla, f64, &[Hsla]); 8] = [
-                    ("muted text", c.muted_foreground, text, &surfaces),
-                    (
-                        "selected rail entry's count",
-                        c.muted_foreground,
-                        text,
-                        &[c.sidebar_accent],
-                    ),
-                    ("error text", c.danger, text, &surfaces),
-                    ("warning text", c.warning, text, &surfaces[..2]),
-                    ("link", c.link, text, &surfaces[..1]),
-                    (
-                        "danger button",
-                        c.button_danger_foreground,
-                        text,
-                        &danger_button,
-                    ),
-                    ("Stop's square", c.danger_foreground, mark, &stop_button),
-                    (
-                        "table heading",
-                        c.table_head_foreground,
-                        text,
-                        &[c.table_head],
-                    ),
-                ];
-                for (name, colour, minimum, fills) in drawn {
-                    for fill in fills {
-                        let fill = c.background.blend(*fill);
-                        let ratio = contrast_ratio(colour.into(), fill.into());
-                        if ratio < minimum {
-                            let fill = Rgba::from(fill);
-                            failures.push(format!("{mode:?}: {name} on {fill:?} is {ratio:.2}:1"));
-                        }
+        let mut failures = Vec::new();
+        under_each_built_in(cx, |mode, cx| {
+            let c = &Theme::global(cx).colors;
+            let surfaces = [c.background, c.popover, c.sidebar, c.muted, c.accent];
+            let danger_button = [
+                c.button_danger,
+                c.button_danger_hover,
+                c.button_danger_active,
+            ];
+            let stop_button = [c.danger, c.danger_hover, c.danger_active];
+            let (text, mark) = (WCAG_AA_TEXT_CONTRAST, WCAG_NON_TEXT_CONTRAST);
+            let drawn: [(&str, Hsla, f64, &[Hsla]); 8] = [
+                ("muted text", c.muted_foreground, text, &surfaces),
+                (
+                    "selected rail entry's count",
+                    c.muted_foreground,
+                    text,
+                    &[c.sidebar_accent],
+                ),
+                ("error text", c.danger, text, &surfaces),
+                ("warning text", c.warning, text, &surfaces[..2]),
+                ("link", c.link, text, &surfaces[..1]),
+                (
+                    "danger button",
+                    c.button_danger_foreground,
+                    text,
+                    &danger_button,
+                ),
+                ("Stop's square", c.danger_foreground, mark, &stop_button),
+                (
+                    "table heading",
+                    c.table_head_foreground,
+                    text,
+                    &[c.table_head],
+                ),
+            ];
+            for (name, colour, minimum, fills) in drawn {
+                for fill in fills {
+                    let fill = c.background.blend(*fill);
+                    let ratio = contrast_ratio(colour.into(), fill.into());
+                    if ratio < minimum {
+                        let fill = Rgba::from(fill);
+                        failures.push(format!("{mode:?}: {name} on {fill:?} is {ratio:.2}:1"));
                     }
                 }
             }
-            assert!(failures.is_empty(), "{}", failures.join("\n"));
         });
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
 
     #[gpui::test]
     fn bundled_syntax_colours_meet_aa_contrast(cx: &mut TestAppContext) {
-        cx.update(|cx| {
-            gpui_component::theme::init(cx);
-            load_built_ins(cx);
-
-            let mut failures = Vec::new();
-            for mode in [Mode::Light, Mode::Dark] {
-                let built_in = cx.global::<BuiltInThemes>().get(mode);
-                let name = built_in.name.clone();
-                let built = built_in.built.clone();
-                install(&built, cx);
-
-                let theme = Theme::global(cx);
-                let background = Rgba::from(theme.muted);
-                assert_eq!(background.a, 1.0, "{name}: muted must be opaque");
-                let syntax = serde_json::to_value(&theme.highlight_theme.style.syntax)
-                    .expect("the installed syntax styles serialize");
-                let syntax = syntax
-                    .as_object()
-                    .expect("syntax styles are keyed by token");
-                for (token, style) in syntax {
-                    let colour = &style["color"];
-                    if colour.is_null() {
-                        continue;
-                    }
-                    let foreground: Rgba =
-                        serde_json::from_value(colour.clone()).expect("valid syntax colour");
-                    let ratio = contrast_ratio(background.blend(foreground), background);
-                    if ratio < WCAG_AA_TEXT_CONTRAST {
-                        failures.push(format!(
-                            "{name} {token} {colour} over {background:?} has {ratio:.4}:1 contrast"
-                        ));
-                    }
+        let mut failures = Vec::new();
+        under_each_built_in(cx, |mode, cx| {
+            let theme = Theme::global(cx);
+            let background = Rgba::from(theme.muted);
+            assert_eq!(background.a, 1.0, "{mode:?}: muted must be opaque");
+            let syntax = serde_json::to_value(&theme.highlight_theme.style.syntax)
+                .expect("the installed syntax styles serialize");
+            let syntax = syntax
+                .as_object()
+                .expect("syntax styles are keyed by token");
+            for (token, style) in syntax {
+                let colour = &style["color"];
+                if colour.is_null() {
+                    continue;
+                }
+                let foreground: Rgba =
+                    serde_json::from_value(colour.clone()).expect("valid syntax colour");
+                let ratio = contrast_ratio(background.blend(foreground), background);
+                if ratio < WCAG_AA_TEXT_CONTRAST {
+                    failures.push(format!(
+                        "{mode:?} {token} {colour} over {background:?} has {ratio:.4}:1 contrast"
+                    ));
                 }
             }
-            assert!(
-                failures.is_empty(),
-                "Syntax colours below {WCAG_AA_TEXT_CONTRAST}:1:\n{}",
-                failures.join("\n")
-            );
         });
+        assert!(
+            failures.is_empty(),
+            "Syntax colours below {WCAG_AA_TEXT_CONTRAST}:1:\n{}",
+            failures.join("\n")
+        );
     }
 }

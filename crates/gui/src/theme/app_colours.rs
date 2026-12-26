@@ -171,29 +171,22 @@ mod tests {
     use serde_json::json;
 
     use super::super::install::{build, install};
-    use super::super::{BuiltInThemes, Mode, load_built_ins};
+    use super::super::tests::under_each_built_in;
     use super::*;
 
     #[gpui::test]
     fn every_default_speaker_colour_is_legible_on_the_built_in_themes(cx: &mut TestAppContext) {
-        cx.update(|cx| {
-            gpui_component::theme::init(cx);
-            load_built_ins(cx);
-
-            let mut failures = Vec::new();
-            for mode in [Mode::Light, Mode::Dark] {
-                let built = cx.global::<BuiltInThemes>().get(mode).built.clone();
-                install(&built, cx);
-                let background = Rgba::from(cx.theme().colors.background);
-                for position in 0..SPEAKER_COLOURS.len() {
-                    let ratio = contrast_ratio(speaker_colour(position, cx).into(), background);
-                    if ratio < WCAG_AA_TEXT_CONTRAST {
-                        failures.push(format!("{mode:?} slot {}: {ratio:.2}:1", position + 1));
-                    }
+        let mut failures = Vec::new();
+        under_each_built_in(cx, |mode, cx| {
+            let background = Rgba::from(cx.theme().colors.background);
+            for position in 0..SPEAKER_COLOURS.len() {
+                let ratio = contrast_ratio(speaker_colour(position, cx).into(), background);
+                if ratio < WCAG_AA_TEXT_CONTRAST {
+                    failures.push(format!("{mode:?} slot {}: {ratio:.2}:1", position + 1));
                 }
             }
-            assert!(failures.is_empty(), "{failures:?}");
         });
+        assert!(failures.is_empty(), "{failures:?}");
     }
 
     #[gpui::test]
@@ -292,26 +285,19 @@ mod tests {
     fn the_default_search_hit_stands_out_from_the_sidebar_and_keeps_matched_text_legible(
         cx: &mut TestAppContext,
     ) {
-        cx.update(|cx| {
-            gpui_component::theme::init(cx);
-            load_built_ins(cx);
-
-            for mode in [Mode::Light, Mode::Dark] {
-                let built = cx.global::<BuiltInThemes>().get(mode).built.clone();
-                install(&built, cx);
-                let hit = search_hit_colour(cx).into();
-                let colours = &cx.theme().colors;
-                let from_sidebar = contrast_ratio(hit, colours.sidebar.into());
-                let matched_text = contrast_ratio(colours.foreground.into(), hit);
-                assert!(
-                    from_sidebar >= WCAG_NON_TEXT_CONTRAST,
-                    "{mode:?}: {from_sidebar:.2}:1 from the sidebar"
-                );
-                assert!(
-                    matched_text >= WCAG_AA_TEXT_CONTRAST,
-                    "{mode:?}: matched text at {matched_text:.2}:1"
-                );
-            }
+        under_each_built_in(cx, |mode, cx| {
+            let hit = search_hit_colour(cx).into();
+            let colours = &cx.theme().colors;
+            let from_sidebar = contrast_ratio(hit, colours.sidebar.into());
+            let matched_text = contrast_ratio(colours.foreground.into(), hit);
+            assert!(
+                from_sidebar >= WCAG_NON_TEXT_CONTRAST,
+                "{mode:?}: {from_sidebar:.2}:1 from the sidebar"
+            );
+            assert!(
+                matched_text >= WCAG_AA_TEXT_CONTRAST,
+                "{mode:?}: matched text at {matched_text:.2}:1"
+            );
         });
     }
 
