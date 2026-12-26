@@ -1603,16 +1603,18 @@ fn an_unknown_template_name_fails_and_lists_the_valid_names() {
 #[tokio::test]
 async fn unknown_settings_and_files_in_a_presets_folder_change_nothing_and_are_left_alone() {
     let data = tempfile::tempdir().unwrap();
-    drop(Database::open(&data.path().join("data.db"), None).unwrap());
+    // An empty file is a database still to be created, in a directory marked as one of ours.
+    std::fs::write(data.path().join("data.db"), "").unwrap();
     let config = data.path().join("config.toml");
     let settings = "theme = \"dark\"\n\n[theme_colors]\ndimmed = \"gray\"\n\n\
                     [files]\nsummarize_mode = \"eager\"\n\n[sampling]\ntemperature = 0.5\n\n\
                     [[regex]]\nname = \"shout\"\npattern = \"hello\"\nreplacement = \"HELLO\"\n\
                     scope = [\"prompt_send\"]\ntarget = [\"user\"]\n\n[macros]\ntwo = 2\n";
     std::fs::write(&config, settings).unwrap();
-    let preset = data.path().join("presets/instruct/ChatML.json");
+    let preset = data.path().join("presets/instruct/Mistral V3-Tekken.json");
+    let preset_json = r#"{"name":"Mistral V3-Tekken","input_sequence":"<mine>"}"#;
     std::fs::create_dir_all(preset.parent().unwrap()).unwrap();
-    std::fs::write(&preset, "{ not json").unwrap();
+    std::fs::write(&preset, preset_json).unwrap();
 
     let (stderr, body) = send_one_message(plaintext_run(data.path())).await;
 
@@ -1620,7 +1622,7 @@ async fn unknown_settings_and_files_in_a_presets_folder_change_nothing_and_are_l
     assert_eq!(temperature_and_top_k(&body), (0.8, 40));
     assert_eq!(body["prompt"], "[INST]hello[/INST]", "{body}");
     assert_eq!(std::fs::read_to_string(&config).unwrap(), settings);
-    assert_eq!(std::fs::read_to_string(&preset).unwrap(), "{ not json");
+    assert_eq!(std::fs::read_to_string(&preset).unwrap(), preset_json);
 }
 
 #[tokio::test]
