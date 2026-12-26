@@ -3497,6 +3497,19 @@ pub(crate) fn wait_for_read_thumbnail(
     });
 }
 
+/// Waits until the composer has `count` thumbnails and each has its token count.
+#[track_caller]
+pub(crate) fn wait_for_counted_thumbnails(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    count: usize,
+) {
+    wait_until(visual, |visual| {
+        let shown = thumbnails(view, visual);
+        shown.len() == count && shown.iter().all(|label| label.ends_with("tokens"))
+    });
+}
+
 /// About 240 estimated tokens: two of them stay under the trigger of [`condensing`], three cross
 /// it.
 pub(crate) fn long(word: &str) -> String {

@@ -163,11 +163,7 @@ async fn a_refused_file_never_becomes_a_thumbnail_and_the_draft_is_untouched(
     attach(&mut visual, &paths);
     wait_until(&mut visual, |visual| refusals(&view, visual).len() == 2);
 
-    wait_until(&mut visual, |visual| {
-        thumbnails(&view, visual)
-            .iter()
-            .any(|label| label.ends_with("tokens"))
-    });
+    wait_for_counted_thumbnails(&view, &mut visual, 1);
     assert_eq!(thumbnails(&view, &visual), ["notes.md, 5 B, 8 tokens"]);
     let mut shown = refusals(&view, &visual);
     shown.sort();
@@ -271,12 +267,7 @@ async fn thumbnails_follow_the_draft_in_tab_order_and_delete_or_backspace_remove
     let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("one.md", "1"), ("two.md", "2"), ("three.md", "3")]);
     attach(&mut visual, &paths);
-    wait_until(&mut visual, |visual| {
-        thumbnails(&view, visual)
-            .iter()
-            .all(|label| label.ends_with("tokens"))
-            && thumbnails(&view, visual).len() == 3
-    });
+    wait_for_counted_thumbnails(&view, &mut visual, 3);
 
     focus_composer(&mut visual);
     press(&mut visual, "tab");
@@ -314,10 +305,7 @@ async fn a_send_stores_the_files_in_order_ahead_of_the_text_as_typed_without_rea
     let (view, mut visual, id) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", "NOTES TEXT"), ("plan.txt", "PLAN TEXT")]);
     attach(&mut visual, &paths);
-    wait_until(&mut visual, |visual| {
-        let shown = thumbnails(&view, visual);
-        shown.len() == 2 && shown.iter().all(|label| label.ends_with("tokens"))
-    });
+    wait_for_counted_thumbnails(&view, &mut visual, 2);
     for path in &paths {
         std::fs::remove_file(path).expect("the file is deleted");
     }
@@ -424,11 +412,7 @@ async fn a_sent_message_shows_its_files_as_header_chips_and_no_file_snapshot_row
     let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", "NOTES TEXT")]);
     attach(&mut visual, &paths);
-    wait_until(&mut visual, |visual| {
-        thumbnails(&view, visual)
-            .iter()
-            .any(|label| label.ends_with("tokens"))
-    });
+    wait_for_counted_thumbnails(&view, &mut visual, 1);
 
     send_message(&view, &mut visual, "What do you make of it?");
 
@@ -518,11 +502,7 @@ async fn retry_after_the_file_is_deleted_sends_the_same_content(cx: &mut TestApp
     );
     let (_files, paths) = files_on_disk(&[("notes.md", "NOTES TEXT")]);
     attach(&mut visual, &paths);
-    wait_until(&mut visual, |visual| {
-        thumbnails(&view, visual)
-            .iter()
-            .any(|label| label.ends_with("tokens"))
-    });
+    wait_for_counted_thumbnails(&view, &mut visual, 1);
     send_message(&view, &mut visual, "Summarise it");
     assert!(
         chat_error(&view, &visual).is_some(),
@@ -556,11 +536,7 @@ async fn a_send_that_is_refused_puts_the_text_and_the_files_back(cx: &mut TestAp
     let (view, mut visual, id) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", "NOTES TEXT")]);
     attach(&mut visual, &paths);
-    wait_until(&mut visual, |visual| {
-        thumbnails(&view, visual)
-            .iter()
-            .any(|label| label.ends_with("tokens"))
-    });
+    wait_for_counted_thumbnails(&view, &mut visual, 1);
     std::fs::write(adamantine_config::config_path(), "tls_skip_verify = nope\n")
         .expect("config.toml is writable");
 
@@ -581,11 +557,7 @@ async fn a_message_refused_after_another_was_begun_is_in_a_report_with_its_files
     let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", "NOTES TEXT")]);
     attach(&mut visual, &paths);
-    wait_until(&mut visual, |visual| {
-        thumbnails(&view, visual)
-            .iter()
-            .any(|label| label.ends_with("tokens"))
-    });
+    wait_for_counted_thumbnails(&view, &mut visual, 1);
     let (release, holder) = hold_write_lock_then(refusing_message("Summarise it"));
     send(&mut visual, "Summarise it");
     paste_into_composer(&mut visual, "Another thought");
@@ -616,11 +588,7 @@ async fn a_send_refused_while_its_prompt_is_built_stores_nothing(cx: &mut TestAp
     wait_for_backend_probe(&view, &mut visual);
     let (_files, paths) = files_on_disk(&[("notes.md", "NOTES TEXT")]);
     attach(&mut visual, &paths);
-    wait_until(&mut visual, |visual| {
-        thumbnails(&view, visual)
-            .iter()
-            .any(|label| label.ends_with("tokens"))
-    });
+    wait_for_counted_thumbnails(&view, &mut visual, 1);
     corrupt_stored_card(ADA);
 
     send(&mut visual, "Summarise it");
@@ -699,12 +667,7 @@ async fn enter_on_a_focused_thumbnail_opens_the_viewer_and_escape_returns_the_fo
     let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", "# zebra\n**zebra**")]);
     attach(&mut visual, &paths);
-    wait_until(&mut visual, |visual| {
-        thumbnails(&view, visual)
-            .iter()
-            .all(|label| label.ends_with("tokens"))
-            && !thumbnails(&view, visual).is_empty()
-    });
+    wait_for_counted_thumbnails(&view, &mut visual, 1);
 
     focus_composer(&mut visual);
     press(&mut visual, "tab");
@@ -933,12 +896,7 @@ async fn the_remove_button_of_a_thumbnail_removes_it_without_opening_the_viewer(
     let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", "zebra zebra")]);
     attach(&mut visual, &paths);
-    wait_until(&mut visual, |visual| {
-        thumbnails(&view, visual)
-            .iter()
-            .all(|label| label.ends_with("tokens"))
-            && !thumbnails(&view, visual).is_empty()
-    });
+    wait_for_counted_thumbnails(&view, &mut visual, 1);
 
     let thumbnail =
         rendered(&mut visual, leak(thumbnail_selector(0))).expect("the thumbnail renders");
@@ -1232,11 +1190,7 @@ async fn the_viewer_keeps_no_summary_room_for_a_draft_with_no_session(cx: &mut T
     wait_for_backend_probe(&view, &mut visual);
     let (_files, paths) = files_on_disk(&[("notes.md", STORED_TEXT)]);
     attach(&mut visual, &paths);
-    wait_until(&mut visual, |visual| {
-        thumbnails(&view, visual)
-            .iter()
-            .any(|label| label.ends_with("tokens"))
-    });
+    wait_for_counted_thumbnails(&view, &mut visual, 1);
 
     click(&mut visual, leak(thumbnail_selector(0)));
     draw_again(&mut visual);
@@ -1278,12 +1232,7 @@ async fn a_pending_thumbnail_without_a_summary_has_no_summary_section(cx: &mut T
     let (view, mut visual, _) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", STORED_TEXT)]);
     attach(&mut visual, &paths);
-    wait_until(&mut visual, |visual| {
-        thumbnails(&view, visual)
-            .iter()
-            .all(|label| label.ends_with("tokens"))
-            && !thumbnails(&view, visual).is_empty()
-    });
+    wait_for_counted_thumbnails(&view, &mut visual, 1);
 
     click(&mut visual, leak(thumbnail_selector(0)));
     wait_until(&mut visual, |visual| {
@@ -1433,10 +1382,7 @@ async fn pasted_files_attach_directly_and_leave_the_draft_alone(cx: &mut TestApp
     type_message(&mut visual, "Look");
 
     paste_files(&mut visual, &paths);
-    wait_until(&mut visual, |visual| {
-        let shown = thumbnails(&view, visual);
-        shown.len() == 2 && shown.iter().all(|label| label.ends_with("tokens"))
-    });
+    wait_for_counted_thumbnails(&view, &mut visual, 2);
 
     assert_eq!(paste_confirm(&view, &visual), None);
     assert_eq!(composer_text(&view, &visual), "Look");
@@ -1754,12 +1700,7 @@ async fn a_pending_thumbnail_shows_the_sessions_summary_of_the_same_text_and_off
     seed_file_summary(&id, &done(FIRST_SUMMARY));
     let (_files, paths) = files_on_disk(&[("again.md", STORED_TEXT)]);
     attach(&mut visual, &paths);
-    wait_until(&mut visual, |visual| {
-        thumbnails(&view, visual)
-            .iter()
-            .all(|label| label.ends_with("tokens"))
-            && !thumbnails(&view, visual).is_empty()
-    });
+    wait_for_counted_thumbnails(&view, &mut visual, 1);
 
     click(&mut visual, leak(thumbnail_selector(0)));
     wait_for_summary(&view, &mut visual, FIRST_SUMMARY);

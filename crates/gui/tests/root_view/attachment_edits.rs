@@ -18,18 +18,6 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 use crate::fake_servers::*;
 use crate::support::*;
 
-/// Waits until every thumbnail of the composer has its token count, and there are `count`.
-fn wait_for_counted_thumbnails(
-    view: &Entity<AppView>,
-    visual: &mut VisualTestContext,
-    count: usize,
-) {
-    wait_until(visual, |visual| {
-        let shown = thumbnails(view, visual);
-        shown.len() == count && shown.iter().all(|label| label.ends_with("tokens"))
-    });
-}
-
 #[gpui::test]
 async fn editing_a_message_opens_it_in_the_composer_with_its_files_and_cancel_brings_back_the_draft(
     cx: &mut TestAppContext,
