@@ -402,11 +402,5 @@ async fn a_message_still_being_stored_has_a_disabled_export_entry_that_is_passed
     held.release();
 
     assert!(!visual.did_prompt_for_new_path());
-    assert_eq!(
-        visual
-            .read_from_clipboard()
-            .and_then(|item| item.text())
-            .as_deref(),
-        Some("Hello")
-    );
+    assert_eq!(clipboard_text(&mut visual).as_deref(), Some("Hello"));
 }

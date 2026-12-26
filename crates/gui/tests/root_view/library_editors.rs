@@ -118,7 +118,7 @@ fn copied(visual: &mut VisualTestContext) -> Option<String> {
     press_unsettled(visual, SELECT_ALL_KEYS);
     press_unsettled(visual, COPY_KEYS);
     press_unsettled(visual, "end");
-    visual.read_from_clipboard()?.text()
+    clipboard_text(visual)
 }
 
 /// Commits `text` at the caret of the focused field as an input method does, which sends no key.

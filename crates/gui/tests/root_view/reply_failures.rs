@@ -626,10 +626,7 @@ async fn details_scrolls_the_raw_error_under_the_words_and_copies_both(cx: &mut 
         "Copy shows its check"
     );
     assert_eq!(bounds_of(&mut visual, FEEDBACK_REPORT_COPY_SELECTOR), copy);
-    let copied = visual
-        .read_from_clipboard()
-        .and_then(|item| item.text())
-        .expect("the report is copied");
+    let copied = clipboard_text(&mut visual).expect("the report is copied");
     assert!(copied.contains(&shown) && copied.contains(body), "{copied}");
 }
 

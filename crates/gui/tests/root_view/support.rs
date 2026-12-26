@@ -3831,8 +3831,5 @@ pub(crate) fn input_text(visual: &mut VisualTestContext, selector: &'static str)
     click(visual, selector);
     press(visual, SELECT_ALL_KEYS);
     press(visual, COPY_KEYS);
-    visual
-        .read_from_clipboard()
-        .and_then(|item| item.text())
-        .expect("the input's text is copied")
+    clipboard_text(visual).expect("the input's text is copied")
 }

@@ -2240,10 +2240,7 @@ async fn macro_editor_refuses_invalid_values_and_previews_sample_arguments(
     press(&mut visual, SELECT_ALL_KEYS);
     press(&mut visual, COPY_KEYS);
     assert_eq!(
-        visual
-            .read_from_clipboard()
-            .and_then(|item| item.text())
-            .as_deref(),
+        clipboard_text(&mut visual).as_deref(),
         Some(sent),
         "the preview is selectable plain text, not Markdown, with its spaces and line break"
     );

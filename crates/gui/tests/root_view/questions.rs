@@ -574,7 +574,7 @@ async fn a_passkey_leaves_its_field_for_the_work_alone(cx: &mut TestAppContext) 
     press(&mut visual, SELECT_ALL_KEYS);
     press(&mut visual, COPY_KEYS);
     assert_eq!(
-        visual.read_from_clipboard().and_then(|item| item.text()),
+        clipboard_text(&mut visual),
         Some("before".to_owned()),
         "the field is masked, so it is not copied"
     );

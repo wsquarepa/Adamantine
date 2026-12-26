@@ -286,13 +286,7 @@ async fn a_streaming_code_block_stays_intact_when_its_fence_closes(cx: &mut Test
             // The streaming reply's Copy, then the block's.
             tab(&mut visual, 2);
             activate_focused(&mut visual);
-            assert_eq!(
-                visual
-                    .read_from_clipboard()
-                    .and_then(|item| item.text())
-                    .as_deref(),
-                Some(CODE)
-            );
+            assert_eq!(clipboard_text(&mut visual).as_deref(), Some(CODE));
         }
         stream.release();
     }
@@ -456,7 +450,7 @@ async fn the_raw_toggle_shows_the_exact_stored_text_and_toggling_back_restores_t
     // The field grows to its text a frame after it appears, which moves the buttons under it.
     draw_again(&mut visual);
     click(&mut visual, leak(copy_selector(1)));
-    let copied = visual.read_from_clipboard().and_then(|item| item.text());
+    let copied = clipboard_text(&mut visual);
     assert_eq!(
         copied.as_deref(),
         Some(RAW_REPLY.replace("Title", "Heading").as_str()),
@@ -1000,13 +994,7 @@ async fn text_selected_in_a_streaming_reply_stays_selected_past_a_line_break(
     visual.run_until_parked();
     visual.simulate_keystrokes("secondary-c");
 
-    assert_eq!(
-        visual
-            .read_from_clipboard()
-            .and_then(|copied| copied.text())
-            .as_deref(),
-        Some("one")
-    );
+    assert_eq!(clipboard_text(&mut visual).as_deref(), Some("one"));
     stream.release();
     wait_for_idle_chat(&view, &mut visual);
 }

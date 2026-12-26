@@ -1192,10 +1192,7 @@ async fn the_preview_applies_only_the_draft_even_when_it_is_disabled_and_applies
     assert!(outlined(&mut visual, REGEX_EDITOR_PREVIEW_SELECTOR));
     visual.simulate_keystrokes("ctrl-a ctrl-c");
     assert_eq!(
-        visual
-            .read_from_clipboard()
-            .and_then(|item| item.text())
-            .as_deref(),
+        clipboard_text(&mut visual).as_deref(),
         Some("red Colour"),
         "the result is selectable"
     );

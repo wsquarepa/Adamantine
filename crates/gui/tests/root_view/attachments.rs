@@ -906,10 +906,7 @@ async fn copy_puts_the_whole_extracted_text_on_the_clipboard(cx: &mut TestAppCon
         copy
     );
 
-    assert_eq!(
-        visual.read_from_clipboard().and_then(|item| item.text()),
-        Some(text)
-    );
+    assert_eq!(clipboard_text(&mut visual), Some(text));
     assert!(
         viewed(&view, &visual).is_some(),
         "Copy leaves the viewer open"

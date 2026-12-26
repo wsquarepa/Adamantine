@@ -1440,13 +1440,13 @@ async fn editing_a_summary_in_place_sends_the_edited_text_on_the_next_turn(
     let before = stored_session(&id);
 
     click(&mut visual, leak(copy_selector(1)));
-    let copied = visual.read_from_clipboard().and_then(|item| item.text());
+    let copied = clipboard_text(&mut visual);
     assert_eq!(copied.as_deref(), Some(SUMMARY));
     focus_message(&mut visual, 1);
     visual.write_to_clipboard(gpui::ClipboardItem::new_string(String::new()));
     press(&mut visual, "shift-f10");
     choose_from_menu(&mut visual, 1);
-    let copied = visual.read_from_clipboard().and_then(|item| item.text());
+    let copied = clipboard_text(&mut visual);
     assert_eq!(copied.as_deref(), Some(SUMMARY));
     press(&mut visual, "shift-f10");
     choose_from_menu(&mut visual, 2);

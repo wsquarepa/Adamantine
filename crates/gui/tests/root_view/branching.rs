@@ -210,10 +210,10 @@ async fn copying_a_message_puts_its_stored_text_on_the_clipboard(cx: &mut TestAp
 
     click(&mut visual, leak(copy_selector(1)));
 
-    let copied = visual.read_from_clipboard().and_then(|item| item.text());
+    let copied = clipboard_text(&mut visual);
     assert_eq!(copied.as_deref(), Some(text));
     click(&mut visual, leak(copy_selector(0)));
-    let copied = visual.read_from_clipboard().and_then(|item| item.text());
+    let copied = clipboard_text(&mut visual);
     assert_eq!(copied.as_deref(), Some("Question"));
 }
 
@@ -410,7 +410,7 @@ async fn copy_takes_the_text_as_shown_while_edit_starts_from_the_stored_text(
     );
 
     click(&mut visual, leak(copy_selector(0)));
-    let copied = visual.read_from_clipboard().and_then(|item| item.text());
+    let copied = clipboard_text(&mut visual);
     assert_eq!(
         copied.as_deref(),
         Some("Good day, Charles. Shall we compute?")
