@@ -1625,7 +1625,12 @@ fn a_passkey_that_nothing_can_check_is_typed_twice_beside_a_salt_too() {
     let (code, screen) = at_terminal(&["recover", "list"], &[("Passkey: ", "rihgt\n")]);
     assert_eq!(code, Some(0), "{screen}");
     assert!(!screen.contains("New passkey"), "{screen}");
+    // The menu can rebuild a lost index and then restore, all under one passkey.
+    std::fs::remove_file(&index).unwrap();
+    refuses_the_mistyped(&["recover"]);
 
+    let (code, screen) = at_terminal(&["recover", "rebuild-index"], &[("Passkey: ", "right\n")]);
+    assert_eq!(code, Some(0), "{screen}");
     let (code, screen) = at_terminal(&import, &twice);
     assert_eq!(code, Some(0), "{screen}");
     let keys = common::key_set(&data_dir, "right");
@@ -1640,6 +1645,14 @@ fn a_passkey_that_nothing_can_check_is_typed_twice_beside_a_salt_too() {
             "{screen}"
         );
     }
+    std::fs::remove_file(&index).unwrap();
+    let leave = [
+        ("Passkey: ", "right\n"),
+        ("What would you like to do?", "\x1b"),
+    ];
+    let (code, screen) = at_terminal(&["recover"], &leave);
+    assert_eq!(code, Some(0), "{screen}");
+    assert!(!screen.contains("New passkey"), "{screen}");
 }
 
 /// `admc db import` of `copy` into the directory `data_dir` with a passkey.
