@@ -20,7 +20,7 @@ use adamantine_gui::sidebar::row_selector;
 use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH, answer_quit_signal};
 use gpui::{Entity, Pixels, TestAppContext, VisualTestContext, point, px, size};
 use gpui_component::Root;
-use tokio::net::TcpListener;
+use tokio::net::TcpSocket;
 use tokio::runtime::Runtime;
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -423,14 +423,20 @@ async fn what_a_save_holds_back_says_so_and_keeps_its_text(cx: &mut TestAppConte
     assert_eq!(shown_texts(&view, &visual), ["Hello", "Hi there"]);
 }
 
+/// An address that refuses every connection. The socket holds the port, which it never listens on,
+/// so no other server can get it while the socket lives.
+fn address_without_a_server() -> (TcpSocket, String) {
+    let socket = TcpSocket::new_v4().expect("a socket is made");
+    socket
+        .bind(([127, 0, 0, 1], 0).into())
+        .expect("port is bound");
+    let address = socket.local_addr().expect("local address").to_string();
+    (socket, address)
+}
+
 #[gpui::test]
 async fn a_stopped_server_is_named_once_in_plain_words(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let unused = runtime
-        .block_on(TcpListener::bind("127.0.0.1:0"))
-        .expect("port is bound");
-    let address = unused.local_addr().expect("local address").to_string();
-    drop(unused);
+    let (_socket, address) = address_without_a_server();
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _) = open_chat(cx, &format!("http://ann:hunter2@{address}/v1"), &[]);
 
@@ -451,12 +457,7 @@ async fn a_stopped_server_is_named_once_in_plain_words(cx: &mut TestAppContext) 
 async fn a_failure_the_connection_settings_set_right_opens_them_from_its_line(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let unused = runtime
-        .block_on(TcpListener::bind("127.0.0.1:0"))
-        .expect("port is bound");
-    let address = unused.local_addr().expect("local address").to_string();
-    drop(unused);
+    let (_socket, address) = address_without_a_server();
     for window in [NARROWEST, WIDE] {
         let _data_dir = isolated_data_dir();
         let (view, mut visual, _) = open_chat(cx, &format!("http://{address}/v1"), &[]);
