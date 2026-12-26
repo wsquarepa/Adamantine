@@ -855,7 +855,7 @@ async fn the_next_drawer_lists_what_the_library_saved_deleted_and_imported(
     assert_eq!(next_drawer(&view, &mut visual), ["second"]);
 
     let third = r#"{"kind": "macro", "name": "third", "template": "Three"}"#;
-    let (_files, paths) = files_to_import(&[("third.json", third)]);
+    let (_files, paths) = files_on_disk(&[("third.json", third)]);
     let over = somewhere_in_the_window(&mut visual);
     drop_files(&mut visual, over, &paths);
     import_rows(&view, &mut visual);

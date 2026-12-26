@@ -788,7 +788,7 @@ async fn a_delete_stored_once_an_import_is_open_leaves_the_focus(cx: &mut TestAp
     let _data_dir = isolated_data_dir();
     let [only, ..] = three_rules();
     let (view, mut visual, ids) = open_regex_rules(cx, &[only]);
-    let (_files, paths) = files_to_import(&[("notes.txt", "A prompt")]);
+    let (_files, paths) = files_on_disk(&[("notes.txt", "A prompt")]);
 
     assert_late_delete_leaves_the_focus(&mut visual, ids[0], |visual| {
         let position = bounds_of(visual, LIBRARY_SELECTOR).center();

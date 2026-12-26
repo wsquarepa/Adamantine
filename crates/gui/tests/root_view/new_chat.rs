@@ -1697,7 +1697,7 @@ async fn an_unreadable_card_that_an_import_replaced_can_be_chosen(cx: &mut TestA
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_characters_over_the_last_step(cx);
     let (_files, paths) =
-        files_to_import(&[("bob.json", r#"{"name": "Bob Builder", "description": "d"}"#)]);
+        files_on_disk(&[("bob.json", r#"{"name": "Bob Builder", "description": "d"}"#)]);
     import_through_the_dialog(&mut visual, &paths);
     import_rows(&view, &mut visual);
     choose_replace(&mut visual, 0, 0);
@@ -1735,7 +1735,7 @@ async fn an_unreadable_default_persona_that_an_import_replaced_is_preselected(
     let (view, mut visual) = open_visual_app_with(cx, startup);
     open_wizard(&view, &mut visual);
     let persona = ImportKind::Object(ObjectKind::Persona);
-    let (_files, paths) = files_to_import(&[
+    let (_files, paths) = files_on_disk(&[
         ("grace.json", r#"{"name": "Grace", "description": "d"}"#),
         ("Dana.txt", "A good reader."),
     ]);
@@ -1844,7 +1844,7 @@ async fn characters_imported_from_the_empty_wizard_are_listed_in_it(cx: &mut Tes
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
     open_wizard(&view, &mut visual);
     let (_files, paths) =
-        files_to_import(&[("grace.json", r#"{"name": "Grace", "description": "d"}"#)]);
+        files_on_disk(&[("grace.json", r#"{"name": "Grace", "description": "d"}"#)]);
 
     click(&mut visual, WIZARD_IMPORT_SELECTOR);
     visual.simulate_path_prompt_response(|_| Some(paths));
@@ -1867,7 +1867,7 @@ async fn an_import_that_ends_after_the_library_closed_still_lists_its_characters
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
     open_wizard(&view, &mut visual);
     let (_files, paths) =
-        files_to_import(&[("grace.json", r#"{"name": "Grace", "description": "d"}"#)]);
+        files_on_disk(&[("grace.json", r#"{"name": "Grace", "description": "d"}"#)]);
     click(&mut visual, WIZARD_IMPORT_SELECTOR);
     visual.simulate_path_prompt_response(|_| Some(paths));
     settle_stored_work(&mut visual);

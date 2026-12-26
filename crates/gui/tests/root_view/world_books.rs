@@ -1873,7 +1873,7 @@ async fn import_in_world_books_reads_the_files_as_world_books_and_lists_the_new_
     let (startup, _) = world_books_startup();
     let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
     show_world_books(&mut visual);
-    let (_files, paths) = files_to_import(&[("lore.json", LORE_FILE)]);
+    let (_files, paths) = files_on_disk(&[("lore.json", LORE_FILE)]);
 
     import_through_the_dialog(&mut visual, &paths);
 
@@ -1904,7 +1904,7 @@ async fn a_name_collision_defaults_to_rename(cx: &mut TestAppContext) {
     let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
     show_world_books(&mut visual);
     let taken = LORE_FILE.replace("Lore", "alpha");
-    let (_files, paths) = files_to_import(&[("alpha.json", &taken)]);
+    let (_files, paths) = files_on_disk(&[("alpha.json", &taken)]);
 
     import_through_the_dialog(&mut visual, &paths);
     let rows = import_row_summaries(&view, &mut visual);
@@ -1933,7 +1933,7 @@ async fn replace_overwrites_the_book_in_place_and_keeps_its_attachments(cx: &mut
     let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
     show_world_books(&mut visual);
     let replacement = LORE_FILE.replace("Lore", "ALPHA");
-    let (_files, paths) = files_to_import(&[("alpha.json", &replacement)]);
+    let (_files, paths) = files_on_disk(&[("alpha.json", &replacement)]);
 
     import_through_the_dialog(&mut visual, &paths);
     import_rows(&view, &mut visual);

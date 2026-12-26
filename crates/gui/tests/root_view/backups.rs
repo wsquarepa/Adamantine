@@ -677,7 +677,7 @@ async fn an_import_replace_after_a_damaged_full_backup_says_so_in_its_status_and
     let feedback = capture_feedback(cx);
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_with_a_damaged_full_backup(cx);
-    let (_files, paths) = files_to_import(&[("grace.json", DROPPED_CARD)]);
+    let (_files, paths) = files_on_disk(&[("grace.json", DROPPED_CARD)]);
     let position = somewhere_in_the_window(&mut visual);
     drop_files(&mut visual, position, &paths);
     import_rows(&view, &mut visual);
@@ -1092,7 +1092,7 @@ async fn an_import_replace_while_the_backup_index_cannot_open_says_so_in_its_sta
     visual.update(|window, cx| window.clear_notifications(cx));
     advance_feedback_clock(&visual, Duration::from_secs(1));
     wait_until(&mut visual, |visual| toast_count(visual) == 0);
-    let (_files, paths) = files_to_import(&[("grace.json", DROPPED_CARD)]);
+    let (_files, paths) = files_on_disk(&[("grace.json", DROPPED_CARD)]);
     let position = somewhere_in_the_window(&mut visual);
     drop_files(&mut visual, position, &paths);
     import_rows(&view, &mut visual);

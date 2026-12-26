@@ -588,7 +588,7 @@ async fn new_is_refused_over_an_import_view_in_every_section(cx: &mut TestAppCon
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
     let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    let (_files, paths) = files_to_import(&[("grace.json", DROPPED_CARD)]);
+    let (_files, paths) = files_on_disk(&[("grace.json", DROPPED_CARD)]);
 
     let opened = STORED_KINDS.map(|(kind, _)| {
         show_section(&mut visual, kind);
@@ -681,7 +681,7 @@ fn leave_while_saving(
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
     let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
-    let (_files, paths) = files_to_import(&[("grace.json", DROPPED_CARD)]);
+    let (_files, paths) = files_on_disk(&[("grace.json", DROPPED_CARD)]);
 
     for ((kind, table), way) in STORED_KINDS.into_iter().zip(Way::PER_KIND) {
         let case = format!("{kind:?} by {way:?}");

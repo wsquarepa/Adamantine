@@ -457,7 +457,7 @@ fn import_problems(visual: &mut VisualTestContext) -> Vec<String> {
         .iter()
         .map(|name| (name.as_str(), DROPPED_CARD))
         .collect();
-    let (_files, paths) = files_to_import(&files);
+    let (_files, paths) = files_on_disk(&files);
     press_library_button(visual);
     settle_stored_work(visual);
     let place = bounds_of(visual, LIBRARY_SELECTOR).center();

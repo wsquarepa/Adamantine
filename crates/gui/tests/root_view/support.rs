@@ -3149,7 +3149,7 @@ pub(crate) const DROPPED_CARD: &str =
     r#"{"name": "Grace Hopper", "description": "An admiral.\nOf the navy.", "first_mes": "Hi."}"#;
 
 /// Writes `files` (name, contents) to a directory of their own and returns their paths in order.
-pub(crate) fn files_to_import(files: &[(&str, &str)]) -> (TempDir, Vec<PathBuf>) {
+pub(crate) fn files_on_disk(files: &[(&str, &str)]) -> (TempDir, Vec<PathBuf>) {
     let dir = tempfile::tempdir().expect("a directory for the files");
     let paths = files
         .iter()
@@ -3383,20 +3383,6 @@ pub(crate) fn ask_to_replace_with(visual: &mut VisualTestContext, path: &Path) {
     wait_until(visual, |visual| {
         rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
     });
-}
-
-/// Writes `files` (name, contents) to a directory of their own and returns their paths in order.
-pub(crate) fn files_on_disk(files: &[(&str, &str)]) -> (TempDir, Vec<PathBuf>) {
-    let dir = TempDir::new().expect("a directory for the files");
-    let paths = files
-        .iter()
-        .map(|(name, contents)| {
-            let path = dir.path().join(name);
-            std::fs::write(&path, contents).expect("the file is written");
-            path
-        })
-        .collect();
-    (dir, paths)
 }
 
 pub(crate) fn thumbnails(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<String> {
