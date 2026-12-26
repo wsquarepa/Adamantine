@@ -552,7 +552,7 @@ fn shown_names(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<String
     })
 }
 
-fn chats_heading(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
+pub(crate) fn chats_heading(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
     view.read_with(visual, |view, cx| view.sidebar().read(cx).chats_heading())
 }
 

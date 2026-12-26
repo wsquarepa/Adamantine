@@ -79,7 +79,10 @@ fn questions_asked(shown: &RefCell<Vec<FeedbackText>>, title: &str) -> usize {
         .count()
 }
 
-fn sidebar_session_ids(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<String> {
+pub(crate) fn sidebar_session_ids(
+    view: &Entity<AppView>,
+    visual: &VisualTestContext,
+) -> Vec<String> {
     view.read_with(visual, |view, cx| {
         view.sidebar()
             .read(cx)

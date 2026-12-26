@@ -10,7 +10,7 @@ use adamantine_core::session::{Message, Role, Session, generate_session_id};
 use adamantine_gui::app_view::{AppView, FEEDBACK_REPORT_SELECTOR};
 use adamantine_gui::chat_view::{
     MESSAGE_LIST_SELECTOR, RETRY_SELECTOR, SEND_SELECTOR, STOP_SELECTOR, message_selector,
-    reasoning_toggle_selector, retry_row_selector,
+    previous_selector, reasoning_toggle_selector, retry_row_selector,
 };
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 use adamantine_gui::launch::Startup;
@@ -33,7 +33,8 @@ use tokio::runtime::Runtime;
 use wiremock::ResponseTemplate;
 
 use crate::fake_servers::*;
-use crate::sidebar::search_chats;
+use crate::restore::sidebar_session_ids;
+use crate::sidebar::{chats_heading, search_chats};
 use crate::support::*;
 
 /// How long the sidebar waits after the last keystroke before it searches the messages.
@@ -66,14 +67,13 @@ pub(crate) fn seeded_sessions(sessions: Vec<(&str, Session)>) -> (Startup, Vec<S
 fn seeded_with<'a>(
     build: impl FnOnce(&Database) -> Vec<(&'a str, Session)>,
 ) -> (Startup, Vec<String>) {
-    let mut db = plaintext_database();
-    let sessions = build(&db);
-    let ids = sessions
-        .into_iter()
-        .map(|(name, session)| store_named_session(&mut db, name, &session))
-        .collect();
-    drop(db);
-    (acquire_startup(), ids)
+    let mut ids = Vec::new();
+    let startup = startup_after(|db| {
+        for (name, session) in build(db) {
+            ids.push(store_named_session(db, name, &session));
+        }
+    });
+    (startup, ids)
 }
 
 /// Types `query` into the emptied search field and lets the message search run.
@@ -91,10 +91,6 @@ fn messages_heading(view: &Entity<AppView>, visual: &VisualTestContext) -> Optio
 
 fn messages_note(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
     view.read_with(visual, |view, cx| view.sidebar().read(cx).messages_note())
-}
-
-fn chats_heading(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<String> {
-    view.read_with(visual, |view, cx| view.sidebar().read(cx).chats_heading())
 }
 
 const HARBOUR: [(Role, &str); 2] = [
@@ -158,12 +154,6 @@ async fn below_three_characters_only_the_hint_shows_and_from_three_the_messages_
     assert_eq!(rendered(&mut visual, MESSAGES_HEADING_SELECTOR), None);
 }
 
-fn hit_row(view: &Entity<AppView>, visual: &VisualTestContext, index: usize) -> HitRow {
-    view.read_with(visual, |view, cx| view.sidebar().read(cx).hit_row(index))
-        .unwrap_or_else(|| panic!("hit row {index} is shown"))
-}
-
-/// The parts of `line` set in bold.
 fn bold_parts(line: &SnippetLine) -> Vec<&str> {
     line.bold
         .iter()
@@ -187,7 +177,7 @@ async fn a_hit_row_shows_its_session_age_and_one_plain_line_with_the_match_in_bo
 
     search(&mut visual, "beacon");
 
-    let row = hit_row(&view, &visual, 0);
+    let row = hit_rows(&view, &visual).remove(0);
     assert_eq!(row.session, "Coast");
     assert_eq!(row.age, "now");
     assert_eq!(row.author, "You");
@@ -209,7 +199,7 @@ async fn a_hits_line_goes_on_after_the_found_word_where_the_message_does(cx: &mu
 
     search(&mut visual, "beacon");
 
-    let row = hit_row(&view, &visual, 0);
+    let row = hit_rows(&view, &visual).remove(0);
     assert_eq!(row.snippet.text, message);
     assert_eq!(bold_parts(&row.snippet), ["beacon"]);
     assert!(row.label.contains("beacon"), "{}", row.label);
@@ -685,7 +675,7 @@ async fn one_cursor_runs_from_the_field_through_sessions_then_messages_and_back(
 
     press(&mut visual, filter_shortcut());
     press(&mut visual, "down down down down up");
-    let first = hit_row(&view, &visual, 0).label;
+    let first = hit_rows(&view, &visual).remove(0).label;
     activate_focused(&mut visual);
 
     assert_eq!(open_id(&view, &visual).as_deref(), Some(ids[0].as_str()));
@@ -733,9 +723,7 @@ async fn the_jumped_message_shows_its_ring_after_enter_and_not_after_a_click(
     assert_eq!(focused_message(&view, &mut visual), Some(1));
     assert!(!ring_drawn_around(&mut visual, leak(message_selector(1))));
 
-    search(&mut visual, "lighthouse");
-    press(&mut visual, "down");
-    activate_focused(&mut visual);
+    jump_to_first_hit(&mut visual, "lighthouse");
     assert!(ring_drawn_around(&mut visual, leak(message_selector(1))));
 }
 
@@ -754,23 +742,24 @@ fn ring_drawn_around(visual: &mut VisualTestContext, selector: &'static str) -> 
     })
 }
 
+/// `before`, then a question with two `replies`, of which the first is the one stored as shown.
+fn crossroads(before: &[(Role, &str)], replies: [&str; 2]) -> Session {
+    let mut session = Session::default();
+    push_branch(&mut session.tree, before);
+    let question = Message::new(Role::User, "Which way?".to_owned());
+    let question = session.tree.push(session.tree.head(), question);
+    let [first, _] = replies.map(|text| {
+        let reply = Message::new(Role::Assistant, text.to_owned());
+        session.tree.push(Some(question), reply)
+    });
+    session.tree.switch_to(first);
+    session
+}
+
 /// A session whose question has two replies, the second about the lighthouse, with the first
 /// reply's branch the one stored as shown.
 fn branched_session() -> Session {
-    let mut session = Session::default();
-    let question = session
-        .tree
-        .push(None, Message::new(Role::User, "Which way?".to_owned()));
-    let first = session.tree.push(
-        Some(question),
-        Message::new(Role::Assistant, "Go west.".to_owned()),
-    );
-    session.tree.push(
-        Some(question),
-        Message::new(Role::Assistant, "Follow the lighthouse.".to_owned()),
-    );
-    session.tree.switch_to(first);
-    session
+    crossroads(&[], ["Go west.", "Follow the lighthouse."])
 }
 
 fn open_branched(cx: &mut TestAppContext) -> (Entity<AppView>, VisualTestContext, Vec<String>) {
@@ -781,15 +770,8 @@ fn open_branched(cx: &mut TestAppContext) -> (Entity<AppView>, VisualTestContext
     let (view, mut visual) = open_visual_app_with(cx, startup);
     click_row(&mut visual, &ids[0]);
     settle_stored_work(&mut visual);
-    assert_eq!(
-        texts(&shown_messages(&view, &visual)),
-        ["Which way?", "Go west."]
-    );
+    assert_eq!(shown_texts(&view, &visual), ["Which way?", "Go west."]);
     (view, visual, ids)
-}
-
-fn texts(messages: &[(Role, String)]) -> Vec<&str> {
-    messages.iter().map(|(_, text)| text.as_str()).collect()
 }
 
 #[gpui::test]
@@ -801,13 +783,11 @@ async fn enter_on_a_hit_on_another_branch_opens_it_focused_and_stores_that_branc
     click_row(&mut visual, &ids[1]);
     settle_stored_work(&mut visual);
 
-    search(&mut visual, "lighthouse");
-    press(&mut visual, "down");
-    activate_focused(&mut visual);
+    jump_to_first_hit(&mut visual, "lighthouse");
 
     assert_eq!(open_id(&view, &visual).as_deref(), Some(ids[0].as_str()));
     assert_eq!(
-        texts(&shown_messages(&view, &visual)),
+        shown_texts(&view, &visual),
         ["Which way?", "Follow the lighthouse."]
     );
     assert_eq!(focused_message(&view, &mut visual), Some(1));
@@ -820,10 +800,21 @@ async fn enter_on_a_hit_on_another_branch_opens_it_focused_and_stores_that_branc
     settle_stored_work(&mut visual);
 
     assert_eq!(
-        texts(&shown_messages(&view, &visual)),
+        shown_texts(&view, &visual),
         ["Which way?", "Follow the lighthouse."],
         "reopening the session shows the branch the jump stored"
     );
+
+    // Entered from inside the hit's own session, the query and its results stay.
+    click(&mut visual, leak(previous_selector(1)));
+    assert_eq!(shown_texts(&view, &visual)[1], "Go west.");
+    jump_to_first_hit(&mut visual, "lighthouse");
+    assert_eq!(query(&view, &visual), "lighthouse");
+    assert_eq!(
+        messages_heading(&view, &visual).as_deref(),
+        Some("Messages (1)")
+    );
+    assert!(rendered(&mut visual, leak(hit_row_selector(0))).is_some());
 }
 
 #[gpui::test]
@@ -861,23 +852,6 @@ async fn a_hit_in_a_long_chat_not_open_shows_no_other_part_of_it_first(cx: &mut 
         let at_top = tops[0] == Some(px(2.));
         assert_eq!(at_top, hit != COUNT - 1, "message {hit}: {tops:?}");
     }
-}
-
-#[gpui::test]
-async fn the_query_and_results_remain_after_a_jump(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) = open_branched(cx);
-
-    search(&mut visual, "lighthouse");
-    press(&mut visual, "down");
-    activate_focused(&mut visual);
-
-    assert_eq!(query(&view, &visual), "lighthouse");
-    assert_eq!(
-        messages_heading(&view, &visual).as_deref(),
-        Some("Messages (1)")
-    );
-    assert!(rendered(&mut visual, leak(hit_row_selector(0))).is_some());
 }
 
 #[gpui::test]
@@ -928,27 +902,18 @@ pub(crate) fn jump_to_first_hit(visual: &mut VisualTestContext, query: &str) {
 }
 
 #[gpui::test]
-async fn a_hit_inside_the_reasoning_opens_it_on_the_focused_message(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, ids) = open_thoughtful(cx);
+async fn a_jump_opens_the_reasoning_only_for_a_hit_inside_it(cx: &mut TestAppContext) {
+    for (query, inside) in [("lighthouse", true), ("beacon", false)] {
+        let _data_dir = isolated_data_dir();
+        let (view, mut visual, ids) = open_thoughtful(cx);
 
-    jump_to_first_hit(&mut visual, "lighthouse");
+        jump_to_first_hit(&mut visual, query);
 
-    assert_eq!(open_id(&view, &visual).as_deref(), Some(ids[0].as_str()));
-    assert_eq!(focused_message(&view, &mut visual), Some(1));
-    assert!(reasoning_open(&view, &visual, 1));
-}
-
-#[gpui::test]
-async fn a_hit_in_the_reply_text_leaves_the_reasoning_collapsed(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, ids) = open_thoughtful(cx);
-
-    jump_to_first_hit(&mut visual, "beacon");
-
-    assert_eq!(open_id(&view, &visual).as_deref(), Some(ids[0].as_str()));
-    assert_eq!(focused_message(&view, &mut visual), Some(1));
-    assert!(!reasoning_open(&view, &visual, 1));
+        let open = open_id(&view, &visual);
+        assert_eq!(open.as_deref(), Some(ids[0].as_str()), "{query}");
+        assert_eq!(focused_message(&view, &mut visual), Some(1), "{query}");
+        assert_eq!(reasoning_open(&view, &visual, 1), inside, "{query}");
+    }
 }
 
 #[gpui::test]
@@ -984,9 +949,7 @@ async fn under_the_not_sent_divider_a_jump_puts_that_message_not_its_neighbour_a
     );
     let viewport = bounds_of(&mut visual, MESSAGE_LIST_SELECTOR);
 
-    search(&mut visual, "beacon");
-    press(&mut visual, "down");
-    activate_focused(&mut visual);
+    jump_to_first_hit(&mut visual, "beacon");
     draw_again(&mut visual);
 
     assert_eq!(focused_message(&view, &mut visual), Some(3));
@@ -1001,13 +964,7 @@ async fn under_the_not_sent_divider_a_jump_puts_that_message_not_its_neighbour_a
 async fn after_esc_empties_the_query_down_stops_at_the_last_session(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, ids) = open_with_both_groups(cx);
-    let listed = view.read_with(&visual, |view, cx| {
-        let sessions = view.sidebar().read(cx).sessions();
-        sessions
-            .iter()
-            .map(|session| session.id.clone())
-            .collect::<Vec<_>>()
-    });
+    let listed = sidebar_session_ids(&view, &visual);
     let last = listed.last().expect("two sessions are listed").clone();
     assert_eq!(last, ids[0], "the older session is listed last");
 
@@ -1026,17 +983,12 @@ async fn after_esc_empties_the_query_down_stops_at_the_last_session(cx: &mut Tes
 /// The texts of the stored Branch path of session `id`, from its stored head.
 fn stored_branch(id: &str) -> Vec<String> {
     let session = stored_session(id);
-    session
-        .tree
-        .current_branch_ids()
-        .iter()
-        .filter_map(|&node| session.tree.node(node))
-        .map(|node| node.message.content.clone())
-        .collect()
+    let path = session.tree.branch_path();
+    path.iter().map(|message| message.content.clone()).collect()
 }
 
 #[gpui::test]
-async fn a_jump_into_the_open_session_while_it_generates_leaves_the_stored_branch(
+async fn a_jump_into_the_open_session_while_it_generates_says_to_wait_and_leaves_the_stored_branch(
     cx: &mut TestAppContext,
 ) {
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Half of", " an answer"])]);
@@ -1048,29 +1000,36 @@ async fn a_jump_into_the_open_session_while_it_generates_leaves_the_stored_branc
     assert_eq!(open_id(&view, &visual).as_deref(), Some(ids[1].as_str()));
     send_until(&view, &mut visual, "And then?", "Half of an answer");
 
-    search(&mut visual, "west");
-    press(&mut visual, "down");
-    activate_focused(&mut visual);
+    jump_to_first_hit(&mut visual, "west");
     assert_eq!(
         focused_message(&view, &mut visual),
         Some(1),
         "a hit on the Branch shown is still focused"
     );
 
-    search(&mut visual, "lighthouse");
-    press(&mut visual, "down");
-    activate_focused(&mut visual);
+    jump_to_first_hit(&mut visual, "lighthouse");
 
     assert!(is_generating(&view, &visual));
+    assert_eq!(
+        unopened_hit_line(&view, &visual),
+        Some("Wait for the reply to finish")
+    );
+    assert!(rendered(&mut visual, UNOPENED_HIT_SELECTOR).is_some());
+    assert_eq!(toast_count(&mut visual), 0, "the refusal is never a toast");
     let before_reply = ["Which way?", "Go west.", "And then?"];
     assert_eq!(stored_branch(&ids[1]), before_reply);
     assert!(
-        !texts(&shown_messages(&view, &visual)).contains(&"Follow the lighthouse."),
+        !shown_texts(&view, &visual).contains(&"Follow the lighthouse.".to_owned()),
         "the chat keeps the Branch it generates on"
     );
 
     click(&mut visual, STOP_SELECTOR);
     wait_for_idle_chat(&view, &mut visual);
+    assert_eq!(
+        unopened_hit_line(&view, &visual),
+        None,
+        "the results searched again once the reply ended replace the line"
+    );
     search(&mut visual, "");
     click_row(&mut visual, &ids[0]);
     settle_stored_work(&mut visual);
@@ -1078,7 +1037,7 @@ async fn a_jump_into_the_open_session_while_it_generates_leaves_the_stored_branc
     settle_stored_work(&mut visual);
 
     assert_eq!(
-        texts(&shown_messages(&view, &visual))[..3],
+        shown_texts(&view, &visual)[..3],
         before_reply,
         "reopening the session shows the Branch it had"
     );
@@ -1086,28 +1045,11 @@ async fn a_jump_into_the_open_session_while_it_generates_leaves_the_stored_branc
 
 /// [`branched_session`] after an opening exchange that stays on every Branch.
 fn branched_after_an_intro() -> Session {
-    let mut session = Session::default();
-    let hello = session
-        .tree
-        .push(None, Message::new(Role::User, "Hello".to_owned()));
-    let intro = session.tree.push(
-        Some(hello),
-        Message::new(Role::Assistant, "Welcome, traveller.".to_owned()),
-    );
-    let question = session.tree.push(
-        Some(intro),
-        Message::new(Role::User, "Which way?".to_owned()),
-    );
-    let first = session.tree.push(
-        Some(question),
-        Message::new(Role::Assistant, "Go west.".to_owned()),
-    );
-    session.tree.push(
-        Some(question),
-        Message::new(Role::Assistant, "Follow the lighthouse.".to_owned()),
-    );
-    session.tree.switch_to(first);
-    session
+    let intro = [
+        (Role::User, "Hello"),
+        (Role::Assistant, "Welcome, traveller."),
+    ];
+    crossroads(&intro, ["Go west.", "Follow the lighthouse."])
 }
 
 #[gpui::test]
@@ -1123,9 +1065,7 @@ async fn a_jump_off_the_branch_closes_an_open_editor_unless_its_text_changed(
         press(&mut visual, "e");
         visual.simulate_input(typed);
 
-        search(&mut visual, "lighthouse");
-        press(&mut visual, "down");
-        activate_focused(&mut visual);
+        jump_to_first_hit(&mut visual, "lighthouse");
 
         let shown = shown_texts(&view, &visual);
         let editing = chat_value(&view, &visual, |chat, _| chat.is_editing());
@@ -1166,7 +1106,7 @@ async fn a_jump_drops_the_reason_a_reply_failed_only_when_it_moves_the_branch(
     click(&mut visual, leak(retry_row_selector(1)));
     wait_for_idle_chat(&view, &mut visual);
     settle_stored_work(&mut visual);
-    assert_eq!(texts(&shown_messages(&view, &visual))[1], "Half a");
+    assert_eq!(shown_texts(&view, &visual)[1], "Half a");
     let reason = chat_error(&view, &visual);
     assert!(reason.is_some());
 
@@ -1186,10 +1126,7 @@ async fn a_jump_drops_the_reason_a_reply_failed_only_when_it_moves_the_branch(
 
     jump_to_first_hit(&mut visual, "coast");
 
-    assert_eq!(
-        texts(&shown_messages(&view, &visual))[1],
-        "Follow the coast."
-    );
+    assert_eq!(shown_texts(&view, &visual)[1], "Follow the coast.");
     assert_eq!(chat_error(&view, &visual), None);
 }
 
@@ -1324,7 +1261,7 @@ async fn a_hit_whose_session_is_gone_says_so_inline_and_leaves_the_open_session(
         "the results ran again without the session's hits"
     );
     assert_eq!(open_id(&view, &visual).as_deref(), Some(ids[2].as_str()));
-    assert_eq!(texts(&shown_messages(&view, &visual)), ["Hello"]);
+    assert_eq!(shown_texts(&view, &visual), ["Hello"]);
 
     click(&mut visual, SEARCH_FIELD_SELECTOR);
     press(&mut visual, "down");
@@ -1540,39 +1477,6 @@ async fn a_hit_a_display_rule_puts_inside_the_reasoning_opens_it(cx: &mut TestAp
 }
 
 #[gpui::test]
-async fn a_hit_off_the_branch_while_the_reply_generates_says_to_wait_inline(
-    cx: &mut TestAppContext,
-) {
-    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Half of", " an answer"])]);
-    let (startup, ids) = seeded_sessions(vec![("Crossroads", branched_session())]);
-    let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
-    assert_eq!(open_id(&view, &visual).as_deref(), Some(ids[0].as_str()));
-    send_until(&view, &mut visual, "And then?", "Half of an answer");
-
-    search(&mut visual, "lighthouse");
-    press(&mut visual, "down");
-    activate_focused(&mut visual);
-
-    assert!(is_generating(&view, &visual));
-    assert_eq!(
-        unopened_hit_line(&view, &visual),
-        Some("Wait for the reply to finish")
-    );
-    assert!(rendered(&mut visual, UNOPENED_HIT_SELECTOR).is_some());
-    assert_eq!(toast_count(&mut visual), 0, "the refusal is never a toast");
-
-    click(&mut visual, STOP_SELECTOR);
-    wait_for_idle_chat(&view, &mut visual);
-    settle_stored_work(&mut visual);
-
-    assert_eq!(
-        unopened_hit_line(&view, &visual),
-        None,
-        "the results searched again once the reply ended replace the line"
-    );
-}
-
-#[gpui::test]
 async fn the_line_asking_to_end_an_edit_goes_only_once_the_edit_is_sent(cx: &mut TestAppContext) {
     const LINE: Option<&str> = Some("Save or cancel the edit first");
     let runtime = Runtime::new().expect("test runtime starts");
@@ -1584,9 +1488,7 @@ async fn the_line_asking_to_end_an_edit_goes_only_once_the_edit_is_sent(cx: &mut
         focus_message(&mut visual, edited);
         press(&mut visual, "e");
         visual.simulate_input(" again");
-        search(&mut visual, "lighthouse");
-        press(&mut visual, "down");
-        activate_focused(&mut visual);
+        jump_to_first_hit(&mut visual, "lighthouse");
         assert_eq!(unopened_hit_line(&view, &visual), LINE);
 
         type_message(&mut visual, message);
@@ -1740,23 +1642,13 @@ async fn during_a_round_only_a_change_to_a_session_among_the_hits_searches_again
 /// A session whose question has two replies that both name the harbour, with the first, "Go
 /// west", the one stored as shown.
 fn harbour_crossroads() -> Session {
-    let mut session = Session::default();
-    let question = session
-        .tree
-        .push(None, Message::new(Role::User, "Which way?".to_owned()));
-    let west = session.tree.push(
-        Some(question),
-        Message::new(Role::Assistant, "Go west to the harbour.".to_owned()),
-    );
-    session.tree.push(
-        Some(question),
-        Message::new(
-            Role::Assistant,
-            "Follow the lighthouse to the harbour.".to_owned(),
-        ),
-    );
-    session.tree.switch_to(west);
-    session
+    crossroads(
+        &[],
+        [
+            "Go west to the harbour.",
+            "Follow the lighthouse to the harbour.",
+        ],
+    )
 }
 
 /// Moves the cursor from the search field to the hit whose snippet holds `text`, with the
@@ -1774,17 +1666,39 @@ fn enter_hit_holding(view: &Entity<AppView>, visual: &mut VisualTestContext, tex
 }
 
 #[gpui::test]
-async fn revealing_a_hit_on_the_branch_drops_the_line_a_refused_hit_left(cx: &mut TestAppContext) {
+async fn a_refused_hits_line_moves_no_hit_row_and_goes_when_a_hit_on_the_branch_is_revealed(
+    cx: &mut TestAppContext,
+) {
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Half of", " an answer"])]);
     let (startup, _) = seeded_sessions(vec![("Crossroads", harbour_crossroads())]);
     let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
     send_until(&view, &mut visual, "And then?", "Half of an answer");
-    search(&mut visual, "harbour");
-    enter_hit_holding(&view, &mut visual, "lighthouse");
-    assert_eq!(
-        unopened_hit_line(&view, &visual),
-        Some("Wait for the reply to finish")
-    );
+    // The normal window comes last, for what follows.
+    for window in [size(px(520.), px(400.)), size(px(1200.), px(800.))] {
+        visual.simulate_resize(window);
+        search(&mut visual, "harbour");
+        let rows = |visual: &mut VisualTestContext| {
+            [0, 1].map(|index| bounds_of(visual, leak(hit_row_selector(index))))
+        };
+        let rows_before = rows(&mut visual);
+        let heading = bounds_of(&mut visual, MESSAGES_HEADING_SELECTOR);
+
+        enter_hit_holding(&view, &mut visual, "lighthouse");
+
+        assert_eq!(
+            unopened_hit_line(&view, &visual),
+            Some("Wait for the reply to finish"),
+            "{window:?}"
+        );
+        assert_eq!(rows(&mut visual), rows_before, "{window:?}");
+        let line = bounds_of(&mut visual, UNOPENED_HIT_SELECTOR);
+        assert_eq!(line, heading, "{window:?}");
+        assert_eq!(
+            rendered(&mut visual, MESSAGES_HEADING_SELECTOR),
+            None,
+            "{window:?}"
+        );
+    }
 
     enter_hit_holding(&view, &mut visual, "west");
 
@@ -1815,32 +1729,6 @@ async fn a_reasoning_hit_in_the_session_generating_opens_its_reasoning(cx: &mut 
     assert_eq!(open_id(&view, &visual).as_deref(), Some(ids[0].as_str()));
     assert_eq!(focused_message(&view, &mut visual), Some(1));
     assert!(reasoning_open(&view, &visual, 1));
-    click(&mut visual, STOP_SELECTOR);
-    wait_for_idle_chat(&view, &mut visual);
-}
-
-#[gpui::test]
-async fn saying_why_a_hit_did_not_open_moves_no_hit_row(cx: &mut TestAppContext) {
-    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Half of", " an answer"])]);
-    let (startup, _) = seeded_sessions(vec![("Crossroads", harbour_crossroads())]);
-    let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
-    send_until(&view, &mut visual, "And then?", "Half of an answer");
-    search(&mut visual, "harbour");
-    for window in [size(px(1200.), px(800.)), size(px(520.), px(400.))] {
-        visual.simulate_resize(window);
-        search(&mut visual, "harbour");
-        let rows = |visual: &mut VisualTestContext| {
-            [0, 1].map(|index| bounds_of(visual, leak(hit_row_selector(index))))
-        };
-        let rows_before = rows(&mut visual);
-        let heading = bounds_of(&mut visual, MESSAGES_HEADING_SELECTOR);
-
-        enter_hit_holding(&view, &mut visual, "lighthouse");
-
-        assert_eq!(rows(&mut visual), rows_before, "{window:?}");
-        assert_eq!(bounds_of(&mut visual, UNOPENED_HIT_SELECTOR), heading);
-        assert_eq!(rendered(&mut visual, MESSAGES_HEADING_SELECTOR), None);
-    }
     click(&mut visual, STOP_SELECTOR);
     wait_for_idle_chat(&view, &mut visual);
 }

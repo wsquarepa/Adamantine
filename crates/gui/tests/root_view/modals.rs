@@ -457,7 +457,6 @@ const OPENED: [Opened; 4] = [
     },
 ];
 
-/// The views of the open modals.
 fn open_modals(view: &Entity<AppView>, visual: &VisualTestContext) -> Vec<AnyWeakEntity> {
     view.read_with(visual, |view, cx| {
         let views: [Option<AnyWeakEntity>; 4] = [
