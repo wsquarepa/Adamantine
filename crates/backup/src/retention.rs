@@ -265,17 +265,6 @@ mod tests {
         }
     }
 
-    fn default_config() -> BackupConfig {
-        BackupConfig {
-            enabled: true,
-            keep_all_days: 7,
-            keep_daily_days: 30,
-            keep_weekly_days: 90,
-            rebase_threshold_percent: 50,
-            rebase_hard_ceiling: 10,
-        }
-    }
-
     /// An index of `(id, base_id, created_at)` points.
     fn index_of(points: &[(&str, Option<&str>, DateTime<Utc>)]) -> BackupIndex {
         let mut index = BackupIndex::new();
@@ -305,7 +294,7 @@ mod tests {
                 keep_all_days,
                 keep_daily_days,
                 keep_weekly_days,
-                ..default_config()
+                ..BackupConfig::default()
             };
             let found = compute_prunable_entries(&index, &config, |_| false, |_| true);
             assert_eq!(found, prunable, "{tiers:?}");
@@ -415,7 +404,7 @@ mod tests {
             .map(|(rule, points, expected)| {
                 let prunable = compute_prunable_entries(
                     &index_of(points),
-                    &default_config(),
+                    &BackupConfig::default(),
                     |_| false,
                     |_| true,
                 );
@@ -439,7 +428,7 @@ mod tests {
 
         let prunable = compute_prunable_entries(
             &index,
-            &default_config(),
+            &BackupConfig::default(),
             |_| false,
             |point| point.entry().id != "damaged",
         );
@@ -467,7 +456,7 @@ mod tests {
 
         let prunable = compute_prunable_entries(
             &index,
-            &default_config(),
+            &BackupConfig::default(),
             |point| point.entry().id == "damaged",
             |point| {
                 checked.push(point.entry().id.clone());
@@ -509,7 +498,7 @@ mod tests {
 
     #[test]
     fn any_index_keeps_recent_and_newest_points_and_stays_restorable() {
-        let config = default_config();
+        let config = BackupConfig::default();
         let keep_all_cutoff = Utc::now() - Duration::days(i64::from(config.keep_all_days));
 
         for seed in 0..200 {
@@ -562,7 +551,7 @@ mod tests {
                     .any(|entry| damaged.contains(entry.id.as_str()))
             };
             let prunable = |is_known_lost: &dyn Fn(Point<'_>) -> bool| {
-                compute_prunable_entries(&index, &default_config(), is_known_lost, |point| {
+                compute_prunable_entries(&index, &BackupConfig::default(), is_known_lost, |point| {
                     !is_lost(point)
                 })
             };

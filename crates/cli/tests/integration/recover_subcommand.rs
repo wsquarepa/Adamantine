@@ -640,7 +640,6 @@ fn recover_rebuild_index_preserves_diff_restore_points() {
         .expect("insert bob")
     };
 
-    std::thread::sleep(std::time::Duration::from_secs(1));
     create_snapshot(data_dir, None, &config).expect("diff snapshot");
 
     let index_path = data_dir.join("backups").join("index.json");

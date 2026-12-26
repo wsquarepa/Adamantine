@@ -9,7 +9,6 @@ use common::key_set;
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::time::Duration;
 
 use chrono::Utc;
 
@@ -79,11 +78,9 @@ fn full_backup_restore_cycle_unencrypted() {
 
     snapshot::create_snapshot(dir.path(), None, &config).unwrap();
 
-    std::thread::sleep(Duration::from_secs(1));
     insert_note(&db_path, "second note");
     snapshot::create_snapshot(dir.path(), None, &config).unwrap();
 
-    std::thread::sleep(Duration::from_secs(1));
     insert_note(&db_path, "third note");
     snapshot::create_snapshot(dir.path(), None, &config).unwrap();
 
@@ -124,7 +121,6 @@ fn encrypted_backup_restore_cycle() {
     .unwrap();
 
     insert_note_encrypted(&db_path, "second note", "test-passkey");
-    std::thread::sleep(Duration::from_secs(1));
     snapshot::create_snapshot(
         dir.path(),
         Some(&key_set(dir.path(), "test-passkey")),
@@ -207,7 +203,6 @@ fn corrupted_backup_file_fails_restore() {
     snapshot::create_snapshot(dir.path(), None, &config).unwrap();
 
     insert_note(&db_path, "second note");
-    std::thread::sleep(Duration::from_secs(1));
     snapshot::create_snapshot(dir.path(), None, &config).unwrap();
 
     // 2 rows in the live DB before attempting restore.
@@ -255,7 +250,6 @@ fn verify_full_replay_encrypted_chain_with_passkey_passes() {
     )
     .unwrap();
 
-    std::thread::sleep(Duration::from_secs(1));
     insert_note_encrypted(&db_path, "second note", "test-passkey");
     snapshot::create_snapshot(
         dir.path(),
@@ -264,7 +258,6 @@ fn verify_full_replay_encrypted_chain_with_passkey_passes() {
     )
     .unwrap();
 
-    std::thread::sleep(Duration::from_secs(1));
     insert_note_encrypted(&db_path, "third note", "test-passkey");
     snapshot::create_snapshot(
         dir.path(),
@@ -309,7 +302,6 @@ fn verify_full_replay_encrypted_chain_without_passkey_reports_single_clear_error
     )
     .unwrap();
 
-    std::thread::sleep(Duration::from_secs(1));
     insert_note_encrypted(&db_path, "second note", "test-passkey");
     snapshot::create_snapshot(
         dir.path(),
@@ -424,7 +416,6 @@ fn rebase_threshold_triggers_new_base() {
         }
     }
 
-    std::thread::sleep(Duration::from_secs(1));
     snapshot::create_snapshot(dir.path(), None, &config).unwrap();
 
     let index_path = dir.path().join("backups").join("index.json");
