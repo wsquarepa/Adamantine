@@ -138,6 +138,12 @@ pub(crate) fn replies_fixture(replies: &[&str]) -> (Runtime, MockServer, TempDir
     })
 }
 
+/// [`server_fixture`] with a [`streaming_backend`] of `reply`.
+#[track_caller]
+pub(crate) fn streaming_backend_fixture(reply: &str) -> (Runtime, MockServer, TempDir) {
+    server_fixture(|runtime| streaming_backend(runtime, reply))
+}
+
 /// [`server_fixture`] with a [`ScriptedStream`] of `phases`.
 #[track_caller]
 pub(crate) fn stream_fixture(phases: Vec<Vec<String>>) -> (Runtime, ScriptedStream, TempDir) {

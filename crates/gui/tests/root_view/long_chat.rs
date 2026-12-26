@@ -13,7 +13,6 @@ use adamantine_gui::chat_view::{
 };
 use gpui::{Bounds, Entity, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext, px};
 use gpui_base::TextSelection;
-use tokio::runtime::Runtime;
 
 use crate::fake_servers::*;
 use crate::support::*;
@@ -126,9 +125,7 @@ async fn a_selection_ends_once_a_message_in_it_is_out_of_view(cx: &mut TestAppCo
 
 #[gpui::test]
 async fn a_text_changed_out_of_view_is_right_when_it_comes_into_view(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     let (view, mut visual) = open_messages(cx, &mock_backend_url(&server), 40);
     let first = |visual: &mut VisualTestContext| {
         wheel(visual, 100_000.);

@@ -15,7 +15,6 @@ use adamantine_gui::row_menu::ROW_MENU_SELECTOR;
 use adamantine_gui::sidebar::row_selector;
 use gpui::{Modifiers, Pixels, TestAppContext, VisualTestContext, point, px};
 use tempfile::TempDir;
-use tokio::runtime::Runtime;
 
 use crate::fake_servers::*;
 use crate::support::*;
@@ -130,9 +129,7 @@ async fn a_session_that_is_not_open_exports_from_its_right_click_menu(cx: &mut T
 
 #[gpui::test]
 async fn only_the_open_sessions_export_names_the_loaded_model(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(start_mock_backend);
     let (startup, ids) = seeded_startup(&[("Alpha", 1), ("Gamma", 2)]);
     let (view, mut visual) = open_chatting(cx, &mock_backend_url(&server), startup);
     wait_until(&mut visual, |visual| {
@@ -377,12 +374,10 @@ async fn a_messages_menu_exports_the_conversation_up_to_that_message_from_the_ke
 async fn a_message_still_being_stored_has_a_disabled_export_entry_that_is_passed_over(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
+    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     let held = HeldReplies::start(&runtime, &server, |request| {
         request.contains(r#""stream":true"#)
     });
-    let _data_dir = isolated_data_dir();
     let (view, mut visual, _) = open_chat(cx, &held.api_url, &[]);
     type_message(&mut visual, "Hello");
     press_enter(&mut visual);

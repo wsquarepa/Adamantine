@@ -43,7 +43,6 @@ use adamantine_gui::startup::{MIN_WINDOW_HEIGHT, MIN_WINDOW_WIDTH};
 use adamantine_storage::ObjectKind;
 use gpui::{Entity, FileDropEvent, Pixels, TestAppContext, VisualTestContext, px};
 use gpui_component::Theme;
-use tokio::runtime::Runtime;
 
 use crate::fake_servers::*;
 use crate::support::*;
@@ -1676,9 +1675,8 @@ fn startup_with_ada_and_charles() -> Startup {
 
 #[gpui::test]
 async fn replacing_the_open_chats_persona_recounts_its_prompt(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = probed_server(&runtime, PROBED_CONTEXT_SIZE, 10);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) =
+        server_fixture(|runtime| probed_server(runtime, PROBED_CONTEXT_SIZE, 10));
     let (view, mut visual) = open_chatting_configured(
         cx,
         Config::default(),
@@ -2399,9 +2397,7 @@ async fn a_dropped_master_export_shows_a_row_per_preset_and_stores_each_one(
 async fn the_open_chat_uses_the_presets_and_prompts_of_an_import_that_ends_after_the_library_closed(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, _id) = open_chat(cx, &mock_backend_url(&server), &[]);
     let (_files, paths) = files_on_disk(&[
         ("master.json", MASTER_EXPORT),

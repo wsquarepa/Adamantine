@@ -69,10 +69,8 @@ fn condense_failure(view: &Entity<AppView>, visual: &VisualTestContext) -> Optio
 async fn a_reply_that_crosses_the_trigger_is_condensed_and_shown_as_a_summary_row(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, &long("story").repeat(3));
+    let (runtime, server, _data_dir) = streaming_backend_fixture(&long("story").repeat(3));
     summaries(&runtime, &server, summary_reply(), None);
-    let _data_dir = isolated_data_dir();
     let (view, mut visual, id) = open_chat_configured(
         cx,
         condensing(),
@@ -332,10 +330,8 @@ async fn copied_stays_with_its_message_as_a_summary_is_put_in_above(cx: &mut Tes
 
 #[gpui::test]
 async fn a_send_during_condensing_waits_and_carries_the_new_summary(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, &long("story").repeat(3));
+    let (runtime, server, _data_dir) = streaming_backend_fixture(&long("story").repeat(3));
     let held = HeldSummaries::start(&runtime);
-    let _data_dir = isolated_data_dir();
     let (view, mut visual, id) = open_chat_configured(
         cx,
         condensing_at(&held),
@@ -369,8 +365,7 @@ async fn a_send_during_condensing_waits_and_carries_the_new_summary(cx: &mut Tes
 async fn a_send_that_waited_for_condensing_counts_its_own_message_before_it_goes_out(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
+    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     summaries(&runtime, &server, summary_reply(), None);
     // The branch crosses the trigger only with the message sent next, until it is condensed.
     runtime.block_on(
@@ -392,7 +387,6 @@ async fn a_send_that_waited_for_condensing_counts_its_own_message_before_it_goes
             && request.contains("Fine.")
             && !request.contains("Another")
     });
-    let _data_dir = isolated_data_dir();
     let (one, two) = (long("one"), long("two"));
     let (view, mut visual, id) = open_chat_configured(
         cx,
@@ -432,10 +426,8 @@ fn cancelling_a_waiting_send_sends_without_a_summary(
     cx: &mut TestAppContext,
     cancel: impl FnOnce(&mut VisualTestContext),
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, &long("story").repeat(3));
+    let (runtime, server, _data_dir) = streaming_backend_fixture(&long("story").repeat(3));
     let held = HeldSummaries::start(&runtime);
-    let _data_dir = isolated_data_dir();
     let (view, mut visual, id) = open_chat_configured(
         cx,
         condensing_at(&held),
@@ -504,10 +496,8 @@ impl WaitingSend {
 
     /// The chat before the second message, while the summary is asked for.
     fn condensing(cx: &mut TestAppContext) -> Self {
-        let runtime = Runtime::new().expect("test runtime starts");
-        let server = streaming_backend(&runtime, &long("story").repeat(3));
+        let (runtime, server, data_dir) = streaming_backend_fixture(&long("story").repeat(3));
         let held = HeldSummaries::start(&runtime);
-        let data_dir = isolated_data_dir();
         let (view, mut visual, id) = open_chat_configured(
             cx,
             condensing_at(&held),
@@ -685,8 +675,7 @@ async fn closing_the_window_just_after_condensing_ends_stores_the_waiting_messag
 async fn a_stop_while_it_is_counted_whether_condensing_is_due_ends_the_waiting_send(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
+    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     runtime.block_on(
         Mock::given(method("POST"))
             .and(path("/tokenize"))
@@ -696,7 +685,6 @@ async fn a_stop_while_it_is_counted_whether_condensing_is_due_ends_the_waiting_s
     let counts = HeldReplies::start(&runtime, &server, |request| {
         request.starts_with("POST /tokenize ") && request.contains("Fine.")
     });
-    let _data_dir = isolated_data_dir();
     let texts = [long("one"), long("two")];
     let (view, mut visual, id) = open_chat_configured(
         cx,
@@ -725,10 +713,8 @@ async fn a_stop_while_it_is_counted_whether_condensing_is_due_ends_the_waiting_s
 
 #[gpui::test]
 async fn a_stop_while_the_finished_summary_is_stored_lets_the_send_go_on(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
+    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     let held = HeldSummaries::start(&runtime);
-    let _data_dir = isolated_data_dir();
     let texts = [long("one"), long("two"), long("three"), long("four")];
     let (view, mut visual, id) = open_chat_configured(
         cx,
@@ -841,13 +827,11 @@ async fn a_request_made_while_a_send_waits_takes_its_place(cx: &mut TestAppConte
 
 #[gpui::test]
 async fn escape_just_after_condensing_ends_stops_the_waiting_send(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, &long("story").repeat(3));
+    let (runtime, server, _data_dir) = streaming_backend_fixture(&long("story").repeat(3));
     let held = HeldSummaries::start(&runtime);
     let reply = HeldReplies::start(&runtime, &server, |request| {
         asks_for_a_reply(request) && request.contains("Another")
     });
-    let _data_dir = isolated_data_dir();
     let (view, mut visual, id) = open_chat_configured(
         cx,
         condensing_at(&held),
@@ -884,8 +868,7 @@ async fn escape_just_after_condensing_ends_stops_the_waiting_send(cx: &mut TestA
 
 #[gpui::test]
 async fn the_condensing_retry_says_why_it_waits(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
+    let (runtime, server, _data_dir) = server_fixture(start_mock_backend);
     summaries(
         &runtime,
         &server,
@@ -899,7 +882,6 @@ async fn the_condensing_retry_says_why_it_waits(cx: &mut TestAppContext) {
             .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_secs(600)))
             .mount(&server),
     );
-    let _data_dir = isolated_data_dir();
     let (first, second) = (long("one"), long("two"));
     let (third, fourth) = (long("three"), long("four"));
     let (view, mut visual, _) = open_chat_configured(
@@ -946,8 +928,7 @@ async fn the_condensing_retry_says_why_it_waits(cx: &mut TestAppContext) {
 async fn a_failed_condensing_lets_the_send_through_and_offers_retry_and_details(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
+    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     summaries(
         &runtime,
         &server,
@@ -956,7 +937,6 @@ async fn a_failed_condensing_lets_the_send_through_and_offers_retry_and_details(
     );
     summaries(&runtime, &server, summary_reply(), None);
     let feedback = capture_feedback(cx);
-    let _data_dir = isolated_data_dir();
     let (first, second) = (long("one"), long("two"));
     let (third, fourth) = (long("three"), long("four"));
     let (view, mut visual, id) = open_chat_configured(
@@ -1007,9 +987,8 @@ async fn a_failed_condensing_lets_the_send_through_and_offers_retry_and_details(
 async fn a_prompt_that_cannot_be_counted_after_a_reply_shows_no_condensing_failure(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
     let reply = long("story");
-    let server = streaming_backend(&runtime, &reply);
+    let (runtime, server, _data_dir) = streaming_backend_fixture(&reply);
     summaries(&runtime, &server, summary_reply(), None);
     runtime.block_on(
         Mock::given(method("POST"))
@@ -1026,7 +1005,6 @@ async fn a_prompt_that_cannot_be_counted_after_a_reply_shows_no_condensing_failu
             })
             .mount(&server),
     );
-    let _data_dir = isolated_data_dir();
     let (view, mut visual, id) = open_chat_configured(
         cx,
         condensing(),
@@ -1056,8 +1034,7 @@ async fn a_prompt_that_cannot_be_counted_after_a_reply_shows_no_condensing_failu
 async fn an_unsaved_reply_waits_for_a_retried_condensing_before_it_is_saved(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
+    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     summaries(
         &runtime,
         &server,
@@ -1065,7 +1042,6 @@ async fn an_unsaved_reply_waits_for_a_retried_condensing_before_it_is_saved(
         None,
     );
     let held = HeldSummaries::start(&runtime);
-    let _data_dir = isolated_data_dir();
     let texts = [long("one"), long("two"), long("three"), long("four")];
     let (view, mut visual, id) = open_chat_configured(
         cx,
@@ -1124,8 +1100,7 @@ async fn an_unsaved_reply_waits_for_a_retried_condensing_before_it_is_saved(
 async fn while_a_reply_streams_condensing_cannot_be_retried_and_stop_stops_the_reply(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
+    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     let held = HeldReplies::start(&runtime, &server, asks_for_a_reply);
     summaries(
         &runtime,
@@ -1134,7 +1109,6 @@ async fn while_a_reply_streams_condensing_cannot_be_retried_and_stop_stops_the_r
         Some(1),
     );
     summaries(&runtime, &server, summary_reply(), None);
-    let _data_dir = isolated_data_dir();
     let texts = [long("one"), long("two"), long("three"), long("four")];
     let (view, mut visual, id) = open_chat_configured(
         cx,
@@ -1173,10 +1147,8 @@ async fn while_a_reply_streams_condensing_cannot_be_retried_and_stop_stops_the_r
 async fn retrying_a_reply_over_the_trigger_condenses_the_branch_above_it_first(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
+    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     summaries(&runtime, &server, summary_reply(), None);
-    let _data_dir = isolated_data_dir();
     let texts = [long("one"), long("two"), long("three"), long("four")];
     let mut config = condensing();
     config.summarization.keep_last = 1;
@@ -1213,10 +1185,8 @@ async fn retrying_a_reply_over_the_trigger_condenses_the_branch_above_it_first(
 
 #[gpui::test]
 async fn continuing_a_reply_over_the_trigger_condenses_first(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
+    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     summaries(&runtime, &server, summary_reply(), None);
-    let _data_dir = isolated_data_dir();
     let texts = [long("one"), long("two"), long("three"), long("four")];
     let (view, mut visual, id) = open_chat_configured(
         cx,
@@ -1253,11 +1223,10 @@ async fn continuing_a_reply_over_the_trigger_condenses_first(cx: &mut TestAppCon
 
 #[gpui::test]
 async fn a_send_whose_files_alone_cross_the_trigger_condenses_first(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = probed_server(&runtime, PROBED_CONTEXT_SIZE, 0);
+    let (runtime, server, _data_dir) =
+        server_fixture(|runtime| probed_server(runtime, PROBED_CONTEXT_SIZE, 0));
     stream_replies(&runtime, &server, "Fine.");
     summaries(&runtime, &server, summary_reply(), None);
-    let _data_dir = isolated_data_dir();
     let (view, mut visual, _) = open_chat_configured(
         cx,
         condensing(),
@@ -1295,10 +1264,9 @@ async fn a_send_whose_files_alone_cross_the_trigger_condenses_first(cx: &mut Tes
 
 #[gpui::test]
 async fn a_refused_send_puts_its_files_back_first_and_under_the_cap(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = probed_server(&runtime, PROBED_CONTEXT_SIZE, 0);
+    let (runtime, server, _data_dir) =
+        server_fixture(|runtime| probed_server(runtime, PROBED_CONTEXT_SIZE, 0));
     stream_replies(&runtime, &server, "Fine.");
-    let _data_dir = isolated_data_dir();
     let words = format!("{COUNTED_WORD} ").repeat(700);
     let mut config = Config::default();
     config.files.per_message_bytes = words.len() + 5;
@@ -1462,9 +1430,7 @@ async fn cancelling_a_summary_edit_leaves_the_summary_unchanged(cx: &mut TestApp
 async fn editing_a_summary_in_place_sends_the_edited_text_on_the_next_turn(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     let (view, mut visual, id) = open_chat(
         cx,
         &mock_backend_url(&server),
@@ -1514,10 +1480,8 @@ async fn editing_a_summary_in_place_sends_the_edited_text_on_the_next_turn(
 async fn regenerating_a_summary_reuses_its_range_and_a_waiting_send_sees_it(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
+    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     let held = HeldSummaries::start(&runtime);
-    let _data_dir = isolated_data_dir();
     let mut config = condensing_at(&held);
     config.summarization.enabled = false;
     let (view, mut visual, id) = open_chat_configured(
@@ -1583,15 +1547,13 @@ async fn regenerating_a_summary_reuses_its_range_and_a_waiting_send_sees_it(
 async fn a_failed_summary_regeneration_keeps_the_text_and_reports_on_its_row(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
+    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     summaries(
         &runtime,
         &server,
         ResponseTemplate::new(500).set_body_string("summarizer down"),
         None,
     );
-    let _data_dir = isolated_data_dir();
     let (view, mut visual, id) = open_chat(
         cx,
         &mock_backend_url(&server),
@@ -1679,13 +1641,11 @@ async fn a_failed_summary_regeneration_moves_no_message_and_its_details_stay_in_
 
 #[gpui::test]
 async fn regenerate_says_that_it_waits_for_the_condensing_under_way(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
+    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     summaries(&runtime, &server, summary_reply(), None);
     let held = HeldReplies::start(&runtime, &server, |request| {
         request.contains("/completions")
     });
-    let _data_dir = isolated_data_dir();
     let (_view, mut visual, _) = open_chat(
         cx,
         &held.api_url,
@@ -1709,15 +1669,13 @@ async fn regenerate_says_that_it_waits_for_the_condensing_under_way(cx: &mut Tes
 
 #[gpui::test]
 async fn editing_a_summary_whose_regeneration_failed_clears_the_failure(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
+    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     summaries(
         &runtime,
         &server,
         ResponseTemplate::new(500).set_body_string("summarizer down"),
         None,
     );
-    let _data_dir = isolated_data_dir();
     let (view, mut visual, _) = open_chat(
         cx,
         &mock_backend_url(&server),
@@ -1747,9 +1705,7 @@ async fn editing_a_summary_whose_regeneration_failed_clears_the_failure(cx: &mut
 async fn enter_in_a_summary_editor_while_a_reply_streams_says_why_it_is_not_saved(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Half a"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Half a"])]);
     let (view, mut visual, id) = open_chat(
         cx,
         &stream.api_url,
@@ -1788,11 +1744,9 @@ fn unavailable(name: &str) -> String {
 
 #[gpui::test]
 async fn no_file_summary_is_asked_for_before_condensing_needs_it(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
+    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     file_summaries(&runtime, &server, file_summary_reply(NOTES_SUMMARY), None);
     summaries(&runtime, &server, summary_reply(), None);
-    let _data_dir = isolated_data_dir();
     let snapshot = build_snapshot_body("notes.txt", "NOTES TEXT");
     let (view, mut visual, id) = open_chat_configured(
         cx,
@@ -1813,8 +1767,7 @@ async fn no_file_summary_is_asked_for_before_condensing_needs_it(cx: &mut TestAp
 async fn a_failed_or_empty_file_summary_is_condensed_as_unavailable_and_keeps_its_reason(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
+    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     runtime.block_on(
         Mock::given(method("POST"))
             .and(path("/v1/completions"))
@@ -1825,7 +1778,6 @@ async fn a_failed_or_empty_file_summary_is_condensed_as_unavailable_and_keeps_it
     );
     file_summaries(&runtime, &server, file_summary_reply(" \n "), None);
     summaries(&runtime, &server, summary_reply(), None);
-    let _data_dir = isolated_data_dir();
     let texts = [long("one"), long("two"), long("three"), long("four")];
     let (alpha, beta) = (
         build_snapshot_body("alpha.txt", "ALPHA TEXT"),
@@ -1873,11 +1825,9 @@ async fn a_failed_or_empty_file_summary_is_condensed_as_unavailable_and_keeps_it
 
 #[gpui::test]
 async fn a_file_too_large_to_summarize_is_failed_without_a_request(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
+    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     file_summaries(&runtime, &server, file_summary_reply(NOTES_SUMMARY), None);
     summaries(&runtime, &server, summary_reply(), None);
-    let _data_dir = isolated_data_dir();
     // About 1640 estimated tokens: within the 2048-token context limit, so it is attached, but
     // over the 1504 a summary request leaves it beside its 512-token reply and 32-token pad.
     let bulk = "bulk ".repeat(1080);
@@ -1931,11 +1881,9 @@ fn append_stored(id: &str, messages: &[(Role, &str)]) {
 async fn identical_file_content_is_summarized_once_per_session_across_a_restart(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
+    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     file_summaries(&runtime, &server, file_summary_reply(NOTES_SUMMARY), None);
     summaries(&runtime, &server, summary_reply(), None);
-    let _data_dir = isolated_data_dir();
     let texts = [long("one"), long("two"), long("three"), long("four")];
     let (notes, copy) = (
         build_snapshot_body("notes.txt", "NOTES TEXT"),
@@ -1992,14 +1940,12 @@ async fn identical_file_content_is_summarized_once_per_session_across_a_restart(
 async fn cancelling_condensing_stores_no_file_summary_and_the_next_makes_it(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
+    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     let held = HeldReplies::start(&runtime, &server, |request| {
         asks_for_a_reply(request) || asks_for_a_file_summary(request)
     });
     file_summaries(&runtime, &server, file_summary_reply(NOTES_SUMMARY), None);
     summaries(&runtime, &server, summary_reply(), None);
-    let _data_dir = isolated_data_dir();
     let texts = [long("one"), long("two"), long("three"), long("four")];
     let snapshot = build_snapshot_body("notes.txt", "NOTES TEXT");
     let (view, mut visual, id) = open_chat_configured(
@@ -2074,12 +2020,10 @@ fn open_summary_over_a_file(
 async fn cancelling_a_regeneration_stores_no_file_summary_and_the_next_makes_it(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
+    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     let held = HeldReplies::start(&runtime, &server, asks_for_a_file_summary);
     file_summaries(&runtime, &server, file_summary_reply(NOTES_SUMMARY), None);
     summaries(&runtime, &server, summary_reply(), None);
-    let _data_dir = isolated_data_dir();
     let (view, mut visual, id, row) = open_summary_over_a_file(cx, &held.api_url);
     click(&mut visual, leak(summary_regenerate_selector(row)));
     wait_until(&mut visual, |_| !file_prompts(&runtime, &server).is_empty());
@@ -2122,12 +2066,10 @@ async fn cancelling_a_regeneration_stores_no_file_summary_and_the_next_makes_it(
 async fn a_failed_regenerate_keeps_the_stored_summary_and_condensing_still_uses_it(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
+    let (runtime, server, _data_dir) = streaming_backend_fixture("Fine.");
     let crashed = ResponseTemplate::new(500).set_body_string("model crashed");
     file_summaries(&runtime, &server, crashed, None);
     summaries(&runtime, &server, summary_reply(), None);
-    let _data_dir = isolated_data_dir();
     let texts = [long("one"), long("two"), long("three"), long("four")];
     let snapshot = build_snapshot_body("notes.md", STORED_TEXT);
     let (view, mut visual, id) = open_chat_configured(
