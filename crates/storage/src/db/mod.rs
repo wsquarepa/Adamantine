@@ -119,7 +119,7 @@ fn read_optional_uuid(row: &Row<'_>, index: usize) -> rusqlite::Result<Option<Uu
 pub(crate) fn listed_uuid(session_id: &str, row: &Row<'_>, index: usize) -> Option<Uuid> {
     read_optional_uuid(row, index).unwrap_or_else(|error| {
         let column = row.as_ref().column_name(index).ok();
-        tracing::warn!(session_id, column, error = %error_chain(&error), "db.session.list.invalid_id");
+        tracing::warn!(session_id, column, error = %error_chain(&error), "db.listed_row.invalid_id");
         None
     })
 }
