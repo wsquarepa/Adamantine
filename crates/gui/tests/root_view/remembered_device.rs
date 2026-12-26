@@ -189,17 +189,15 @@ async fn a_kill_while_the_keyring_takes_the_keys_leaves_the_device_known_as_reme
     let feedback = capture_feedback(cx);
     let _data_dir = isolated_data_dir();
     let (store, unlock_keyring) = LockedStore::new();
-    let (window, view) = open_app_configured(
+    let (_window, view, mut visual) = open_visual_authenticating(
         cx,
         Config::default(),
         encrypted_dir_startup(),
-        dev_update_check(),
-        None,
-        Environment::default(),
-        Some(store.clone()),
+        TestInputs {
+            store: Some(store.clone()),
+            ..TestInputs::default()
+        },
     );
-    let mut visual = VisualTestContext::from_window(window.into(), cx);
-    visual.run_until_parked();
     click(&mut visual, REMEMBER_SELECTOR);
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
 

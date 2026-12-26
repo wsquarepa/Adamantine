@@ -3,9 +3,8 @@
 //!
 //! A passkey change goes through the session's own connection, which stays open unless no key opens
 //! the database afterwards, and its form covers the window in place of the dialog that names the
-//! work. After a loan the database is
-//! reopened as the unlock opens it (ADR-0002). The file summary the attachment viewer reads or
-//! asks for has a connection of its own and is not waited for.
+//! work. After a loan the database is reopened as the unlock opens it (ADR-0002). The file summary
+//! the attachment viewer reads or asks for has a connection of its own and is not waited for.
 
 use std::path::Path;
 
