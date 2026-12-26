@@ -506,16 +506,9 @@ impl FileContent<'_> {
     /// The file's top-level JSON object. Errors when the file is not UTF-8, not JSON, or JSON
     /// that is not an object.
     fn object(&self) -> Result<Map<String, Value>, ImportError> {
-        match serde_json::from_str(self.text()?) {
-            Ok(Value::Object(object)) => Ok(object),
-            Ok(_) => Err(ImportError::NotJsonObject {
-                path: self.path.to_owned(),
-            }),
-            Err(source) => Err(ImportError::InvalidJson {
-                path: self.path.to_owned(),
-                source: source.into(),
-            }),
-        }
+        json_object(self.path, self.text()?.as_bytes())?.ok_or_else(|| ImportError::NotJsonObject {
+            path: self.path.to_owned(),
+        })
     }
 }
 
@@ -552,11 +545,7 @@ pub enum ImportError {
     },
 
     #[error("{path}: file is too large to import; the limit is {}", format_size(*.limit))]
-    TooLarge {
-        path: PathBuf,
-        bytes: u64,
-        limit: u64,
-    },
+    TooLarge { path: PathBuf, limit: u64 },
 
     #[error("{path}: file is not valid UTF-8")]
     NotUtf8 {
@@ -797,11 +786,9 @@ pub fn read_file(
     };
     span.record("kind", tracing::field::display(format));
     let cap = format.size_cap(&extension);
-    let length = bytes.len() as u64;
-    if length > cap {
+    if bytes.len() as u64 > cap {
         return Err(ImportError::TooLarge {
             path: path.to_owned(),
-            bytes: length,
             limit: cap,
         });
     }
@@ -919,13 +906,12 @@ fn open_regular_file(path: &Path) -> Result<OpenedFile, ImportError> {
 /// Reads at most `limit` bytes of `opened`, failing before the read when its length already
 /// exceeds the limit and after it when the file grew past the limit meanwhile.
 fn read_capped(path: &Path, opened: OpenedFile, limit: u64) -> Result<Vec<u8>, ImportError> {
-    let too_large = |bytes: u64| ImportError::TooLarge {
+    let too_large = || ImportError::TooLarge {
         path: path.to_owned(),
-        bytes,
         limit,
     };
     if opened.length > limit {
-        return Err(too_large(opened.length));
+        return Err(too_large());
     }
     let mut bytes = Vec::new();
     opened
@@ -933,9 +919,8 @@ fn read_capped(path: &Path, opened: OpenedFile, limit: u64) -> Result<Vec<u8>, I
         .take(limit + 1)
         .read_to_end(&mut bytes)
         .map_err(|source| read_error(path, source))?;
-    let read = bytes.len() as u64;
-    if read > limit {
-        return Err(too_large(read));
+    if bytes.len() as u64 > limit {
+        return Err(too_large());
     }
     Ok(bytes)
 }
