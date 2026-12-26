@@ -1,6 +1,8 @@
 //! The moments a kill can separate. A passkey change, a restore and a rebuild call [`reached`] after
 //! the changes they make on disk, and a test records the directory at every one
-//! (`recording::states_during`) to check that each state recovers. Outside tests it does nothing.
+//! (`recording::states_during`) to check that each state recovers. A test can also change something at
+//! one of them (`recording::doing_after`) to make the step after it fail. Outside tests it does
+//! nothing.
 //!
 //! Two kinds of change have no call: the deletion of pruned backup files and of what a killed write
 //! left, which leaves files the index does not list, like a backup point killed before the index;
@@ -11,7 +13,10 @@ use std::path::Path;
 /// `change` has just been made on disk, and the next one has not.
 pub fn reached(change: &'static str) {
     #[cfg(any(test, feature = "test-support"))]
-    recording::record(change);
+    {
+        recording::record(change);
+        recording::act(change);
+    }
     #[cfg(not(any(test, feature = "test-support")))]
     let _ = change;
 }
@@ -51,8 +56,32 @@ pub mod recording {
         flushed: Vec<PathBuf>,
     }
 
+    /// What to do once a change is made, and which.
+    type Action = (&'static str, Box<dyn FnOnce()>);
+
     thread_local! {
         static RECORDING: RefCell<Option<Recording>> = const { RefCell::new(None) };
+        static ACTION: RefCell<Option<Action>> = const { RefCell::new(None) };
+    }
+
+    /// Runs `work` on this thread, and `action` within it the first time that `change` is made.
+    /// Panics when `work` never makes it.
+    pub fn doing_after<T>(
+        change: &'static str,
+        action: impl FnOnce() + 'static,
+        work: impl FnOnce() -> T,
+    ) -> T {
+        ACTION.set(Some((change, Box::new(action))));
+        let result = work();
+        assert!(ACTION.take().is_none(), "no {change:?} was reached");
+        result
+    }
+
+    pub(super) fn act(change: &'static str) {
+        let due = ACTION.with_borrow_mut(|action| action.take_if(|(at, _)| *at == change));
+        if let Some((_, action)) = due {
+            action();
+        }
     }
 
     /// Runs `work` on this thread and copies `dir` at every [`super::reached`] it passes.

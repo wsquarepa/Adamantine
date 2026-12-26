@@ -747,7 +747,7 @@ mod tests {
 
     use super::*;
     use crate::index::load_index;
-    use crate::kill_point::recording::states_during;
+    use crate::kill_point::recording::{doing_after, states_during};
     use crate::test_support::key_set;
 
     fn setup_test_db(
@@ -1294,21 +1294,28 @@ mod tests {
         assert_eq!(std::fs::read_dir(safety_dir).unwrap().count(), 1);
     }
 
-    #[test]
-    fn a_restore_that_fails_after_its_safety_copy_keeps_the_earlier_one() {
+    /// A directory whose backup point was restored once, the id of that point, and the safety copy
+    /// with the row "in no backup".
+    fn restored_once() -> (tempfile::TempDir, String, PathBuf) {
         let dir = tempfile::TempDir::new().unwrap();
         let db_path = setup_test_db(dir.path(), None);
         crate::snapshot::create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
-        let index = load_index(&dir.path().join("backups/index.json")).unwrap();
-        let point = &index.entries[0].id;
+        let mut index = load_index(&dir.path().join("backups/index.json")).unwrap();
+        let point = index.entries.remove(0).id;
         add_row(&db_path, "in no backup");
-        restore_to_point(dir.path(), point, None, None).unwrap();
+        restore_to_point(dir.path(), &point, None, None).unwrap();
         let earlier = safety_copies(dir.path()).remove(0);
+        (dir, point, earlier)
+    }
+
+    #[test]
+    fn a_restore_that_fails_after_its_safety_copy_keeps_the_earlier_one() {
+        let (dir, point, earlier) = restored_once();
         // A folder in the place of a file that the restore removes once the safety copy is made.
-        let shared_memory = with_suffix(&db_path, "-shm");
+        let shared_memory = with_suffix(&dir.path().join("data.db"), "-shm");
         std::fs::create_dir(&shared_memory).unwrap();
 
-        let refused = restore_to_point(dir.path(), point, None, None);
+        let refused = restore_to_point(dir.path(), &point, None, None);
 
         assert!(
             matches!(&refused, Err(BackupError::Io { path, .. }) if *path == shared_memory),
@@ -1320,28 +1327,72 @@ mod tests {
             ["initial", "in no backup"]
         );
         std::fs::remove_dir(&shared_memory).unwrap();
-        restore_to_point(dir.path(), point, None, None).unwrap();
+        restore_to_point(dir.path(), &point, None, None).unwrap();
         assert_eq!(safety_copies(dir.path()).len(), 1);
         assert!(!earlier.exists());
+    }
+
+    /// A power cut can still undo such a restore, and the earlier copy is then the one to go back to.
+    #[cfg(unix)]
+    #[test]
+    fn a_restore_that_cannot_be_flushed_keeps_the_earlier_safety_copy() {
+        use std::os::unix::fs::PermissionsExt as _;
+
+        let (dir, point, earlier) = restored_once();
+        let set_mode = |path: &Path, mode| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        };
+        let data_dir = dir.path().to_path_buf();
+
+        // Files in it can still be removed, but it does not open to be flushed.
+        let unflushed = doing_after(
+            "database",
+            move || set_mode(&data_dir, 0o300),
+            || restore_to_point(dir.path(), &point, None, None),
+        );
+
+        set_mode(dir.path(), 0o700);
+        assert!(
+            matches!(unflushed, Err(BackupError::FlushReplacedDatabase(_))),
+            "{unflushed:?}"
+        );
+        assert_eq!(live_rows(dir.path(), None).unwrap(), RESTORED);
+        assert!(earlier.exists());
+    }
+
+    #[test]
+    fn a_restore_that_cannot_remove_the_earlier_safety_copy_is_done_and_names_it() {
+        let (dir, point, earlier) = restored_once();
+        let copy = earlier.clone();
+
+        // A folder in its place is not removed as a file is.
+        let restored = doing_after(
+            "database",
+            move || {
+                std::fs::remove_file(&copy).unwrap();
+                std::fs::create_dir(&copy).unwrap();
+            },
+            || restore_to_point(dir.path(), &point, None, None),
+        );
+
+        assert!(
+            matches!(&restored, Err(BackupError::EarlierSafetyCopyKept { path, .. }) if *path == earlier),
+            "{restored:?}"
+        );
+        assert_eq!(live_rows(dir.path(), None).unwrap(), RESTORED);
     }
 
     #[test]
     fn a_restore_over_an_emptied_database_keeps_the_earlier_safety_copy() {
         for leftover_log in [false, true] {
-            let dir = tempfile::TempDir::new().unwrap();
-            let db_path = setup_test_db(dir.path(), None);
-            crate::snapshot::create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
-            let index = load_index(&dir.path().join("backups/index.json")).unwrap();
-            let point = &index.entries[0].id;
-            add_row(&db_path, "in no backup");
-            restore_to_point(dir.path(), point, None, None).unwrap();
-            let earlier = safety_copies(dir.path()).remove(0);
+            let (dir, point, earlier) = restored_once();
+            let db_path = dir.path().join("data.db");
             std::fs::write(&db_path, "").unwrap();
             if leftover_log {
                 std::fs::write(with_suffix(&db_path, "-wal"), "the latest changes").unwrap();
             }
 
-            restore_to_point(dir.path(), point, None, None).unwrap();
+            restore_to_point(dir.path(), &point, None, None).unwrap();
 
             assert_eq!(live_rows(dir.path(), None).unwrap(), RESTORED);
             assert_eq!(
