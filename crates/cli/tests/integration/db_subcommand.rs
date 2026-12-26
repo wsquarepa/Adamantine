@@ -14,8 +14,8 @@ use std::process::{Command, Output, Stdio};
 
 use adamantine_app::writer_lock::WriterLock;
 use adamantine_core::persona::PersonaFile;
-use adamantine_storage::db::Database;
 use adamantine_storage::db::migrations::stamp::{stamp_newer_schema, stamp_older_schema};
+use adamantine_storage::db::{CURRENT_VERSION, Database};
 
 #[test]
 fn import_rejects_schema_version_mismatch() {
@@ -33,7 +33,14 @@ fn import_rejects_schema_version_mismatch() {
     let output = plaintext_output(data_dir, &["db", "import", "--yes", bad]);
 
     assert_eq!(output.status.code(), Some(3), "expected exit code 3");
-
+    let newer = CURRENT_VERSION + 1;
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        format!(
+            "the copy {bad} has schema version {newer}, newer than the {CURRENT_VERSION} this \
+             version of the app knows; update the app to import it\n"
+        )
+    );
     assert!(common::files_below(data_dir) == before);
 }
 

@@ -41,8 +41,9 @@ pub fn run(data_dir: &Path, keys: Option<&KeySet>, yes: bool, path: &Path) -> Re
     match database_replace::check_replacement(data_dir, keys, path) {
         Err(DatabaseReplaceError::SchemaMismatch { found, expected }) => {
             return Err(ExitError::SchemaMismatch(format!(
-                "plaintext schema version {found} does not match \
-                 binary schema version {expected}; aborting import to avoid corruption"
+                "the copy {} has schema version {found}, newer than the {expected} this version of \
+                 the app knows; update the app to import it",
+                path.display()
             ))
             .into());
         }
