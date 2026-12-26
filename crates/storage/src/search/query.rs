@@ -1,6 +1,6 @@
-use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 use time::macros::format_description;
+use time::{OffsetDateTime, UtcDateTime};
 use unicode_properties::{GeneralCategory, GeneralCategoryGroup, UnicodeGeneralCategory as _};
 
 use crate::db::Database;
@@ -12,8 +12,8 @@ pub struct CompiledQuery {
     pub match_expr: String,
     pub session_ids: Option<Vec<String>>,
     pub role: Option<Role>,
-    pub before: Option<OffsetDateTime>,
-    pub after: Option<OffsetDateTime>,
+    pub before: Option<UtcDateTime>,
+    pub after: Option<UtcDateTime>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -69,15 +69,15 @@ pub(crate) struct ParsedQuery {
     pub match_expr: String,
     pub session_substring: Option<String>,
     pub role: Option<Role>,
-    pub before: Option<OffsetDateTime>,
-    pub after: Option<OffsetDateTime>,
+    pub before: Option<UtcDateTime>,
+    pub after: Option<UtcDateTime>,
 }
 
 pub(crate) fn parse(raw: &str) -> Result<ParsedQuery, QueryError> {
     let mut session_substring: Option<String> = None;
     let mut role: Option<Role> = None;
-    let mut before: Option<OffsetDateTime> = None;
-    let mut after: Option<OffsetDateTime> = None;
+    let mut before: Option<UtcDateTime> = None;
+    let mut after: Option<UtcDateTime> = None;
 
     let mut leftover = String::new();
     let mut raw_match: Option<String> = None;
@@ -208,8 +208,8 @@ fn apply_filter(
     value: &str,
     session_substring: &mut Option<String>,
     role: &mut Option<Role>,
-    before: &mut Option<OffsetDateTime>,
-    after: &mut Option<OffsetDateTime>,
+    before: &mut Option<UtcDateTime>,
+    after: &mut Option<UtcDateTime>,
 ) -> Result<(), QueryError> {
     match key {
         "session" => {
@@ -232,15 +232,17 @@ fn apply_filter(
     Ok(())
 }
 
-fn parse_date(value: &str) -> Result<OffsetDateTime, QueryError> {
-    if let Ok(dt) = OffsetDateTime::parse(value, &Rfc3339) {
-        return Ok(dt);
-    }
-    let format = format_description!("[year]-[month]-[day]");
-    if let Ok(date) = time::Date::parse(value, &format) {
-        return Ok(OffsetDateTime::new_utc(date, time::Time::MIDNIGHT));
-    }
-    Err(QueryError::ParseDate(value.to_owned()))
+/// The instant `value` names: an RFC 3339 date-time, or a date, which means its midnight in UTC.
+/// Errors with [`QueryError::ParseDate`] for anything else, and for an instant that falls outside
+/// the years a UTC date-time can hold.
+fn parse_date(value: &str) -> Result<UtcDateTime, QueryError> {
+    let instant = match OffsetDateTime::parse(value, &Rfc3339) {
+        Ok(date_time) => date_time.checked_to_utc(),
+        Err(_) => time::Date::parse(value, format_description!("[year]-[month]-[day]"))
+            .ok()
+            .map(|date| UtcDateTime::new(date, time::Time::MIDNIGHT)),
+    };
+    instant.ok_or_else(|| QueryError::ParseDate(value.to_owned()))
 }
 
 #[derive(Debug)]

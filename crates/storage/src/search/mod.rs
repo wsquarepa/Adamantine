@@ -3,8 +3,8 @@
 pub mod query;
 
 use rusqlite::types::Value;
-use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
+use time::{OffsetDateTime, UtcDateTime};
 
 use crate::search::query::CompiledQuery;
 use adamantine_core::character::CharacterId;
@@ -115,20 +115,19 @@ const STORED_TIMESTAMP: &[time::format_description::BorrowedFormatItem<'static>]
     time::macros::format_description!("[year]-[month]-[day]T[hour]:[minute]:[second]Z");
 
 /// `bound` as text in the stored timestamp format that orders against stored timestamps as
-/// `bound` orders against their instants. It is converted to UTC and rounded up to the whole
-/// second, since a stored instant, being whole, is before a fractional bound exactly when it is
-/// before the next whole second.
+/// `bound` orders against their instants. It is rounded up to the whole second, since a stored
+/// instant, being whole, is before a fractional bound exactly when it is before the next whole
+/// second.
 #[expect(
     clippy::expect_used,
     reason = "zero nanoseconds are always valid, and the format names only components a \
               date-time has, so formatting into a String cannot fail"
 )]
-fn stored_bound(bound: OffsetDateTime) -> String {
-    let utc = bound.to_offset(time::UtcOffset::UTC);
-    let whole = utc
+fn stored_bound(bound: UtcDateTime) -> String {
+    let whole = bound
         .replace_nanosecond(0)
         .expect("zero nanoseconds are valid");
-    let rounded = if whole == utc {
+    let rounded = if whole == bound {
         whole
     } else {
         whole.saturating_add(time::Duration::SECOND)
@@ -443,6 +442,22 @@ mod executor_tests {
         assert_eq!(count("after:2026-01-12T09:33:00-05:00 redact"), 2);
         assert_eq!(count("after:2026-02-03T10:11:00+01:00 redact"), 1);
         assert_eq!(count("after:2026-02-03T10:11:01+01:00 redact"), 0);
+    }
+
+    #[test]
+    fn a_bound_past_the_year_9999_in_utc_is_refused_as_no_date() {
+        let (db, _file) = seed();
+
+        let hits = query::compile("before:9999-12-31T23:59:59-01:00 redact", &db)
+            .map(|q| search(&db, &q, DEFAULT_MAX_HITS).unwrap().len());
+
+        assert!(
+            matches!(
+                hits,
+                Err(query::CompileError::Query(query::QueryError::ParseDate(_)))
+            ),
+            "{hits:?}"
+        );
     }
 
     #[test]
