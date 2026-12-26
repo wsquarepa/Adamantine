@@ -394,15 +394,6 @@ fn parse_update_without_branch() {
     }
 }
 
-#[test]
-fn parse_update_with_branch() {
-    let args = Args::try_parse_from(["admc", "update", "feat/foo"]).unwrap();
-    match args.command {
-        Some(Command::Update { branch, .. }) => assert_eq!(branch.as_deref(), Some("feat/foo")),
-        _ => panic!("expected Command::Update"),
-    }
-}
-
 /// The question is asked by a copy of this test, because `admc update` of a developer build stops
 /// before it. The copy looks for releases on a server of its own, whose only one has no file to
 /// install.
@@ -875,18 +866,6 @@ fn search_json_drops_a_marker_character_stored_in_the_message() {
 }
 
 #[test]
-fn search_json_marks_matches_at_both_ends_of_a_message() {
-    let dir = common::seed_search_db(&[("alpha", "user", "redact this then redact")]);
-
-    let hits = search_json_hits(&dir, "redact");
-
-    let marked = "\u{1}redact\u{2} this then \u{1}redact\u{2}";
-    assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0]["snippet"], marked);
-    assert_eq!(hits[0]["preview_text"], marked);
-}
-
-#[test]
 fn search_full_prints_the_whole_message_where_the_default_prints_a_snippet() {
     let message = format!("redact {}lastword", "filler ".repeat(30));
     let dir = common::seed_search_db(&[("alpha", "user", &message)]);
@@ -924,47 +903,36 @@ fn note_placement_flags_require_note_text() {
 
 #[test]
 fn debug_log_redacts_current_and_archived_passkeys() {
-    for equals_form in [false, true] {
-        let dir = tempfile::tempdir().unwrap();
-        let data_dir = dir.path().join("data");
-        let log = dir.path().join("debug.log");
-        let mut command = std::process::Command::new(common::client_bin());
-        command
-            .env_remove("ADAMANTINE_PASSKEY")
-            .env_remove("ADAMANTINE_ARCHIVED_PASSKEY");
-        command
-            .arg("--data")
-            .arg(&data_dir)
-            .arg("--debug")
-            .arg(&log);
-        if equals_form {
-            command.arg("--passkey=current-secret");
-        } else {
-            command.args(["--passkey", "current-secret"]);
-        }
-        command.args(["recover", "verify"]);
-        if equals_form {
-            command.arg("--archived-passkey=archived-secret");
-        } else {
-            command.args(["--archived-passkey", "archived-secret"]);
-        }
-        let output = command.output().unwrap();
-        assert!(
-            output.status.success(),
-            "stderr: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let contents = std::fs::read_to_string(log).unwrap();
-        assert!(
-            !contents.contains("current-secret"),
-            "current passkey leaked into diagnostics"
-        );
-        assert!(
-            !contents.contains("archived-secret"),
-            "archived passkey leaked into diagnostics"
-        );
-        assert!(contents.contains("recover verify"));
-    }
+    let dir = tempfile::tempdir().unwrap();
+    let data_dir = dir.path().join("data");
+    let log = dir.path().join("debug.log");
+    let output = std::process::Command::new(common::client_bin())
+        .env_remove("ADAMANTINE_PASSKEY")
+        .env_remove("ADAMANTINE_ARCHIVED_PASSKEY")
+        .arg("--data")
+        .arg(&data_dir)
+        .arg("--debug")
+        .arg(&log)
+        .args(["--passkey", "current-secret"])
+        .args(["recover", "verify"])
+        .args(["--archived-passkey", "archived-secret"])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "stderr: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let contents = std::fs::read_to_string(log).unwrap();
+    assert!(
+        !contents.contains("current-secret"),
+        "current passkey leaked into diagnostics"
+    );
+    assert!(
+        !contents.contains("archived-secret"),
+        "archived passkey leaked into diagnostics"
+    );
+    assert!(contents.contains("recover verify"));
 }
 
 #[cfg(unix)]

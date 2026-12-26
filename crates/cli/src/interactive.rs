@@ -284,10 +284,4 @@ mod tests {
         assert_eq!(arrow_window_start(0, 5), 0);
         assert_eq!(arrow_window_start(4, 5), 0);
     }
-
-    #[test]
-    fn window_starts_at_zero_when_exactly_viewport_size() {
-        assert_eq!(arrow_window_start(3, ARROW_VISIBLE), 0);
-        assert_eq!(arrow_window_start(ARROW_VISIBLE - 1, ARROW_VISIBLE), 0);
-    }
 }

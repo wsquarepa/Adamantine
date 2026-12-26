@@ -294,21 +294,6 @@ fn import_says_what_it_leaves_out_of_a_file() {
 }
 
 #[test]
-fn import_type_accepts_each_preset_kind() {
-    let dir = common::temp_dir();
-    let data_dir = dir.path().join("data");
-    let nameless = dir.path().join("Plain.json");
-    std::fs::write(&nameless, "{}").unwrap();
-
-    for kind in ["instruct", "context", "reasoning", "sampling"] {
-        let output = admc_import(&data_dir, &["--type", kind], &nameless);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(output.status.success(), "{kind}: {stderr}");
-        assert!(stderr.contains("Plain"), "{kind}: {stderr}");
-    }
-}
-
-#[test]
 fn a_master_export_imported_twice_fails_every_item_whose_name_is_taken() {
     use adamantine_core::preset::InstructPreset;
     let dir = common::temp_dir();

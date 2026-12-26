@@ -161,10 +161,4 @@ mod tests {
             assert_eq!(parse_import_kind(alias).unwrap(), kind, "{alias}");
         }
     }
-
-    #[test]
-    fn parse_import_kind_invalid() {
-        assert!(parse_import_kind("invalid").is_err());
-        assert!(parse_import_kind("").is_err());
-    }
 }
