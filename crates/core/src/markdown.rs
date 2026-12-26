@@ -1,5 +1,6 @@
 //! How a message's Markdown is read, the same for all that shows, lists or exports it.
 
+use std::ops::Range;
 use std::panic::catch_unwind;
 
 use markdown::mdast::Node;
@@ -33,4 +34,10 @@ pub fn parse(text: &str) -> Result<Node, MarkdownError> {
         }),
         Err(_) => Err(MarkdownError::Panicked),
     }
+}
+
+/// The bytes of the parsed text that `node` was read from.
+pub fn source_of(node: &Node) -> Option<Range<usize>> {
+    node.position()
+        .map(|position| position.start.offset..position.end.offset)
 }

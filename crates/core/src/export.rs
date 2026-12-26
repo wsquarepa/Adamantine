@@ -1,6 +1,11 @@
 //! Session and character export to Markdown, HTML, and JSONL formats.
 
+use std::ops::Range;
+
+use ::markdown::mdast::Node;
+
 use crate::files::RowKind;
+use crate::markdown;
 use crate::preset::ReasoningPreset;
 use crate::session::{self, Role};
 use crate::text::format_size;
@@ -705,73 +710,75 @@ fn html_escape(s: &str) -> String {
         .replace('"', "&quot;")
 }
 
-fn html_format_line(line: &str) -> String {
-    let escaped = html_escape(line);
-    let mut out = String::with_capacity(escaped.len());
-    let bytes = escaped.as_bytes();
-    let mut i = 0;
-
-    while i < bytes.len() {
-        if bytes[i] == b'*'
-            && i + 1 < bytes.len()
-            && bytes[i + 1] == b'*'
-            && let Some(end) = find_delimiter(&escaped[i + 2..], "**")
-        {
-            let inner = &escaped[i + 2..i + 2 + end];
-            out.push_str("<strong>");
-            out.push_str(inner);
-            out.push_str("</strong>");
-            i += 2 + end + 2;
-            continue;
+/// `content` as HTML text: the marks of its emphasis replaced by tags, `"quoted speech"` within one
+/// line in a `<q>`, and all else escaped as written, HTML tags and links included. Text that cannot
+/// be parsed is only escaped, and that is logged.
+fn html_format_content(content: &str) -> String {
+    let text = content.lines().collect::<Vec<_>>().join("\n");
+    let mut tags = Vec::new();
+    match markdown::parse(&text) {
+        Ok(root) => {
+            let mut quotes = Vec::new();
+            collect_emphasis(&text, &root, &mut tags, &mut quotes);
+            collect_speech(&text, &quotes, &mut tags);
         }
-
-        if bytes[i] == b'*'
-            && let Some(end) = find_delimiter(&escaped[i + 1..], "*")
-        {
-            let inner = &escaped[i + 1..i + 1 + end];
-            out.push_str("<em>");
-            out.push_str(inner);
-            out.push_str("</em>");
-            i += 1 + end + 1;
-            continue;
-        }
-
-        if bytes[i] == b'&' && escaped[i..].starts_with("&quot;") {
-            let after = i + 6;
-            if let Some(end) = escaped[after..].find("&quot;") {
-                let inner = &escaped[after..after + end];
-                out.push_str("<q>");
-                out.push_str(inner);
-                out.push_str("</q>");
-                i = after + end + 6;
-                continue;
-            }
-        }
-
-        let Some(ch) = escaped[i..].chars().next() else {
-            break;
-        };
-        out.push(ch);
-        i += ch.len_utf8();
+        Err(error) => tracing::warn!(%error, "export.html_unformatted"),
     }
+    tags.sort_by_key(|(mark, _)| mark.start);
 
+    let mut out = String::with_capacity(text.len());
+    let mut written = 0;
+    for (mark, tag) in tags {
+        out.push_str(&html_escape(&text[written..mark.start]));
+        out.push_str(tag);
+        written = mark.end;
+    }
+    out.push_str(&html_escape(&text[written..]));
     out
 }
 
-fn find_delimiter(text: &str, delim: &str) -> Option<usize> {
-    if text.len() <= delim.len() {
-        return None;
+/// A part of a text and the HTML tag that replaces it.
+type TagEdit = (Range<usize>, &'static str);
+
+/// Adds to `tags` the marks of all emphasis under `node`, and to `quotes` the place of each `"` in
+/// its text that is in no emphasis, in order.
+fn collect_emphasis(text: &str, node: &Node, tags: &mut Vec<TagEdit>, quotes: &mut Vec<usize>) {
+    let children = node.children().into_iter().flatten();
+    let (open, close, width) = match node {
+        Node::Emphasis(_) => ("<em>", "</em>", "*".len()),
+        Node::Strong(_) => ("<strong>", "</strong>", "**".len()),
+        Node::Text(_) => {
+            if let Some(Range { start, end }) = markdown::source_of(node) {
+                let found = text[start..end].match_indices('"');
+                quotes.extend(found.map(|(offset, _)| start + offset));
+            }
+            return;
+        }
+        _ => {
+            children.for_each(|child| collect_emphasis(text, child, tags, quotes));
+            return;
+        }
+    };
+    if let Some(Range { start, end }) = markdown::source_of(node) {
+        tags.push((start..start + width, open));
+        tags.push((end - width..end, close));
     }
-    let start = text.char_indices().nth(1).map(|(i, _)| i)?;
-    text[start..].find(delim).map(|pos| pos + start)
+    children.for_each(|child| collect_emphasis(text, child, tags, &mut Vec::new()));
 }
 
-pub fn html_format_content(content: &str) -> String {
-    content
-        .lines()
-        .map(html_format_line)
-        .collect::<Vec<_>>()
-        .join("\n")
+/// Adds to `tags` each two of `quotes` that follow each other on one line of `text`.
+fn collect_speech(text: &str, quotes: &[usize], tags: &mut Vec<TagEdit>) {
+    let mut opening = None;
+    for &quote in quotes {
+        match opening {
+            Some(start) if !text[start..quote].contains('\n') => {
+                tags.push((start..start + 1, "<q>"));
+                tags.push((quote..quote + 1, "</q>"));
+                opening = None;
+            }
+            _ => opening = Some(quote),
+        }
+    }
 }
 
 fn html_format_assistant_body(
@@ -1310,6 +1317,31 @@ mod tests {
         let result = render_html(&described(meta, &msgs, None));
         assert!(result.contains("<em>italic</em>"));
         assert!(!result.contains("*italic*"));
+    }
+
+    #[test]
+    fn html_replaces_only_the_marks_of_emphasis() {
+        for (text, expected) in [
+            ("2 * 3 * 4", "2 * 3 * 4"),
+            ("2 ** 3 ** 4", "2 ** 3 ** 4"),
+            ("* hello *world*", "* hello <em>world</em>"),
+            ("`a * b * c`", "`a * b * c`"),
+            ("*a `*` b*", "<em>a `*` b</em>"),
+            (
+                "```\n*a* \"b\"\n\n**c**\n```",
+                "```\n*a* &quot;b&quot;\n\n**c**\n```",
+            ),
+            ("***a** b*", "<em><strong>a</strong> b</em>"),
+            ("\"a *b* c\" d", "<q>a <em>b</em> c</q> d"),
+            ("\"a *b\" c*", "&quot;a <em>b&quot; c</em>"),
+            ("a \"b\nc\" d", "a &quot;b\nc&quot; d"),
+            (
+                "*<a href=\"javascript:x\">a</a>*",
+                "<em>&lt;a href=&quot;javascript:x&quot;&gt;a&lt;/a&gt;</em>",
+            ),
+        ] {
+            assert_eq!(html_format_content(text), expected, "{text:?}");
+        }
     }
 
     #[test]
