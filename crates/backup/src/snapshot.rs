@@ -820,6 +820,17 @@ mod tests {
         index::load_index(&index_path).unwrap()
     }
 
+    /// A directory with a full backup and, after one more row in its database, its diff.
+    #[track_caller]
+    fn base_and_diff() -> tempfile::TempDir {
+        let dir = tempfile::TempDir::new().unwrap();
+        let database = setup_test_db(dir.path(), None);
+        create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
+        add_row(&database, None, "world");
+        create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
+        dir
+    }
+
     #[test]
     fn a_diff_that_could_not_be_restored_becomes_a_base() {
         let (base, database) = (b"one".as_slice(), b"two".as_slice());
@@ -1262,11 +1273,7 @@ mod tests {
 
     #[test]
     fn a_rebuild_does_not_take_a_damaged_base_that_unpacks_for_a_good_one() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let database = setup_test_db(dir.path(), None);
-        create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
-        add_row(&database, None, "world");
-        create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
+        let dir = base_and_diff();
         let index = load_test_index(dir.path());
         let backups_dir = dir.path().join("backups");
         let base_file = backups_dir.join(&index.entries[0].filename);
@@ -1290,13 +1297,7 @@ mod tests {
 
     #[test]
     fn rebuild_index_populates_diff_hash_and_size() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let db_path = setup_test_db(dir.path(), None);
-        let config = BackupConfig::default();
-
-        create_snapshot(dir.path(), None, &config).unwrap();
-        add_row(&db_path, None, "world");
-        create_snapshot(dir.path(), None, &config).unwrap();
+        let dir = base_and_diff();
 
         let original_idx = load_test_index(dir.path());
         assert_eq!(original_idx.entries.len(), 2);
@@ -1329,13 +1330,7 @@ mod tests {
 
     #[test]
     fn rebuild_index_takes_created_at_from_the_backup_id_not_the_file_mtime() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let db_path = setup_test_db(dir.path(), None);
-        let config = BackupConfig::default();
-
-        create_snapshot(dir.path(), None, &config).unwrap();
-        add_row(&db_path, None, "world");
-        create_snapshot(dir.path(), None, &config).unwrap();
+        let dir = base_and_diff();
 
         let backups_dir = dir.path().join("backups");
         let idx = load_test_index(dir.path());
@@ -1372,12 +1367,7 @@ mod tests {
 
     #[test]
     fn a_rebuild_lists_a_diff_dated_before_its_base() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let database = setup_test_db(dir.path(), None);
-        let back_up = || create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
-        back_up();
-        add_row(&database, None, "world");
-        back_up();
+        let dir = base_and_diff();
         let [base, diff] = &load_test_index(dir.path()).entries[..] else {
             panic!("a base and its diff");
         };
@@ -1914,12 +1904,7 @@ mod tests {
 
     #[test]
     fn rebuild_index_stepwise_reports_each_file_and_stops_when_asked() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let db_path = setup_test_db(dir.path(), None);
-        let config = BackupConfig::default();
-        create_snapshot(dir.path(), None, &config).unwrap();
-        add_row(&db_path, None, "world");
-        create_snapshot(dir.path(), None, &config).unwrap();
+        let dir = base_and_diff();
 
         let mut steps = Vec::new();
         let finished = rebuild_index_stepwise(dir.path(), None, |done, total| {

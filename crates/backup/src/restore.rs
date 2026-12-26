@@ -733,14 +733,20 @@ mod tests {
         add_row, assert_not_locked_out, key_set, open_database, setup_test_db,
     };
 
+    /// Takes a backup of `dir` and returns the id of the first point in its index.
+    #[track_caller]
+    fn first_point(dir: &Path, keys: Option<&KeySet>) -> String {
+        crate::snapshot::create_snapshot(dir, keys, &BackupConfig::default()).unwrap();
+        let mut index = load_index(&dir.join("backups/index.json")).unwrap();
+        index.entries.remove(0).id
+    }
+
     fn restore_with_live_wal(passkey: Option<&str>) {
         let dir = tempfile::TempDir::new().unwrap();
         let keys = passkey.map(|pk| key_set(dir.path(), pk));
         let keys = keys.as_ref();
         let db_path = setup_test_db(dir.path(), keys);
-        crate::snapshot::create_snapshot(dir.path(), keys, &BackupConfig::default()).unwrap();
-        let index = load_index(&dir.path().join("backups/index.json")).unwrap();
-        let target_id = &index.entries[0].id;
+        let point = first_point(dir.path(), keys);
 
         let conn = open_database(&db_path, keys);
         conn.execute_batch("PRAGMA journal_mode = WAL; PRAGMA wal_autocheckpoint = 0;")
@@ -755,7 +761,7 @@ mod tests {
         assert!(!wal_bytes.is_empty());
         assert!(shm_path.exists());
 
-        restore_to_point(dir.path(), target_id, keys, None).unwrap();
+        restore_to_point(dir.path(), &point, keys, None).unwrap();
 
         let safety_files = std::fs::read_dir(dir.path().join("pre_restore"))
             .unwrap()
@@ -795,14 +801,13 @@ mod tests {
         let keys = passkey.map(|pk| key_set(dir.path(), pk));
         let keys = keys.as_ref();
         let db_path = setup_test_db(dir.path(), keys);
-        crate::snapshot::create_snapshot(dir.path(), keys, &BackupConfig::default()).unwrap();
-        let index = load_index(&dir.path().join("backups/index.json")).unwrap();
+        let point = first_point(dir.path(), keys);
         let mut corrupt_bytes: [u8; 4096] = rand::random();
         corrupt_bytes[0] = 0;
         std::fs::write(&db_path, corrupt_bytes).unwrap();
         std::fs::write(dir.path().join("data.db-wal"), b"no WAL either").unwrap();
 
-        restore_to_point(dir.path(), &index.entries[0].id, keys, None).unwrap();
+        restore_to_point(dir.path(), &point, keys, None).unwrap();
 
         let safety = safety_copies(dir.path());
         assert_eq!(safety.len(), 1);
@@ -854,9 +859,7 @@ mod tests {
             let keys = passkey.map(|passkey| key_set(dir.path(), passkey));
             let keys = keys.as_ref();
             let db_path = setup_test_db(dir.path(), keys);
-            crate::snapshot::create_snapshot(dir.path(), keys, &BackupConfig::default()).unwrap();
-            let index = load_index(&dir.path().join("backups/index.json")).unwrap();
-            let point = &index.entries[0].id;
+            let point = &first_point(dir.path(), keys);
             restore_to_point(dir.path(), point, keys, None).unwrap();
             let live = open_database(&db_path, keys);
             live.execute_batch(
@@ -938,7 +941,7 @@ mod tests {
     fn interrupted_after_a_backup(db_path: &Path, keys: Option<&KeySet>) -> String {
         let dir = db_path.parent().unwrap();
         setup_test_db(dir, keys);
-        crate::snapshot::create_snapshot(dir, keys, &BackupConfig::default()).unwrap();
+        let point = first_point(dir, keys);
         let running_dir = tempfile::TempDir::new().unwrap();
         let running = running_dir.path().join("data.db");
         std::fs::copy(db_path, &running).unwrap();
@@ -954,8 +957,7 @@ mod tests {
         for suffix in ["", "-journal"] {
             std::fs::copy(with_suffix(&running, suffix), with_suffix(db_path, suffix)).unwrap();
         }
-        let index = load_index(&dir.join("backups/index.json")).unwrap();
-        index.entries[0].id.clone()
+        point
     }
 
     #[test]
@@ -1064,13 +1066,12 @@ mod tests {
         let db_path = setup_test_db(dir.path(), None);
         let live = rusqlite::Connection::open(&db_path).unwrap();
         live.execute_batch("PRAGMA journal_mode = WAL;").unwrap();
-        crate::snapshot::create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
+        let point = first_point(dir.path(), None);
         drop(live);
-        let index = load_index(&dir.path().join("backups/index.json")).unwrap();
         std::fs::remove_file(&db_path).unwrap();
         let keys = key_set(dir.path(), "test-passkey");
 
-        restore_to_point(dir.path(), &index.entries[0].id, Some(&keys), None).unwrap();
+        restore_to_point(dir.path(), &point, Some(&keys), None).unwrap();
 
         assert_eq!(live_rows(dir.path(), Some(&keys)).unwrap(), ["initial"]);
     }
@@ -1106,13 +1107,12 @@ mod tests {
         for suffix in ["-wal", "-shm", "-journal"] {
             let dir = tempfile::TempDir::new().unwrap();
             let db_path = setup_test_db(dir.path(), None);
-            crate::snapshot::create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
-            let index = load_index(&dir.path().join("backups/index.json")).unwrap();
+            let point = first_point(dir.path(), None);
             std::fs::remove_file(&db_path).unwrap();
             let sidecar_path = dir.path().join(format!("data.db{suffix}"));
             std::fs::create_dir(&sidecar_path).unwrap();
 
-            let error = restore_to_point(dir.path(), &index.entries[0].id, None, None).unwrap_err();
+            let error = restore_to_point(dir.path(), &point, None, None).unwrap_err();
 
             match error {
                 BackupError::Io { path, source, .. } => {
@@ -1129,15 +1129,14 @@ mod tests {
     fn restore_preserves_live_database_when_safety_wal_copy_fails() {
         let dir = tempfile::TempDir::new().unwrap();
         let db_path = setup_test_db(dir.path(), None);
-        crate::snapshot::create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
-        let index = load_index(&dir.path().join("backups/index.json")).unwrap();
+        let point = first_point(dir.path(), None);
         let db_bytes = std::fs::read(&db_path).unwrap();
         let wal_path = dir.path().join("data.db-wal");
         let shm_path = dir.path().join("data.db-shm");
         std::fs::create_dir(&wal_path).unwrap();
         std::fs::write(&shm_path, b"preserve-shm").unwrap();
 
-        let error = restore_to_point(dir.path(), &index.entries[0].id, None, None).unwrap_err();
+        let error = restore_to_point(dir.path(), &point, None, None).unwrap_err();
 
         match error {
             BackupError::CopyLiveDatabase { path, source } => {
@@ -1155,9 +1154,7 @@ mod tests {
     fn same_second_restores_publish_distinct_names_and_remove_earlier_files() {
         let dir = tempfile::TempDir::new().unwrap();
         let db_path = setup_test_db(dir.path(), None);
-        crate::snapshot::create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
-        let index = load_index(&dir.path().join("backups/index.json")).unwrap();
-        let point = &index.entries[0].id;
+        let point = &first_point(dir.path(), None);
         let time = "2026-01-01T00:00:00Z".parse::<DateTime<Utc>>().unwrap();
         let safety_dir = dir.path().join("pre_restore");
         let first = safety_dir.join("pre-restore-20260101T000000Z.db");
@@ -1194,9 +1191,7 @@ mod tests {
     fn restored_once() -> (tempfile::TempDir, String, PathBuf) {
         let dir = tempfile::TempDir::new().unwrap();
         let db_path = setup_test_db(dir.path(), None);
-        crate::snapshot::create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
-        let mut index = load_index(&dir.path().join("backups/index.json")).unwrap();
-        let point = index.entries.remove(0).id;
+        let point = first_point(dir.path(), None);
         add_row(&db_path, None, "in no backup");
         restore_to_point(dir.path(), &point, None, None).unwrap();
         let earlier = safety_copies(dir.path()).remove(0);
@@ -1308,12 +1303,11 @@ mod tests {
     fn a_folder_named_like_a_safety_copy_is_left_alone_and_the_restore_succeeds() {
         let dir = tempfile::TempDir::new().unwrap();
         setup_test_db(dir.path(), None);
-        crate::snapshot::create_snapshot(dir.path(), None, &BackupConfig::default()).unwrap();
-        let index = load_index(&dir.path().join("backups").join("index.json")).unwrap();
+        let point = first_point(dir.path(), None);
         let folder = dir.path().join("pre_restore").join("pre-restore-folder");
         std::fs::create_dir_all(&folder).unwrap();
 
-        let restored = restore_to_point(dir.path(), &index.entries[0].id, None, None);
+        let restored = restore_to_point(dir.path(), &point, None, None);
 
         assert!(restored.is_ok(), "{restored:?}");
         assert!(folder.is_dir(), "the folder is not a safety file");
