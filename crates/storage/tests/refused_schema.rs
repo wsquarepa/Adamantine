@@ -22,16 +22,13 @@ type Opener = fn(&Path, Option<&DerivedKey>) -> Result<()>;
 type Stamp = fn(&Connection) -> rusqlite::Result<()>;
 type Writer = fn(&Path, Option<&DerivedKey>, Stamp) -> PathBuf;
 
-const OPENERS: [(&str, Opener); 6] = [
+const OPENERS: [(&str, Opener); 5] = [
     ("open", |path, key| Database::open(path, key).map(drop)),
     ("open_current", |path, key| {
         Database::open_current(path, key).map(drop)
     }),
     ("open_for_reading", |path, key| {
         Database::open_for_reading(path, key).map(drop)
-    }),
-    ("open_read_only", |path, key| {
-        Database::open_read_only(path, key).map(drop)
     }),
     ("open_read_only_allowing_older", |path, key| {
         Database::open_read_only_allowing_older(path, key).map(drop)

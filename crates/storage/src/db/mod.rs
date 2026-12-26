@@ -367,16 +367,6 @@ impl Database {
         )
     }
 
-    /// Opens an existing database read-only and requires the current schema.
-    /// Returns [`DbError::Missing`] for a missing file, [`DbError::SchemaOutdated`] for a schema
-    /// with migrations to apply, [`DbError::InterruptedChange`] for a transaction that only a writer
-    /// can undo, [`DbError::FolderNotWritable`] when SQLite cannot create the files that it needs
-    /// beside the database, and [`DbError::OlderDatabase`] or [`DbError::SchemaNewer`] as
-    /// [`Self::open`] does. Other errors include failed reads and incorrect keys.
-    pub fn open_for_reading(path: &Path, key: Option<&DerivedKey>) -> Result<Self> {
-        Self::open_read_only(path, key)
-    }
-
     /// Opens a connection without running migrations. The caller must hold the writer lock
     /// to write through this handle. Returns [`DbError::SchemaOutdated`] if the main connection
     /// has yet to apply the latest migration, [`DbError::OlderDatabase`] or
@@ -401,14 +391,20 @@ impl Database {
     /// Opens an existing database through a read-only connection, for a process that holds no
     /// writer lock and must leave the directory as it found it: nothing is created or migrated and
     /// the database file is never written. SQLite may still create the WAL sidecar files beside a
-    /// database that is not refused. Returns the errors of [`Self::open_for_reading`].
-    pub fn open_read_only(path: &Path, key: Option<&DerivedKey>) -> Result<Self> {
+    /// database that is not refused.
+    ///
+    /// Errors with [`DbError::Missing`] for a missing file, [`DbError::SchemaOutdated`] for a schema
+    /// with migrations to apply, [`DbError::InterruptedChange`] for a transaction that only a writer
+    /// can undo, [`DbError::FolderNotWritable`] when SQLite cannot create the files that it needs
+    /// beside the database, and [`DbError::OlderDatabase`] or [`DbError::SchemaNewer`] as
+    /// [`Self::open`] does. Other errors include failed reads and incorrect keys.
+    pub fn open_for_reading(path: &Path, key: Option<&DerivedKey>) -> Result<Self> {
         let (database, version) = Self::open_read_only_allowing_older(path, key)?;
         require_current_schema(version, path)?;
         Ok(database)
     }
 
-    /// [`Self::open_read_only`] also for a database with migrations to apply, returning the schema
+    /// [`Self::open_for_reading`] also for a database with migrations to apply, returning the schema
     /// version found, `None` for an empty one. The caller may only read what a database of that version
     /// holds.
     pub fn open_read_only_allowing_older(

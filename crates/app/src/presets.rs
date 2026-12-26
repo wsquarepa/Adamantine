@@ -250,7 +250,7 @@ pub enum StoredRead {
 /// encrypted one read with no key; a supplied key that does not open it is
 /// [`StoredRead::WrongKey`].
 pub fn read_stored(database_path: &Path, key: Option<&DerivedKey>) -> Result<StoredRead> {
-    match Database::open_read_only(database_path, key) {
+    match Database::open_for_reading(database_path, key) {
         Ok(db) => Ok(StoredRead::Presets(Box::new(StoredPresets {
             sampling: db.get_sampling_preset(DEFAULT_SAMPLING_PRESET_ID)?.params,
             library: PresetLibrary::load(&db)?,
