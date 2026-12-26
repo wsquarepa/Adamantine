@@ -122,6 +122,14 @@ impl MessageTree {
         path_to(&self.nodes, Some(leaf))
     }
 
+    /// The messages above `id` on its path, nearest first. Damaged parent links that form a loop
+    /// still give a walk that ends.
+    pub fn ancestors(&self, id: NodeId) -> impl Iterator<Item = &Node> {
+        walk_up(&self.nodes, Some(id))
+            .skip(1)
+            .filter_map(|id| self.nodes.get(id))
+    }
+
     pub fn switch_to(&mut self, id: NodeId) {
         if id >= self.nodes.len() {
             return;
@@ -156,15 +164,17 @@ impl MessageTree {
     }
 }
 
-/// The ids from the start of the tree to `leaf`, or nothing for no leaf. Stops after as many
-/// steps as there are nodes, so damaged parent links that form a loop still end.
+/// The ids from the start of the tree to `leaf`, or nothing for no leaf.
 fn path_to(nodes: &[Node], leaf: Option<NodeId>) -> Vec<NodeId> {
-    let mut path: Vec<NodeId> =
-        std::iter::successors(leaf, |&id| nodes.get(id).and_then(|node| node.parent))
-            .take(nodes.len())
-            .collect();
+    let mut path: Vec<NodeId> = walk_up(nodes, leaf).collect();
     path.reverse();
     path
+}
+
+/// The ids from `leaf` to the start of the tree. Stops after as many steps as there are nodes, so
+/// damaged parent links that form a loop still end.
+fn walk_up(nodes: &[Node], leaf: Option<NodeId>) -> impl Iterator<Item = NodeId> {
+    std::iter::successors(leaf, |&id| nodes.get(id).and_then(|node| node.parent)).take(nodes.len())
 }
 
 #[cfg(test)]

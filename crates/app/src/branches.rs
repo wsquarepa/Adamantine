@@ -51,23 +51,25 @@ fn versions(session: &Session, node_id: NodeId) -> Vec<NodeId> {
         .tree
         .siblings_of(first)
         .into_iter()
-        .flat_map(|sibling| versions_from(session, sibling, true))
+        .flat_map(|sibling| versions_from(session, sibling, sibling))
         .collect()
 }
 
 /// The messages `id` stands for among a user message's versions: the user messages its run
 /// of file snapshots leads to, in tree order, when it is a file snapshot, and otherwise itself
-/// when it is a sibling of the run's start (`top`) or a user message.
-fn versions_from(session: &Session, id: NodeId, top: bool) -> Vec<NodeId> {
+/// when it is `start`, the sibling the run starts from, or a user message. Damaged parent links
+/// that form a loop lead back to `start`, where the walk ends.
+fn versions_from(session: &Session, id: NodeId, start: NodeId) -> Vec<NodeId> {
     let Some(node) = session.tree.node(id) else {
         return Vec::new();
     };
     if is_file_snapshot(&node.message) {
         node.children
             .iter()
-            .flat_map(|&child| versions_from(session, child, false))
+            .filter(|&&child| child != start)
+            .flat_map(|&child| versions_from(session, child, start))
             .collect()
-    } else if top || node.message.role == Role::User {
+    } else if id == start || node.message.role == Role::User {
         vec![id]
     } else {
         Vec::new()
@@ -77,18 +79,12 @@ fn versions_from(session: &Session, id: NodeId, top: bool) -> Vec<NodeId> {
 /// The file snapshots directly above `node_id` on its path, oldest first: the attachments of a
 /// user message.
 pub(crate) fn snapshot_run(session: &Session, node_id: NodeId) -> Vec<NodeId> {
-    let mut run = Vec::new();
-    let mut parent = session.tree.node(node_id).and_then(|node| node.parent);
-    while let Some(id) = parent {
-        let Some(node) = session.tree.node(id) else {
-            break;
-        };
-        if !is_file_snapshot(&node.message) {
-            break;
-        }
-        run.push(id);
-        parent = node.parent;
-    }
+    let mut run: Vec<NodeId> = session
+        .tree
+        .ancestors(node_id)
+        .take_while(|node| is_file_snapshot(&node.message))
+        .map(|node| node.id)
+        .collect();
     run.reverse();
     run
 }
@@ -260,6 +256,10 @@ pub fn edit_reply(
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashMap;
+
+    use adamantine_core::files::build_snapshot_body;
+    use adamantine_core::session::{MessageTree, Node};
     use wiremock::matchers::{method, path};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
@@ -308,6 +308,30 @@ mod tests {
             text: text.to_owned(),
             attachments: Vec::new(),
         }
+    }
+
+    #[test]
+    fn file_snapshots_whose_parent_links_form_a_loop_still_give_versions() {
+        let node = |id, parent, children, message| Node {
+            id,
+            parent: Some(parent),
+            children,
+            message,
+        };
+        let snapshot = |name| Message::new(Role::System, build_snapshot_body(name, "text"));
+        let nodes = vec![
+            node(0, 1, vec![1], snapshot("a.txt")),
+            node(1, 0, vec![0, 2], snapshot("b.txt")),
+            node(2, 1, vec![], Message::new(Role::User, "Hello".to_owned())),
+        ];
+        let session = Session {
+            tree: MessageTree::from_parts(nodes, Some(2), HashMap::new()),
+            ..Session::default()
+        };
+
+        assert_eq!(snapshot_run(&session, 2), [0, 1]);
+        let (index, count) = siblings(&session, 2).expect("node exists");
+        assert!(index < count, "{index} of {count}");
     }
 
     #[tokio::test]
