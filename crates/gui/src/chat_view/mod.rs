@@ -80,9 +80,7 @@ pub use self::prompt_rail::{
 };
 use self::row_edit::Editing;
 pub use self::row_edit::{EDIT_SAVE_WAITS, RowEdit};
-pub use self::steering::{
-    NEXT_ROUND_SELECTOR, SpeakerChoices, WHO_SPEAKS_NEXT_STATUS_SELECTOR, speaker_choice_selector,
-};
+pub use self::steering::{WHO_SPEAKS_NEXT_STATUS_SELECTOR, speaker_choice_selector};
 pub use self::summary_row::{
     NOT_SENT_DIVIDER_SELECTOR, summary_failure_selector, summary_regenerate_selector,
     summary_toggle_selector,

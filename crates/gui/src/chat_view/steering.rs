@@ -3,7 +3,6 @@
 //! the user.
 
 use adamantine_app::chat::turn::{Ask, TurnEnd};
-use adamantine_app::sessions::NextSpeaker;
 use adamantine_core::character::CharacterId;
 use adamantine_core::group_chat::ChatMode;
 use gpui::prelude::FluentBuilder as _;
@@ -11,7 +10,6 @@ use gpui::{
     Context, Div, InteractiveElement as _, ParentElement as _, Pixels, Stateful,
     StatefulInteractiveElement as _, Styled as _, Window, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants as _};
 use gpui_component::{ActiveTheme as _, Disableable as _, h_flex, v_flex};
 use gpui_kit_assets::IconName;
 
@@ -23,28 +21,14 @@ use super::dock::{
 
 /// Names the live region that holds the "Who speaks next?" banner, which announces it.
 pub const WHO_SPEAKS_NEXT_STATUS_SELECTOR: &str = "who-speaks-next-status";
-/// Names the banner's Next button.
-pub const NEXT_ROUND_SELECTOR: &str = "who-speaks-next-next";
 
 const TITLE: &str = "Who speaks next?";
-const NEXT_LABEL: &str = "Next";
 const CHOICES_ID: &str = "chat-who-speaks-choices";
 const BANNER_BORDER: Pixels = px(1.);
 
 /// Names the banner's button of the cast member at `index` in the cast.
 pub fn speaker_choice_selector(index: usize) -> String {
     format!("who-speaks-next-{index}")
-}
-
-/// What the "Who speaks next?" banner offers.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SpeakerChoices {
-    /// A button per cast member, in cast order, each a forced turn that posts nothing.
-    pub members: Vec<String>,
-    /// Whether Next, which runs the turn chain again in a new round, is offered: only when that
-    /// round finds a member to speak. Directed mode never picks a speaker, and with every member
-    /// muted Next would only ask again, so neither has it.
-    pub next: bool,
 }
 
 /// Whether a turn chain that ended with `end`, in speaker `mode`, after storing `replies`
@@ -61,22 +45,16 @@ fn asks_who_speaks(end: &TurnEnd, mode: ChatMode, replies: usize) -> bool {
 }
 
 impl ChatView {
-    /// What the "Who speaks next?" banner offers, while it is shown.
-    pub fn who_speaks_next(&self) -> Option<SpeakerChoices> {
+    /// The cast members, in cast order, that the "Who speaks next?" banner has a button for while
+    /// it is shown.
+    pub fn who_speaks_next(&self) -> Option<Vec<String>> {
         if !self.open.asking_who_speaks {
             return None;
         }
         let shown = self.open.session.as_ref()?;
         shown.speaker_mode?;
-        Some(SpeakerChoices {
-            members: shown
-                .authors
-                .cast_members()
-                .into_iter()
-                .map(|(_, name)| name.to_owned())
-                .collect(),
-            next: shown.next_speaker != NextSpeaker::Nobody,
-        })
+        let cast = shown.authors.cast_members().into_iter();
+        Some(cast.map(|(_, name)| name.to_owned()).collect())
     }
 
     /// Shows the banner when the turn chain that ended with `end` leaves the choice of the next
@@ -120,25 +98,19 @@ impl ChatView {
 
     /// The banner in a live region, so that its appearing is announced. While no reply can be asked
     /// for it stays, so the choice is still seen to be pending, but its buttons are disabled and say
-    /// why.
+    /// why. None of them starts a new round as `/next` does, which would find nobody to speak
+    /// either: a group keeps its speaker mode and talkativeness from creation (ADR-0019).
     pub(super) fn who_speaks_next_banner(
         &mut self,
         cx: &mut Context<Self>,
     ) -> Option<Stateful<Div>> {
-        let choices = self.who_speaks_next()?;
-        let buttons =
-            self.open.session.as_ref()?.authors.cast_members().len() + usize::from(choices.next);
+        let buttons = self.who_speaks_next()?.len();
         self.rooms
             .choice_focus
             .resize_with(buttons, || cx.focus_handle().tab_stop(true));
         let focus = self.rooms.choice_focus.clone();
         let shown = self.open.session.as_ref()?;
         let blocked = self.holds_request(cx).map(|blocked| blocked.reason());
-        let available = |button: Button| {
-            button
-                .disabled(blocked.is_some())
-                .when_some(blocked.clone(), |button, reason| button.tooltip(reason))
-        };
         let members = shown
             .authors
             .cast_members()
@@ -146,31 +118,23 @@ impl ChatView {
             .enumerate()
             .map(|(index, (speaker, name))| {
                 let speaker = speaker.clone();
-                available(banner_button(
-                    speaker_choice_selector(index),
-                    name.to_owned(),
-                ))
-                .track_focus(&focus[index])
-                .outline()
-                .on_click(cx.listener(move |view, _, window, cx| {
-                    view.force_turn(speaker.clone(), window, cx);
-                }))
+                banner_button(speaker_choice_selector(index), name.to_owned())
+                    .disabled(blocked.is_some())
+                    .when_some(blocked.clone(), |button, reason| button.tooltip(reason))
+                    .track_focus(&focus[index])
+                    .outline()
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        view.force_turn(speaker.clone(), window, cx);
+                    }))
             })
             .collect::<Vec<_>>();
-        let next = choices.next.then(|| {
-            available(banner_button(NEXT_ROUND_SELECTOR, NEXT_LABEL))
-                .track_focus(&focus[buttons - 1])
-                .primary()
-                .on_click(cx.listener(|view, _, window, cx| view.next_round(window, cx)))
-        });
         let icon_colour = cx.theme().muted_foreground;
         let banner = banner_with_icon(IconName::Users, icon_colour, TITLE, None, cx);
         let names = h_flex()
             .on_children_prepainted(self.reveal_focused(focus, self.rooms.choices.clone(), cx))
             .flex_wrap()
             .gap(BANNER_GAP)
-            .children(members)
-            .children(next);
+            .children(members);
         // In a low pane the names scroll, under a title that stays.
         let banner = floating_banner(banner, cx).min_h_0().child(
             div()

@@ -6,8 +6,8 @@ use adamantine_core::session::Role;
 use adamantine_gui::app_view::AppView;
 use adamantine_gui::chat_view::{
     COMMAND_NOTE_SELECTOR, COMPOSER_CARD_SELECTOR, DRAWER_SELECTOR, MESSAGE_LIST_SELECTOR,
-    NEXT_ROUND_SELECTOR, SpeakerChoices, WHO_SPEAKS_NEXT_STATUS_SELECTOR, drawer_row_selector,
-    header_portrait_selector, speaker_choice_selector,
+    WHO_SPEAKS_NEXT_STATUS_SELECTOR, drawer_row_selector, header_portrait_selector,
+    speaker_choice_selector,
 };
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use serde_json::json;
@@ -35,15 +35,12 @@ fn mention_chip(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<St
     chat_value(view, visual, |chat, cx| chat.composer_mention(cx))
 }
 
-fn who_speaks_next(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<SpeakerChoices> {
+fn who_speaks_next(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<Vec<String>> {
     chat_value(view, visual, |chat, _| chat.who_speaks_next())
 }
 
-fn choices(members: &[&str], next: bool) -> Option<SpeakerChoices> {
-    Some(SpeakerChoices {
-        members: members.iter().map(|name| (*name).to_owned()).collect(),
-        next,
-    })
+fn choices(members: &[&str]) -> Option<Vec<String>> {
+    Some(members.iter().map(|name| (*name).to_owned()).collect())
 }
 
 fn directed() -> GroupSetup {
@@ -86,9 +83,8 @@ async fn in_directed_mode_the_banner_asks_who_speaks_and_a_member_button_forces_
     wait_for_idle_chat(&view, &mut visual);
 
     assert_eq!(replies.requests(), 0, "Directed never picks a speaker");
-    assert_eq!(who_speaks_next(&view, &visual), choices(&[ADA, BOB], false));
+    assert_eq!(who_speaks_next(&view, &visual), choices(&[ADA, BOB]));
     assert!(rendered(&mut visual, WHO_SPEAKS_NEXT_STATUS_SELECTOR).is_some());
-    assert_eq!(rendered(&mut visual, NEXT_ROUND_SELECTOR), None);
 
     click(&mut visual, leak(speaker_choice_selector(1)));
     assert_eq!(who_speaks_next(&view, &visual), None, "sending hides it");
@@ -135,7 +131,7 @@ async fn while_disconnected_the_banner_stays_but_its_member_buttons_are_disabled
     click(&mut visual, leak(speaker_choice_selector(0)));
 
     assert!(rendered(&mut visual, WHO_SPEAKS_NEXT_STATUS_SELECTOR).is_some());
-    assert_eq!(who_speaks_next(&view, &visual), choices(&[ADA, BOB], false));
+    assert_eq!(who_speaks_next(&view, &visual), choices(&[ADA, BOB]));
     assert_eq!(
         chat_note(&view, &visual),
         None,
@@ -177,7 +173,7 @@ async fn a_round_in_which_everyone_spoke_shows_no_banner_and_next_runs_a_new_rou
 }
 
 #[gpui::test]
-async fn with_everyone_muted_in_action_value_mode_the_banner_offers_no_next(
+async fn with_everyone_muted_in_action_value_mode_the_banner_asks_who_speaks(
     cx: &mut TestAppContext,
 ) {
     let runtime = Runtime::new().expect("test runtime starts");
@@ -200,9 +196,8 @@ async fn with_everyone_muted_in_action_value_mode_the_banner_offers_no_next(
 
     assert_eq!(replies.requests(), 0);
     assert_eq!(stored_messages(&id).len(), 1);
-    assert_eq!(who_speaks_next(&view, &visual), choices(&[ADA, BOB], false));
+    assert_eq!(who_speaks_next(&view, &visual), choices(&[ADA, BOB]));
     assert!(rendered(&mut visual, WHO_SPEAKS_NEXT_STATUS_SELECTOR).is_some());
-    assert_eq!(rendered(&mut visual, NEXT_ROUND_SELECTOR), None);
 }
 
 #[gpui::test]
