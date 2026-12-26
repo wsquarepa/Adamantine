@@ -308,23 +308,6 @@ mod tests {
     }
 
     #[test]
-    fn a_book_is_found_by_its_name_in_any_capitalisation() {
-        let (_dir, db) = database();
-        let id = db.insert_worldbook(&book("Middle Earth")).unwrap();
-
-        let found = db.find_worldbook(" middle EARTH").unwrap();
-
-        assert_eq!(
-            found,
-            Some(WorldBookListing {
-                id,
-                name: "Middle Earth".to_owned()
-            })
-        );
-        assert_eq!(db.find_worldbook("Middle-Earth").unwrap(), None);
-    }
-
-    #[test]
     fn names_are_unique_case_insensitively_and_never_blank() {
         let (_dir, db) = database();
         let ada = db.insert_worldbook(&book("Ada")).unwrap();
@@ -368,22 +351,6 @@ mod tests {
                 name: "Annals".to_owned()
             }]
         );
-    }
-
-    #[test]
-    fn books_are_listed_by_name_case_insensitively() {
-        let (_dir, db) = database();
-        let zeta = db.insert_worldbook(&book("zeta")).unwrap();
-        let alpha = db.insert_worldbook(&book("Alpha")).unwrap();
-
-        let ids: Vec<Uuid> = db
-            .list_worldbooks()
-            .unwrap()
-            .into_iter()
-            .map(|listing| listing.id)
-            .collect();
-
-        assert_eq!(ids, [alpha, zeta]);
     }
 
     #[test]

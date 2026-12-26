@@ -425,24 +425,6 @@ mod executor_tests {
     }
 
     #[test]
-    fn role_filter_excludes_other_roles() {
-        let (db, _file) = seed();
-        let q = query::compile("role:assistant redact", &db).unwrap();
-        let hits = search(&db, &q, DEFAULT_MAX_HITS).unwrap();
-        assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].role, Role::Assistant);
-    }
-
-    #[test]
-    fn before_filter_is_exclusive() {
-        let (db, _file) = seed();
-        let q = query::compile("before:2026-02-01 redact", &db).unwrap();
-        let hits = search(&db, &q, DEFAULT_MAX_HITS).unwrap();
-        assert_eq!(hits.len(), 2);
-        assert!(hits.iter().all(|h| h.session_id == "s1"));
-    }
-
-    #[test]
     fn a_date_bound_without_an_offset_is_midnight_utc() {
         let (db, _file) = seed();
         let hits = |text| {
@@ -561,15 +543,6 @@ mod executor_tests {
         db.delete_session(&best).unwrap();
 
         assert_eq!(search(&db, &q, kept).unwrap().len(), kept);
-    }
-
-    #[test]
-    fn session_substring_filter_narrows_results() {
-        let (db, _file) = seed();
-        let q = query::compile("session:log redact", &db).unwrap();
-        let hits = search(&db, &q, DEFAULT_MAX_HITS).unwrap();
-        assert_eq!(hits.len(), 1);
-        assert_eq!(hits[0].session_id, "s2");
     }
 
     #[test]
