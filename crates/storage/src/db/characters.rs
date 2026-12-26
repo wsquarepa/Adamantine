@@ -412,6 +412,7 @@ impl Database {
 
 #[cfg(test)]
 mod tests {
+    use adamantine_core::author_note::AuthorNote;
     use adamantine_core::character::CharacterCard;
 
     use super::*;
@@ -440,7 +441,7 @@ mod tests {
         CharacterCard {
             name: "Aria".to_owned(),
             description: "A helpful AI companion.".to_owned(),
-            creator_notes: None,
+            creator_notes: Some("About Aria.".to_owned()),
             personality: "Curious and kind.".to_owned(),
             scenario: "Fantasy world.".to_owned(),
             first_mes: "Hello, traveler!".to_owned(),
@@ -448,7 +449,10 @@ mod tests {
             system_prompt: "You are Aria.".to_owned(),
             post_history_instructions: "Stay in character.".to_owned(),
             alternate_greetings: vec!["Greetings!".to_owned(), "Welcome!".to_owned()],
-            author_note: None,
+            author_note: Some(AuthorNote {
+                text: "Stay in scene.".to_owned(),
+                depth: 3,
+            }),
         }
     }
 
@@ -493,19 +497,7 @@ mod tests {
         let id = db.insert_character_with_picture(&card, None).unwrap();
         let loaded = db.load_character(&id).unwrap();
 
-        assert_eq!(loaded.name, card.name);
-        assert_eq!(loaded.description, card.description);
-        assert_eq!(loaded.personality, card.personality);
-        assert_eq!(loaded.scenario, card.scenario);
-        assert_eq!(loaded.first_mes, card.first_mes);
-        assert_eq!(loaded.mes_example, card.mes_example);
-        assert_eq!(loaded.system_prompt, card.system_prompt);
-        assert_eq!(
-            loaded.post_history_instructions,
-            card.post_history_instructions
-        );
-        assert_eq!(loaded.alternate_greetings, card.alternate_greetings);
-        assert_eq!(loaded.author_note, card.author_note);
+        assert_eq!(loaded, card);
     }
 
     #[test]
@@ -551,14 +543,8 @@ mod tests {
     #[test]
     fn deleting_a_character_clears_its_content_and_picture_and_keeps_its_id_and_name() {
         let mut db = Database::in_memory();
-        let mut card = make_card();
-        card.author_note = Some(adamantine_core::author_note::AuthorNote {
-            text: "Stay in scene.".to_owned(),
-            depth: 0,
-        });
-        card.creator_notes = Some("About Aria.".to_owned());
         let aria = db
-            .insert_character_with_picture(&card, Some(b"png"))
+            .insert_character_with_picture(&make_card(), Some(b"png"))
             .unwrap();
 
         assert_eq!(db.delete_character(&aria).unwrap(), 0);
@@ -603,46 +589,16 @@ mod tests {
         let mut updated = card.clone();
         updated.name = "Aria Updated".to_owned();
         updated.alternate_greetings = vec!["New greeting".to_owned()];
-        db.update_character(&id, &updated).unwrap();
-
-        let loaded = db.load_character(&id).unwrap();
-        assert_eq!(loaded.name, "Aria Updated");
-        assert_eq!(loaded.alternate_greetings, vec!["New greeting".to_owned()]);
-        assert_eq!(
-            db.list_characters().unwrap(),
-            [(id, "Aria Updated".to_owned())]
-        );
-    }
-
-    #[test]
-    fn character_author_note_round_trip_some() {
-        let db = Database::in_memory();
-        let mut card = make_card();
-        card.author_note = Some(adamantine_core::author_note::AuthorNote {
-            text: "Stay in scene.".to_owned(),
-            depth: 3,
-        });
-
-        let id = db.insert_character_with_picture(&card, None).unwrap();
-        let loaded = db.load_character(&id).unwrap();
-
-        assert_eq!(loaded.author_note, card.author_note);
-    }
-
-    #[test]
-    fn character_author_note_update_round_trip() {
-        let mut db = Database::in_memory();
-        let card = make_card();
-        let id = db.insert_character_with_picture(&card, None).unwrap();
-
-        let mut updated = card.clone();
-        updated.author_note = Some(adamantine_core::author_note::AuthorNote {
+        updated.author_note = Some(AuthorNote {
             text: "edit later".to_owned(),
             depth: 0,
         });
         db.update_character(&id, &updated).unwrap();
 
-        let loaded = db.load_character(&id).unwrap();
-        assert_eq!(loaded.author_note, updated.author_note);
+        assert_eq!(db.load_character(&id).unwrap(), updated);
+        assert_eq!(
+            db.list_characters().unwrap(),
+            [(id, "Aria Updated".to_owned())]
+        );
     }
 }
