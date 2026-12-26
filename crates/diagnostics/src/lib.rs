@@ -12,6 +12,7 @@ mod subscriber;
 mod sysinfo_snapshot;
 mod timings;
 
+use std::ffi::OsStr;
 use std::fs::File;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -36,6 +37,14 @@ const TEMP_LOG_PREFIX: &str = "adamantine-debug-";
 /// The environment variable that holds the log filter, read by each binary at its process
 /// boundary.
 pub const LOG_FILTER_ENV: &str = "ADAMANTINE_LOG";
+
+/// The `value` of [`LOG_FILTER_ENV`] as text. Errors with [`DiagnosticsError::NonUnicodeFilter`] for
+/// any other.
+fn env_directive(value: &OsStr) -> Result<&str, DiagnosticsError> {
+    value.to_str().ok_or(DiagnosticsError::NonUnicodeFilter {
+        variable: LOG_FILTER_ENV,
+    })
+}
 
 /// Errors from diagnostics initialization, log cleanup, and report writing.
 #[derive(Debug, thiserror::Error)]
@@ -122,7 +131,8 @@ pub struct InitParams<'a> {
     pub cli_args: String,
     pub build: BuildInfo,
     pub filter_flag: Option<&'a str>,
-    pub filter_env: Option<&'a str>,
+    /// [`LOG_FILTER_ENV`] as the process read it, used only with `debug_override`.
+    pub filter_env: Option<&'a OsStr>,
 }
 
 pub fn init(params: InitParams<'_>) -> Result<DiagnosticsGuard, DiagnosticsError> {
@@ -131,7 +141,7 @@ pub fn init(params: InitParams<'_>) -> Result<DiagnosticsGuard, DiagnosticsError
     }
 
     let debug_opted_in = params.debug_override.is_some();
-    let filter = resolve_filter(params.filter_flag, params.filter_env, debug_opted_in);
+    let filter = resolve_filter(params.filter_flag, params.filter_env, debug_opted_in)?;
 
     let needs_log_file = params.debug_override.is_some() || params.timings_path.is_some();
     let log_file_result = if needs_log_file {

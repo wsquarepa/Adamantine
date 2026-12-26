@@ -979,6 +979,35 @@ fn debug_log_redacts_current_and_archived_passkeys() {
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn a_log_filter_that_is_not_text_is_refused_with_debug_and_ignored_without() {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let base = common::temp_dir();
+    let data = base.path().join("data");
+    let log = base.path().join("debug.log");
+    let run = |debug: &[&std::ffi::OsStr]| {
+        plaintext_run(&data)
+            .args(debug)
+            .args(["db", "sql", "--write", "SELECT 1;"])
+            .env("ADAMANTINE_LOG", std::ffi::OsStr::from_bytes(b"de\xffbug"))
+            .output()
+            .expect("spawn client")
+    };
+
+    let ignored = run(&[]);
+    let refused = run(&["--debug".as_ref(), log.as_os_str()]);
+
+    assert!(ignored.status.success(), "{ignored:?}");
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(1), "{stderr}");
+    assert!(
+        stderr.contains("ADAMANTINE_LOG is not valid Unicode"),
+        "{stderr}"
+    );
+}
+
 #[test]
 fn debug_log_hides_secrets_and_private_text() {
     let bearer = "[auth]\ntype = \"bearer\"\ntoken = \"hunter2\"\n";

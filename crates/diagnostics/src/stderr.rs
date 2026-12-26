@@ -5,7 +5,7 @@ use std::ffi::OsStr;
 
 use tracing_subscriber::EnvFilter;
 
-use crate::{DiagnosticsError, LOG_FILTER_ENV};
+use crate::{DiagnosticsError, LOG_FILTER_ENV, env_directive};
 
 /// The filter when [`LOG_FILTER_ENV`] is unset: a normal run writes only problems.
 const DEFAULT_FILTER: &str = "warn";
@@ -31,9 +31,7 @@ pub fn init(env_value: Option<&OsStr>) -> Result<(), DiagnosticsError> {
 fn filter(env_value: Option<&OsStr>) -> Result<EnvFilter, DiagnosticsError> {
     let directive = match env_value {
         None => DEFAULT_FILTER,
-        Some(value) => value.to_str().ok_or(DiagnosticsError::NonUnicodeFilter {
-            variable: LOG_FILTER_ENV,
-        })?,
+        Some(value) => env_directive(value)?,
     };
     EnvFilter::try_new(directive).map_err(|source| DiagnosticsError::InvalidEnvFilter {
         variable: LOG_FILTER_ENV,

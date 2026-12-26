@@ -201,7 +201,7 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
         commit: adamantine_app::build_info::COMMIT,
         dirty: !adamantine_app::build_info::GIT_DIRTY.is_empty(),
     };
-    let filter_env = std::env::var("ADAMANTINE_LOG").ok();
+    let filter_env = std::env::var_os(diagnostics::LOG_FILTER_ENV);
     let _diagnostics = diagnostics::init(diagnostics::InitParams {
         debug_override: args.debug.as_deref(),
         timings_path: args.timings.as_deref(),
