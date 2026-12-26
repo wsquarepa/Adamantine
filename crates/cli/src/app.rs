@@ -286,11 +286,6 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
     let Some(message) = args.message.as_ref() else {
         return Ok(());
     };
-    let mut overrides = args.cli_overrides();
-    if let Some(talkativeness) = args.talkativeness.as_deref() {
-        overrides.talkativeness =
-            cli::parse_talkativeness(talkativeness).context("parsing --talkativeness")?;
-    }
     let cfg = {
         let _span = tracing::info_span!("startup.phase", phase = "config_load").entered();
         adamantine_config::load()?
@@ -344,7 +339,7 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
         working_dir: &working_dir,
         config: &cfg,
         connection: &connection,
-        overrides,
+        overrides: args.cli_overrides(),
         presets: &presets,
         continue_session: args.continue_session.as_deref(),
         speaker: args.speaker.as_deref(),

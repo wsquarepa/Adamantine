@@ -245,13 +245,24 @@ fn parse_import_with_type() {
 }
 
 #[test]
-fn an_unknown_import_type_or_edit_kind_exits_with_2_before_the_data_directory_is_made() {
+fn an_argument_that_is_not_valid_exits_with_2_before_the_data_directory_is_made() {
     let base = common::temp_dir();
     let data = base.path().join("new");
-    for (arguments, wrong) in [
-        (["import", "--type", "bogus", "file.txt"], "bogus"),
-        (["edit", "persona", "--", "keeper"], "persona"),
-    ] {
+    let cases: [(&[&str], &[&str]); 3] = [
+        (
+            &["import", "--type", "bogus", "file.txt"],
+            &["invalid value 'bogus'", "worldbook"],
+        ),
+        (
+            &["edit", "persona", "keeper"],
+            &["invalid value 'persona'", "worldbook"],
+        ),
+        (
+            &["--talkativeness", "a=x", "-m", "hi"],
+            &["invalid value 'a=x' for '--talkativeness"],
+        ),
+    ];
+    for (arguments, expected) in cases {
         let output = plaintext_run(&data)
             .args(arguments)
             .output()
@@ -259,10 +270,9 @@ fn an_unknown_import_type_or_edit_kind_exits_with_2_before_the_data_directory_is
 
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert_eq!(output.status.code(), Some(2), "{arguments:?}: {stderr}");
-        assert!(
-            stderr.contains(&format!("invalid value '{wrong}'")) && stderr.contains("worldbook"),
-            "{arguments:?}: {stderr}"
-        );
+        for part in expected {
+            assert!(stderr.contains(part), "{arguments:?}: {stderr}");
+        }
         assert!(!data.exists(), "{arguments:?}");
     }
 }

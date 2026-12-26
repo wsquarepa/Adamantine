@@ -350,7 +350,7 @@ fn parse_repeat_penalty(raw: &str) -> anyhow::Result<f64> {
 /// the group's cast validation to check and clamp. An empty string returns an empty map.
 /// Malformed entries (missing `=`, empty name, empty value, or non-numeric value) return an
 /// error.
-pub fn parse_talkativeness(raw: &str) -> anyhow::Result<HashMap<String, f32>> {
+fn parse_talkativeness(raw: &str) -> anyhow::Result<HashMap<String, f32>> {
     let mut out = HashMap::new();
     if raw.trim().is_empty() {
         return Ok(out);
@@ -485,8 +485,8 @@ pub struct Args {
     pub chat_mode: Option<ChatModeArg>,
 
     /// Per-character talkativeness of a new group chat (e.g. "alice=0.7,bob=0.3")
-    #[arg(long)]
-    pub talkativeness: Option<String>,
+    #[arg(long, value_parser = parse_talkativeness)]
+    pub talkativeness: Option<HashMap<String, f32>>,
 
     /// Make this cast member give the reply, by name: a forced turn in a group chat
     #[arg(long, value_name = "NAME", requires = "message")]
@@ -570,7 +570,7 @@ impl Args {
             characters: self.character.clone(),
             chat_mode: self.chat_mode.map(Into::into),
             scenario: self.scenario.clone(),
-            talkativeness: HashMap::new(),
+            talkativeness: self.talkativeness.clone().unwrap_or_default(),
             author_note: self.note.clone(),
             author_note_depth: if self.note_top {
                 Some(0)
