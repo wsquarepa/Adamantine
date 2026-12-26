@@ -77,7 +77,7 @@ fn recover_list_after_backup() {
     );
     let row = |point: &BackupEntry, kind: &str| {
         format!(
-            "{} {kind} {:<12} {:<12} no         {}    n/a\n",
+            "{} {kind}   {:<12} {:<12} no         {}    n/a\n",
             point.id,
             format_size(point.plaintext_size),
             format_size(point.stored_size),

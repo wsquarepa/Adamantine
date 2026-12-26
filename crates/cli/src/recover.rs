@@ -246,7 +246,7 @@ impl Recovery<'_> {
         println!("{}", "-".repeat(100));
         for point in &points {
             println!(
-                "{:<20} {} {:<12} {:<12} {:<10} {:<26} {}",
+                "{:<20} {:<6} {:<12} {:<12} {:<10} {:<26} {}",
                 point.id,
                 lowercase_kind(point),
                 plain_size(point),
