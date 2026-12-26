@@ -408,7 +408,7 @@ fn import_failure_leaves_original_intact() {
 /// A limit on the size of a file stands in for the full disk.
 #[cfg(unix)]
 #[test]
-fn an_import_that_does_not_fit_on_the_disk_says_that_the_database_was_not_replaced() {
+fn an_import_that_does_not_fit_on_the_disk_replaces_nothing_and_leaves_no_salt() {
     let dir = common::temp_dir();
     let data_dir = dir.path().join("data");
     std::fs::create_dir(&data_dir).unwrap();
@@ -422,26 +422,29 @@ fn an_import_that_does_not_fit_on_the_disk_says_that_the_database_was_not_replac
         .unwrap();
     let before = std::fs::read(&live).unwrap();
 
-    let output = Command::new("sh")
-        .args([
-            "-c",
-            "trap '' XFSZ; ulimit -f 4096; exec \"$0\" \"$@\"",
-            client_bin().to_str().unwrap(),
-            "-d",
-            data_dir.to_str().unwrap(),
-            "--no-encrypt",
-            "db",
-            "import",
-            "--yes",
-            copy.to_str().unwrap(),
-        ])
-        .output()
-        .expect("spawn client");
+    let new_dir = dir.path().join("new");
 
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert_eq!(output.status.code(), Some(1), "{stderr}");
-    assert!(stderr.contains("the database was not replaced"), "{stderr}");
+    for (data_dir, flags) in [
+        (&data_dir, ["--no-encrypt"].as_slice()),
+        (&new_dir, &["--passkey", "pw"]),
+    ] {
+        let output = Command::new("sh")
+            .args(["-c", "trap '' XFSZ; ulimit -f 4096; exec \"$0\" \"$@\""])
+            .arg(client_bin())
+            .arg("-d")
+            .arg(data_dir)
+            .args(flags)
+            .args(["db", "import", "--yes", copy.to_str().unwrap()])
+            .output()
+            .expect("spawn client");
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{stderr}");
+        assert!(stderr.contains("the database was not replaced"), "{stderr}");
+    }
     assert!(std::fs::read(&live).unwrap() == before);
+    let left: Vec<_> = common::files_below(&new_dir).into_keys().collect();
+    assert_eq!(left, [".lock", ".lock.pid"].map(|file| new_dir.join(file)));
 }
 
 /// A limit of fewer bytes than a `.salt` has stands in for the full disk.
@@ -1485,6 +1488,80 @@ fn a_declined_dump_or_import_exits_with_2_and_replaces_nothing() {
 
         assert_eq!(code, Some(2), "{screen}");
         assert!(files() == before, "{command}");
+    }
+}
+
+/// `admc db import` of `copy` into the directory `data_dir` with a passkey.
+fn encrypted_import(data_dir: &Path, copy: &Path) -> Command {
+    let mut command = Command::new(client_bin());
+    command
+        .arg("-d")
+        .arg(data_dir)
+        .args(["--passkey", "test-passkey", "db", "import"])
+        .arg(copy)
+        .stdin(Stdio::null());
+    command
+}
+
+#[test]
+fn a_refused_import_leaves_a_new_directory_as_new() {
+    let copies = common::temp_dir();
+    let good = copies.path().join("copy.db");
+    common::seed_persona_db(&good);
+    let newer = copies.path().join("newer.db");
+    common::seed_persona_db(&newer);
+    stamp_newer_schema(&rusqlite::Connection::open(&newer).unwrap()).unwrap();
+    let missing = copies.path().join("tpyo.db");
+
+    for (copy, code, reason) in [
+        (&missing, 1, "plaintext file does not exist"),
+        (&newer, 3, "update the app to import it"),
+    ] {
+        let dir = common::temp_dir();
+        let import = |copy| {
+            let mut command = encrypted_import(dir.path(), copy);
+            command.arg("--yes").output().expect("spawn client")
+        };
+
+        let refused = import(copy);
+
+        let stderr = String::from_utf8_lossy(&refused.stderr);
+        assert_eq!(refused.status.code(), Some(code), "{stderr}");
+        assert!(stderr.contains(reason), "{stderr}");
+        for file in [".salt", "data.db"] {
+            assert!(!dir.path().join(file).exists(), "{copy:?}: {file}");
+        }
+        assert_success(&import(&good));
+    }
+}
+
+/// The question comes before the key derivation, so Ctrl-C at it leaves no `.salt` either.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_question_not_answered_with_yes_leaves_a_new_directory_as_new() {
+    let copies = common::temp_dir();
+    let copy = copies.path().join("copy.db");
+    common::seed_persona_db(&copy);
+    for (answer, code) in [("n\n", Some(2)), ("\u{3}", None)] {
+        let dir = common::temp_dir();
+        let mut import = Command::new("setsid");
+        let admc = encrypted_import(dir.path(), &copy);
+        import
+            .args(["--ctty", "--wait"])
+            .arg(admc.get_program())
+            .args(admc.get_args());
+
+        let (ended, screen) =
+            common::answer_at_terminal(import, &[("Replace contents of ", answer)]);
+
+        assert!(code.is_none_or(|code| ended == Some(code)), "{screen}");
+        assert!(!dir.path().join(".salt").exists(), "{answer:?}: {screen}");
+        assert_success(
+            &encrypted_import(dir.path(), &copy)
+                .arg("--yes")
+                .output()
+                .unwrap(),
+        );
     }
 }
 

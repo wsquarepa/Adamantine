@@ -1,3 +1,5 @@
 # `db` subcommands are read-only by default and `db import` always snapshots
 
 `admc db sql` and `admc db shell` open with `PRAGMA query_only = ON` and lift it only under `--write`, because the subcommands exist for inspection and an accidental write through the decryption pipeline is irreversible. An import always takes a backup before it replaces the database, with the user's `[backup]` settings and whatever `enabled` says. A `--no-backup` flag was rejected, because that backup is the only way back to the data that was replaced. An import refuses a file of another schema version, so a new migration tightens the gate by itself. It also refuses to replace a database made before 4.0.0, because no version could restore the backup of it.
+
+An import into a directory without a `.salt` checks the copy and asks before it derives the keys, because that creates the `.salt`, and a directory with nothing else is refused as one that lost its database. Anywhere else the question comes last, once the passkey and the live database are checked.

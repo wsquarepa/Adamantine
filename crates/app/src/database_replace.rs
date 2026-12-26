@@ -155,7 +155,7 @@ fn copy_schema_version(copy: &Path) -> Result<Option<i64>, DatabaseReplaceError>
 
 /// That `copy` is an Adamantine database of this build's schema version, see
 /// [`check_copy_and_index`] for its errors. Nothing is written to it.
-fn check_copy_version(copy: &Path) -> Result<(), DatabaseReplaceError> {
+pub fn check_copy_version(copy: &Path) -> Result<(), DatabaseReplaceError> {
     let path = || copy.to_path_buf();
     match copy_schema_version(copy)? {
         None => Err(DatabaseReplaceError::AnotherDatabase { path: path() }),
