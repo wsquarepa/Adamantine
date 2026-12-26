@@ -11,7 +11,7 @@ use adamantine_core::character::CharacterId;
 use adamantine_core::config::Config;
 use adamantine_core::macros::Macro;
 use adamantine_core::regex_rules::{RegexRule, Scope, Target as RuleTarget};
-use adamantine_core::session::{Message, Session, generate_session_id};
+use adamantine_core::session::{Session, generate_session_id};
 use adamantine_gui::app_view::{
     AppView, LOAN_PROGRESS_SELECTOR, OPEN_SETTINGS_KEYS, REMEMBERED_DEVICE_SETTINGS_SELECTOR,
 };
@@ -144,14 +144,7 @@ pub(crate) fn show_data_security(visual: &mut VisualTestContext) {
 /// "Creative", a system prompt and a regex rule.
 fn prepare_database(db: &mut Database) {
     let mut session = Session::default();
-    let mut parent = None;
-    for (role, text) in FOUR_MESSAGES {
-        parent = Some(
-            session
-                .tree
-                .push(parent, Message::new(role, text.to_owned())),
-        );
-    }
+    push_branch(&mut session.tree, &FOUR_MESSAGES);
     db.insert_session(&generate_session_id(), &session, None)
         .expect("the session is stored");
     import_card(db, r#"{"name": "Bob Builder", "description": "Builds."}"#);

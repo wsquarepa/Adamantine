@@ -41,9 +41,7 @@ fn open_chat_with(
 ) -> (Entity<AppView>, VisualTestContext) {
     open_tree(cx, api_url, names, rules, |tree| {
         let roles = [Role::User, Role::Assistant, Role::User, Role::Assistant];
-        roles.into_iter().fold(None, |parent, role| {
-            Some(tree.push(parent, Message::new(role, "Words".to_owned())))
-        });
+        push_branch(tree, &roles.map(|role| (role, "Words")));
     })
 }
 
@@ -308,11 +306,7 @@ async fn the_display_rules_icon_sits_on_the_names_line_and_makes_the_header_no_h
     let _data_dir = isolated_data_dir();
     let rules = [display_rule("Words", "words", RuleTarget::User)];
     let (_view, mut visual) = open_tree(cx, "http://127.0.0.1:9/v1", &["Ada"], &rules, |tree| {
-        let asked = tree.push(None, Message::new(Role::User, "Words".to_owned()));
-        tree.push(
-            Some(asked),
-            Message::new(Role::Assistant, "Words".to_owned()),
-        );
+        push_branch(tree, &[(Role::User, "Words"), (Role::Assistant, "Words")]);
     });
     for window in [NARROWEST, (700., 500.), WIDE] {
         resize(&mut visual, window);

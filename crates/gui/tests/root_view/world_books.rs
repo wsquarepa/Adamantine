@@ -10,7 +10,7 @@ use adamantine_app::import::{CollisionChoice, ImportKind};
 use adamantine_app::sessions_store;
 use adamantine_core::config::Config;
 use adamantine_core::group_chat::CharacterAttachment;
-use adamantine_core::session::{Message, Role, Session};
+use adamantine_core::session::{Role, Session};
 use adamantine_core::worldinfo::{Entry, WorldBook};
 use adamantine_gui::app_view::{AppView, FEEDBACK_REVEAL_SELECTOR, FeedbackText};
 use adamantine_gui::composer_chips::{
@@ -105,14 +105,7 @@ fn store_chat(
         worldbooks,
         ..Session::default()
     };
-    let mut parent = None;
-    for (role, text) in messages {
-        parent = Some(
-            session
-                .tree
-                .push(parent, Message::new(*role, (*text).to_owned())),
-        );
-    }
+    push_branch(&mut session.tree, messages);
     store_named_session(db, name, &session)
 }
 

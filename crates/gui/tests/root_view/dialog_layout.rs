@@ -10,7 +10,7 @@ use adamantine_core::files::{FileSummary, build_snapshot_body, content_hash_hex}
 use adamantine_core::group_chat::{CharacterAttachment, ChatMode};
 use adamantine_core::preset::{ContextPreset, ReasoningPreset, builtin_instruct_presets};
 use adamantine_core::regex_rules::Target as RuleTarget;
-use adamantine_core::session::{Message, MessageTree, Role, Session, generate_session_id};
+use adamantine_core::session::{MessageTree, Role, Session, generate_session_id};
 use adamantine_core::worldinfo::{Entry, WorldBook};
 use adamantine_gui::app_view::AppView;
 use adamantine_gui::chat_view::{
@@ -235,11 +235,8 @@ fn store_one_of_everything(db: &mut Database) -> anyhow::Result<()> {
     let persona = import_persona(db, stored_name(Kind::Persona), "An inventor of engines.");
     let mut tree = MessageTree::default();
     let snapshot = build_snapshot_body("notes.md", ATTACHED);
-    let file = tree.push(None, Message::new(Role::System, snapshot));
-    tree.push(
-        Some(file),
-        Message::new(Role::User, "About my notes".to_owned()),
-    );
+    let messages = [(Role::System, &*snapshot), (Role::User, "About my notes")];
+    push_branch(&mut tree, &messages);
     let group = Session {
         tree,
         characters: characters

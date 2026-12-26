@@ -7,7 +7,7 @@ use std::time::Duration;
 use adamantine_app::settings::{NumberSetting, PromptKind};
 use adamantine_core::config::{Config, SummarizationConfig};
 use adamantine_core::files::build_snapshot_body;
-use adamantine_core::session::{Message, Role, Session, generate_session_id};
+use adamantine_core::session::{Role, Session, generate_session_id};
 use adamantine_gui::app_view::{ATTACH_FILES_KEYS, AppView, FEEDBACK_DETAILS_SELECTOR};
 use adamantine_gui::chat_view::{
     ATTACH_REFUSAL_SELECTOR, ATTACH_SELECTOR, ATTACHMENT_VIEWER_COPY_SELECTOR,
@@ -1329,13 +1329,8 @@ async fn the_viewer_keeps_no_summary_room_without_a_connection(cx: &mut TestAppC
     let mut db = plaintext_database();
     let mut session = Session::default();
     let snapshot = build_snapshot_body("notes.md", STORED_TEXT);
-    let file = session
-        .tree
-        .push(None, Message::new(Role::System, snapshot));
-    session.tree.push(
-        Some(file),
-        Message::new(Role::User, "About notes".to_owned()),
-    );
+    let messages = [(Role::System, &*snapshot), (Role::User, "About notes")];
+    push_branch(&mut session.tree, &messages);
     let id = generate_session_id();
     db.insert_session(&id, &session, None)
         .expect("session is stored");

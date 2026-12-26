@@ -44,7 +44,7 @@ use adamantine_core::persona::PersonaId;
 use adamantine_core::preset::DEEPSEEK_REASONING_PRESET_ID;
 use adamantine_core::regex_rules::{RegexRule, Scope, Target as RuleTarget};
 use adamantine_core::sampling::{DEFAULT_SAMPLING_PRESET_ID, SamplingParams};
-use adamantine_core::session::{NodeId, Role, Session, generate_session_id};
+use adamantine_core::session::{Message, MessageTree, NodeId, Role, Session, generate_session_id};
 use adamantine_gui::app_view::{
     AppView, BackendState, FeedbackText, OPEN_COMMAND_DRAWER_KEYS, OPEN_SETTINGS_KEYS, Screen,
     observe_feedback_text, observe_path_reveals,
@@ -630,10 +630,7 @@ pub(crate) fn seeded_startup(seeds: &[(&str, usize)]) -> (Startup, Vec<String>) 
             let mut session = Session::default();
             let mut parent = None;
             for index in 0..*messages {
-                let message = adamantine_core::session::Message::new(
-                    adamantine_core::session::Role::User,
-                    format!("message {index}"),
-                );
+                let message = Message::new(Role::User, format!("message {index}"));
                 parent = Some(session.tree.push(parent, message));
             }
             store_named_session(&mut db, name, &session)
@@ -1547,6 +1544,13 @@ pub(crate) fn open_chat_with_macros(
     })
 }
 
+/// Adds `messages` to `tree` as one branch in the order given.
+pub(crate) fn push_branch(tree: &mut MessageTree, messages: &[(Role, &str)]) {
+    messages.iter().fold(None, |parent, (role, text)| {
+        Some(tree.push(parent, Message::new(*role, (*text).to_owned())))
+    });
+}
+
 /// [`open_chat_configured`] with what `prepare` stores before the app opens.
 fn open_chat_prepared(
     cx: &mut TestAppContext,
@@ -1557,11 +1561,7 @@ fn open_chat_prepared(
 ) -> (Entity<AppView>, VisualTestContext, String) {
     let mut db = plaintext_database();
     let mut session = Session::default();
-    let mut parent = None;
-    for (role, text) in messages {
-        let message = adamantine_core::session::Message::new(*role, (*text).to_owned());
-        parent = Some(session.tree.push(parent, message));
-    }
+    push_branch(&mut session.tree, messages);
     let id = store_named_session(&mut db, CHAT_NAME, &session);
     prepare(&db);
     drop(db);
@@ -1949,7 +1949,7 @@ pub(crate) fn store_cast_session(
     };
     let mut parent = None;
     for (role, speaker) in messages {
-        let mut message = adamantine_core::session::Message::new(*role, "Words".to_owned());
+        let mut message = Message::new(*role, "Words".to_owned());
         message.timestamp = SENT_AT.to_owned();
         message.speaker = speaker.map(character_id);
         parent = Some(session.tree.push(parent, message));
@@ -1980,11 +1980,7 @@ pub(crate) fn startup_with_chosen_roles(
         persona: persona.map(persona_id),
         ..Session::default()
     };
-    let mut parent = None;
-    for (role, text) in messages {
-        let message = adamantine_core::session::Message::new(*role, (*text).to_owned());
-        parent = Some(session.tree.push(parent, message));
-    }
+    push_branch(&mut session.tree, messages);
     let id = store_named_session(&mut db, CHAT_NAME, &session);
     drop(db);
     (acquire_startup(), id)
@@ -3655,9 +3651,9 @@ pub(crate) fn open_group_with(
     };
     let mut parent = None;
     for (role, speaker, text) in messages {
-        let message = adamantine_core::session::Message {
+        let message = Message {
             speaker: speaker.map(character_id),
-            ..adamantine_core::session::Message::new(*role, (*text).to_owned())
+            ..Message::new(*role, (*text).to_owned())
         };
         parent = Some(session.tree.push(parent, message));
     }

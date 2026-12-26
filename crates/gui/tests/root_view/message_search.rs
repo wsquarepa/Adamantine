@@ -49,14 +49,7 @@ fn seeded(seeds: &[(&str, &[(Role, &str)])]) -> (Startup, Vec<String>) {
         .iter()
         .map(|(name, messages)| {
             let mut session = Session::default();
-            let mut parent = None;
-            for (role, text) in *messages {
-                parent = Some(
-                    session
-                        .tree
-                        .push(parent, Message::new(*role, (*text).to_owned())),
-                );
-            }
+            push_branch(&mut session.tree, messages);
             (*name, session)
         })
         .collect::<Vec<_>>();

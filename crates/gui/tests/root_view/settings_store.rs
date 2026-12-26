@@ -11,7 +11,7 @@ use adamantine_core::config::{AuthKind, Config, ThemeChoice};
 use adamantine_core::preset::{
     DEFAULT_INSTRUCT_PRESET_ID, OFF_REASONING_PRESET_ID, PresetKind, builtin_instruct_presets,
 };
-use adamantine_core::session::{Message, Role, Session};
+use adamantine_core::session::{Role, Session};
 #[cfg(unix)]
 use adamantine_gui::app_view::{AppView, Screen};
 use adamantine_gui::app_view::{FeedbackText, ForgetThisDevice, OPEN_SETTINGS_KEYS};
@@ -47,13 +47,11 @@ const REPLY_WITH_REASONING: &str = "<think>plan the answer</think>The answer.";
 
 fn store_session(db: &mut Database, id: &str, name: &str) {
     let mut session = Session::default();
-    let question = session
-        .tree
-        .push(None, Message::new(Role::User, "Why?".to_owned()));
-    session.tree.push(
-        Some(question),
-        Message::new(Role::Assistant, REPLY_WITH_REASONING.to_owned()),
-    );
+    let messages = [
+        (Role::User, "Why?"),
+        (Role::Assistant, REPLY_WITH_REASONING),
+    ];
+    push_branch(&mut session.tree, &messages);
     db.insert_session(id, &session, None)
         .expect("the session is stored");
     sessions_store::rename_session(db, id, name).expect("the session is renamed");
