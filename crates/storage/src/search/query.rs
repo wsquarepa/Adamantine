@@ -53,13 +53,10 @@ impl std::fmt::Display for QueryError {
 
 impl std::error::Error for QueryError {}
 
-/// Why [`compile`] could not compile a query.
 #[derive(Debug, thiserror::Error)]
 pub enum CompileError {
-    /// The query itself cannot be searched.
     #[error(transparent)]
     Query(#[from] QueryError),
-    /// The stored sessions a `session:` filter is matched against could not be read.
     #[error("the sessions a session filter names could not be read")]
     SessionLookup(#[source] DbError),
 }

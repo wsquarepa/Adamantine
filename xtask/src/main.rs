@@ -127,7 +127,6 @@ fn ci(suite: Suite) -> Result<(), String> {
     Ok(())
 }
 
-/// Checks the repository rules, formatting and clippy.
 fn check_code(log: &Arc<Mutex<File>>, log_path: &Path) -> Result<(), String> {
     let lint_result = lint::lint(&workspace_root());
     let lint_report = match &lint_result {
