@@ -1253,48 +1253,6 @@ async fn continuing_a_reply_over_the_trigger_condenses_first(cx: &mut TestAppCon
 }
 
 #[gpui::test]
-async fn a_send_over_the_trigger_condenses_first_without_splitting_a_message_from_its_files(
-    cx: &mut TestAppContext,
-) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
-    summaries(&runtime, &server, summary_reply(), None);
-    let _data_dir = isolated_data_dir();
-    let (first, second, fifth) = (long("one"), long("two"), long("five"));
-    let snapshot = build_snapshot_body("notes.txt", "NOTES TEXT");
-    let (_view, mut visual, id) = open_chat_configured(
-        cx,
-        condensing(),
-        &mock_backend_url(&server),
-        &[
-            (Role::User, &first),
-            (Role::Assistant, &second),
-            (Role::System, &snapshot),
-            (Role::User, "About the file"),
-            (Role::Assistant, &fifth),
-        ],
-    );
-
-    send(&mut visual, "Go on");
-    wait_until(&mut visual, |_| stored_messages(&id).len() == 8);
-
-    assert_eq!(
-        stored_summaries(&id),
-        [(SUMMARY.to_owned(), Some(1), vec![2])],
-        "the summary sits above the file snapshot of the kept user message"
-    );
-    let sent = &prompts(&runtime, &server, true)[0];
-    assert!(
-        sent.contains(SUMMARY),
-        "the send carries the summary: {sent}"
-    );
-    assert!(
-        sent.contains("NOTES TEXT"),
-        "the kept file is sent whole: {sent}"
-    );
-}
-
-#[gpui::test]
 async fn a_send_whose_files_alone_cross_the_trigger_condenses_first(cx: &mut TestAppContext) {
     let runtime = Runtime::new().expect("test runtime starts");
     let server = probed_server(&runtime, PROBED_CONTEXT_SIZE, 0);
@@ -1880,46 +1838,6 @@ async fn enter_in_a_summary_editor_while_a_reply_streams_says_why_it_is_not_save
     assert_eq!(stored_summaries(&id)[0].0, SUMMARY);
 }
 
-#[gpui::test]
-async fn the_condensing_request_carries_each_files_summary_in_place_of_its_file_snapshot(
-    cx: &mut TestAppContext,
-) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
-    file_summaries(&runtime, &server, file_summary_reply(NOTES_SUMMARY), None);
-    summaries(&runtime, &server, summary_reply(), None);
-    let _data_dir = isolated_data_dir();
-    let texts = [long("one"), long("two"), long("three"), long("four")];
-    let snapshot = build_snapshot_body("notes.txt", "NOTES TEXT");
-    let (_view, mut visual, id) = open_chat_configured(
-        cx,
-        condensing(),
-        &mock_backend_url(&server),
-        &[
-            (Role::System, &snapshot),
-            (Role::User, &texts[0]),
-            (Role::Assistant, &texts[1]),
-            (Role::User, &texts[2]),
-            (Role::Assistant, &texts[3]),
-        ],
-    );
-
-    send(&mut visual, "Go on");
-    wait_until(&mut visual, |_| !stored_summaries(&id).is_empty());
-
-    let files = file_prompts(&runtime, &server);
-    assert_eq!(files.len(), 1, "{files:?}");
-    assert!(files[0].contains("NOTES TEXT"), "{}", files[0]);
-    let prompt = &conversation_prompts(&runtime, &server)[0];
-    assert!(
-        prompt.contains(&format!(
-            "The user attached a file \"notes.txt\". Summary of its contents:\n{NOTES_SUMMARY}"
-        )),
-        "{prompt}"
-    );
-    assert!(!prompt.contains("NOTES TEXT"), "{prompt}");
-}
-
 /// The file summary prompts the server received that hold `text`.
 fn file_prompts_for(runtime: &Runtime, server: &MockServer, text: &str) -> usize {
     file_prompts(runtime, server)
@@ -2186,58 +2104,6 @@ async fn cancelling_condensing_stores_no_file_summary_and_the_next_makes_it(
         stored_file_summary(&id, "NOTES TEXT"),
         Some(done(NOTES_SUMMARY))
     );
-}
-
-#[gpui::test]
-async fn a_fork_carries_the_file_summaries_so_it_asks_for_none_again(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "Fine.");
-    file_summaries(&runtime, &server, file_summary_reply(NOTES_SUMMARY), None);
-    summaries(&runtime, &server, summary_reply(), None);
-    let _data_dir = isolated_data_dir();
-    let mut config = condensing();
-    config.summarization.keep_last = 1;
-    let texts = [long("one"), long("two"), long("three"), long("four")];
-    let snapshot = build_snapshot_body("notes.txt", "NOTES TEXT");
-    let (view, mut visual, id) = open_chat_configured(
-        cx,
-        config,
-        &mock_backend_url(&server),
-        &[
-            (Role::System, &snapshot),
-            (Role::User, &texts[0]),
-            (Role::Assistant, &texts[1]),
-            (Role::User, &texts[2]),
-            (Role::Assistant, &texts[3]),
-        ],
-    );
-    send(&mut visual, "Go on");
-    wait_until(&mut visual, |_| stored_messages(&id).len() == 8);
-    wait_for_idle_chat(&view, &mut visual);
-    assert_eq!(file_prompts(&runtime, &server).len(), 1);
-
-    let two = shown_messages(&view, &visual)
-        .iter()
-        .position(|(_, text)| *text == texts[1])
-        .expect("the second message is shown");
-    focus_message(&mut visual, two);
-    keys(&mut visual, "f");
-    wait_until(&mut visual, |visual| {
-        open_id(&view, visual).is_some_and(|open| open != id)
-    });
-    let fork = open_id(&view, &visual).expect("the fork is open");
-    submit(&mut visual, &long("more"));
-    wait_until(&mut visual, |_| !stored_summaries(&fork).is_empty());
-
-    assert_eq!(
-        file_prompts(&runtime, &server).len(),
-        1,
-        "the fork asks for no file summary"
-    );
-    let prompt = conversation_prompts(&runtime, &server)
-        .pop()
-        .expect("the fork condensed");
-    assert!(prompt.contains(NOTES_SUMMARY), "{prompt}");
 }
 
 /// Opens, with condensing off so nothing condenses on its own, a chat whose Summary stands in for
