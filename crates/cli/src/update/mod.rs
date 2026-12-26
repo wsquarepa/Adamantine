@@ -9,7 +9,7 @@ mod version;
 
 pub use github::{BranchEntry, build_branch_list};
 
-use adamantine_app::update_check::{UpdateCheckError, build_client};
+use adamantine_app::update_check::{DEFAULT_API_BASE, UpdateCheckError, build_client};
 use anyhow::Result;
 
 use install::{Risk, confirm, update_stable, update_to_tag};
@@ -110,44 +110,64 @@ async fn perform_update(
         None => None,
     };
 
-    let target_raw = resolved.as_deref().unwrap_or("stable");
-    let target = normalize_tag(target_raw);
+    let target = resolved.as_deref().unwrap_or("stable");
+    update_to(&client, DEFAULT_API_BASE, CHANNEL, target, yes).await
+}
 
-    confirm_risks(CHANNEL, &target, yes)?;
+/// Updates this binary, a build of `channel`, to the release `target` names in the API at
+/// `api_base`. Asks about each risk of that first, or about none with `yes`. Errors with
+/// [`ExitError::Declined`] when the user refuses one, and with a line that names `--yes` when there
+/// is no terminal to ask at.
+pub async fn update_to(
+    client: &reqwest::Client,
+    api_base: &str,
+    channel: &str,
+    target: &str,
+    yes: bool,
+) -> Result<()> {
+    let target = normalize_tag(target);
+    confirm_risks(channel, &target, yes)?;
 
     if target == "stable" {
-        update_stable(&client).await
+        update_stable(client, api_base, channel, yes).await
     } else {
-        update_to_tag(&client, &target).await
+        update_to_tag(client, api_base, channel, &target).await
     }
 }
 
-/// Asks about each risk of updating a build of `channel` to `target`, or about none with `yes`.
-/// Errors with [`ExitError::Declined`] when the user refuses one, and with a line that names `--yes`
-/// when there is no terminal to ask at.
-pub fn confirm_risks(channel: &str, target: &str, yes: bool) -> Result<()> {
+/// Asks about switching from `channel` to `target` and, when `target` is a version, about an older
+/// one.
+fn confirm_risks(channel: &str, target: &str, yes: bool) -> Result<()> {
     let target_is_stable = is_stable_target(target);
     let source_is_stable = channel == "stable";
     let switching_channels = source_is_stable != target_is_stable
         || (!source_is_stable && !target_is_stable && channel != target);
 
-    let risks = [
-        switching_channels.then(|| Risk::channel_switch(channel, target)),
-        should_warn_downgrade(channel, target, env!("CARGO_PKG_VERSION"))
-            .then(|| Risk::downgrade(target)),
-    ];
-    for risk in risks.into_iter().flatten() {
-        if !confirm(&risk, yes)? {
-            tracing::info!(
-                phase = "cancel",
-                reason = risk.declined_reason(),
-                "update.run"
-            );
-            println!("Cancelled.");
-            return Err(ExitError::Declined.into());
-        }
+    if switching_channels {
+        require_consent(&Risk::channel_switch(channel, target), yes)?;
+    }
+    confirm_downgrade(channel, target, yes)
+}
+
+/// Asks about installing the release `tag` when it is older than the running build of `channel`.
+fn confirm_downgrade(channel: &str, tag: &str, yes: bool) -> Result<()> {
+    if should_warn_downgrade(channel, tag, env!("CARGO_PKG_VERSION")) {
+        require_consent(&Risk::downgrade(tag), yes)?;
     }
     Ok(())
+}
+
+fn require_consent(risk: &Risk<'_>, yes: bool) -> Result<()> {
+    if confirm(risk, yes)? {
+        return Ok(());
+    }
+    tracing::info!(
+        phase = "cancel",
+        reason = risk.declined_reason(),
+        "update.run"
+    );
+    println!("Cancelled.");
+    Err(ExitError::Declined.into())
 }
 
 #[cfg(test)]

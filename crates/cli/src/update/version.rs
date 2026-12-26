@@ -90,11 +90,6 @@ mod tests {
     }
 
     #[test]
-    fn warn_downgrade_silent_when_target_is_literal_stable() {
-        assert!(!should_warn_downgrade("stable", "stable", "2.6.0"));
-    }
-
-    #[test]
     fn warn_downgrade_silent_when_current_version_is_unparseable() {
         assert!(!should_warn_downgrade("stable", "v2.4.0", "unknown"));
     }

@@ -7,14 +7,14 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 
 use adamantine_app::update_check::{
-    Asset, CommitComparison, DEFAULT_API_BASE, Release, compare_commit, fetch_release_by_tag,
-    fetch_releases, parse_release_hash, parse_version_tag, stable_releases,
+    Asset, CommitComparison, Release, compare_commit, fetch_release_by_tag, fetch_releases,
+    parse_release_hash, parse_version_tag, stable_releases,
 };
 use adamantine_core::crypto::with_suffix;
 use adamantine_core::text::error_chain;
 
 use super::asset::{download_asset, release_asset, write_executable};
-use super::{CHANNEL, TARGET};
+use super::{TARGET, confirm_downgrade};
 use crate::interactive::{DefaultAnswer, ask};
 
 /// Whether the running binary is `release`. Commits are compared when the release records one.
@@ -119,16 +119,22 @@ async fn install(
     Ok(())
 }
 
-pub(super) async fn update_stable(client: &reqwest::Client) -> Result<()> {
-    let releases = fetch_releases(client, DEFAULT_API_BASE).await?;
+pub(super) async fn update_stable(
+    client: &reqwest::Client,
+    api_base: &str,
+    channel: &str,
+    yes: bool,
+) -> Result<()> {
+    let releases = fetch_releases(client, api_base).await?;
     let (version, release) = stable_releases(&releases)
         .into_iter()
         .next()
         .context("no stable releases published")?;
+    confirm_downgrade(channel, &release.tag_name, yes)?;
 
     let running = is_running_build(
         adamantine_app::build_info::COMMIT,
-        CHANNEL,
+        channel,
         release,
         version.to_string() == env!("CARGO_PKG_VERSION"),
     );
@@ -148,14 +154,19 @@ pub(super) async fn update_stable(client: &reqwest::Client) -> Result<()> {
     .await
 }
 
-pub(super) async fn update_to_tag(client: &reqwest::Client, tag: &str) -> Result<()> {
-    let release = fetch_release_by_tag(client, DEFAULT_API_BASE, tag).await?;
+pub(super) async fn update_to_tag(
+    client: &reqwest::Client,
+    api_base: &str,
+    channel: &str,
+    tag: &str,
+) -> Result<()> {
+    let release = fetch_release_by_tag(client, api_base, tag).await?;
 
     let is_version = parse_version_tag(tag).is_some();
     let installed_tag = if is_version {
         Some(format!("v{}", env!("CARGO_PKG_VERSION")))
-    } else if CHANNEL == tag {
-        Some(CHANNEL.to_string())
+    } else if channel == tag {
+        Some(channel.to_string())
     } else {
         None
     };
@@ -163,7 +174,7 @@ pub(super) async fn update_to_tag(client: &reqwest::Client, tag: &str) -> Result
     let running = installed_tag.as_deref() == Some(tag)
         && is_running_build(
             adamantine_app::build_info::COMMIT,
-            CHANNEL,
+            channel,
             &release,
             is_version,
         );

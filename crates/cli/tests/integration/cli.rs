@@ -340,22 +340,39 @@ fn parse_update_with_branch() {
 }
 
 /// The question is asked by a copy of this test, because `admc update` of a developer build stops
-/// before it. Neither the test nor the copy looks for a release.
+/// before it. The copy looks for releases on a server of its own, whose only one has no file to
+/// install.
 #[cfg(target_os = "linux")]
-#[test]
-fn a_declined_question_of_update_exits_with_2() {
+#[tokio::test]
+async fn a_declined_question_of_update_exits_with_2() {
     const TARGET_ENV: &str = "ADAMANTINE_TEST_UPDATE_TARGET";
     if let Ok(target) = std::env::var(TARGET_ENV) {
-        let code = adamantine_cli::update::confirm_risks("stable", &target, false)
-            .err()
-            .and_then(|error| adamantine_cli::exit::code_and_message(&error))
-            .map_or(0, |(code, _)| code);
+        let server = MockServer::start().await;
+        let release = serde_json::json!({
+            "tag_name": "v0.0.1",
+            "html_url": "https://example.com/release",
+            "target_commitish": "main",
+            "body": null,
+            "assets": [],
+        });
+        Mock::given(method("GET"))
+            .respond_with(ResponseTemplate::new(200).set_body_json([release]))
+            .mount(&server)
+            .await;
+        let client = adamantine_app::update_check::build_client(None).unwrap();
+        let api_base = server.uri();
+        let error = adamantine_cli::update::update_to(&client, &api_base, "stable", &target, false)
+            .await
+            .unwrap_err();
+        eprintln!("{error:#}");
+        let code = adamantine_cli::exit::code_and_message(&error).map_or(1, |(code, _)| code);
         std::process::exit(code);
     }
 
     for (target, warning) in [
         ("feat/foo", "Switching to 'feat/foo' may cause issues"),
         ("v0.0.1", "Downgrading from"),
+        ("stable", "Downgrading from"),
     ] {
         let mut copy = std::process::Command::new(std::env::current_exe().unwrap());
         copy.args(["--exact", "cli::a_declined_question_of_update_exits_with_2"])
