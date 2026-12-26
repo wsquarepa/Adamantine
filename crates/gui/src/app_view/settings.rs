@@ -50,7 +50,7 @@ impl AppView {
         Some(self.settings.read(cx).client())
     }
 
-    pub fn theme_choice<'a>(&self, cx: &'a App) -> &'a ThemeChoice {
+    pub(crate) fn theme_choice<'a>(&self, cx: &'a App) -> &'a ThemeChoice {
         &self.saved(cx).appearance.theme
     }
 
