@@ -111,58 +111,23 @@ impl CharacterCard {
     }
 }
 
-/// Card fields the model has no place for. A card that holds one of them loses it on import.
-#[derive(Deserialize)]
-struct RawUnkept {
-    tags: Option<Value>,
-    creator: Option<Value>,
-    character_version: Option<Value>,
-    creator_notes_multilingual: Option<Value>,
-    source: Option<Value>,
-    creation_date: Option<Value>,
-    modification_date: Option<Value>,
-    character_book: Option<Value>,
-    nickname: Option<Value>,
-    group_only_greetings: Option<Value>,
-    assets: Option<Value>,
-}
-
-/// The human names of the unkept fields in the order they are reported: tags, the creator
-/// metadata other than About (V2's `creator` and `character_version`, V3's multilingual notes,
-/// sources and dates), the character book, and V3's nickname, greetings for groups and assets.
-const UNKEPT_FIELDS: [&str; 11] = [
-    "tags",
-    "creator",
-    "character version",
-    "multilingual creator notes",
-    "source",
-    "creation date",
-    "modification date",
-    "character book",
-    "nickname",
-    "group-only greetings",
-    "assets",
+/// The card fields the model has no place for, each as its JSON key and its human name, in the
+/// order they are reported: tags, the creator metadata other than About (V2's `creator` and
+/// `character_version`, V3's multilingual notes, sources and dates), the character book, and V3's
+/// nickname, greetings for groups and assets. A card that holds one of them loses it on import.
+const UNKEPT_FIELDS: [(&str, &str); 11] = [
+    ("tags", "tags"),
+    ("creator", "creator"),
+    ("character_version", "character version"),
+    ("creator_notes_multilingual", "multilingual creator notes"),
+    ("source", "source"),
+    ("creation_date", "creation date"),
+    ("modification_date", "modification date"),
+    ("character_book", "character book"),
+    ("nickname", "nickname"),
+    ("group_only_greetings", "group-only greetings"),
+    ("assets", "assets"),
 ];
-
-impl RawUnkept {
-    /// Whether each of [`UNKEPT_FIELDS`] is held, in its order.
-    fn held(&self) -> [bool; UNKEPT_FIELDS.len()] {
-        [
-            &self.tags,
-            &self.creator,
-            &self.character_version,
-            &self.creator_notes_multilingual,
-            &self.source,
-            &self.creation_date,
-            &self.modification_date,
-            &self.character_book,
-            &self.nickname,
-            &self.group_only_greetings,
-            &self.assets,
-        ]
-        .map(|value| value.as_ref().is_some_and(holds))
-    }
-}
 
 /// Whether a card field carries anything: not null, an empty string, an empty object, or a list
 /// that is empty or names only the card's own picture, which is kept.
@@ -192,7 +157,7 @@ struct RawCard {
     first_mes: Option<String>,
     mes_example: Option<String>,
     #[serde(flatten)]
-    unkept: RawUnkept,
+    rest: serde_json::Map<String, Value>,
     data: Option<RawCardData>,
 }
 
@@ -210,7 +175,7 @@ struct RawCardData {
     alternate_greetings: Option<Vec<String>>,
     extensions: Option<RawCardExtensions>,
     #[serde(flatten)]
-    unkept: RawUnkept,
+    rest: serde_json::Map<String, Value>,
 }
 
 #[derive(Deserialize)]
@@ -240,18 +205,17 @@ pub struct ParsedCard {
 
 /// The unkept fields `raw` holds, from its `data` object and its top level alike.
 fn dropped_fields(raw: &RawCard) -> Vec<String> {
-    let held: Vec<[bool; UNKEPT_FIELDS.len()]> = raw
-        .data
-        .iter()
-        .map(|data| &data.unkept)
-        .chain([&raw.unkept])
-        .map(RawUnkept::held)
-        .collect();
+    let levels = [raw.data.as_ref().map(|data| &data.rest), Some(&raw.rest)];
+    let is_held = |key: &str| {
+        levels
+            .iter()
+            .flatten()
+            .any(|level| level.get(key).is_some_and(holds))
+    };
     let mut dropped: Vec<String> = UNKEPT_FIELDS
         .into_iter()
-        .enumerate()
-        .filter(|(position, _)| held.iter().any(|level| level[*position]))
-        .map(|(_, field)| field.to_owned())
+        .filter(|&(key, _)| is_held(key))
+        .map(|(_, name)| name.to_owned())
         .collect();
     let extension_keys: BTreeSet<&String> = raw
         .data
