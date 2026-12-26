@@ -237,6 +237,46 @@ impl AppView {
         once_done(work, window, cx, Self::finish_forgetting);
     }
 
+    /// Deletes the remembered device's entry once a passkey change has made its keys useless, then
+    /// turns the setting off, and says only what went wrong. The setting stays on until the store has
+    /// answered, which can take as long as a locked keyring waits for the user: closed before that,
+    /// the app finds the entry at the next launch, says why it was not used, and can still forget it.
+    pub(super) fn forget_replaced_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(path) = self.data_dir().map(Path::to_path_buf) else {
+            return;
+        };
+        if !self.saved(cx).unlock.remember_device {
+            return;
+        }
+        let store = self.process.credential_store.clone();
+        let work = run_blocking(cx, move || {
+            store.map_or(Ok(()), |store| {
+                remembered_device::forget(store.as_ref(), &path)
+            })
+        });
+        once_done(work, window, cx, |view, deleted, _, cx| {
+            view.record_remembered(
+                false,
+                |_, recorded, window, cx| {
+                    let mut problems = Vec::new();
+                    if let Err(error) = deleted {
+                        problems.push(still_stored_report(error.as_ref()));
+                    }
+                    if let Err(error) = recorded {
+                        problems.push(format!(
+                            "The remembered device could not be switched off in config.toml: {}",
+                            error_chain(error.as_ref())
+                        ));
+                    }
+                    if !problems.is_empty() {
+                        ForgetProblem::could_not_forget(problems.join(" ")).show(window, cx);
+                    }
+                },
+                cx,
+            );
+        });
+    }
+
     /// Turns the remembered device off once its entry is deleted, or cannot be because the
     /// store is unavailable, and says how forgetting went. After any other failure the device
     /// stays remembered.

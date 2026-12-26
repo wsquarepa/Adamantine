@@ -208,6 +208,33 @@ impl AppView {
         .detach();
     }
 
+    /// Runs `work` on a worker that has the database, as a passkey change does, for tests of one that
+    /// panics.
+    #[doc(hidden)]
+    pub fn hand_over_for_test(
+        &mut self,
+        work: impl FnOnce() + Send + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let Ok(operation) = self.data_operations.begin(DataOperation::PasskeyChange) else {
+            return;
+        };
+        let Some(open) = self.session.open.take() else {
+            return;
+        };
+        self.hand_over_database(
+            open,
+            operation,
+            "The database is lent to a test.",
+            move |open| {
+                work();
+                open
+            },
+            |view, open, _, _| view.session.open = Some(open),
+            cx,
+        );
+    }
+
     /// Covers the window with a dialog that names `progress` and that nothing dismisses.
     fn block_input(&mut self, progress: &'static str, window: &mut Window, cx: &mut Context<Self>) {
         let shown = open_dialog(window, cx, move |dialog, _, _| {

@@ -128,8 +128,8 @@ async fn a_safety_copy_that_keeps_the_old_passkey_is_named_before_and_after_the_
     assert!(copy.exists());
 }
 
-/// An empty credential store whose deletions wait to be released. A passkey change deletes the
-/// remembered device's entry, so this holds one in flight.
+/// An empty credential store whose deletions wait to be released, as a locked keyring does for the
+/// user.
 #[derive(Debug)]
 struct HeldDeleteStore {
     release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
@@ -155,15 +155,12 @@ impl CredentialStore for HeldDeleteStore {
     }
 }
 
-#[gpui::test]
-async fn a_passkey_changed_in_settings_cannot_be_abandoned_midway_and_returns_to_the_rows(
+/// The app on a remembered directory with `store`, whose keys are not in it, unlocked with the
+/// passkey.
+fn unlocked_with_store(
     cx: &mut TestAppContext,
-) {
-    let data_dir = isolated_data_dir();
-    let (release, held) = std::sync::mpsc::channel();
-    let store = Arc::new(HeldDeleteStore {
-        release: std::sync::Mutex::new(held),
-    });
+    store: Arc<dyn CredentialStore>,
+) -> (Entity<AppView>, VisualTestContext) {
     let (_window, view, mut visual) = open_visual_authenticating(
         cx,
         remembering_config(),
@@ -174,9 +171,52 @@ async fn a_passkey_changed_in_settings_cannot_be_abandoned_midway_and_returns_to
         },
     );
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
-    open_settings_at(&mut visual, Section::DataSecurity);
-    click(&mut visual, OPEN_PASSKEY_DIALOG_SELECTOR);
+    (view, visual)
+}
+
+#[gpui::test]
+async fn a_passkey_change_is_reported_before_the_credential_store_answers(cx: &mut TestAppContext) {
+    let feedback = capture_feedback(cx);
+    let _data_dir = isolated_data_dir();
+    let (release, held) = std::sync::mpsc::channel();
+    let store = Arc::new(HeldDeleteStore {
+        release: std::sync::Mutex::new(held),
+    });
+    let (view, mut visual) = unlocked_with_store(cx, store);
+    adamantine_config::save(&remembering_config()).expect("config is saved");
+
+    fill_passkey_dialog(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
+    click(&mut visual, CHANGE_PASSKEY_SELECTOR);
+    wait_until(&mut visual, |visual| {
+        view.read_with(visual, |view, cx| view.passkey_dialog(cx).is_none())
+    });
+
+    assert_toast_text(
+        &feedback,
+        "The passkey is changed. Use the new one to unlock next time.",
+    );
+    assert!(view.read_with(&visual, |view, _| view.keys().is_some()));
+    assert!(
+        saved_config().unlock.remember_device,
+        "a kill here leaves the entry where the next launch finds it"
+    );
+    release.send(()).expect("the store is waiting");
+    wait_until(&mut visual, |_| !saved_config().unlock.remember_device);
+}
+
+#[gpui::test]
+async fn a_passkey_changed_in_settings_cannot_be_abandoned_midway_and_returns_to_the_rows(
+    cx: &mut TestAppContext,
+) {
+    let data_dir = isolated_data_dir();
+    let (view, mut visual) = open_passkey_form_in_settings(cx);
     type_passkey_entries(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
+    // The re-key waits while another connection writes.
+    let writer = rusqlite::Connection::open(data_dir.path().join("data.db")).expect("it opens");
+    writer
+        .execute_batch(&derived_keys(PASSKEY).db_key().key_pragma())
+        .and_then(|()| writer.execute_batch("BEGIN IMMEDIATE"))
+        .expect("the database is locked");
     let form = passkey_form(&view, &visual);
     let buttons = [CANCEL_PASSKEY_SELECTOR, CHANGE_PASSKEY_SELECTOR];
     let idle = buttons.map(|button| bounds_of(&mut visual, button));
@@ -193,7 +233,7 @@ async fn a_passkey_changed_in_settings_cannot_be_abandoned_midway_and_returns_to
         Some(DataOperation::PasskeyChange)
     );
 
-    release.send(()).expect("the store is waiting");
+    drop(writer);
     wait_until(&mut visual, |visual| {
         view.read_with(visual, |view, cx| view.passkey_dialog(cx).is_none())
     });
@@ -211,43 +251,20 @@ async fn a_passkey_changed_in_settings_cannot_be_abandoned_midway_and_returns_to
     );
 }
 
-#[derive(Debug)]
-struct PanickingDeleteStore;
-
-impl CredentialStore for PanickingDeleteStore {
-    fn get(&self, _account: &str) -> Result<Option<Zeroizing<Vec<u8>>>, CredentialStoreError> {
-        Ok(None)
-    }
-
-    fn set(&self, _account: &str, _secret: &[u8]) -> Result<(), CredentialStoreError> {
-        Ok(())
-    }
-
-    fn delete(&self, _account: &str) -> Result<(), CredentialStoreError> {
-        panic!("simulated credential-store panic during a passkey change");
-    }
-}
-
-/// Unlocks an encrypted directory, types "Not sent" in the composer and changes the passkey, whose
-/// worker panics, so that the database is not handed back and the error screen shows.
+/// Unlocks an encrypted directory, types "Not sent" in the composer and hands the database to a
+/// worker that panics while Settings shows the passkey form, so that the database is not handed back
+/// and the error screen shows.
 fn lose_the_database_over_an_unsent_message(
     cx: &mut TestAppContext,
 ) -> (Entity<AppView>, VisualTestContext) {
-    let (_window, view, mut visual) = open_visual_authenticating(
-        cx,
-        remembering_config(),
-        encrypted_dir_startup(),
-        TestInputs {
-            store: Some(Arc::new(PanickingDeleteStore)),
-            ..TestInputs::default()
-        },
-    );
+    let (view, mut visual) = open_visual_app_with(cx, encrypted_dir_startup());
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     type_message(&mut visual, "Not sent");
     open_settings_at(&mut visual, Section::DataSecurity);
     click(&mut visual, OPEN_PASSKEY_DIALOG_SELECTOR);
-    type_passkey_entries(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
-    click(&mut visual, CHANGE_PASSKEY_SELECTOR);
+    view.update(&mut visual, |view, cx| {
+        view.hand_over_for_test(|| panic!("simulated panic during a passkey change"), cx);
+    });
     wait_until(&mut visual, |visual| {
         view.read_with(visual, |view, cx| {
             matches!(view.screen(), Screen::Error(screen)
@@ -798,6 +815,27 @@ impl CredentialStore for UnreachableStore {
     fn delete(&self, _account: &str) -> Result<(), CredentialStoreError> {
         self.refuse()
     }
+}
+
+#[gpui::test]
+async fn an_entry_that_cannot_be_deleted_after_a_passkey_change_is_reported_on_its_own(
+    cx: &mut TestAppContext,
+) {
+    let feedback = capture_feedback(cx);
+    let _data_dir = isolated_data_dir();
+    let (view, mut visual) = unlocked_with_store(cx, Arc::new(UnreachableStore::default()));
+    adamantine_config::save(&remembering_config()).expect("config is saved");
+
+    fill_passkey_dialog(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
+    submit_passkey_dialog(&view, &mut visual);
+    let toast = |text: &str| FeedbackText::Toast(text.to_owned().into());
+    let refused = toast("Could not forget this device");
+    wait_until(&mut visual, |_| feedback.borrow().contains(&refused));
+
+    assert!(feedback.borrow().contains(&toast(
+        "The passkey is changed. Use the new one to unlock next time."
+    )));
+    assert!(!saved_config().unlock.remember_device);
 }
 
 #[gpui::test]

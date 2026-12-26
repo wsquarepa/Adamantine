@@ -173,12 +173,6 @@ impl AppView {
         };
         let (current_passkey, new_passkey) =
             form.update(cx, |form, cx| form.take_entries(window, cx));
-        let store = self
-            .process
-            .credential_store
-            .as_ref()
-            .filter(|_| self.saved(cx).unlock.remember_device)
-            .cloned();
         self.hand_over_database(
             open,
             operation,
@@ -193,7 +187,6 @@ impl AppView {
                             &keys,
                             new_passkey,
                             &backup,
-                            store.as_deref(),
                         )
                     });
                 let (keys, changed) = match changed {
@@ -240,37 +233,15 @@ impl AppView {
                 return;
             }
         };
-        let mut problems: Vec<String> = changed
-            .cleanup_failures
-            .iter()
-            .map(|failure| error_chain(failure))
-            .collect();
-        if !self.saved(cx).unlock.remember_device {
-            self.passkey_changed(&changed, &problems, window, cx);
-            return;
-        }
-        self.record_remembered(
-            false,
-            move |view, recorded, window, cx| {
-                if let Err(error) = recorded {
-                    problems.push(format!(
-                        "The remembered device could not be switched off in config.toml: {}",
-                        error_chain(error.as_ref())
-                    ));
-                }
-                view.passkey_changed(&changed, &problems, window, cx);
-            },
-            cx,
-        );
+        self.passkey_changed(&changed, window, cx);
+        self.forget_replaced_keys(window, cx);
     }
 
-    /// Leaves the form and says that the passkey is changed, which `problems` its cleanup had,
-    /// whether the backup before it found the last full one lost, and what still opens with the old
-    /// passkey.
+    /// Leaves the form and says that the passkey is changed, which problems its cleanup had, whether
+    /// the backup before it found the last full one lost, and what still opens with the old passkey.
     fn passkey_changed(
         &mut self,
         changed: &PasskeyChange,
-        problems: &[String],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -282,6 +253,11 @@ impl AppView {
             .then(|| TAKEN_IN_FULL.to_owned())
             .into_iter()
             .chain(kept_under_the_old_passkey(&changed.safety_files))
+            .collect();
+        let problems: Vec<String> = changed
+            .cleanup_failures
+            .iter()
+            .map(|failure| error_chain(failure))
             .collect();
         if !problems.is_empty() {
             let mut report = format!("The passkey is changed. {}", problems.join(". "));
