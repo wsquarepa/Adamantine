@@ -34,17 +34,6 @@ fn locked(reason: impl Into<String>) -> OsSignIn {
     }
 }
 
-/// What a missing polkit action offers: nothing when this build has no installer
-/// (`installer_runs` is `None`), the install when the installer can run, and the manual steps
-/// when it cannot, because there is no `pkexec`.
-fn missing_action_offer(installer_runs: Option<bool>) -> PolkitInstall {
-    match installer_runs {
-        None => PolkitInstall::NotOffered,
-        Some(true) => PolkitInstall::Offered,
-        Some(false) => PolkitInstall::ManualSteps,
-    }
-}
-
 /// The lock reason of a missing polkit action that only the manual steps can install.
 fn manual_steps_reason() -> String {
     format!(
@@ -79,13 +68,11 @@ fn available_row(gate: Gate, availability: Availability, offer: PolkitInstall) -
     }
 }
 
-/// What the row shows once the remembered entry's gate, the check's availability and whether
-/// the installer can run (`None` without one) are read, or why they could not be.
-fn read_row(read: anyhow::Result<(Option<Gate>, Availability, Option<bool>)>) -> OsSignIn {
+/// What the row shows once the remembered entry's gate, the check's availability and what a
+/// missing polkit action offers are read, or why they could not be.
+fn read_row(read: anyhow::Result<(Option<Gate>, Availability, PolkitInstall)>) -> OsSignIn {
     match read {
-        Ok((Some(gate), availability, installer_runs)) => {
-            available_row(gate, availability, missing_action_offer(installer_runs))
-        }
+        Ok((Some(gate), availability, offer)) => available_row(gate, availability, offer),
         Ok((None, _, _)) => locked(GateChangeError::NotRemembered.to_string()),
         Err(error) => locked(format!("{error:#}")),
     }
@@ -111,18 +98,16 @@ fn installed_row(shown: OsSignIn, installed: Result<Availability, PolicyInstallE
                 install: PolkitInstall::ManualSteps,
             }),
             problem: None,
-            activity: OsSignInActivity::Idle,
             ..shown
         },
         Err(error) => failed(shown, error_chain(&error)),
     }
 }
 
-/// `shown` with nothing running and `problem` said in the row.
+/// `shown` with `problem` said in the row.
 fn failed(shown: OsSignIn, problem: String) -> OsSignIn {
     OsSignIn {
         problem: Some(problem),
-        activity: OsSignInActivity::Idle,
         ..shown
     }
 }
@@ -158,8 +143,12 @@ impl AppView {
         );
         let work = run_blocking(cx, move || {
             let gate = remembered_device::remembered_gate(store.as_ref(), &path)?;
-            let installer_runs = installer.map(|installer| installer.can_run());
-            Ok::<_, RememberedDeviceError>((gate, authenticator.availability(), installer_runs))
+            let offer = match installer {
+                None => PolkitInstall::NotOffered,
+                Some(installer) if installer.can_run() => PolkitInstall::Offered,
+                Some(_) => PolkitInstall::ManualSteps,
+            };
+            Ok::<_, RememberedDeviceError>((gate, authenticator.availability(), offer))
         });
         self.os_sign_in_work = Some(cx.spawn(async move |this, cx| {
             let row = read_row(work.await);
