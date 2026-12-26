@@ -387,19 +387,24 @@ pub enum GateChangeError {
     /// The OS check that turning the gate on runs did not pass.
     #[error(transparent)]
     Reauth(#[from] OsReauthError),
-    /// The entry could not be rewritten.
+    /// The entry is gone: the device was forgotten or the passkey changed.
+    #[error("There is no remembered entry for this directory.")]
+    NotRemembered,
+    /// The entry could not be read or rewritten.
     #[error(transparent)]
     Remember(#[from] RememberedDeviceError),
 }
 
 /// Rewrites the entry of the unlocked encrypted directory `path` from `keys` with `gate`.
 /// Turning the gate on runs `authenticator` once first, so the user proves the check works for
-/// them before it guards the next launch; turning it off runs no check. Blocks on the credential
-/// store and the authenticator, so call it off the UI thread.
+/// them before it guards the next launch; turning it off runs no check. The entry can be deleted
+/// while the check waits for the user, so it is read after the check and never created. Blocks on
+/// the credential store and the authenticator, so call it off the UI thread.
 ///
 /// Errors with [`GateChangeError::Reauth`] when the check does not pass, leaving the entry as it
-/// was, and with [`GateChangeError::Remember`] when the entry cannot be rewritten (see
-/// [`remember_directory`]).
+/// was; with [`GateChangeError::NotRemembered`] when there is no entry, storing nothing; and with
+/// [`GateChangeError::Remember`] when the entry cannot be read or rewritten (see
+/// [`remembered_gate`] and [`remember_directory`]).
 pub fn set_gate(
     store: &dyn CredentialStore,
     authenticator: &dyn OsAuthenticator,
@@ -409,6 +414,9 @@ pub fn set_gate(
 ) -> Result<(), GateChangeError> {
     if gate == Gate::Gated {
         reauthenticate(authenticator)?;
+    }
+    if remembered_gate(store, path)?.is_none() {
+        return Err(GateChangeError::NotRemembered);
     }
     Ok(remember_directory(store, path, keys, gate)?)
 }

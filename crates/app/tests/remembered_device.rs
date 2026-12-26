@@ -876,6 +876,23 @@ fn a_gate_change_the_store_refuses_is_reported_as_a_store_failure() {
 }
 
 #[test]
+fn a_gate_change_of_a_forgotten_entry_stores_nothing() {
+    let directory = encrypted_dir(PASSKEY);
+    let store = InMemoryCredentialStore::new();
+    let passing = ScriptedAuthenticator::passing();
+
+    for gate in [Gate::Gated, Gate::Ungated] {
+        let refused = set_gate(&store, &passing, directory.path(), &directory.keys, gate);
+
+        assert!(
+            matches!(refused, Err(GateChangeError::NotRemembered)),
+            "{refused:?}"
+        );
+        assert_eq!(remembered_gate(&store, directory.path()).unwrap(), None);
+    }
+}
+
+#[test]
 fn remembering_again_keeps_a_gated_entry_gated() {
     let directory = encrypted_dir(PASSKEY);
     let store = InMemoryCredentialStore::new();

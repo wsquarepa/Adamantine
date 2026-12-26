@@ -6,7 +6,7 @@ use std::path::Path;
 
 use adamantine_app::os_reauth::Availability;
 use adamantine_app::os_reauth::policy_install::PolicyInstallError;
-use adamantine_app::remembered_device::{self, Gate, RememberedDeviceError};
+use adamantine_app::remembered_device::{self, Gate, GateChangeError, RememberedDeviceError};
 use adamantine_core::text::error_chain;
 use gpui::Context;
 
@@ -16,7 +16,6 @@ use super::work::run_blocking;
 use crate::settings_modal::{OsSignIn, OsSignInActivity, OsSignInLock, PolkitInstall};
 use crate::tokio_bridge;
 
-const NOTHING_REMEMBERED: &str = "There is no remembered entry for this directory.";
 /// polkitd reloads its actions when it sees the new file, which can come after the install
 /// returns, so the action can still be missing when it is asked again at once.
 pub const POLKIT_NOT_RELOADED: &str =
@@ -87,7 +86,7 @@ fn read_row(read: anyhow::Result<(Option<Gate>, Availability, Option<bool>)>) ->
         Ok((Some(gate), availability, installer_runs)) => {
             available_row(gate, availability, missing_action_offer(installer_runs))
         }
-        Ok((None, _, _)) => locked(NOTHING_REMEMBERED),
+        Ok((None, _, _)) => locked(GateChangeError::NotRemembered.to_string()),
         Err(error) => locked(format!("{error:#}")),
     }
 }

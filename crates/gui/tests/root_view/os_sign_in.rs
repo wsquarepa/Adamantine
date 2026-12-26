@@ -18,11 +18,12 @@ use adamantine_gui::app_view::{
     AppView, FeedbackText, POLKIT_NOT_RELOADED, REMEMBERED_DEVICE_SETTINGS_SELECTOR,
 };
 use adamantine_gui::launch::{self, Target};
+use adamantine_gui::passkey_dialog::CHANGE_PASSKEY_SELECTOR;
 use adamantine_gui::screens::UNLOCK_SELECTOR;
 use adamantine_gui::settings_modal::{
-    CLOSE_SELECTOR, FORGET_DEVICE_SELECTOR, OS_SIGN_IN_INSTALL_SELECTOR,
-    OS_SIGN_IN_MANUAL_STEPS_SELECTOR, OS_SIGN_IN_SELECTOR, OsSignIn, Row, Section,
-    settings_description_selector, settings_note_selector, settings_row_selector,
+    CLOSE_SELECTOR, FORGET_DEVICE_SELECTOR, OPEN_PASSKEY_DIALOG_SELECTOR,
+    OS_SIGN_IN_INSTALL_SELECTOR, OS_SIGN_IN_MANUAL_STEPS_SELECTOR, OS_SIGN_IN_SELECTOR, OsSignIn,
+    Row, Section, settings_description_selector, settings_note_selector, settings_row_selector,
     settings_status_selector,
 };
 use gpui::{Entity, Pixels, TestAppContext, VisualTestContext, WindowHandle};
@@ -484,6 +485,107 @@ async fn forgetting_the_device_removes_the_os_sign_in_row(cx: &mut TestAppContex
 
     assert!(!row_shown(&mut visual, Row::OsSignIn));
     assert!(!remembered_entry_exists(&store));
+}
+
+/// An OS prompt that stays open until the test approves it.
+#[derive(Debug)]
+struct OpenPrompt {
+    asked: AtomicBool,
+    approval: Mutex<Receiver<()>>,
+}
+
+impl OsAuthenticator for OpenPrompt {
+    fn mechanism(&self) -> &'static str {
+        "scripted"
+    }
+
+    fn availability(&self) -> Availability {
+        Availability::Available
+    }
+
+    fn authenticate(&self) -> Result<(), OsReauthError> {
+        self.asked.store(true, Ordering::SeqCst);
+        self.approval
+            .lock()
+            .expect("one prompt at a time")
+            .recv()
+            .map_err(|_| OsReauthError::Cancelled)
+    }
+}
+
+/// The app on a remembered directory with the prompt that turning OS sign-in on shows. Sending
+/// approves it.
+fn with_the_prompt_open(
+    cx: &mut TestAppContext,
+    store: &Arc<InMemoryCredentialStore>,
+) -> (Entity<AppView>, VisualTestContext, Sender<()>) {
+    remembered_with_gate(cx, store, Gate::Ungated);
+    let (approve, approval) = mpsc::channel();
+    let prompt = Arc::new(OpenPrompt {
+        asked: AtomicBool::new(false),
+        approval: Mutex::new(approval),
+    });
+    let (_window, view, mut visual) = relaunch_authenticating(cx, store, prompt.clone(), None);
+    wait_for_layout(&view, &mut visual);
+    open_data_and_security(&view, &mut visual);
+    click_in_settings(&mut visual, OS_SIGN_IN_SELECTOR);
+    wait_until(&mut visual, |_| prompt.asked.load(Ordering::SeqCst));
+    (view, visual, approve)
+}
+
+/// Approves the open prompt and checks that the row says why nothing was stored.
+fn approving_stores_nothing(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    store: &InMemoryCredentialStore,
+    approve: &Sender<()>,
+) {
+    assert!(!remembered_entry_exists(store), "the entry is deleted");
+    approve.send(()).expect("the prompt is open");
+    wait_until(visual, |visual| !row(view, visual).busy());
+
+    assert!(
+        !remembered_entry_exists(store),
+        "the keys are stored again, remember_device is {}",
+        saved_config().unlock.remember_device
+    );
+    let shown = row(view, visual);
+    assert_eq!(shown.gate, Gate::Ungated);
+    assert_eq!(
+        shown.problem.as_deref(),
+        Some("There is no remembered entry for this directory.")
+    );
+}
+
+#[gpui::test]
+async fn approving_the_prompt_after_forgetting_the_device_stores_nothing(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let store = in_memory_store();
+    let (view, mut visual, approve) = with_the_prompt_open(cx, &store);
+
+    click_in_settings(&mut visual, FORGET_DEVICE_SELECTOR);
+    wait_until(&mut visual, |visual| toast_count(visual) == 1);
+
+    approving_stores_nothing(&view, &mut visual, &store, &approve);
+}
+
+#[gpui::test]
+async fn approving_the_prompt_after_a_passkey_change_stores_nothing(cx: &mut TestAppContext) {
+    let _data_dir = isolated_data_dir();
+    let store = in_memory_store();
+    let (view, mut visual, approve) = with_the_prompt_open(cx, &store);
+
+    click_in_settings(&mut visual, OPEN_PASSKEY_DIALOG_SELECTOR);
+    for text in [PASSKEY, NEW_PASSKEY, NEW_PASSKEY] {
+        type_into_focus(&mut visual, text);
+        keys(&mut visual, "tab");
+    }
+    click(&mut visual, CHANGE_PASSKEY_SELECTOR);
+    wait_until(&mut visual, |visual| {
+        view.read_with(visual, |view, cx| view.passkey_dialog(cx).is_none())
+    });
+
+    approving_stores_nothing(&view, &mut visual, &store, &approve);
 }
 
 #[gpui::test]

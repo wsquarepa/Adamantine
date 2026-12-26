@@ -266,7 +266,7 @@ If the store cannot be reached while forgetting, the setting is still turned off
 
 ## OS re-authentication
 
-A remembered device can also require OS sign-in: turn on **Require OS sign-in to unlock** in Settings › Data & security, below the Remembered device row (the row appears only while this directory has a remembered device). Turning it on runs the check once, and it stays off if the check does not pass. Turning it off asks for nothing. The choice is recorded in the remembered entry itself, not in `config.toml`, so it goes away with the entry when you forget the device or change the passkey.
+A remembered device can also require OS sign-in: turn on **Require OS sign-in to unlock** in Settings › Data & security, below the Remembered device row (the row appears only while this directory has a remembered device). Turning it on runs the check once, and it stays off if the check does not pass, or if you forgot the device or changed the passkey before answering it. Turning it off asks for nothing. The choice is recorded in the remembered entry itself, not in `config.toml`, so it goes away with the entry when you forget the device or change the passkey.
 
 **What it protects against.** Someone at your unlocked desk who opens Adamantine Chat: before the remembered key is used, the operating system asks who you are. The check runs only at launch; once unlocked, the keys are in memory and the app does not ask again.
 
