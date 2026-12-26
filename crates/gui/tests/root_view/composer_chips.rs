@@ -1683,9 +1683,7 @@ async fn a_note_refused_on_closing_is_asked_about_once(cx: &mut TestAppContext) 
             question
         );
         click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-        wait_until(&mut visual, |visual| {
-            visual.windows().is_empty() || rendered(visual, CONFIRM_ACCEPT_SELECTOR).is_some()
-        });
+        wait_for_the_question(&mut visual, &shown);
 
         assert!(visual.windows().is_empty(), "nothing is asked again");
         assert_eq!(stored_note(&id).text, "");
