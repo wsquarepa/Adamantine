@@ -1879,52 +1879,7 @@ fn active_background(visual: &mut VisualTestContext) -> gpui::Hsla {
 }
 
 #[gpui::test]
-async fn a_theme_row_that_fails_validation_shows_why_and_is_not_written(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
-    let set = theme_set(&[
-        OCEAN_THEME,
-        r#"{"name": "Murky", "mode": "dark", "colors": {"background": "not-a-colour"}}"#,
-        r#"{"name": "Odd", "mode": "sepia"}"#,
-    ]);
-    let (_files, paths) = files_on_disk(&[("mixed.json", &set)]);
-    let rows = drop_in_the_window(&view, &mut visual, &paths);
-    let shown: Vec<(&str, &str)> = rows
-        .iter()
-        .map(|row| (row.name.as_str(), row.preview.as_str()))
-        .collect();
-    assert_eq!(shown, [("Ocean", "Dark"), ("Murky", "Dark"), ("Odd", "")]);
-    assert_eq!(rows[0].state, RowState::Ready);
-    let reason = |row: &ImportRow| match &row.state {
-        RowState::Unreadable(reason) => reason.clone(),
-        state => panic!("{} is not refused: {state:?}", row.name),
-    };
-    let murky = reason(&rows[1]);
-    assert!(
-        murky.contains(r#"`background` is "not-a-colour""#),
-        "the reason names the key and value: {murky}"
-    );
-    let odd = reason(&rows[2]);
-    assert!(
-        odd.contains(r#"`mode` "sepia""#),
-        "the reason names the key and value: {odd}"
-    );
-    assert_eq!(ready_count(&view, &visual), 1);
-
-    commit_import(&view, &mut visual);
-
-    assert_eq!(
-        import_status(&view, &visual).as_deref(),
-        Some("Imported 1 of 3, 2 failed")
-    );
-    assert_eq!(
-        theme_files(),
-        [("ocean.json".to_owned(), vec![theme_value(OCEAN_THEME)])]
-    );
-}
-
-#[gpui::test]
-async fn an_unnamed_theme_is_refused_on_its_own_row_and_its_siblings_still_import(
+async fn a_theme_row_that_cannot_be_imported_says_why_and_is_not_written_while_its_siblings_are(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
@@ -1932,49 +1887,71 @@ async fn an_unnamed_theme_is_refused_on_its_own_row_and_its_siblings_still_impor
     let set = theme_set(&[
         r#"{"name": 5, "mode": "dark"}"#,
         OCEAN_THEME,
+        r#"{"name": "Murky", "mode": "dark", "colors": {"background": "not-a-colour"}}"#,
+        r#"{"name": "Odd", "mode": "sepia"}"#,
         r#"{"mode": "light"}"#,
+        "7",
+        PAPER_THEME,
     ]);
-    let (_files, paths) = files_on_disk(&[("unnamed.json", &set)]);
+    let (_files, paths) = files_on_disk(&[("mixed.json", &set)]);
     let rows = drop_in_the_window(&view, &mut visual, &paths);
-    let reason = |row: &ImportRow| match &row.state {
-        RowState::Unreadable(reason) => reason.clone(),
-        state => panic!("{:?} is not refused: {state:?}", row.name),
-    };
+    let names: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
     assert_eq!(
-        import_status(&view, &visual).as_deref(),
-        Some("2 will not be imported"),
-        "it counts the themes, not their one file"
-    );
-    let numbered = reason(&rows[0]);
-    assert!(
-        numbered.contains("`name` 5"),
-        "the reason names the key and value: {numbered}"
-    );
-    assert_eq!(
-        (rows[0].name.as_str(), rows[2].name.as_str()),
-        ("unnamed.json", "unnamed.json"),
+        names,
+        [
+            "mixed.json",
+            "Ocean",
+            "Murky",
+            "Odd",
+            "mixed.json",
+            "mixed.json",
+            "Paper"
+        ],
         "a theme without a name is titled by its file"
     );
     assert_eq!(
-        (rows[1].name.as_str(), &rows[1].state),
-        ("Ocean", &RowState::Ready)
+        [&rows[1], &rows[2], &rows[3]].map(|row| row.preview.as_str()),
+        ["Dark", "Dark", ""]
     );
-    let missing = reason(&rows[2]);
-    assert!(
-        missing.contains("`name` nothing"),
-        "the reason names the key and its absence: {missing}"
+    assert_eq!(
+        (&rows[1].state, &rows[6].state),
+        (&RowState::Ready, &RowState::Ready)
     );
-    assert_eq!(ready_count(&view, &visual), 1);
+    for (index, expected) in [
+        (0, "`name` 5"),
+        (2, r#"`background` is "not-a-colour""#),
+        (3, r#"`mode` "sepia""#),
+        (4, "`name` nothing"),
+        (5, "`themes[5]`"),
+        (5, " 7,"),
+    ] {
+        let RowState::Unreadable(reason) = &rows[index].state else {
+            panic!("row {index} is not refused: {:?}", rows[index]);
+        };
+        assert!(
+            reason.contains(expected),
+            "row {index} says {expected}: {reason}"
+        );
+    }
+    assert_eq!(
+        import_status(&view, &visual).as_deref(),
+        Some("5 will not be imported"),
+        "it counts the themes, not their one file"
+    );
+    assert_eq!(ready_count(&view, &visual), 2);
 
     commit_import(&view, &mut visual);
 
     assert_eq!(
         import_status(&view, &visual).as_deref(),
-        Some("Imported 1 of 3, 2 failed")
+        Some("Imported 2 of 7, 5 failed")
     );
     assert_eq!(
         theme_files(),
-        [("ocean.json".to_owned(), vec![theme_value(OCEAN_THEME)])]
+        [
+            ("ocean.json".to_owned(), vec![theme_value(OCEAN_THEME)]),
+            ("paper.json".to_owned(), vec![theme_value(PAPER_THEME)]),
+        ]
     );
 }
 
@@ -2001,47 +1978,6 @@ async fn a_new_theme_whose_file_name_is_in_use_takes_the_next_free_one(cx: &mut 
             ("ocean.json".to_owned(), vec![theme_value(deep)]),
         ],
         "the file of another theme is never taken"
-    );
-}
-
-#[gpui::test]
-async fn an_entry_of_a_set_that_is_not_an_object_is_refused_on_its_own_row_naming_its_index(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) = open_visual_app_with(cx, library_startup().0);
-    let set = theme_set(&[OCEAN_THEME, "7", PAPER_THEME]);
-    let (_files, paths) = files_on_disk(&[("entries.json", &set)]);
-    let rows = drop_in_the_window(&view, &mut visual, &paths);
-    let shown: Vec<&str> = rows.iter().map(|row| row.name.as_str()).collect();
-    assert_eq!(shown, ["Ocean", "entries.json", "Paper"]);
-    assert_eq!(
-        (&rows[0].state, &rows[2].state),
-        (&RowState::Ready, &RowState::Ready)
-    );
-    let RowState::Unreadable(reason) = &rows[1].state else {
-        panic!(
-            "the entry that is not an object is not refused: {:?}",
-            rows[1]
-        );
-    };
-    assert!(
-        reason.contains("`themes[1]`") && reason.contains(" 7,"),
-        "the reason names the entry and its value: {reason}"
-    );
-
-    commit_import(&view, &mut visual);
-
-    assert_eq!(
-        import_status(&view, &visual).as_deref(),
-        Some("Imported 2 of 3, 1 failed")
-    );
-    assert_eq!(
-        theme_files(),
-        [
-            ("ocean.json".to_owned(), vec![theme_value(OCEAN_THEME)]),
-            ("paper.json".to_owned(), vec![theme_value(PAPER_THEME)]),
-        ]
     );
 }
 
