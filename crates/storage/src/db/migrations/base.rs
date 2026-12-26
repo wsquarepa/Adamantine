@@ -249,7 +249,6 @@ fn schema() -> String {
              speaker_id TEXT REFERENCES characters(id),
              PRIMARY KEY (session_id, id)
          );
-         CREATE INDEX idx_messages_session ON messages(session_id);
 
          CREATE VIRTUAL TABLE messages_fts USING fts5(
              content,
@@ -281,7 +280,6 @@ fn schema() -> String {
              updated_at TEXT NOT NULL,
              PRIMARY KEY (session_id, content_hash)
          );
-         CREATE INDEX idx_file_summaries_status ON file_summaries(status);
 
          CREATE TABLE dismissed_template_prompts (
              template_hash TEXT PRIMARY KEY NOT NULL,
