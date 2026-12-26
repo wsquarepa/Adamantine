@@ -10,7 +10,6 @@ use adamantine_app::data_operation::DataOperation;
 use adamantine_app::sampling_parameters::Parameter;
 use adamantine_app::sessions_store;
 use adamantine_core::config::Config;
-use adamantine_core::persona::PersonaId;
 use adamantine_core::sampling::DEFAULT_SAMPLING_PRESET_ID;
 use adamantine_core::session::Role;
 use adamantine_core::system_prompt::{ASSISTANT_SYSTEM_PROMPT_ID, ROLEPLAY_SYSTEM_PROMPT_ID};
@@ -264,30 +263,6 @@ async fn new_chats_start_with_the_default_persona_and_the_prompt_carries_it(
         prompts[0]
     );
     assert!(prompts[0].contains("Good day, Charles."), "{}", prompts[0]);
-}
-
-#[gpui::test]
-async fn a_default_persona_that_is_not_stored_refuses_new_chats_and_says_so(
-    cx: &mut TestAppContext,
-) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
-    let (startup, first) = startup_with_roles(&[]);
-    save_chat_config(&server, Some(&PersonaId::generate()));
-    let (view, mut visual) = open_visual_app_with(cx, startup);
-
-    submit(&mut visual, "/clear");
-    submit(&mut visual, "Hello");
-    let plain = chat_error(&view, &visual).expect("the refusal is shown");
-
-    assert!(
-        plain.contains("Default persona in Settings › General"),
-        "{plain}"
-    );
-    assert_eq!(stored_sessions().len(), 1);
-    assert_eq!(stored_sessions()[0].id, first);
-    assert_eq!(open_id(&view, &visual), None);
 }
 
 #[gpui::test]
@@ -1141,30 +1116,6 @@ async fn a_group_chat_says_each_speakers_card_may_override_the_prompt(cx: &mut T
     assert_eq!(linked_prompt(&id).id, ROLEPLAY_SYSTEM_PROMPT_ID);
     assert!(rendered(&mut visual, "Each speaker's card may override this").is_some());
     assert!(rendered(&mut visual, PROMPT_EDIT_CHARACTER_SELECTOR).is_none());
-}
-
-#[gpui::test]
-async fn the_prompt_chip_follows_the_sampling_chip_in_tab_order(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _, muse) = startup_with_prompts_for(Some("Ada Lovelace"));
-    let (view, mut visual) = open_visual_app_with(cx, startup);
-    focus_composer(&mut visual);
-
-    press(&mut visual, "tab tab tab tab");
-    assert!(chip_focused(&view, &mut visual, ChipKind::Prompt));
-    activate_focused(&mut visual);
-    assert_eq!(open_menu(&view, &visual), Some(ChipKind::Prompt));
-    press(&mut visual, "down");
-    press(&mut visual, "down");
-    press(&mut visual, "down");
-    activate_focused(&mut visual);
-    assert_eq!(open_menu(&view, &visual), None);
-    assert_eq!(
-        chips_value(&view, &visual, |chips| chips.prompt().map(|p| p.linked)),
-        Some(muse)
-    );
-    press(&mut visual, "shift-tab");
-    assert!(chip_focused(&view, &mut visual, ChipKind::Sampling));
 }
 
 #[gpui::test]

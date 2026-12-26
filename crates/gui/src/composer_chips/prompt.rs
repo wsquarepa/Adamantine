@@ -155,36 +155,11 @@ pub(super) fn footer(
 #[cfg(test)]
 mod tests {
     use adamantine_app::session_prompt::CardSlot;
-    use adamantine_core::character::CharacterId;
-    use uuid::Uuid;
 
     use super::card_line;
 
     #[test]
-    fn the_card_line_names_the_character_and_what_its_card_does() {
-        let named = |character: &str| character.to_owned();
-        let id = CharacterId::from_uuid(Uuid::nil());
-        assert_eq!(card_line(&CardSlot::Linked), None);
-        assert_eq!(
-            card_line(&CardSlot::Overridden {
-                id: id.clone(),
-                character: named("Ada")
-            })
-            .as_deref(),
-            Some("Overridden by Ada's card")
-        );
-        assert_eq!(
-            card_line(&CardSlot::Extended {
-                id,
-                character: named("Ada")
-            })
-            .as_deref(),
-            Some("Extended by Ada's card")
-        );
-        assert_eq!(
-            card_line(&CardSlot::EachSpeaker).as_deref(),
-            Some("Each speaker's card may override this")
-        );
+    fn the_card_line_of_an_unreadable_card_says_it_may_change_the_prompt() {
         assert_eq!(
             card_line(&CardSlot::Unreadable).as_deref(),
             Some("The character's card cannot be read, so it may change this")

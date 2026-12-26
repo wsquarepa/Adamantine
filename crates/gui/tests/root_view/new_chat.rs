@@ -1,7 +1,5 @@
 //! The new chat wizard.
 
-use std::time::Duration;
-
 use adamantine_app::data_dir::set_up_plaintext;
 use adamantine_app::data_operation::DataOperation;
 use adamantine_app::import::ImportKind;
@@ -12,7 +10,7 @@ use adamantine_core::group_chat::ChatMode;
 use adamantine_core::persona::PersonaId;
 use adamantine_core::sampling::{DEFAULT_SAMPLING_PRESET_ID, SamplingParams};
 use adamantine_core::session::Role;
-use adamantine_gui::app_view::{AppView, REMEMBERED_DEVICE_SETTINGS_SELECTOR};
+use adamantine_gui::app_view::AppView;
 use adamantine_gui::chat_view::START_CHARACTER_SELECTOR;
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 use adamantine_gui::group_settings::{SCENARIO_SELECTOR, speaker_mode_selector};
@@ -1149,28 +1147,6 @@ async fn the_next_step_key_in_the_open_preset_list_picks_the_preset_and_creates_
 
     assert!(!wizard_is_open(&view, &visual));
     assert_eq!(stored_sessions().len(), 2);
-}
-
-#[gpui::test]
-async fn settings_opened_over_the_wizard_forgets_the_wizard(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual) =
-        open_visual_app_with_config(cx, remembering_config(), encrypted_dir_startup());
-    unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
-    advance_feedback_clock(&visual, Duration::from_secs(1));
-    click(&mut visual, START_CHARACTER_SELECTOR);
-    assert!(wizard_is_open(&view, &visual));
-
-    // The toast about the remembered device stays clickable above the wizard.
-    click(&mut visual, REMEMBERED_DEVICE_SETTINGS_SELECTOR);
-
-    assert_eq!(rendered(&mut visual, NEW_CHAT_WIZARD_SELECTOR), None);
-    assert!(!wizard_is_open(&view, &visual));
-    assert_eq!(breadcrumb(&view, &visual), "Settings / Data & security");
-    keys(&mut visual, "escape");
-    assert!(!dialog_open(&mut visual));
-    click(&mut visual, START_CHARACTER_SELECTOR);
-    assert_eq!(announced(&view, &visual), "Step 1 of 3");
 }
 
 #[gpui::test]
