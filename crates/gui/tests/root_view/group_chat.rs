@@ -53,8 +53,7 @@ async fn a_chain_streams_each_speaker_under_their_own_header(cx: &mut TestAppCon
     let (view, mut visual, id) = open_group_on(cx, &replies.api_url, GroupSetup::default(), &[]);
     let [first, second] = default_speaker_colours(&mut visual);
 
-    send(&mut visual, "Hello both");
-    wait_for_draft(&view, &mut visual, "I am {{char}}");
+    send_until(&view, &mut visual, "Hello both", "I am {{char}}");
 
     assert_eq!(header(&view, &visual, 1), (ADA.to_owned(), Some(first)));
     assert_eq!(
@@ -110,8 +109,7 @@ async fn stop_during_the_second_speaker_keeps_both_replies_with_their_speakers(
 ) {
     let (_runtime, replies, _data_dir) = turns_fixture(&["Whole", "Half b", "Never sent"]);
     let (view, mut visual, id) = open_group_on(cx, &replies.api_url, GroupSetup::default(), &[]);
-    send(&mut visual, "Hello both");
-    wait_for_draft(&view, &mut visual, "Whole");
+    send_until(&view, &mut visual, "Hello both", "Whole");
     replies.release();
     wait_for_draft(&view, &mut visual, "Half b");
 

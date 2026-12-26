@@ -2246,8 +2246,7 @@ pub(crate) fn pick(visual: &mut VisualTestContext, opener: &'static str, option:
 }
 
 pub(crate) fn send_message(view: &Entity<AppView>, visual: &mut VisualTestContext, text: &str) {
-    type_message(visual, text);
-    press_enter(visual);
+    send(visual, text);
     wait_for_idle_chat(view, visual);
 }
 
@@ -3532,6 +3531,18 @@ pub(crate) fn stored_summaries(id: &str) -> Vec<(String, Option<usize>, Vec<usiz
 pub(crate) fn send(visual: &mut VisualTestContext, text: &str) {
     type_message(visual, text);
     press_enter(visual);
+}
+
+/// [`send`], then waits until the reply drawn so far is `drawn`.
+#[track_caller]
+pub(crate) fn send_until(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    text: &str,
+    drawn: &str,
+) {
+    send(visual, text);
+    wait_for_draft(view, visual, drawn);
 }
 
 /// The attachment the open viewer shows, if one is open.

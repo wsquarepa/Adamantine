@@ -635,9 +635,7 @@ async fn restore_is_refused_inline_while_a_reply_streams(cx: &mut TestAppContext
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
     take_points(1);
     let point = indexed_points_newest_first().remove(0);
-    type_message(&mut visual, "Tell me a story");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Once");
+    send_until(&view, &mut visual, "Tell me a story", "Once");
     open_settings_at(&mut visual, Section::DataSecurity);
     show_listed_points(&view, &mut visual, 1);
 
@@ -845,9 +843,7 @@ async fn the_database_and_the_passkey_are_left_alone_while_a_reply_streams(
     let (view, mut visual) = open_chatting(cx, &stream.api_url, encrypted_dir_startup());
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     new_blank_chat(&view, &mut visual);
-    type_message(&mut visual, "Tell me a story");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Once");
+    send_until(&view, &mut visual, "Tell me a story", "Once");
     open_settings_at(&mut visual, Section::DataSecurity);
 
     click(&mut visual, REPLACE_DATABASE_SELECTOR);

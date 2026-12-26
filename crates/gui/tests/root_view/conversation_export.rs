@@ -374,8 +374,7 @@ async fn a_message_still_being_stored_has_a_disabled_export_entry_that_is_passed
         request.contains(r#""stream":true"#)
     });
     let (view, mut visual, _) = open_chat(cx, &held.api_url, &[]);
-    type_message(&mut visual, "Hello");
-    press_enter(&mut visual);
+    send(&mut visual, "Hello");
     wait_until(&mut visual, |_| {
         runtime
             .block_on(server.received_requests())

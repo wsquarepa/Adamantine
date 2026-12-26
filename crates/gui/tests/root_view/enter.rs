@@ -176,9 +176,7 @@ async fn while_a_reply_streams_and_is_stored_enter_keeps_the_text_and_says_what_
 ) {
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Once"])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
-    type_message(&mut visual, "Say hello");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Once");
+    send_until(&view, &mut visual, "Say hello", "Once");
     for typed in ["", "And then?", "/continue"] {
         type_anew(&mut visual, typed);
         let alerts = spoken(&mut visual, "Alert");
@@ -207,12 +205,9 @@ async fn while_a_reply_streams_and_is_stored_enter_keeps_the_text_and_says_what_
 async fn retry_during_a_reply_asks_for_that_reply_again(cx: &mut TestAppContext) {
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["O"])]);
     let (view, mut visual, id) = open_chat(cx, &stream.api_url, &[]);
-    type_message(&mut visual, "Say hello");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "O");
+    send_until(&view, &mut visual, "Say hello", "O");
 
-    type_message(&mut visual, "/retry");
-    press_enter(&mut visual);
+    send(&mut visual, "/retry");
     wait_until(&mut visual, |visual| {
         stream.following_prompt().is_some() || chat_error(&view, visual).is_some()
     });

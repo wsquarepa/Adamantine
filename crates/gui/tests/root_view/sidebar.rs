@@ -383,9 +383,7 @@ async fn a_rows_preview_follows_the_partial_reply_left_by_opening_another_sessio
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Half a"])]);
     let (startup, ids) = seeded_startup(&[("Other", 0), ("Busy", 0)]);
     let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
-    type_message(&mut visual, "Hello");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Half a");
+    send_until(&view, &mut visual, "Hello", "Half a");
 
     // The listing that shows the other session is over before the partial reply is stored.
     let (release, holder) = hold_write_lock();

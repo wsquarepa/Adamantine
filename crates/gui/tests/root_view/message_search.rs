@@ -1047,9 +1047,7 @@ async fn a_jump_into_the_open_session_while_it_generates_leaves_the_stored_branc
     ]);
     let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
     assert_eq!(open_id(&view, &visual).as_deref(), Some(ids[1].as_str()));
-    type_message(&mut visual, "And then?");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Half of an answer");
+    send_until(&view, &mut visual, "And then?", "Half of an answer");
 
     search(&mut visual, "west");
     press(&mut visual, "down");
@@ -1550,9 +1548,7 @@ async fn a_hit_off_the_branch_while_the_reply_generates_says_to_wait_inline(
     let (startup, ids) = seeded_sessions(vec![("Crossroads", branched_session())]);
     let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
     assert_eq!(open_id(&view, &visual).as_deref(), Some(ids[0].as_str()));
-    type_message(&mut visual, "And then?");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Half of an answer");
+    send_until(&view, &mut visual, "And then?", "Half of an answer");
 
     search(&mut visual, "lighthouse");
     press(&mut visual, "down");
@@ -1619,8 +1615,7 @@ fn open_group_mid_round(
     submit(&mut visual, "/retry");
     replies.release();
     wait_for_idle_chat(&view, &mut visual);
-    send(&mut visual, "And then?");
-    wait_for_draft(&view, &mut visual, "A1");
+    send_until(&view, &mut visual, "And then?", "A1");
     settle_stored_work(&mut visual);
     (view, visual)
 }
@@ -1784,9 +1779,7 @@ async fn revealing_a_hit_on_the_branch_drops_the_line_a_refused_hit_left(cx: &mu
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Half of", " an answer"])]);
     let (startup, _) = seeded_sessions(vec![("Crossroads", harbour_crossroads())]);
     let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
-    type_message(&mut visual, "And then?");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Half of an answer");
+    send_until(&view, &mut visual, "And then?", "Half of an answer");
     search(&mut visual, "harbour");
     enter_hit_holding(&view, &mut visual, "lighthouse");
     assert_eq!(
@@ -1810,8 +1803,7 @@ async fn a_reasoning_hit_in_the_session_generating_opens_its_reasoning(cx: &mut 
     let (startup, ids) = seeded(&[("Thoughtful", &THOUGHTFUL)]);
     let (view, mut visual) =
         open_chatting_configured(cx, reasoning_config(), &stream.api_url, startup);
-    type_message(&mut visual, "And then?");
-    press_enter(&mut visual);
+    send(&mut visual, "And then?");
     wait_until(&mut visual, |visual| draft(&view, visual).is_some());
     assert!(!reasoning_open(&view, &visual, 1));
 
@@ -1833,9 +1825,7 @@ async fn saying_why_a_hit_did_not_open_moves_no_hit_row(cx: &mut TestAppContext)
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Half of", " an answer"])]);
     let (startup, _) = seeded_sessions(vec![("Crossroads", harbour_crossroads())]);
     let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
-    type_message(&mut visual, "And then?");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Half of an answer");
+    send_until(&view, &mut visual, "And then?", "Half of an answer");
     search(&mut visual, "harbour");
     for window in [size(px(1200.), px(800.)), size(px(520.), px(400.))] {
         visual.simulate_resize(window);

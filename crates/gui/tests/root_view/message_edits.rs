@@ -84,8 +84,7 @@ async fn an_edit_saved_while_a_reply_streams_waits_in_its_editor_and_the_reply_g
             &[(Role::User, "Question"), (Role::Assistant, "Answer")],
         );
         visual.simulate_resize(window);
-        send(&mut visual, "More");
-        wait_for_draft(&view, &mut visual, "Half a");
+        send_until(&view, &mut visual, "More", "Half a");
         edit_row(&mut visual, 1, ", edited");
         let place = bounds_of(&mut visual, EDITOR_SELECTOR);
 
@@ -127,8 +126,7 @@ async fn a_retry_that_waits_for_the_reply_it_stopped_does_not_take_the_place_of_
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Half a"])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &FOUR_MESSAGES);
     visual.simulate_resize(size(px(1200.), px(1200.)));
-    send(&mut visual, "Go on");
-    wait_for_draft(&view, &mut visual, "Half a");
+    send_until(&view, &mut visual, "Go on", "Half a");
     let (release, holder) = hold_write_lock();
 
     click_unsettled(&mut visual, leak(retry_row_selector(1)));

@@ -223,9 +223,7 @@ fn start_a_reply_from_ada(
 ) -> (Entity<AppView>, VisualTestContext) {
     let (startup, _) = startup_with_chosen_roles(&[], Some("Ada Lovelace"), None);
     let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
-    type_message(&mut visual, "Say hello");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Once");
+    send_until(&view, &mut visual, "Say hello", "Once");
     (view, visual)
 }
 
@@ -492,8 +490,7 @@ fn a_reply_that_has_only_thought_is_thinking_over_the_line_its_text_will_take_at
     let (startup, _) = startup_with_chosen_roles(&[], Some("Ada Lovelace"), None);
     let (view, mut visual) = open_visual_app_with_config(cx, config, startup);
     resize(&mut visual, window);
-    type_message(&mut visual, "Why?");
-    press_enter(&mut visual);
+    send(&mut visual, "Why?");
     let drawn = |view: &Entity<AppView>, visual: &VisualTestContext| {
         chat_value(view, visual, |chat, cx| chat.rendered_draft_text(cx)).unwrap_or_default()
     };
@@ -645,8 +642,7 @@ async fn the_no_reply_line_gives_way_to_an_edit_the_speaker_question_and_a_branc
     // A second version of the last message, to move between.
     hover(&mut visual, leak(message_selector(2)));
     click(&mut visual, leak(edit_selector(2)));
-    type_message(&mut visual, " again");
-    press_enter(&mut visual);
+    send(&mut visual, " again");
     wait_until(&mut visual, |visual| asks_who(&view, visual));
     type_message(&mut visual, " again");
     assert!(shown(&mut visual), "on the second version");
@@ -684,8 +680,7 @@ async fn the_no_reply_line_needs_a_connection(cx: &mut TestAppContext) {
 async fn a_reply_stopped_before_it_said_anything_leaves_retry_behind(cx: &mut TestAppContext) {
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&[])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
-    type_message(&mut visual, "Go");
-    press_enter(&mut visual);
+    send(&mut visual, "Go");
     assert_eq!(rendered(&mut visual, UNANSWERED_SELECTOR), None);
 
     press(&mut visual, "escape");
@@ -760,9 +755,7 @@ async fn the_edit_line_stands_under_the_status_line_and_the_failure_line(cx: &mu
         let messages = [(Role::User, "Hi"), (Role::Assistant, "Hello")];
         let (view, mut visual, _) = open_chat(cx, &stream.api_url, &messages);
         resize(&mut visual, window);
-        type_message(&mut visual, "Go");
-        press_enter(&mut visual);
-        wait_for_draft(&view, &mut visual, "Once");
+        send_until(&view, &mut visual, "Go", "Once");
         focus_message(&mut visual, 0);
         click(&mut visual, leak(edit_selector(0)));
 
@@ -789,9 +782,7 @@ async fn the_edit_line_stands_under_the_status_line_and_the_failure_line(cx: &mu
 async fn the_clock_starts_again_for_each_speaker_of_a_group(cx: &mut TestAppContext) {
     let (_runtime, replies, _data_dir) = turns_fixture(&["A1", "B1"]);
     let (view, mut visual, _) = open_group_on(cx, &replies.api_url, GroupSetup::default(), &[]);
-    type_message(&mut visual, "Go");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "A1");
+    send_until(&view, &mut visual, "Go", "A1");
     visual.executor().advance_clock(Duration::from_secs(11));
     visual.run_until_parked();
     assert_eq!(

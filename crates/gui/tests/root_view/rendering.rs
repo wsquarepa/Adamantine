@@ -151,9 +151,7 @@ fn a_reply_that_nests_too_deep_only_from_its_last_block_on_is_drawn_as_a_whole(
     ] {
         let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&[first]), phase(&[&rest])]);
         let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
-        type_message(&mut visual, "Go");
-        press_enter(&mut visual);
-        wait_for_draft(&view, &mut visual, first);
+        send_until(&view, &mut visual, "Go", first);
 
         stream.release();
         wait_for_draft(&view, &mut visual, &format!("{first}{rest}"));
@@ -249,8 +247,7 @@ async fn a_streaming_code_block_stays_intact_when_its_fence_closes(cx: &mut Test
     ]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
 
-    type_message(&mut visual, "Go");
-    press_enter(&mut visual);
+    send(&mut visual, "Go");
     for (source, code) in [
         (
             "```rust\nfn main() {\n    // **first**",
@@ -304,9 +301,7 @@ async fn a_display_rule_stored_while_the_app_runs_shows_from_the_next_turn(
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
     store_rules(&[display_rule("colour", "color", RuleTarget::Assistant)]);
 
-    type_message(&mut visual, "Go");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "the colour red");
+    send_until(&view, &mut visual, "Go", "the colour red");
 
     assert_eq!(
         chat_value(&view, &visual, |chat, cx| chat.rendered_draft_text(cx))
@@ -585,8 +580,7 @@ async fn a_reply_that_thought_in_this_run_says_for_how_long(cx: &mut TestAppCont
     });
     let (view, mut visual, id) = open_chat_configured(cx, reasoning_config(), &stream.api_url, &[]);
 
-    type_message(&mut visual, "Why?");
-    press_enter(&mut visual);
+    send(&mut visual, "Why?");
     wait_until(&mut visual, |visual| {
         chat_value(&view, visual, |chat, _| chat.reasoning().contains("plan"))
     });
@@ -712,8 +706,7 @@ async fn with_show_thinking_saved_the_streaming_reasoning_starts_open_and_a_reco
     );
     assert!(rendered(&mut visual, leak(reasoning_body_selector(1))).is_some());
 
-    type_message(&mut visual, "Why?");
-    press_enter(&mut visual);
+    send(&mut visual, "Why?");
     wait_until(&mut visual, |visual| {
         chat_value(&view, visual, |chat, _| chat.reasoning().contains("plan"))
     });
@@ -731,9 +724,7 @@ async fn a_focused_reasoning_toggle_is_still_focused_once_the_reply_is_stored(
 ) {
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["<think>plan</think>Done"])]);
     let (view, mut visual, _) = open_chat_configured(cx, reasoning_config(), &stream.api_url, &[]);
-    type_message(&mut visual, "Why?");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Done");
+    send_until(&view, &mut visual, "Why?", "Done");
     focus_message(&mut visual, 1);
     // The streaming reply's Copy, then the toggle.
     tab(&mut visual, 2);
@@ -841,8 +832,7 @@ async fn reasoning_streams_into_a_collapsed_section_above_the_reply(cx: &mut Tes
     ]);
     let (view, mut visual, id) = open_chat_configured(cx, reasoning_config(), &stream.api_url, &[]);
 
-    type_message(&mut visual, "Why?");
-    press_enter(&mut visual);
+    send(&mut visual, "Why?");
     wait_until(&mut visual, |visual| {
         chat_value(&view, visual, |chat, _| {
             chat.reasoning().contains("plan the answer")
@@ -888,8 +878,7 @@ async fn reasoning_streams_into_a_collapsed_section_above_the_reply(cx: &mut Tes
 async fn the_reasoning_of_a_stopped_reply_stays_open(cx: &mut TestAppContext) {
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["plan\n</think>\n\n", "Do"])]);
     let (view, mut visual, _) = open_chat_configured(cx, reasoning_config(), &stream.api_url, &[]);
-    type_message(&mut visual, "Why?");
-    press_enter(&mut visual);
+    send(&mut visual, "Why?");
     wait_until(&mut visual, |visual| {
         draft(&view, visual).is_some_and(|text| text.trim() == "Do")
     });
@@ -935,9 +924,7 @@ async fn a_streaming_reply_keeps_its_single_line_breaks(cx: &mut TestAppContext)
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["one\n", "two\nthree"])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
 
-    type_message(&mut visual, "Go");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "one\ntwo\nthree");
+    send_until(&view, &mut visual, "Go", "one\ntwo\nthree");
 
     assert_eq!(
         chat_value(&view, &visual, |chat, cx| chat.rendered_draft_text(cx))
@@ -956,9 +943,7 @@ async fn text_selected_in_a_streaming_reply_stays_selected_past_a_line_break(
     let (_runtime, stream, _data_dir) =
         stream_fixture(vec![phase(&["one"]), phase(&["\n"]), phase(&["two"])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
-    type_message(&mut visual, "Go");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "one");
+    send_until(&view, &mut visual, "Go", "one");
     let body = rendered(&mut visual, DRAFT_BODY_SELECTOR).expect("the draft renders");
     let first_word = body.origin + point(px(4.), px(6.));
     for click_count in [1, 2] {
@@ -1276,9 +1261,7 @@ async fn tab_shows_a_link_clear_of_the_status_of_a_reply_still_being_written(
     let (_runtime, stream, _data_dir) =
         stream_fixture(vec![phase(&[&text]), phase(&[" The end."])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
-    type_message(&mut visual, "Go");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, &text);
+    send_until(&view, &mut visual, "Go", &text);
     focus_message(&mut visual, 1);
     let covers = bounds_of(&mut visual, WRITING_STATUS_SELECTOR);
 
@@ -1303,9 +1286,7 @@ async fn a_link_that_a_reply_still_being_written_draws_anew_leaves_the_focus_on_
         phase(&[" and more.\n\nThe end."]),
     ]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
-    type_message(&mut visual, "Go");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, &format!("{first})"));
+    send_until(&view, &mut visual, "Go", &format!("{first})"));
     press_until_focused(&mut visual, "shift-tab", "this");
     assert!(chat_value(&view, &visual, |chat, _| chat.is_following()));
 
@@ -1337,8 +1318,7 @@ async fn a_streaming_reply_is_shown_the_way_it_will_be_once_stored(cx: &mut Test
     let (view, mut visual, id) =
         open_chat_configured_with_rules(cx, reasoning_config(), &stream.api_url, &[], &[hidden]);
 
-    type_message(&mut visual, "Why?");
-    press_enter(&mut visual);
+    send(&mut visual, "Why?");
     wait_until(&mut visual, |visual| {
         chat_value(&view, visual, |chat, _| {
             chat.reasoning().contains("plan it")
@@ -1380,8 +1360,7 @@ async fn a_streaming_reply_has_the_names_filled_in_like_a_stored_one(cx: &mut Te
     let (startup, _) = startup_with_chosen_roles(&[], Some(ADA), Some("Charles"));
     let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
 
-    type_message(&mut visual, "Who are you?");
-    press_enter(&mut visual);
+    send(&mut visual, "Who are you?");
     wait_for_draft(&view, &mut visual, "Hi {{user}}, I am {{char}}");
 
     let streaming = chat_value(&view, &visual, |chat, cx| chat.rendered_draft_text(cx));
@@ -1408,9 +1387,7 @@ async fn a_message_being_sent_is_shown_with_the_display_rules_applied(cx: &mut T
         &[display_rule("colour", "color", RuleTarget::User)],
     );
 
-    type_message(&mut visual, "My colour is red");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Noted");
+    send_until(&view, &mut visual, "My colour is red", "Noted");
 
     assert_eq!(shown_texts(&view, &visual), ["My color is red"]);
     stream.release();

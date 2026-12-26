@@ -160,8 +160,7 @@ async fn the_rows_under_a_new_summary_keep_their_focus_and_text(cx: &mut TestApp
         let _data_dir = isolated_data_dir();
         let (view, mut visual, _) =
             open_chat_configured(cx, condensing_at(&held), &stream.api_url, stored);
-        type_message(&mut visual, "Hello");
-        press_enter(&mut visual);
+        send(&mut visual, "Hello");
         if condensed_first {
             held.release();
         }
@@ -1628,8 +1627,7 @@ async fn enter_in_a_summary_editor_while_a_reply_streams_says_why_it_is_not_save
             (Role::User, "Kept question"),
         ],
     );
-    send(&mut visual, "Go on");
-    wait_for_draft(&view, &mut visual, "Half a");
+    send_until(&view, &mut visual, "Go on", "Half a");
 
     click(&mut visual, leak(edit_selector(1)));
     visual.simulate_input(" Corrected.");

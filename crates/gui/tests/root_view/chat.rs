@@ -45,8 +45,7 @@ async fn a_streamed_reply_appears_as_it_arrives_and_is_stored(cx: &mut TestAppCo
         stream_fixture(vec![phase(&["Hello"]), phase(&[" wor"]), phase(&["ld"])]);
     let (view, mut visual, id) = open_chat(cx, &stream.api_url, &[]);
 
-    type_message(&mut visual, "Say hello");
-    press_enter(&mut visual);
+    send(&mut visual, "Say hello");
 
     assert!(is_generating(&view, &visual));
     assert_eq!(
@@ -86,9 +85,7 @@ async fn a_streamed_reply_appears_as_it_arrives_and_is_stored(cx: &mut TestAppCo
 async fn stopping_mid_stream_keeps_the_partial_reply_as_a_branch(cx: &mut TestAppContext) {
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Once upon", " a time"])]);
     let (view, mut visual, id) = open_chat(cx, &stream.api_url, &[]);
-    type_message(&mut visual, "Tell a story");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Once upon a time");
+    send_until(&view, &mut visual, "Tell a story", "Once upon a time");
 
     tab_past_the_chips(&view, &mut visual);
     activate_focused(&mut visual);
@@ -344,8 +341,7 @@ async fn a_bearer_token_set_in_settings_is_sent_with_the_next_chat_request(
             .mount(&server),
     );
     let (view, mut visual, id) = open_chat(cx, &mock_backend_url(&server), &[]);
-    type_message(&mut visual, "Let me in");
-    press_enter(&mut visual);
+    send(&mut visual, "Let me in");
     wait_until(&mut visual, |visual| chat_error(&view, visual).is_some());
     assert!(chat_value(&view, &visual, |chat, _| chat.can_retry()));
 
@@ -444,9 +440,7 @@ async fn switching_sessions_mid_generation_keeps_the_partial_reply_in_the_first(
     let (startup, ids) = seeded_startup(&[("Other", 0), ("Busy", 0)]);
     let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
     assert_eq!(open_id(&view, &visual), Some(ids[1].clone()));
-    type_message(&mut visual, "Please answer");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Half of an answer");
+    send_until(&view, &mut visual, "Please answer", "Half of an answer");
 
     click_row(&mut visual, &ids[0]);
     wait_until(&mut visual, |_| stored_messages(&ids[1]).len() == 2);
@@ -621,9 +615,7 @@ async fn a_message_is_stored_exactly_as_typed_including_its_outer_whitespace(
     let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, id) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
 
-    type_message(&mut visual, "  indented code:\n    x = 1  ");
-    press_enter(&mut visual);
-    wait_for_idle_chat(&view, &mut visual);
+    send_message(&view, &mut visual, "  indented code:\n    x = 1  ");
 
     assert_eq!(
         stored_messages(&id)[0],
@@ -642,16 +634,14 @@ async fn switching_sessions_before_the_request_starts_sends_no_request(cx: &mut 
     let (startup, ids) = seeded_startup(&[("Other", 0), ("Busy", 0)]);
     let (view, mut visual) = open_chatting(cx, &format!("{}/v1", server.uri()), startup);
     let (release, holder) = hold_write_lock();
-    type_message(&mut visual, "Please answer");
-    press_enter(&mut visual);
+    send(&mut visual, "Please answer");
 
     click_row(&mut visual, &ids[0]);
     assert_eq!(open_id(&view, &visual), Some(ids[0].clone()));
     release.send(()).expect("the lock holder is waiting");
     holder.join().expect("the lock holder ends");
     wait_until(&mut visual, |_| !stored_messages(&ids[1]).is_empty());
-    type_message(&mut visual, "Next question");
-    press_enter(&mut visual);
+    send(&mut visual, "Next question");
     wait_until(&mut visual, |_| stored_messages(&ids[0]).len() == 2);
 
     assert_eq!(
@@ -729,8 +719,7 @@ async fn the_list_follows_new_text_only_while_it_is_at_the_bottom(cx: &mut TestA
     let more: Vec<String> = (0..40).map(|line| format!("more {line}\n")).collect();
     let (_runtime, stream, _data_dir) = stream_fixture(vec![long_reply, more]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
-    type_message(&mut visual, "Write a lot");
-    press_enter(&mut visual);
+    send(&mut visual, "Write a lot");
     wait_until(&mut visual, |visual| {
         draft(&view, visual).is_some_and(|text| text.contains("line 119"))
     });
@@ -1129,9 +1118,7 @@ async fn a_message_naming_a_path_with_nothing_attached_is_sent_as_typed(cx: &mut
 
 fn send_in(view: &Entity<AppView>, visual: &mut VisualTestContext, session: &str, text: &str) {
     click_row(visual, session);
-    type_message(visual, text);
-    press_enter(visual);
-    wait_for_idle_chat(view, visual);
+    send_message(view, visual, text);
 }
 
 #[gpui::test]

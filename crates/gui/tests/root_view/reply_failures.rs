@@ -270,9 +270,7 @@ async fn a_long_reply_stays_drawn_while_it_is_stored(cx: &mut TestAppContext) {
     for saved_by_hand in [true, false] {
         let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&[&reply])]);
         let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
-        type_message(&mut visual, "Hello");
-        press_enter(&mut visual);
-        wait_for_draft(&view, &mut visual, &reply);
+        send_until(&view, &mut visual, "Hello", &reply);
 
         if saved_by_hand {
             refuse_replies();
@@ -532,9 +530,7 @@ async fn a_reply_that_starts_and_fails_moves_nothing_and_its_reason_covers_none_
         let list = bounds_of(&mut visual, MESSAGE_LIST_SELECTOR);
         let composer = bounds_of(&mut visual, COMPOSER_CARD_SELECTOR);
 
-        type_message(&mut visual, "Go on");
-        press_enter(&mut visual);
-        wait_for_draft(&view, &mut visual, &long);
+        send_until(&view, &mut visual, "Go on", &long);
         draw_again(&mut visual);
 
         assert_eq!(bounds_of(&mut visual, MESSAGE_LIST_SELECTOR), list);
@@ -569,9 +565,7 @@ async fn an_error_raised_while_a_reply_is_written_is_shown_at_once(cx: &mut Test
              BEGIN SELECT RAISE(ABORT, 'injected fork failure'); END;",
         )
         .expect("the trigger is created");
-    type_message(&mut visual, "Go on");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Once");
+    send_until(&view, &mut visual, "Go on", "Once");
 
     focus_message(&mut visual, 1);
     press(&mut visual, "f");
@@ -657,9 +651,7 @@ async fn closing_the_window_stores_what_arrived_of_the_reply_before_the_close_ba
 ) {
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Half a"])]);
     let (view, mut visual, id) = open_chat(cx, &stream.api_url, &[]);
-    type_message(&mut visual, "Hello");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Half a");
+    send_until(&view, &mut visual, "Hello", "Half a");
 
     assert!(close_waits(&mut visual), "the window waits for the backup");
 
@@ -680,9 +672,7 @@ async fn closing_the_window_waits_for_the_reply_of_the_session_just_left(cx: &mu
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Half a"])]);
     let (startup, ids) = seeded_startup(&[("Other", 0), ("Busy", 0)]);
     let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
-    type_message(&mut visual, "Hello");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Half a");
+    send_until(&view, &mut visual, "Hello", "Half a");
     let holder = rusqlite::Connection::open(adamantine_config::data_dir().join("data.db"))
         .expect("the database opens");
     holder
@@ -715,9 +705,7 @@ async fn closing_the_window_waits_for_the_reply_of_the_session_just_left(cx: &mu
 async fn a_quit_from_the_platform_stores_what_arrived_of_the_reply(cx: &mut TestAppContext) {
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Half a"])]);
     let (view, mut visual, id) = open_chat(cx, &stream.api_url, &[]);
-    type_message(&mut visual, "Hello");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Half a");
+    send_until(&view, &mut visual, "Hello", "Half a");
 
     cx.quit();
 
@@ -738,9 +726,7 @@ async fn a_second_close_right_after_the_first_still_stores_what_arrived_of_the_r
 ) {
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Half a"])]);
     let (view, mut visual, id) = open_chat(cx, &stream.api_url, &[]);
-    type_message(&mut visual, "Hello");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Half a");
+    send_until(&view, &mut visual, "Hello", "Half a");
     let (release, holder) = hold_write_lock();
     assert!(!visual.simulate_close(), "the window waits for the reply");
     visual.run_until_parked();
@@ -770,9 +756,7 @@ async fn a_reply_that_cannot_be_stored_on_closing_keeps_the_window_open_with_sav
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Half a"])]);
     let feedback = capture_feedback(cx);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
-    type_message(&mut visual, "Hello");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Half a");
+    send_until(&view, &mut visual, "Hello", "Half a");
     refuse_replies();
     open_settings(&mut visual);
 
@@ -800,9 +784,7 @@ async fn a_reply_that_cannot_be_stored_on_closing_keeps_the_window_open_with_sav
 async fn a_quit_signal_closes_over_a_reply_that_cannot_be_stored(cx: &mut TestAppContext) {
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Half a"])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
-    type_message(&mut visual, "Hello");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Half a");
+    send_until(&view, &mut visual, "Hello", "Half a");
     refuse_replies();
     let window = visual.windows()[0]
         .downcast::<Root>()
@@ -930,9 +912,7 @@ async fn a_reply_cut_short_by_the_next_request_that_cannot_be_stored_is_in_a_rep
     let feedback = capture_feedback(cx);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
     refuse_replies();
-    type_message(&mut visual, "Hello");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Half a");
+    send_until(&view, &mut visual, "Hello", "Half a");
 
     submit(&mut visual, "/retry");
 
@@ -952,9 +932,7 @@ async fn a_reply_keeps_its_row_and_save_when_the_request_waiting_behind_it_is_re
     let feedback = capture_feedback(cx);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &FOUR_MESSAGES);
     refuse_replies();
-    type_message(&mut visual, "Hello");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Half a");
+    send_until(&view, &mut visual, "Hello", "Half a");
     let (release, holder) = hold_write_lock();
     submit(&mut visual, "/retry");
 

@@ -1030,8 +1030,7 @@ async fn a_chat_whose_character_is_deleted_refuses_to_send_until_another_is_chos
             .map(|shown| shown.authors.author(Role::Assistant, None).name.to_owned())
     });
     assert_eq!(greeter.as_deref(), Some(ADA), "the messages keep her name");
-    type_message(&mut visual, "Still there?");
-    press_enter(&mut visual);
+    send(&mut visual, "Still there?");
     assert!(completion_prompts(&runtime, &server).is_empty());
     assert_eq!(composer_text(&view, &visual), "Still there?");
 

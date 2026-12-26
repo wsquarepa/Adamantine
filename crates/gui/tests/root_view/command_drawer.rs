@@ -169,8 +169,7 @@ async fn new_and_enter_open_the_start_screen_and_leave_the_reply(cx: &mut TestAp
     let messages = [(Role::User, "Hello"), (Role::Assistant, "Hi")];
     let (view, mut visual, id) = open_chat(cx, &format!("{}/v1", server.uri()), &messages);
 
-    type_message(&mut visual, "/new");
-    press_enter(&mut visual);
+    send(&mut visual, "/new");
     settle_stored_work(&mut visual);
 
     assert_eq!(open_id(&view, &visual), None);
@@ -202,9 +201,7 @@ async fn clicking_a_drawer_row_runs_its_command(cx: &mut TestAppContext) {
 async fn escape_in_the_drawer_leaves_the_reply_streaming(cx: &mut TestAppContext) {
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["A partial reply"])]);
     let (view, mut visual, _id) = open_chat(cx, &stream.api_url, &[]);
-    type_message(&mut visual, "Tell a story");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "A partial reply");
+    send_until(&view, &mut visual, "Tell a story", "A partial reply");
     open_drawer_with_keys(&view, &mut visual);
 
     visual.simulate_keystrokes("escape");

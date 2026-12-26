@@ -568,8 +568,7 @@ async fn a_send_that_is_refused_puts_the_text_and_the_files_back(cx: &mut TestAp
     std::fs::write(adamantine_config::config_path(), "tls_skip_verify = nope\n")
         .expect("config.toml is writable");
 
-    type_message(&mut visual, "Summarise it");
-    press_enter(&mut visual);
+    send(&mut visual, "Summarise it");
     wait_until(&mut visual, |visual| chat_error(&view, visual).is_some());
 
     assert_eq!(composer_text(&view, &visual), "Summarise it");
@@ -592,8 +591,7 @@ async fn a_message_refused_after_another_was_begun_is_in_a_report_with_its_files
             .any(|label| label.ends_with("tokens"))
     });
     let (release, holder) = hold_write_lock_then(refusing_message("Summarise it"));
-    type_message(&mut visual, "Summarise it");
-    press_enter(&mut visual);
+    send(&mut visual, "Summarise it");
     paste_into_composer(&mut visual, "Another thought");
 
     release.send(()).expect("the lock holder is waiting");
@@ -629,8 +627,7 @@ async fn a_send_refused_while_its_prompt_is_built_stores_nothing(cx: &mut TestAp
     });
     corrupt_stored_card(ADA);
 
-    type_message(&mut visual, "Summarise it");
-    press_enter(&mut visual);
+    send(&mut visual, "Summarise it");
     wait_until(&mut visual, |visual| chat_error(&view, visual).is_some());
 
     assert_eq!(

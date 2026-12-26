@@ -102,9 +102,7 @@ async fn a_reply_that_ends_moves_no_message(cx: &mut TestAppContext) {
             server_fixture(|runtime| start(runtime, vec![phase(&["A short reply."])]));
         let (view, mut visual) = open_chat_with(cx, &stream.api_url, &[name], &rules);
         resize(&mut visual, window);
-        type_message(&mut visual, "Go on");
-        press_enter(&mut visual);
-        wait_for_draft(&view, &mut visual, "A short reply.");
+        send_until(&view, &mut visual, "Go on", "A short reply.");
         settle_stored_work(&mut visual);
         draw_again(&mut visual);
         let before = places(&mut visual, 6);
@@ -197,9 +195,7 @@ async fn a_rule_that_first_matches_while_the_reply_streams_moves_nothing(cx: &mu
         tree.push(None, Message::new(Role::User, "Hi".to_owned()));
     });
     resize(&mut visual, NARROWEST);
-    type_message(&mut visual, "Go");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Wo");
+    send_until(&view, &mut visual, "Go", "Wo");
     let row = |visual: &mut VisualTestContext| {
         [
             DRAFT_SELECTOR.to_owned(),
@@ -361,9 +357,7 @@ async fn the_shown_pill_half_covers_neither_the_name_nor_the_time(cx: &mut TestA
 async fn the_status_line_cuts_the_name_and_never_what_its_owner_does(cx: &mut TestAppContext) {
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Once"])]);
     let (view, mut visual) = open_chat_with(cx, &stream.api_url, &[LONG_NAME], &[]);
-    type_message(&mut visual, "Go on");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Once");
+    send_until(&view, &mut visual, "Go on", "Once");
     resize(&mut visual, WIDE);
     let whole = bounds_of(&mut visual, WRITING_ACTIVITY_SELECTOR).size;
 
@@ -522,9 +516,7 @@ async fn a_streaming_reply_is_followed_when_the_window_changes_size_with_its_pro
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Once"]), more]);
     let (view, mut visual) = open_chat_with(cx, &stream.api_url, &["Sam"], &[]);
     resize(&mut visual, WIDE);
-    type_message(&mut visual, "Go on");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Once");
+    send_until(&view, &mut visual, "Go on", "Once");
     click_unsettled(&mut visual, leak(author_selector(4)));
 
     resize(&mut visual, (700., 500.));

@@ -251,9 +251,7 @@ async fn the_menus_copy_code_copies_what_its_block_has_grown_to_since_the_menu_o
     let (_runtime, stream, _data_dir) =
         stream_fixture(vec![phase(&["```sh\nfirst"]), phase(&["\nsecond"])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
-    type_message(&mut visual, "Go");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "```sh\nfirst");
+    send_until(&view, &mut visual, "Go", "```sh\nfirst");
 
     focus_message(&mut visual, 1);
     press(&mut visual, "shift-f10");

@@ -78,9 +78,7 @@ async fn the_chat_connects_after_a_remembered_device_unlocks_like_after_a_typed_
     let (_window, view, mut visual) = relaunch_with_store(cx, &store);
     wait_for_layout(&view, &mut visual);
     new_blank_chat(&view, &mut visual);
-    type_message(&mut visual, "Are you there?");
-    press_enter(&mut visual);
-    wait_for_idle_chat(&view, &mut visual);
+    send_message(&view, &mut visual, "Are you there?");
 
     assert_eq!(
         shown_messages(&view, &visual),

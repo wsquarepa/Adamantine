@@ -370,9 +370,7 @@ async fn escape_closes_a_chip_menu_without_stopping_the_reply(cx: &mut TestAppCo
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Once"])]);
     let (startup, _) = startup_with_roles(&[]);
     let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
-    type_message(&mut visual, "Tell me a story");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Once");
+    send_until(&view, &mut visual, "Tell me a story", "Once");
     click(&mut visual, SAMPLING_CHIP_SELECTOR);
     assert_eq!(open_menu(&view, &visual), Some(ChipKind::Sampling));
 
@@ -1491,8 +1489,7 @@ async fn why_a_change_was_refused_during_a_round_is_said_until_one_is_stored(
              BEGIN SELECT RAISE(ABORT, 'refused by test'); END;",
         )
         .expect("the trigger is created");
-    send(&mut visual, "Hello both");
-    wait_for_draft(&view, &mut visual, "A1");
+    send_until(&view, &mut visual, "Hello both", "A1");
     let assistant = prompt_option(ASSISTANT_SYSTEM_PROMPT_ID);
     pick(&mut visual, PROMPT_CHIP_SELECTOR, assistant.clone());
     settle_stored_work(&mut visual);

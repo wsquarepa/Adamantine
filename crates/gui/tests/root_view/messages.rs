@@ -830,9 +830,7 @@ fn a_replys_buttons_stay_put_as_it_ends_and_those_that_wait_say_so_at(
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Partial"])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
     resize(&mut visual, window);
-    type_message(&mut visual, "Go");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Partial");
+    send_until(&view, &mut visual, "Go", "Partial");
     let buttons = [
         retry_row_selector,
         copy_selector,
@@ -864,9 +862,7 @@ async fn the_streaming_row_is_headed_by_the_character(cx: &mut TestAppContext) {
     let (startup, _) = store_cast_session(&["Ada Lovelace"], None, &[]);
     let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
 
-    type_message(&mut visual, "Go");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Partial");
+    send_until(&view, &mut visual, "Go", "Partial");
 
     assert_eq!(header_of(&view, &visual, 0).name, "You");
     let draft = header_of(&view, &visual, 1);
@@ -948,9 +944,7 @@ async fn the_streaming_row_shows_its_action_on_hover_and_focus_and_keeps_the_foc
 ) {
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Partial"])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
-    type_message(&mut visual, "Go");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Partial");
+    send_until(&view, &mut visual, "Go", "Partial");
     assert_eq!(rows_showing_actions(&mut visual, 2), Vec::<usize>::new());
 
     hover(&mut visual, DRAFT_SELECTOR);
@@ -989,8 +983,7 @@ async fn the_streaming_row_shows_its_action_on_hover_and_focus_and_keeps_the_foc
 async fn when_the_focused_row_goes_away_the_message_list_takes_the_focus(cx: &mut TestAppContext) {
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&[])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
-    type_message(&mut visual, "Go");
-    press_enter(&mut visual);
+    send(&mut visual, "Go");
     focus_message(&mut visual, 1);
     assert_eq!(rows_showing_actions(&mut visual, 2), [1]);
 
@@ -1202,9 +1195,7 @@ async fn escape_closes_a_streaming_messages_menu_before_it_stops_the_reply(
 ) {
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Partial"])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
-    type_message(&mut visual, "Go");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Partial");
+    send_until(&view, &mut visual, "Go", "Partial");
     focus_message(&mut visual, 1);
 
     // The streaming reply's only entry is Copy, which a second Down wraps around to.
@@ -1231,8 +1222,7 @@ async fn the_menu_of_a_row_that_goes_away_closes_and_leaves_the_list_focused(
 ) {
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&[])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
-    type_message(&mut visual, "Go");
-    press_enter(&mut visual);
+    send(&mut visual, "Go");
     focus_message(&mut visual, 1);
     press(&mut visual, "shift-f10");
     assert!(menu_is_open(&mut visual));
@@ -1278,9 +1268,7 @@ async fn the_menu_opened_on_a_streaming_reply_copies_it_once_it_is_stored_and_no
         let (_runtime, stream, _data_dir) =
             stream_fixture(vec![phase(&["Partial"]), phase(&[" and whole"])]);
         let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
-        type_message(&mut visual, "Go");
-        press_enter(&mut visual);
-        wait_for_draft(&view, &mut visual, "Partial");
+        send_until(&view, &mut visual, "Go", "Partial");
         focus_message(&mut visual, 1);
         press(&mut visual, "shift-f10");
         forget_clipboard(&mut visual);
@@ -1350,9 +1338,7 @@ async fn copied_on_a_streaming_reply_stays_once_it_is_stored_and_does_not_pass_t
         let stream = ScriptedStream::start(&runtime, vec![phase(&["Partial"])]);
         let _data_dir = isolated_data_dir();
         let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
-        type_message(&mut visual, "Go");
-        press_enter(&mut visual);
-        wait_for_draft(&view, &mut visual, "Partial");
+        send_until(&view, &mut visual, "Go", "Partial");
         focus_message(&mut visual, 1);
         press(&mut visual, "c");
         if stored_first {
@@ -1399,9 +1385,7 @@ async fn the_command_drawer_takes_the_keys_of_a_focused_message_and_escape_close
     let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Partial"])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
     activate_window(&mut visual);
-    type_message(&mut visual, "Go");
-    press_enter(&mut visual);
-    wait_for_draft(&view, &mut visual, "Partial");
+    send_until(&view, &mut visual, "Go", "Partial");
     focus_message(&mut visual, 1);
     forget_clipboard(&mut visual);
 
