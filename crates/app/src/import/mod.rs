@@ -656,12 +656,6 @@ pub enum ImportError {
     #[error("the {kind} \"{name}\" to replace is no longer stored")]
     ReplacedItemGone { kind: ImportKind, name: String },
 
-    #[error("cannot replace a stored {stored} with a {item}")]
-    KindMismatch {
-        stored: ImportKind,
-        item: ImportKind,
-    },
-
     #[error("failed to store {kind} \"{name}\"")]
     Storage {
         kind: ImportKind,
@@ -676,10 +670,6 @@ pub enum ImportError {
         #[source]
         source: DbError,
     },
-
-    /// `admc import` stores objects of the database only.
-    #[error("a Theme is not stored in the database")]
-    ThemeNotInDatabase,
 
     #[error("failed to read the names of the stored themes")]
     ThemeNames(#[source] ThemeStoreError),
@@ -1010,8 +1000,8 @@ pub fn insert(db: &Database, object: &ImportObject) -> Result<StoredId, ImportEr
 /// its UUID so every session reference to it survives. A card or persona that brings no picture
 /// clears the stored one, and a built-in system prompt keeps its name.
 ///
-/// Errors when the kinds differ, the stored object is gone, or storage fails; nothing changes
-/// then.
+/// Errors when the stored object is gone or storage fails; nothing changes then. Panics when the
+/// kinds differ.
 pub fn replace(db: &mut Database, id: &StoredId, object: &ImportObject) -> Result<(), ImportError> {
     match (id, object) {
         (StoredId::Character(id), ImportObject::CharacterCard { card, picture, .. }) => {
@@ -1038,12 +1028,11 @@ pub fn replace(db: &mut Database, id: &StoredId, object: &ImportObject) -> Resul
             db.save_sampling_preset(*id, &preset.name, &preset.params)
         }
         (StoredId::Macro(name), ImportObject::Macro(stored)) => db.update_macro(name, stored),
-        (id, object) => {
-            return Err(ImportError::KindMismatch {
-                stored: ImportKind::Object(id.kind()),
-                item: ImportKind::Object(object.kind()),
-            });
-        }
+        (id, object) => unreachable!(
+            "a stored {} is replaced with a {}",
+            id.kind(),
+            object.kind()
+        ),
     }
     .map_err(|source| storage_error(object, source))
 }
@@ -1108,7 +1097,7 @@ pub fn import_without_overwrite(
         .map(|item| {
             let (left_out, outcome) = match &item {
                 ImportItem::Object(object) => (object.left_out(), insert_new(db, object)),
-                ImportItem::Theme(_) => (None, Err(ImportError::ThemeNotInDatabase)),
+                ImportItem::Theme(_) => unreachable!("admc offers no theme"),
             };
             tracing::debug!(
                 kind = %item.kind(),

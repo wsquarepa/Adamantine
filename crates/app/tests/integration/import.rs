@@ -649,29 +649,6 @@ fn replacing_a_png_card_with_a_json_card_keeps_its_identity_and_clears_the_pictu
     );
 }
 
-#[test]
-fn replace_refuses_an_item_of_another_kind() {
-    let (dir, mut db) = database();
-    let text = write(&dir, "Muse.txt", b"text");
-    let persona = store(&db, &only_item(&text, Some(PERSONA)));
-
-    let error = replace(
-        &mut db,
-        &persona,
-        object(&only_item(&text, Some(SYSTEM_PROMPT))),
-    )
-    .unwrap_err();
-
-    assert!(
-        matches!(error, ImportError::KindMismatch { .. }),
-        "{error:?}"
-    );
-    assert_eq!(
-        db.load_persona(&persona_of(&persona)).unwrap().persona,
-        "text"
-    );
-}
-
 fn entry(kind: ImportKind, name: &str, choice: CollisionChoice) -> BatchEntry<'_> {
     BatchEntry { kind, name, choice }
 }
