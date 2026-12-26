@@ -1,6 +1,7 @@
 //! Maps theme file keys to the resolved colours exposed by gpui-component 1.1, mirroring the
-//! colour fields of its `theme/schema.rs`. Pinned to that release (ADR-0006); re-check this map
-//! against that file on any bump.
+//! colour fields of its `theme/schema.rs` outside the groups of `theme_colours::UNDRAWN_GROUPS`,
+//! which the editor does not offer. Pinned to that release (ADR-0006); re-check this map against
+//! that file on any bump.
 
 use gpui::Hsla;
 use gpui_component::ThemeColor;
@@ -10,7 +11,6 @@ pub(super) fn resolved_colour(key: &str) -> fn(&ThemeColor) -> Hsla {
     match key {
         "accent.background" => |colours| colours.accent,
         "accent.foreground" => |colours| colours.accent_foreground,
-        "accordion.background" => |colours| colours.accordion,
         "background" => |colours| colours.background,
         "base.blue" => |colours| colours.blue,
         "base.blue.light" => |colours| colours.blue_light,
@@ -54,27 +54,13 @@ pub(super) fn resolved_colour(key: &str) -> fn(&ThemeColor) -> Hsla {
         "button.warning.foreground" => |colours| colours.button_warning_foreground,
         "button.warning.hover.background" => |colours| colours.button_warning_hover,
         "caret" => |colours| colours.caret,
-        "chart.1" => |colours| colours.chart_1,
-        "chart.2" => |colours| colours.chart_2,
-        "chart.3" => |colours| colours.chart_3,
-        "chart.4" => |colours| colours.chart_4,
-        "chart.5" => |colours| colours.chart_5,
-        "chart.bearish" => |colours| colours.chart_bearish,
-        "chart.bullish" => |colours| colours.chart_bullish,
-        "chart.grid" => |colours| colours.chart_grid,
         "danger.active.background" => |colours| colours.danger_active,
         "danger.background" => |colours| colours.danger,
         "danger.foreground" => |colours| colours.danger_foreground,
         "danger.hover.background" => |colours| colours.danger_hover,
-        "description_list.label.background" => |colours| colours.description_list_label,
-        "description_list.label.foreground" => |colours| colours.description_list_label_foreground,
         "drag.border" => |colours| colours.drag_border,
         "drop_target.background" => |colours| colours.drop_target,
         "foreground" => |colours| colours.foreground,
-        "group_box.background" => |colours| colours.group_box,
-        "group_box.foreground" => |colours| colours.group_box_foreground,
-        // The toolkit applies group_box.foreground to the title as well.
-        "group_box.title.foreground" => |colours| colours.group_box_foreground,
         "info.active.background" => |colours| colours.info_active,
         "info.background" => |colours| colours.info,
         "info.foreground" => |colours| colours.info_foreground,
@@ -116,11 +102,8 @@ pub(super) fn resolved_colour(key: &str) -> fn(&ThemeColor) -> Hsla {
         "sidebar.foreground" => |colours| colours.sidebar_foreground,
         "sidebar.primary.background" => |colours| colours.sidebar_primary,
         "sidebar.primary.foreground" => |colours| colours.sidebar_primary_foreground,
-        "skeleton.background" => |colours| colours.skeleton,
         "slider.background" => |colours| colours.slider_bar,
         "slider.thumb.background" => |colours| colours.slider_thumb,
-        "status_bar.background" => |colours| colours.status_bar,
-        "status_bar.border" => |colours| colours.status_bar_border,
         "success.active.background" => |colours| colours.success_active,
         "success.background" => |colours| colours.success,
         "success.foreground" => |colours| colours.success_foreground,
