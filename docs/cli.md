@@ -50,9 +50,9 @@ ADAMANTINE_AUTH_HEADER_VALUE=secret admc --auth-type header --auth-header-name X
 | `0` | Success, also when you decline a restore or an update |
 | `1` | Any other failure, such as a missing database or one written by a newer version |
 | `2` | The request is not valid, or you declined `db dump` or `db import` |
-| `3` | `db import` was given a file whose schema does not match |
+| `3` | The database, the file given to `db import` or the backup given to `recover restore` was made by a version before 4.0.0, or the schema of the file given to `db import` does not match |
 | `4` | [Another process is writing](#writer-lock) to the data directory |
-| `5` | A read-only command found a database an older version wrote; run a writing command or open the desktop app once to upgrade it |
+| `5` | A read-only command found a database that is empty or that needs an upgrade; run a writing command or open the desktop app once |
 
 ## Passkey Sources
 
@@ -239,7 +239,7 @@ Characters and personas are keyed by UUID (`id`); their `name_key` is the trimme
 
 `dump` writes a **decrypted** SQLite copy, and `import` replaces the live database from such a file after it takes a backup, with your `[backup]` settings. Both ask before they replace something; `--yes` skips the question.
 
-Every command that opens the database refuses one written by a newer version of the app, leaves it unchanged, and asks you to update. A one-off `-m` without `--data` prints this as a warning and goes on with the built-in presets. `db import` and `recover restore` replace such a database instead of opening it, so they still run.
+Every command that opens the database refuses one that was made by a version before 4.0.0 or written by a newer version of the app, and leaves it unchanged. For a newer one it asks you to update. A one-off `-m` without `--data` prints the refusal as a warning and goes on with the built-in presets. `db import` and `recover restore` replace such a database instead of opening it, so they still run.
 
 ## Writer Lock
 

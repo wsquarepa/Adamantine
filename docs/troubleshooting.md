@@ -55,9 +55,19 @@ Close the app or wait for that process to finish. Commands that only read remain
 
 The lock is held on the empty file `<data_dir>/.lock`, and its holder's pid is in `<data_dir>/.lock.pid`. **Do not delete `.lock`**: removing it can let two writers use different lock files. The operating system releases the lock when a process exits, so a file left behind never blocks a new writer.
 
-## Database Schema Is Older Than This Build
+## Database Was Made Before 4.0.0
 
-A read-only command exits with code `5` when the database was last written by an older build, because only a command that holds the writer lock may upgrade it. Run any writing `admc` command or open the desktop app once, then retry.
+The desktop app and `admc` refuse a database that a version before 4.0.0 made, and leave the directory as it was. `admc` exits with code `3`:
+
+```text
+the database /path/to/data/data.db was made by a version before 4.0.0 and cannot be opened
+```
+
+Nothing converts such a database. Read it with the version that made it, and start with this version in another, empty data directory. A backup or a copy of such a database is refused in the same way.
+
+## Database Needs An Upgrade First
+
+A read-only command exits with code `5` when the database is empty or needs an upgrade, because only a command that holds the writer lock may write to it. Run any writing `admc` command or open the desktop app once, then retry.
 
 ## Database Schema Is Newer Than This Build
 
