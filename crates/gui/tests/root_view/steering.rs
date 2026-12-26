@@ -304,6 +304,7 @@ async fn in_a_one_character_chat_choosing_the_mention_inserts_the_plain_name(
 
     type_message(&mut visual, "Hi @");
     assert_eq!(listed_under(&view, &visual, "Characters"), [ADA]);
+    assert_eq!(drawer_options(&view, &visual), [(ADA.to_owned(), true)]);
     assert!(rendered(&mut visual, DRAWER_SELECTOR).is_some());
     press_enter(&mut visual);
 
@@ -450,41 +451,6 @@ async fn next_in_a_group_reruns_the_chain_from_the_head(cx: &mut TestAppContext)
 }
 
 #[gpui::test]
-async fn the_mention_drawer_announces_each_row_and_which_one_enter_takes(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, _) =
-        open_group_on(cx, "http://127.0.0.1:9/v1", GroupSetup::default(), &[]);
-
-    type_message(&mut visual, "@");
-
-    let options = |selected_ada: bool| {
-        vec![
-            (ADA.to_owned(), selected_ada),
-            (BOB.to_owned(), !selected_ada),
-        ]
-    };
-    assert_eq!(drawer_options(&view, &visual), options(true));
-    press(&mut visual, "down");
-    assert_eq!(drawer_options(&view, &visual), options(false));
-}
-
-#[gpui::test]
-async fn the_one_characters_mention_row_announces_that_it_inserts_the_name(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let (startup, _) = startup_with_chosen_roles(&[], Some(ADA), None);
-    let (view, mut visual) = open_chatting(cx, "http://127.0.0.1:9/v1", startup);
-
-    type_message(&mut visual, "@");
-
-    assert_eq!(
-        drawer_options(&view, &visual),
-        [("Ada Lovelace".to_owned(), true)]
-    );
-}
-
-#[gpui::test]
 async fn up_and_down_wrap_through_the_mention_drawer_escape_closes_it_and_a_click_chooses_a_row(
     cx: &mut TestAppContext,
 ) {
@@ -497,15 +463,25 @@ async fn up_and_down_wrap_through_the_mention_drawer_escape_closes_it_and_a_clic
             .position(|(_, selected)| selected)
     };
 
+    let options = |selected_ada: bool| {
+        vec![
+            (ADA.to_owned(), selected_ada),
+            (BOB.to_owned(), !selected_ada),
+        ]
+    };
+
     type_message(&mut visual, "@");
-    press(&mut visual, "up");
-    assert_eq!(selected(&view, &visual), Some(1), "Up from the first wraps");
+    assert_eq!(drawer_options(&view, &visual), options(true));
+    press(&mut visual, "down");
+    assert_eq!(drawer_options(&view, &visual), options(false));
     press(&mut visual, "down");
     assert_eq!(
         selected(&view, &visual),
         Some(0),
         "Down from the last wraps"
     );
+    press(&mut visual, "up");
+    assert_eq!(selected(&view, &visual), Some(1), "Up from the first wraps");
 
     press(&mut visual, "escape");
     assert!(mentions_listed(&view, &visual).is_empty());
