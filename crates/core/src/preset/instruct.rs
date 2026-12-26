@@ -96,21 +96,6 @@ impl InstructPreset {
         }
     }
 
-    pub fn render(&self, messages: &[&Message], system_prompt: Option<&str>) -> String {
-        let system = system_prompt.map(SegmentedText::content);
-        self.render_segments(messages, system.as_ref()).to_string()
-    }
-
-    pub fn render_continuation(
-        &self,
-        messages: &[&Message],
-        system_prompt: Option<&str>,
-    ) -> String {
-        let system = system_prompt.map(SegmentedText::content);
-        self.render_continuation_segments(messages, system.as_ref())
-            .to_string()
-    }
-
     /// The prompt that asks for a new reply to `messages`, with what this preset adds marked as
     /// the preset's. `system` keeps its own marking.
     pub fn render_segments(
@@ -258,8 +243,6 @@ impl InstructPreset {
 
 #[cfg(test)]
 mod tests {
-    use crate::session::{Message, Role};
-
     use super::*;
     use crate::preset::{Stored, builtin_instruct_presets, find_by_name};
 
@@ -287,7 +270,7 @@ mod tests {
         let preset = InstructPreset::raw();
         let msgs = [user_msg("Hello"), assistant_msg("Hi there")];
         let refs: Vec<&_> = msgs.iter().collect();
-        let output = preset.render(&refs, None);
+        let output = preset.render_segments(&refs, None).to_string();
 
         assert!(output.contains("Hello"), "user content missing");
         assert!(output.contains("Hi there"), "assistant content missing");
@@ -302,7 +285,8 @@ mod tests {
         let preset = built_in("Llama 3 Instruct");
         let msgs = [user_msg("Hi"), assistant_msg("Hello!")];
         let refs: Vec<&_> = msgs.iter().collect();
-        let output = preset.render(&refs, Some("System text"));
+        let system = SegmentedText::content("System text");
+        let output = preset.render_segments(&refs, Some(&system)).to_string();
 
         assert!(
             output.contains("<|start_header_id|>system<|end_header_id|>"),
@@ -354,7 +338,9 @@ mod tests {
             ),
             ("Mistral V3-Tekken", "[INST]SYSTEM-TEXT[/INST]"),
         ] {
-            assert_eq!(built_in(name).render(&[], Some("SYSTEM-TEXT")), prompt);
+            let system = SegmentedText::content("SYSTEM-TEXT");
+            let rendered = built_in(name).render_segments(&[], Some(&system));
+            assert_eq!(rendered.to_string(), prompt);
         }
     }
 
@@ -362,21 +348,23 @@ mod tests {
     fn the_system_text_is_sent_once_with_and_without_a_user_message() {
         let (greeting, nudge) = (assistant_msg("Welcome."), system_msg("Reply as Eve."));
         let hi = user_msg("Hi");
+        let system = SegmentedText::content("SYSTEM-TEXT");
         for Stored { preset, .. } in builtin_instruct_presets() {
             for (case, prompt) in [
                 (
                     "a continued greeting",
-                    preset.render_continuation(&[&greeting], Some("SYSTEM-TEXT")),
+                    preset.render_continuation_segments(&[&greeting], Some(&system)),
                 ),
                 (
                     "a group that speaks first",
-                    preset.render(&[&greeting, &nudge], Some("SYSTEM-TEXT")),
+                    preset.render_segments(&[&greeting, &nudge], Some(&system)),
                 ),
                 (
                     "a reply to the user",
-                    preset.render(&[&greeting, &hi], Some("SYSTEM-TEXT")),
+                    preset.render_segments(&[&greeting, &hi], Some(&system)),
                 ),
             ] {
+                let prompt = prompt.to_string();
                 assert_eq!(
                     prompt.matches("SYSTEM-TEXT").count(),
                     1,
@@ -398,17 +386,26 @@ mod tests {
         };
         let (ask, reply) = (user_msg("ask "), assistant_msg("reply "));
 
-        assert_eq!(preset.render(&[&ask], None), "U:ask L:");
         assert_eq!(
-            preset.render(&[&ask, &reply, &reply], None),
+            preset.render_segments(&[&ask], None).to_string(),
+            "U:ask L:"
+        );
+        assert_eq!(
+            preset
+                .render_segments(&[&ask, &reply, &reply], None)
+                .to_string(),
             "U:ask F:reply A:reply L:"
         );
         assert_eq!(
-            preset.render_continuation(&[&ask, &reply], None),
+            preset
+                .render_continuation_segments(&[&ask, &reply], None)
+                .to_string(),
             "U:ask L:reply "
         );
         assert_eq!(
-            preset.render_continuation(&[&ask, &reply, &reply], None),
+            preset
+                .render_continuation_segments(&[&ask, &reply, &reply], None)
+                .to_string(),
             "U:ask F:reply L:reply "
         );
     }
@@ -425,8 +422,8 @@ mod tests {
         let msgs = [user_msg("Hello"), assistant_msg("Hi")];
         let refs: Vec<&_> = msgs.iter().collect();
 
-        let complete = preset.render(&refs, None);
-        let continuation = preset.render_continuation(&refs, None);
+        let complete = preset.render_segments(&refs, None).to_string();
+        let continuation = preset.render_continuation_segments(&refs, None).to_string();
 
         assert!(
             complete.ends_with("A:Hi\nA:"),
