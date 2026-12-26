@@ -1702,8 +1702,6 @@ async fn an_invalid_edit_to_the_applied_theme_keeps_its_last_valid_version_and_r
     );
 }
 
-// The theme editor.
-
 /// The theme set file `file` of the data directory's themes folder, as JSON.
 fn stored_theme_file(file: &str) -> Value {
     let path = adamantine_config::data_dir().join("themes").join(file);
@@ -2600,8 +2598,6 @@ async fn an_invalid_colour_remains_reachable_across_filters_and_after_a_refused_
     save_draft(&mut visual);
     assert_eq!(stored_theme("paper.json")["colors"][key], "#2468ac");
 }
-
-// The theme editor's "file changed on disk" notice.
 
 /// The accessible label of the open theme editor's notice that its file changed on disk, while
 /// it shows.

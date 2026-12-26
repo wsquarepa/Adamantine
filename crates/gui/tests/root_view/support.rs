@@ -468,7 +468,6 @@ pub(crate) fn set_theme(cx: &mut TestAppContext, view: &Entity<AppView>, choice:
     settle_stored_work(cx);
 }
 
-/// The theme choice that names the custom theme `name`.
 pub(crate) fn custom(name: &str) -> ThemeChoice {
     ThemeChoice::try_from(name.to_owned()).expect("the test theme name is a valid choice")
 }
@@ -726,12 +725,10 @@ pub(crate) fn assert_typing_reaches_the_composer(
     assert_eq!(composer_text(view, visual), format!("{before}Hello"));
 }
 
-/// Presses the sidebar's Library button.
 pub(crate) fn press_library_button(visual: &mut VisualTestContext) {
     click(visual, LIBRARY_BUTTON_SELECTOR);
 }
 
-/// Presses the sidebar's New session button.
 pub(crate) fn press_new_chat_button(visual: &mut VisualTestContext) {
     click(visual, NEW_CHAT_SELECTOR);
 }
@@ -926,7 +923,6 @@ pub(crate) fn open_settings(visual: &mut VisualTestContext) {
     visual.run_until_parked();
 }
 
-/// Opens Settings and shows `section`.
 pub(crate) fn open_settings_at(visual: &mut VisualTestContext, section: Section) {
     open_settings(visual);
     click(visual, section_selector(section));
@@ -1055,7 +1051,6 @@ pub(crate) fn open_with_config(
     open_visual_authenticating(cx, config, startup, inputs)
 }
 
-/// Opens the app with `inputs` and draws it.
 pub(crate) fn open_visual_authenticating(
     cx: &mut TestAppContext,
     config: Config,
@@ -1075,7 +1070,6 @@ pub(crate) fn relaunch_with_store(
     relaunch_authenticating(cx, store, no_os_check(), None)
 }
 
-/// Launches the app again on the saved config with `store`, `authenticator` and `askpass`.
 pub(crate) fn relaunch_authenticating(
     cx: &mut TestAppContext,
     store: &Arc<InMemoryCredentialStore>,
@@ -1085,8 +1079,6 @@ pub(crate) fn relaunch_authenticating(
     relaunch_with_inputs(cx, store, authenticator, askpass, None)
 }
 
-/// Launches the app again on the saved config with `store`, `authenticator`, `askpass` and
-/// `policy_installer`.
 pub(crate) fn relaunch_with_inputs(
     cx: &mut TestAppContext,
     store: &Arc<InMemoryCredentialStore>,
@@ -2615,7 +2607,6 @@ pub(crate) fn assert_drawer_stays_closed(view: &Entity<AppView>, visual: &mut Vi
 /// before any control in the text under it.
 pub(crate) const REPLY_ACTION_STOPS: usize = 5;
 
-/// Presses Tab `count` times.
 pub(crate) fn tab(visual: &mut VisualTestContext, count: usize) {
     press(visual, &"tab ".repeat(count));
 }
@@ -3051,7 +3042,6 @@ pub(crate) fn stored_preset_names() -> Vec<String> {
         .collect()
 }
 
-/// Opens the editor on "Creative" from the list.
 pub(crate) fn edit_from_list(visual: &mut VisualTestContext, id: Uuid) {
     click(visual, preset_row(id));
     press(visual, "enter");
@@ -3369,7 +3359,6 @@ pub(crate) fn thumbnails(view: &Entity<AppView>, visual: &VisualTestContext) -> 
     chat_value(view, visual, |chat, _| chat.thumbnails())
 }
 
-/// Whether the composer's thumbnail `index` has the focus.
 pub(crate) fn thumbnail_focused(
     view: &Entity<AppView>,
     visual: &mut VisualTestContext,
@@ -3405,8 +3394,6 @@ pub(crate) fn attach(visual: &mut VisualTestContext, paths: &[PathBuf]) {
     let paths = paths.to_vec();
     visual.simulate_path_prompt_response(move |_| Some(paths));
 }
-
-// Condensing set-up shared by the condensing and settings modules.
 
 /// About 240 estimated tokens: two of them stay under the trigger of [`condensing`], three cross
 /// it.
@@ -3460,8 +3447,6 @@ pub(crate) fn send(visual: &mut VisualTestContext, text: &str) {
     type_message(visual, text);
     press_enter(visual);
 }
-
-// The attachment viewer and the summary state it shows.
 
 /// The attachment the open viewer shows, if one is open.
 pub(crate) fn viewed(
@@ -3644,8 +3629,6 @@ pub(crate) fn capture_log_field(
     let subscriber = tracing_subscriber::registry().with(field);
     (values, tracing::subscriber::set_default(subscriber))
 }
-
-// Group chats.
 
 /// How a stored group of Ada Lovelace, Bob Builder, then `others` is set up.
 pub(crate) struct GroupSetup {
