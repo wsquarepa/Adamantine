@@ -2,9 +2,10 @@
 //! workflows and the repository-root `install.sh`. Every program that would reach GitHub is a stub.
 
 use std::fs;
+use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Output, Stdio};
 
 use crate::workspace_root;
 
@@ -67,4 +68,91 @@ fn deleting_a_branch_removes_only_the_nextgen_prerelease() {
     }
     assert!(!cleanup_deletes_release("nextgen", false));
     assert!(cleanup_deletes_release("nextgen", true));
+}
+
+/// A GitHub release in the line layout of the API's answers, which `install.sh` depends on.
+fn release_json(tag: &str, prerelease: bool) -> String {
+    format!("  {{\n    \"tag_name\": \"{tag}\",\n    \"prerelease\": {prerelease},\n  }},\n")
+}
+
+/// A `curl` for `install.sh`. The release list answers `list_status` with `list`, and the releases
+/// `beta` and `v1.0.0` each have an asset for this machine. Any other URL is refused with the exit
+/// status curl has for a malformed one.
+fn stub_curl(dir: &Path, list_status: u16, list: &str) {
+    let arch = std::env::consts::ARCH;
+    fs::write(dir.join("list"), list).unwrap();
+    fs::write(
+        dir.join("release"),
+        format!(
+            "\"url\": \"https://api.github.com/repos/wsquarepa/Adamantine/releases/assets/1\",\n\
+             \"name\": \"admc-{arch}-unknown-linux-gnu\",\n"
+        ),
+    )
+    .unwrap();
+    write_stub(
+        dir,
+        "curl",
+        &format!(
+            r#"
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -o) out=$2; shift ;;
+        -w | -H) shift ;;
+        https://*) url=$1 ;;
+    esac
+    shift
+done
+case "$url" in
+    *per_page=100) cat "{dir}/list" >"$out"; printf {list_status} ;;
+    */assets/*) echo program >"$out" ;;
+    */tags/beta | */tags/v1.0.0) cat "{dir}/release" >"$out"; printf 200 ;;
+    *) exit 3 ;;
+esac
+"#,
+            dir = dir.display()
+        ),
+    );
+}
+
+/// Runs `install.sh` on a terminal where `answers` are typed, with the stubs of `dir` and an
+/// unreachable proxy, so that no request leaves the machine. Installs to `dir/bin`; the terminal's
+/// output is the returned stdout.
+fn run_installer(dir: &Path, answers: &str) -> Output {
+    let installer = format!("sh '{}'", workspace_root().join("install.sh").display());
+    let mut child = Command::new("script")
+        .args(["-qec", &installer, "/dev/null"])
+        .env_clear()
+        .env("PATH", path_with_stubs(dir))
+        .env("HOME", dir)
+        .env("INSTALL_DIR", dir.join("bin"))
+        .env("https_proxy", "http://127.0.0.1:1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(answers.as_bytes())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn the_installer_asks_for_the_branch_again_after_an_answer_that_is_not_in_the_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let list = [
+        release_json("alpha", true),
+        release_json("beta", true),
+        release_json("v1.0.0", false),
+    ];
+    stub_curl(dir.path(), 200, &list.concat());
+    let output = run_installer(dir.path(), "3\n\n1,2\nabc\n0\n9\n2\n");
+    let terminal = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{terminal}");
+    assert_eq!(terminal.matches("Invalid selection.").count(), 5);
+    assert!(terminal.contains("Installed admc (beta)"), "{terminal}");
+    assert!(dir.path().join("bin/admc").exists());
 }

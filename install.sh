@@ -68,6 +68,12 @@ select_branch() {
     while true; do
         printf "Select branch number: "
         read -r num < /dev/tty
+        case "$num" in
+            '' | 0* | *[!0-9]*)
+                printf "Invalid selection.\n"
+                continue
+                ;;
+        esac
         SELECTED=$(echo "$BRANCHES" | sed -n "${num}p")
         if [ -n "$SELECTED" ]; then
             CHANNEL="$SELECTED"
