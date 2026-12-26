@@ -3485,6 +3485,18 @@ pub(crate) fn attach(visual: &mut VisualTestContext, paths: &[PathBuf]) {
     visual.simulate_path_prompt_response(move |_| Some(paths));
 }
 
+/// Waits until the file at `index` in the composer has been read.
+#[track_caller]
+pub(crate) fn wait_for_read_thumbnail(
+    view: &Entity<AppView>,
+    visual: &mut VisualTestContext,
+    index: usize,
+) {
+    wait_until(visual, |visual| {
+        chat_value(view, visual, |chat, _| chat.thumbnail_read(index))
+    });
+}
+
 /// About 240 estimated tokens: two of them stay under the trigger of [`condensing`], three cross
 /// it.
 pub(crate) fn long(word: &str) -> String {

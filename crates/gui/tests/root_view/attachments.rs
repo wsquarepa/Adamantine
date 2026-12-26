@@ -215,9 +215,7 @@ async fn the_cap_keeps_the_files_attached_first_whichever_is_read_first(cx: &mut
     let (_files, paths) = files_on_disk(&[("first.md", "slow12"), ("second.md", "78901")]);
 
     attach(&mut visual, &paths);
-    wait_until(&mut visual, |visual| {
-        chat_value(&view, visual, |chat, _| chat.thumbnail_read(1))
-    });
+    wait_for_read_thumbnail(&view, &mut visual, 1);
     held.release();
     wait_until(&mut visual, |visual| {
         !refusals(&view, visual).is_empty()
@@ -352,9 +350,7 @@ async fn an_unknown_macro_keeps_the_pending_attachment_and_invocation(cx: &mut T
     let (view, mut visual, id) = open_counting_chat(cx, &server, &[]);
     let (_files, paths) = files_on_disk(&[("notes.md", "zebra zebra")]);
     attach(&mut visual, &paths);
-    wait_until(&mut visual, |visual| {
-        chat_value(&view, visual, |chat, _| chat.thumbnail_read(0))
-    });
+    wait_for_read_thumbnail(&view, &mut visual, 0);
     let pending = thumbnails(&view, &visual);
     assert_eq!(pending.len(), 1);
 
@@ -648,9 +644,7 @@ async fn removing_a_file_being_read_decides_the_file_read_after_it(cx: &mut Test
     let (_files, paths) = files_on_disk(&[("slow.md", "slow words"), ("fast.md", "fast")]);
     type_message(&mut visual, "Have a look");
     attach(&mut visual, &paths);
-    wait_until(&mut visual, |visual| {
-        chat_value(&view, visual, |chat, _| chat.thumbnail_read(1))
-    });
+    wait_for_read_thumbnail(&view, &mut visual, 1);
     assert!(!chat_value(&view, &visual, |chat, _| chat.thumbnail_read(0)));
     assert_eq!(
         thumbnails(&view, &visual),
@@ -743,9 +737,7 @@ async fn a_long_file_name_in_the_viewers_title_stays_clear_of_the_close_button(
     let name = format!("{}.md", "zebra ".repeat(30));
     let (_files, paths) = files_on_disk(&[(&name, "zebra")]);
     attach(&mut visual, &paths);
-    wait_until(&mut visual, |visual| {
-        chat_value(&view, visual, |chat, _| chat.thumbnail_read(0))
-    });
+    wait_for_read_thumbnail(&view, &mut visual, 0);
 
     click(&mut visual, leak(thumbnail_selector(0)));
 

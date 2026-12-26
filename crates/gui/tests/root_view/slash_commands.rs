@@ -33,9 +33,7 @@ async fn macro_commands_send_and_store_the_expansion(cx: &mut TestAppContext) {
     store_macro("Greet", "colour {{char}} [{{}}] @draft.txt");
     let (_files, paths) = files_on_disk(&[("notes.md", "MACRO ATTACHMENT TEXT")]);
     attach(&mut visual, &paths);
-    wait_until(&mut visual, |visual| {
-        chat_value(&view, visual, |chat, _| chat.thumbnail_read(0))
-    });
+    wait_for_read_thumbnail(&view, &mut visual, 0);
 
     for (invocation, stored_expansion, shown_expansion) in [
         (

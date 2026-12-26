@@ -51,9 +51,7 @@ async fn an_unsent_message_and_its_files_wait_in_the_session_they_were_made_in(
     type_message(&mut visual, "For the second");
     click_row(&mut visual, &ids[0]);
 
-    wait_until(&mut visual, |visual| {
-        chat_value(&view, visual, |chat, _| chat.thumbnail_read(0))
-    });
+    wait_for_read_thumbnail(&view, &mut visual, 0);
     assert_eq!(composer_text(&view, &visual), "For the first");
     assert!(thumbnails(&view, &visual)[0].starts_with("notes.md"));
 
@@ -79,9 +77,7 @@ async fn files_are_attached_in_the_session_their_dialog_was_opened_in(cx: &mut T
 
     assert_eq!(thumbnails(&view, &visual), Vec::<String>::new());
     click_row(&mut visual, &ids[0]);
-    wait_until(&mut visual, |visual| {
-        chat_value(&view, visual, |chat, _| chat.thumbnail_read(0))
-    });
+    wait_for_read_thumbnail(&view, &mut visual, 0);
     assert!(thumbnails(&view, &visual)[0].starts_with("notes.md"));
 }
 
@@ -460,9 +456,7 @@ async fn a_draft_of_the_start_screen_waits_there_with_its_files(cx: &mut TestApp
     click_row(&mut visual, &ids[1]);
     submit(&mut visual, "/clear");
 
-    wait_until(&mut visual, |visual| {
-        chat_value(&view, visual, |chat, _| chat.thumbnail_read(0))
-    });
+    wait_for_read_thumbnail(&view, &mut visual, 0);
     assert_eq!(open_id(&view, &visual), None);
     assert_eq!(composer_text(&view, &visual), "For a new session");
     assert!(thumbnails(&view, &visual)[0].starts_with("notes.md"));

@@ -699,9 +699,7 @@ async fn a_draft_keeps_its_files_focus_and_undo_when_a_character_is_chosen(
     wait_for_backend_probe(&view, &mut visual);
     let (_files, paths) = files_on_disk(&[("notes.txt", "For later")]);
     attach(&mut visual, &paths);
-    wait_until(&mut visual, |visual| {
-        chat_value(&view, visual, |chat, _| chat.thumbnail_read(0))
-    });
+    wait_for_read_thumbnail(&view, &mut visual, 0);
     let files = thumbnails(&view, &visual);
     paste_into_composer(&mut visual, "Before choosing");
     let start = bounds_of(&mut visual, COMPOSER_CARD_SELECTOR);
