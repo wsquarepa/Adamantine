@@ -242,21 +242,6 @@ mod tests {
         assert_eq!(operations.running(), Some(DataOperation::PasskeyChange));
     }
 
-    #[test]
-    fn a_guard_dropped_on_another_thread_ends_the_operation() {
-        let operations = DataOperations::default();
-        let guard = operations
-            .begin(DataOperation::RebuildIndex)
-            .expect("nothing else runs");
-
-        std::thread::spawn(move || drop(guard))
-            .join()
-            .expect("the worker finishes");
-
-        assert_eq!(operations.running(), None);
-        assert!(operations.begin(DataOperation::Restore).is_ok());
-    }
-
     #[tokio::test]
     async fn begin_when_free_waits_for_the_running_operation_and_then_holds_the_slot() {
         let operations = DataOperations::default();

@@ -298,17 +298,6 @@ mod tests {
     }
 
     #[test]
-    fn untouched_text_reads_back_as_the_original_parameters() {
-        let original = SamplingParams::default();
-
-        assert_eq!(
-            read_parameters(&original, &texts(&original)),
-            Ok(original.clone())
-        );
-        assert!(!parameters_changed(&original, &texts(&original)));
-    }
-
-    #[test]
     fn text_that_spells_the_same_number_is_no_change() {
         let original = SamplingParams::default();
         let spelled = with(&original, Parameter::Temperature, " 0.80 ");

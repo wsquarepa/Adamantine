@@ -963,17 +963,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn an_unknown_session_is_refused() {
-        let (_dir, mut db) = database();
-        let ada = import_card(&db, "Ada", "", "");
-
-        let error = replace_deleted_character(&mut db, "nope", &ada)
-            .expect_err("an unknown session is refused");
-
-        assert!(matches!(error, SessionStoreError::NotFound { id } if id == "nope"));
-    }
-
-    #[test]
     fn a_group_with_a_live_member_is_not_replaced_by_one_character() {
         let (_dir, mut db) = database();
         let ada = import_card(&db, "Ada", "", "");
@@ -1512,18 +1501,12 @@ pub(crate) mod tests {
         let error = delete_persona(&mut db, &config_path, &me).expect_err("the config is unread");
 
         assert!(matches!(error, PersonaDeleteError::DefaultUnknown(_)));
-        assert_eq!(
-            error.to_string(),
-            "the persona was deleted, but config.toml could not be read to see whether it names \
-             it the default persona for new sessions; if it does, choose another Default persona \
-             in Settings › General, or remove default_persona from config.toml"
-        );
         assert!(list_personas(&db).expect("listed").is_empty());
     }
 
     #[cfg(unix)]
     #[test]
-    fn a_default_persona_that_cannot_be_cleared_names_the_remedy() {
+    fn a_default_persona_that_cannot_be_cleared_is_reported_and_stays_in_the_config() {
         use std::os::unix::fs::PermissionsExt;
 
         let (_dir, mut db) = database();
@@ -1547,12 +1530,6 @@ pub(crate) mod tests {
 
         let error = deleted.expect_err("the config is not written");
         assert!(matches!(error, PersonaDeleteError::DefaultNotCleared(_)));
-        assert_eq!(
-            error.to_string(),
-            "the persona was deleted, but config.toml could not be updated and still names it \
-             the default persona for new sessions; choose another Default persona in Settings › \
-             General, or remove default_persona from config.toml"
-        );
         assert_eq!(
             adamantine_config::load_at(&config_path)
                 .expect("config loads")

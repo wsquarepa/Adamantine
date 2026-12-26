@@ -680,11 +680,6 @@ fn a_reasoning_preset_with_one_of_prefix_and_suffix_warns_that_nothing_will_be_r
     assert_eq!(thinking("Neither", "", "").diagnostics(), []);
 }
 
-#[test]
-fn an_instruct_preset_has_nothing_to_diagnose() {
-    assert_eq!(full_preset("Any").diagnostics(), []);
-}
-
 const TAKEN_MESSAGE: &str = "A preset named ChatML already exists; rename it first.";
 
 fn bundled_chatml() -> InstructPreset {

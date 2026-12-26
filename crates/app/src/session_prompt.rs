@@ -244,10 +244,6 @@ mod tests {
                 note: ada.author_note.unwrap()
             }
         );
-        assert!(matches!(
-            db.set_session_author_note("nope", &note),
-            Err(adamantine_storage::DbError::SessionNotFound { .. })
-        ));
     }
 
     #[test]

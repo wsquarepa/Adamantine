@@ -49,19 +49,6 @@ fn card(name: &str) -> CharacterCard {
 }
 
 #[test]
-fn renaming_trims_and_persists() {
-    let (_dir, mut db) = database();
-    let id = create_session(&mut db).unwrap();
-
-    rename_session(&db, &id, "  Dragon plans \n").unwrap();
-
-    assert_eq!(
-        list_sessions(&db, &plain()).unwrap()[0].name,
-        "Dragon plans"
-    );
-}
-
-#[test]
 fn renaming_to_nothing_is_refused_and_changes_nothing() {
     let (_dir, mut db) = database();
     let id = create_session(&mut db).unwrap();

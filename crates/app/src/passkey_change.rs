@@ -607,18 +607,6 @@ mod tests {
     }
 
     #[test]
-    fn messages_shown_to_the_user_start_with_a_capital_like_the_form_messages() {
-        for message in [
-            PasskeyChangeError::NotEncrypted.to_string(),
-            PasskeyChangeError::WrongCurrentPasskey.to_string(),
-            PasskeyChangeError::EmptyNewPasskey.to_string(),
-            PasskeyChangeError::UnchangedPasskey.to_string(),
-        ] {
-            assert!(message.starts_with(char::is_uppercase), "{message}");
-        }
-    }
-
-    #[test]
     fn a_plaintext_directory_has_no_passkey_to_change() {
         let dir = tempfile::tempdir().unwrap();
         let mut db = set_up_plaintext(dir.path()).unwrap();

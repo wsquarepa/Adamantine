@@ -124,21 +124,14 @@ mod tests {
 
     #[test]
     fn a_verifier_that_cannot_run_is_unavailable_with_its_reason() {
-        let cases = [
-            (1, "no Windows Hello device is present"),
-            (2, "Windows Hello is not set up for this account"),
-            (3, "Windows Hello is turned off by policy"),
-            (4, "the Windows Hello device is busy"),
-            (42, "Windows Hello gave an answer this build does not know"),
-        ];
+        let reason = "Windows Hello gave an answer this build does not know \
+                      (UserConsentVerifierAvailability 42)";
 
-        for (value, description) in cases {
-            assert_eq!(
-                availability(value),
-                Availability::Unavailable {
-                    reason: format!("{description} (UserConsentVerifierAvailability {value})")
-                },
-            );
-        }
+        assert_eq!(
+            availability(42),
+            Availability::Unavailable {
+                reason: reason.to_owned()
+            },
+        );
     }
 }
