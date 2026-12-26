@@ -68,13 +68,14 @@ fn store_nodes(db: &mut Database, name: &str, messages: &[Message]) -> (String, 
     (id, nodes)
 }
 
-/// "Hello" and its answer "Hi there", with an earlier answer left on another branch.
-fn greeting(db: &mut Database) -> String {
+/// "Hello" and its answer "Hi there", with an earlier answer "Abandoned" left on another branch.
+/// Returns the id and the node of "Abandoned".
+fn greeting(db: &mut Database) -> (String, NodeId) {
     let mut session = Session::default();
     let hello = session
         .tree
         .push(None, message(Role::User, "Hello", SENT_AT));
-    session.tree.push(
+    let abandoned = session.tree.push(
         Some(hello),
         message(Role::Assistant, "Abandoned", ANSWERED_AT),
     );
@@ -82,9 +83,10 @@ fn greeting(db: &mut Database) -> String {
         Some(hello),
         message(Role::Assistant, "Hi there", ANSWERED_AT),
     );
-    insert_named(db, &session, "Greeting")
+    (insert_named(db, &session, "Greeting"), abandoned)
 }
 
+#[track_caller]
 fn export(
     db: &Database,
     config: &Config,
@@ -99,16 +101,39 @@ fn text(file: &ExportFile) -> String {
     String::from_utf8(file.contents.clone()).unwrap()
 }
 
-/// The `mes` of each message line of a JSONL export, after its header line.
-fn jsonl_messages(file: &ExportFile) -> Vec<String> {
+/// The text of an export of the whole session `id` under the default settings, with no model
+/// loaded.
+#[track_caller]
+fn exported(db: &Database, id: &str, format: ExportFormat) -> String {
+    text(&export(db, &Config::default(), id, format, None))
+}
+
+/// The export of the session `id` up to the message `last`, under the default settings.
+#[track_caller]
+fn export_up_to(db: &Database, id: &str, last: NodeId, format: ExportFormat) -> ExportFile {
+    let end = RangeEnd::Message(last);
+    export_conversation(db, &Config::default(), id, end, format, None).unwrap()
+}
+
+/// The message lines of a JSONL export, which follow its header line.
+#[track_caller]
+fn jsonl_lines(file: &ExportFile) -> Vec<serde_json::Value> {
     text(file)
         .lines()
         .skip(1)
-        .map(|line| {
-            let entry: serde_json::Value = serde_json::from_str(line).unwrap();
-            entry["mes"].as_str().unwrap().to_owned()
-        })
-        .collect()
+        .map(serde_json::from_str)
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+/// The string under `key` in each message line of a JSONL export.
+#[track_caller]
+fn jsonl_field(file: &ExportFile, key: &str) -> Vec<String> {
+    jsonl_lines(file)
+        .iter()
+        .map(|entry| entry[key].as_str().map(str::to_owned))
+        .collect::<Option<_>>()
+        .unwrap()
 }
 
 fn export_rule(pattern: &str, replacement: &str, targets: &[Target]) -> RegexRule {
@@ -125,7 +150,7 @@ fn export_rule(pattern: &str, replacement: &str, targets: &[Target]) -> RegexRul
 #[test]
 fn markdown_renders_the_branch_path_to_the_head() {
     let (_dir, mut db) = database();
-    let id = greeting(&mut db);
+    let (id, _) = greeting(&mut db);
 
     let file = export(&db, &Config::default(), &id, ExportFormat::Markdown, None);
 
@@ -147,7 +172,7 @@ fn markdown_renders_the_branch_path_to_the_head() {
 #[test]
 fn html_renders_the_branch_path_to_the_head() {
     let (_dir, mut db) = database();
-    let id = greeting(&mut db);
+    let (id, _) = greeting(&mut db);
 
     let file = export(&db, &Config::default(), &id, ExportFormat::Html, None);
 
@@ -209,7 +234,7 @@ fn export_rules_rewrite_the_roles_they_target_and_never_a_file_snapshot() {
     let file = export(&db, &Config::default(), &id, ExportFormat::Jsonl, None);
 
     assert_eq!(
-        jsonl_messages(&file),
+        jsonl_field(&file, "mes"),
         [
             snapshot.as_str(),
             "my secret",
@@ -296,50 +321,20 @@ fn the_suggested_name_is_the_title_made_safe_with_the_formats_extension() {
     assert_eq!(suggested(&dots, ExportFormat::Markdown), "Session.md");
 }
 
-/// "Hello", its answer "Hi there" and a follow-up, with an earlier answer "Abandoned" on another
-/// branch. Returns the id and the node of "Abandoned".
-fn two_answers(db: &mut Database) -> (String, NodeId) {
-    let mut session = Session::default();
-    let hello = session
-        .tree
-        .push(None, message(Role::User, "Hello", SENT_AT));
-    let abandoned = session.tree.push(
-        Some(hello),
-        message(Role::Assistant, "Abandoned", ANSWERED_AT),
-    );
-    let answer = session.tree.push(
-        Some(hello),
-        message(Role::Assistant, "Hi there", ANSWERED_AT),
-    );
-    session
-        .tree
-        .push(Some(answer), message(Role::User, "Thanks", ANSWERED_AT));
-    let id = insert_named(db, &session, "Two answers");
-    (id, abandoned)
-}
-
 #[test]
 fn a_range_ending_on_a_branch_that_is_not_active_exports_that_branch() {
     let (_dir, mut db) = database();
-    let (id, abandoned) = two_answers(&mut db);
+    let (id, abandoned) = greeting(&mut db);
 
-    let file = export_conversation(
-        &db,
-        &Config::default(),
-        &id,
-        RangeEnd::Message(abandoned),
-        ExportFormat::Jsonl,
-        None,
-    )
-    .unwrap();
+    let file = export_up_to(&db, &id, abandoned, ExportFormat::Jsonl);
 
-    assert_eq!(jsonl_messages(&file), ["Hello", "Abandoned"]);
+    assert_eq!(jsonl_field(&file, "mes"), ["Hello", "Abandoned"]);
 }
 
 #[test]
 fn a_range_ending_at_a_message_the_session_lacks_is_refused() {
     let (_dir, mut db) = database();
-    let (id, _) = two_answers(&mut db);
+    let (id, _) = greeting(&mut db);
     let missing: NodeId = 100;
 
     let refused = export_conversation(
@@ -379,7 +374,7 @@ fn an_export_of_a_session_whose_parent_links_form_a_loop_ends() {
     let (done, ended) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let file = export(&db, &Config::default(), &id, ExportFormat::Jsonl, None);
-        done.send(jsonl_messages(&file)).ok();
+        done.send(jsonl_field(&file, "mes")).ok();
     });
 
     let exported = ended.recv_timeout(std::time::Duration::from_secs(2));
@@ -400,6 +395,18 @@ fn persona(name: &str) -> PersonaFile {
     PersonaFile {
         name: name.to_owned(),
         persona: String::new(),
+    }
+}
+
+/// A session of the character Ada with the persona Ben, both stored now.
+#[track_caller]
+fn ada_and_ben(db: &Database) -> Session {
+    Session {
+        characters: vec![CharacterAttachment::new(
+            db.insert_character(&card("Ada")).unwrap(),
+        )],
+        persona: Some(db.insert_persona(&persona("Ben")).unwrap()),
+        ..Session::default()
     }
 }
 
@@ -425,28 +432,10 @@ fn store_session(db: &mut Database, mut session: Session, messages: &[Message]) 
     insert_named(db, &session, "Named")
 }
 
-/// The `name` of each message line of a JSONL export, after its header line.
-fn jsonl_names(file: &ExportFile) -> Vec<String> {
-    text(file)
-        .lines()
-        .skip(1)
-        .map(|line| {
-            let entry: serde_json::Value = serde_json::from_str(line).unwrap();
-            entry["name"].as_str().unwrap().to_owned()
-        })
-        .collect()
-}
-
 #[test]
 fn a_card_session_names_its_persona_and_character_and_fills_their_placeholders() {
     let (_dir, mut db) = database();
-    let session = Session {
-        characters: vec![CharacterAttachment::new(
-            db.insert_character(&card("Ada")).unwrap(),
-        )],
-        persona: Some(db.insert_persona(&persona("Ben")).unwrap()),
-        ..Session::default()
-    };
+    let session = ada_and_ben(&db);
     let id = store_session(&mut db, session, &placeholders());
     let config = Config::default();
 
@@ -472,9 +461,9 @@ fn a_card_session_names_its_persona_and_character_and_fills_their_placeholders()
     assert!(html.contains("<div class=\"speaker\">Ben</div>"), "{html}");
     assert!(html.contains("<div class=\"speaker\">Ada</div>"), "{html}");
     assert!(html.contains("Hello Ben, I am Ada"), "{html}");
-    assert_eq!(jsonl_names(&jsonl), ["Ben", "Ada", "System"]);
+    assert_eq!(jsonl_field(&jsonl, "name"), ["Ben", "Ada", "System"]);
     assert_eq!(
-        jsonl_messages(&jsonl),
+        jsonl_field(&jsonl, "mes"),
         ["Hi Ada, I am Ben", "Hello Ben, I am Ada", "Ada rests"]
     );
 }
@@ -508,9 +497,9 @@ fn a_session_without_a_card_keeps_its_placeholders_raw_under_neutral_labels() {
         "{markdown}"
     );
     assert!(html.contains("Hello {{user}}, I am {{char}}"), "{html}");
-    assert_eq!(jsonl_names(&jsonl), ["Ben", "Assistant", "System"]);
+    assert_eq!(jsonl_field(&jsonl, "name"), ["Ben", "Assistant", "System"]);
     assert_eq!(
-        jsonl_messages(&jsonl),
+        jsonl_field(&jsonl, "mes"),
         [
             "Hi {{char}}, I am {{user}}",
             "Hello {{user}}, I am {{char}}",
@@ -540,9 +529,9 @@ fn a_card_without_a_persona_fills_user_as_user() {
         markdown.contains(&format!("## User · {SENT_AT}\n\nHi Ada, I am User\n")),
         "{markdown}"
     );
-    assert_eq!(jsonl_names(&jsonl), ["User", "Ada", "System"]);
+    assert_eq!(jsonl_field(&jsonl, "name"), ["User", "Ada", "System"]);
     assert_eq!(
-        jsonl_messages(&jsonl),
+        jsonl_field(&jsonl, "mes"),
         ["Hi Ada, I am User", "Hello User, I am Ada", "Ada rests"]
     );
 }
@@ -581,13 +570,7 @@ fn renamed_references_are_exported_under_their_current_names() {
     db.update_persona(&ben, &persona("Benedict"), None).unwrap();
     db.rename_worldbook(lore, "Legends").unwrap();
 
-    let markdown = text(&export(
-        &db,
-        &Config::default(),
-        &id,
-        ExportFormat::Markdown,
-        None,
-    ));
+    let markdown = exported(&db, &id, ExportFormat::Markdown);
 
     assert!(markdown.starts_with("# Benedict & Adele\n"), "{markdown}");
     assert_eq!(
@@ -666,12 +649,12 @@ fn deleted_references_are_left_out_of_the_metadata() {
         assert_eq!(markdown_field(&markdown, label), None, "{markdown}");
     }
     assert_eq!(
-        jsonl_names(&jsonl),
+        jsonl_field(&jsonl, "name"),
         ["Ben", "Ada", "System"],
         "deleted authors keep their names on messages"
     );
     assert_eq!(
-        jsonl_messages(&jsonl),
+        jsonl_field(&jsonl, "mes"),
         [
             "Hi {{char}}, I am {{user}}",
             "Hello {{user}}, I am {{char}}",
@@ -686,13 +669,7 @@ fn a_failed_read_of_a_name_fails_the_export() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("data.db");
     let mut db = Database::open(&path, None).unwrap();
-    let session = Session {
-        characters: vec![CharacterAttachment::new(
-            db.insert_character(&card("Ada")).unwrap(),
-        )],
-        persona: Some(db.insert_persona(&persona("Ben")).unwrap()),
-        ..Session::default()
-    };
+    let session = ada_and_ben(&db);
     let id = store_session(&mut db, session, &placeholders());
     rusqlite::Connection::open(&path)
         .unwrap()
@@ -740,13 +717,7 @@ fn markdown_lists_each_attached_file_under_its_user_message_in_the_chips_size_fo
     let (_dir, mut db) = database();
     let (id, [_, todo]) = attached(&mut db);
 
-    let markdown = text(&export(
-        &db,
-        &Config::default(),
-        &id,
-        ExportFormat::Markdown,
-        None,
-    ));
+    let markdown = exported(&db, &id, ExportFormat::Markdown);
 
     assert!(
         markdown.contains(&format!(
@@ -773,13 +744,7 @@ fn html_lists_attached_files_muted_and_counts_only_messages() {
     let (_dir, mut db) = database();
     let (id, _) = attached(&mut db);
 
-    let html = text(&export(
-        &db,
-        &Config::default(),
-        &id,
-        ExportFormat::Html,
-        None,
-    ));
+    let html = exported(&db, &id, ExportFormat::Html);
 
     assert!(
         html.contains("<div class=\"attached\">Attached: notes.txt (1.5 KB)</div>")
@@ -808,13 +773,7 @@ fn a_run_of_file_snapshots_with_no_user_message_after_it_is_a_file_row() {
         ],
     );
 
-    let markdown = text(&export(
-        &db,
-        &Config::default(),
-        &id,
-        ExportFormat::Markdown,
-        None,
-    ));
+    let markdown = exported(&db, &id, ExportFormat::Markdown);
 
     assert!(
         markdown.contains("## File · 2026-03-01T10:05:00Z\n\n*Attached: notes.txt (3 B)*\n\n---"),
@@ -832,13 +791,7 @@ fn jsonl_keeps_every_file_snapshot_line_exactly_as_stored() {
     let (_dir, mut db) = database();
     let notes = build_snapshot_body("notes.txt", "nnn");
     let todo = build_snapshot_body("todo.md", "ask {{char}} for {{user}}!");
-    let session = Session {
-        characters: vec![CharacterAttachment::new(
-            db.insert_character(&card("Ada")).unwrap(),
-        )],
-        persona: Some(db.insert_persona(&persona("Ben")).unwrap()),
-        ..Session::default()
-    };
+    let session = ada_and_ben(&db);
     let id = store_session(
         &mut db,
         session,
@@ -853,11 +806,7 @@ fn jsonl_keeps_every_file_snapshot_line_exactly_as_stored() {
 
     let file = export(&db, &Config::default(), &id, ExportFormat::Jsonl, None);
 
-    let entries: Vec<serde_json::Value> = text(&file)
-        .lines()
-        .skip(1)
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect();
+    let entries = jsonl_lines(&file);
     let shown: Vec<(&str, bool, &str)> = entries
         .iter()
         .map(|entry| {
@@ -933,7 +882,7 @@ fn a_group_labels_each_reply_with_its_speaker_and_fills_char_per_message() {
     ] {
         assert!(markdown.contains(&expected), "{markdown}");
     }
-    assert_eq!(jsonl_names(&jsonl), ["User", "Ada", "Bob", "Bob"]);
+    assert_eq!(jsonl_field(&jsonl, "name"), ["User", "Ada", "Bob", "Bob"]);
 }
 
 #[test]
@@ -985,9 +934,9 @@ fn a_deleted_member_keeps_its_replies_label_and_leaves_the_cast_and_position_0_t
         markdown_field(&markdown, "Characters").as_deref(),
         Some("Ada, Eve")
     );
-    assert_eq!(jsonl_names(&jsonl), ["User", "Bob", "Ada"]);
+    assert_eq!(jsonl_field(&jsonl, "name"), ["User", "Bob", "Ada"]);
     assert_eq!(
-        jsonl_messages(&jsonl),
+        jsonl_field(&jsonl, "mes"),
         ["Hi all", "{{char}} speaks", "Ada speaks"],
         "a deleted speaker leaves {{char}} raw; an unsigned reply is the new position 0's"
     );
@@ -1025,13 +974,7 @@ fn markdown_opens_the_condensed_run_with_a_divider_and_marks_each_heading() {
     let (_dir, mut db) = database();
     let id = condensed(&mut db);
 
-    let markdown = text(&export(
-        &db,
-        &Config::default(),
-        &id,
-        ExportFormat::Markdown,
-        None,
-    ));
+    let markdown = exported(&db, &id, ExportFormat::Markdown);
 
     let (head, body) = markdown.split_once("\n---\n\n").unwrap();
     assert!(head.contains("- **Messages:** 5"), "{markdown}");
@@ -1062,17 +1005,7 @@ fn a_range_ending_above_the_last_summary_marks_the_rows_the_chat_marks() {
     let (_dir, mut db) = database();
     let (id, old_answer) = condensed_nodes(&mut db);
 
-    let markdown = text(
-        &export_conversation(
-            &db,
-            &Config::default(),
-            &id,
-            RangeEnd::Message(old_answer),
-            ExportFormat::Markdown,
-            None,
-        )
-        .unwrap(),
-    );
+    let markdown = text(&export_up_to(&db, &id, old_answer, ExportFormat::Markdown));
 
     let (_, body) = markdown.split_once("\n---\n\n").unwrap();
     let headings: Vec<&str> = body.lines().filter(|l| l.starts_with("## ")).collect();
@@ -1109,17 +1042,7 @@ fn a_range_ending_off_the_head_path_is_condensed_by_its_own_last_summary() {
     );
     let id = insert_named(&mut db, &session, "Off the head");
 
-    let markdown = text(
-        &export_conversation(
-            &db,
-            &Config::default(),
-            &id,
-            RangeEnd::Message(later),
-            ExportFormat::Markdown,
-            None,
-        )
-        .unwrap(),
-    );
+    let markdown = text(&export_up_to(&db, &id, later, ExportFormat::Markdown));
 
     let (_, body) = markdown.split_once("\n---\n\n").unwrap();
     let headings: Vec<&str> = body.lines().filter(|l| l.starts_with("## ")).collect();
@@ -1148,13 +1071,7 @@ fn a_file_row_above_the_last_summary_is_condensed_too() {
         ],
     );
 
-    let markdown = text(&export(
-        &db,
-        &Config::default(),
-        &id,
-        ExportFormat::Markdown,
-        None,
-    ));
+    let markdown = exported(&db, &id, ExportFormat::Markdown);
 
     assert!(
         markdown.contains(&format!("## File · {ANSWERED_AT} · condensed\n")),
@@ -1169,10 +1086,10 @@ fn a_file_row_above_the_last_summary_is_condensed_too() {
 #[test]
 fn a_conversation_with_no_summary_has_no_divider_and_no_condensed_mark() {
     let (_dir, mut db) = database();
-    let id = greeting(&mut db);
+    let (id, _) = greeting(&mut db);
 
     for format in ExportFormat::ALL {
-        let rendered = text(&export(&db, &Config::default(), &id, format, None));
+        let rendered = exported(&db, &id, format);
         assert!(!rendered.contains("Not sent to the model"), "{rendered}");
         for mark in ["· condensed", " condensed\"", "\"condensed\""] {
             assert!(!rendered.contains(mark), "{mark}: {rendered}");
@@ -1185,13 +1102,7 @@ fn html_divides_and_mutes_the_condensed_turns_and_labels_the_summary() {
     let (_dir, mut db) = database();
     let id = condensed(&mut db);
 
-    let html = text(&export(
-        &db,
-        &Config::default(),
-        &id,
-        ExportFormat::Html,
-        None,
-    ));
+    let html = exported(&db, &id, ExportFormat::Html);
 
     assert!(html.contains("<dt>Messages</dt><dd>5</dd>"), "{html}");
     assert_eq!(html.matches("Not sent to the model</li>").count(), 1);
@@ -1218,11 +1129,7 @@ fn jsonl_gives_every_line_its_role_and_marks_each_condensed_line() {
 
     let file = export(&db, &Config::default(), &id, ExportFormat::Jsonl, None);
 
-    let entries: Vec<serde_json::Value> = text(&file)
-        .lines()
-        .skip(1)
-        .map(|line| serde_json::from_str(line).unwrap())
-        .collect();
+    let entries = jsonl_lines(&file);
     let shown: Vec<(&str, &str, Option<bool>)> = entries
         .iter()
         .map(|entry| {
