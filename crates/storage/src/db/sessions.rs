@@ -2,10 +2,10 @@
 
 use std::collections::HashMap;
 
-use rusqlite::{Connection, OptionalExtension as _, Transaction, TransactionBehavior, params};
+use rusqlite::{Connection, OptionalExtension as _, Row, Transaction, TransactionBehavior, params};
 use uuid::Uuid;
 
-use super::named_rows::listed_text;
+use super::named_rows::{ListedText, listed_text};
 use super::{Database, author_note_columns, sampling_presets};
 use crate::error::{DbError, ObjectKind, Result, query_error};
 use adamantine_core::author_note::{AuthorNote, DEFAULT_DEPTH};
@@ -518,6 +518,17 @@ fn stored_chat_mode(column: Option<&str>) -> ChatMode {
     ChatMode::from_db_str(column.unwrap_or("")).unwrap_or_default()
 }
 
+/// The UUID in column `index` of a row listed for the session `session_id`, if it has one. One
+/// that cannot be read is logged and left out, so that one damaged row does not take the whole
+/// listing with it.
+fn listed_uuid(session_id: &str, row: &Row<'_>, index: usize) -> Option<Uuid> {
+    super::read_optional_uuid(row, index).unwrap_or_else(|error| {
+        let column = row.as_ref().column_name(index).ok();
+        tracing::warn!(session_id, column, error = %error_chain(&error), "db.session.list.invalid_id");
+        None
+    })
+}
+
 /// The characters of every session that has any, in order, by session id.
 fn list_session_characters(conn: &Connection) -> Result<HashMap<String, Vec<CharacterId>>> {
     let failed = query_error("failed to list the characters of the sessions");
@@ -529,14 +540,15 @@ fn list_session_characters(conn: &Connection) -> Result<HashMap<String, Vec<Char
         .map_err(&failed)?;
     let rows = statement
         .query_map([], |row| {
-            let session: String = row.get(0)?;
-            Ok((session, CharacterId::from_uuid(super::read_uuid(row, 1)?)))
+            let ListedText(session) = row.get(0)?;
+            let character = listed_uuid(&session, row, 1).map(CharacterId::from_uuid);
+            Ok((session, character))
         })
         .map_err(&failed)?;
     let mut characters: HashMap<String, Vec<CharacterId>> = HashMap::new();
     for row in rows {
         let (session, character) = row.map_err(&failed)?;
-        characters.entry(session).or_default().push(character);
+        characters.entry(session).or_default().extend(character);
     }
     Ok(characters)
 }
@@ -1137,6 +1149,8 @@ impl Database {
         Ok(())
     }
 
+    /// Every session, the last changed first. Text that is not UTF-8 shows replacement characters,
+    /// and a damaged id or role is logged and left out, so that no row hides the others.
     pub fn list_sessions(&self) -> Result<Vec<SessionListEntry>> {
         adamantine_core::timed_result!(tracing::Level::INFO, "db.session.list", ; {
             // Each session's last message comes with its whole content, so a listing reads as much
@@ -1153,13 +1167,17 @@ impl Database {
 
             let rows = stmt
                 .query_map([], |row| {
-                    let id: String = row.get(0)?;
-                    let name: String = row.get::<_, Option<String>>(1)?.unwrap_or_default();
-                    let updated_at: String = row.get(2)?;
-                    let persona = super::read_optional_uuid(row, 3)?.map(PersonaId::from_uuid);
-                    let speaker = super::read_optional_uuid(row, 7)?.map(CharacterId::from_uuid);
-                    let last_message =
-                        read_last_message(&id, row.get(4)?, row.get(5)?, row.get(6)?, speaker);
+                    let ListedText(id) = row.get(0)?;
+                    let name = listed_text(row, 1)?.unwrap_or_default();
+                    let ListedText(updated_at) = row.get(2)?;
+                    let persona = listed_uuid(&id, row, 3).map(PersonaId::from_uuid);
+                    let last_message = read_last_message(
+                        &id,
+                        listed_text(row, 4)?,
+                        listed_text(row, 5)?,
+                        listed_text(row, 6)?,
+                        listed_uuid(&id, row, 7).map(CharacterId::from_uuid),
+                    );
                     Ok(SessionListEntry {
                         id,
                         name,
@@ -2240,6 +2258,37 @@ mod tests {
         assert_eq!(entry("talked").persona.as_ref(), Some(&persona("charles")));
         assert_eq!(entry("blank").last_message, None);
         assert_eq!(entry("blank").persona, None);
+    }
+
+    #[test]
+    fn a_damaged_session_is_listed_with_the_others() {
+        let mut db = setup_db();
+        db.insert_session("whole", &make_session_with_messages(), None)
+            .unwrap();
+        db.insert_session("damaged", &make_session_with_messages(), None)
+            .unwrap();
+        db.execute_batch(
+            "PRAGMA foreign_keys = OFF;
+             UPDATE sessions SET custom_name = CAST(X'FF' AS TEXT), persona_id = 'no-uuid'
+                 WHERE id = 'damaged';
+             UPDATE session_characters SET character_id = 'no-uuid' WHERE session_id = 'damaged';
+             UPDATE messages SET content = CAST(X'48FF' AS TEXT), speaker_id = 'no-uuid'
+                 WHERE session_id = 'damaged';",
+        )
+        .unwrap();
+
+        let entries = db.list_sessions().unwrap();
+
+        let entry = |id: &str| entries.iter().find(|entry| entry.id == id).unwrap();
+        assert_eq!(entry("whole").name, "TestChar");
+        assert_eq!(entry("whole").characters, [character("TestChar")]);
+        let damaged = entry("damaged");
+        assert_eq!(damaged.name, "\u{fffd}");
+        assert_eq!(damaged.persona, None);
+        assert!(damaged.characters.is_empty());
+        let last_message = damaged.last_message.as_ref().unwrap();
+        assert_eq!(last_message.content, "H\u{fffd}");
+        assert_eq!(last_message.speaker, None);
     }
 
     #[test]

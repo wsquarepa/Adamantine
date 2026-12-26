@@ -701,10 +701,10 @@ async fn the_start_screen_waits_for_the_first_listing(cx: &mut TestAppContext) {
 #[gpui::test]
 async fn a_failed_first_listing_shows_the_start_screen(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let (startup, _) = seeded_startup(&[("Unreadable", 0)]);
+    let startup = plaintext_startup();
     stored_database()
-        .execute_batch("UPDATE sessions SET custom_name = x'ff'")
-        .expect("the stored name becomes unreadable");
+        .execute_batch("ALTER TABLE session_characters RENAME TO gone")
+        .expect("the sessions become unreadable");
 
     let (view, mut visual) = open_visual_app_with(cx, startup);
 
