@@ -135,11 +135,15 @@ detect_fetcher() {
 fetch_json() {
     URL="https://api.github.com/repos/${REPO}/$1"
     if [ "$FETCHER" = "curl" ]; then
-        HTTP_CODE=$(curl -sL -w "%{http_code}" -o "$JSON" ${AUTH:+-H "$AUTH"} "$URL")
+        HTTP_CODE=$(curl -sSL -w "%{http_code}" -o "$JSON" ${AUTH:+-H "$AUTH"} "$URL") || HTTP_CODE=""
     else
         HTTP_CODE=$(wget -q --server-response -O "$JSON" ${AUTH:+--header="$AUTH"} "$URL" 2>&1 | awk '/HTTP\//{print $2}' | tail -1)
     fi
 
+    if [ -z "$HTTP_CODE" ]; then
+        echo "Error: could not reach $URL" >&2
+        exit 1
+    fi
     if [ "$HTTP_CODE" != "200" ]; then
         if [ -z "$AUTH" ]; then
             echo "Error: GitHub API returned $HTTP_CODE." >&2
@@ -187,7 +191,10 @@ download_binary() {
         curl -fSL -H "Accept: application/octet-stream" ${AUTH:+-H "$AUTH"} -o "$TMPFILE" "$ASSET_API_URL"
     else
         wget -q --header="Accept: application/octet-stream" ${AUTH:+--header="$AUTH"} -O "$TMPFILE" "$ASSET_API_URL"
-    fi
+    fi || {
+        echo "Error: could not download $ASSET_API_URL" >&2
+        exit 1
+    }
 }
 
 install_binary() {

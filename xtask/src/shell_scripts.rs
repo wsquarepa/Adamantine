@@ -1,5 +1,6 @@
 //! Tests of the shell code that nothing else runs before a release: the steps of the GitHub
-//! workflows and the repository-root `install.sh`. Every program that would reach GitHub is a stub.
+//! workflows and the repository-root `install.sh`. No test reaches GitHub: the programs that would are
+//! stubs or run behind an unreachable proxy.
 
 use std::fs;
 use std::io::Write;
@@ -172,5 +173,16 @@ fn the_installer_never_installs_stable_for_a_user_who_chose_a_branch() {
         assert!(terminal.contains(reason), "{terminal}");
         assert!(!terminal.contains("Falling back"), "{terminal}");
         assert!(!dir.path().join("bin/admc").exists(), "{terminal}");
+    }
+}
+
+#[test]
+fn the_installer_names_the_reason_when_github_cannot_be_reached() {
+    for channel in ["1", "2", "3"] {
+        let dir = tempfile::tempdir().unwrap();
+        let output = run_installer(dir.path(), &format!("{channel}\n"));
+        let terminal = String::from_utf8_lossy(&output.stdout);
+        assert!(!output.status.success(), "{terminal}");
+        assert!(terminal.contains("Error: could not reach"), "{terminal}");
     }
 }
