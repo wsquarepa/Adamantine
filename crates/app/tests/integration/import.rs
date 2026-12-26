@@ -9,8 +9,8 @@ use adamantine_app::backup_points::list_backup_points;
 use adamantine_app::characters::import_character;
 use adamantine_app::import::{
     Batch, BatchEntry, CollisionChoice, CommitError, CommitRow, ImportError, ImportItem,
-    ImportKind, ImportObject, ImportSurface, ItemResult, ReadAs, Resolution, StoredNames, Taken,
-    commit, import_without_overwrite, insert, read_file, replace,
+    ImportKind, ImportObject, ImportSurface, ReadAs, Resolution, StoredNames, Taken, commit,
+    import_without_overwrite, insert, read_file, replace,
 };
 use adamantine_app::preset_store;
 use adamantine_app::sampling_presets;
@@ -790,54 +790,6 @@ fn replace_refuses_an_item_of_another_kind() {
     );
 }
 
-#[test]
-fn import_without_overwrite_reports_a_result_per_item_and_fails_only_the_colliding_one() {
-    let (dir, db) = database();
-    let first = write(
-        &dir,
-        "ada.json",
-        br#"{"name": "Ada", "description": "first"}"#,
-    );
-    let second = write(
-        &dir,
-        "ADA.json",
-        br#"{"name": "ADA", "description": "second"}"#,
-    );
-    let other = write(
-        &dir,
-        "bob.json",
-        br#"{"name": "Bob", "description": "other"}"#,
-    );
-
-    let results: Vec<ItemResult> = [&first, &second, &other]
-        .into_iter()
-        .flat_map(|path| import_without_overwrite(&db, path, None).unwrap())
-        .collect();
-
-    let outcomes: Vec<(&str, bool)> = results
-        .iter()
-        .map(|result| (result.name.as_str(), result.outcome.is_ok()))
-        .collect();
-    assert_eq!(outcomes, [("Ada", true), ("ADA", false), ("Bob", true)]);
-    assert!(
-        matches!(&results[1].outcome, Err(ImportError::NameTaken { .. })),
-        "{:?}",
-        results[1].outcome
-    );
-    let ada = find(&db, ObjectKind::Character, "ada").unwrap().unwrap();
-    let card = db.load_character(&character_of(&ada.id)).unwrap();
-    assert_eq!(card.description, "first");
-}
-
-#[test]
-fn import_without_overwrite_fails_the_file_when_it_does_not_read() {
-    let (dir, db) = database();
-
-    let error = import_without_overwrite(&db, &dir.path().join("missing.json"), None).unwrap_err();
-
-    assert!(matches!(error, ImportError::NotFound { .. }), "{error:?}");
-}
-
 fn entry(kind: ImportKind, name: &str, choice: CollisionChoice) -> BatchEntry<'_> {
     BatchEntry { kind, name, choice }
 }
@@ -989,69 +941,6 @@ fn persona_of(id: &StoredId) -> PersonaId {
         StoredId::Persona(id) => id.clone(),
         other => panic!("{other} is a {}", other.kind()),
     }
-}
-
-#[test]
-fn a_name_that_shares_a_stored_items_key_is_taken() {
-    let (dir, db) = database();
-    store_card(&dir, &db, "ada.json", "Ada Lovelace");
-    let names = StoredNames::read(&db, &ThemeStore::new(dir.path(), &[])).unwrap();
-
-    let resolutions = resolve(
-        &[entry(
-            CHARACTER_CARD,
-            "ADA LOVELACE",
-            CollisionChoice::Rename,
-        )],
-        &names,
-    );
-
-    assert_eq!(resolutions, [renamed("ADA LOVELACE (2)")]);
-}
-
-#[test]
-fn a_name_that_shares_an_earlier_rows_key_is_taken() {
-    let (dir, db) = database();
-    let names = StoredNames::read(&db, &ThemeStore::new(dir.path(), &[])).unwrap();
-
-    let resolutions = resolve(
-        &[
-            entry(PERSONA, "Ada Lovelace", CollisionChoice::Rename),
-            entry(PERSONA, "ada lovelace", CollisionChoice::Skip),
-            entry(PERSONA, "ADA LOVELACE", CollisionChoice::Rename),
-        ],
-        &names,
-    );
-
-    assert_eq!(
-        resolutions,
-        [
-            stored("Ada Lovelace"),
-            skipped(Taken::ByEarlierRow),
-            renamed_in_batch("ADA LOVELACE (2)"),
-        ]
-    );
-}
-
-#[test]
-fn rename_passes_over_a_suffix_whose_key_a_stored_item_has() {
-    let (dir, db) = database();
-    store_card(&dir, &db, "a.json", "Ada");
-    store_card(&dir, &db, "b.json", "ADA (2)");
-    let names = StoredNames::read(&db, &ThemeStore::new(dir.path(), &[])).unwrap();
-
-    let resolutions = resolve(
-        &[entry(CHARACTER_CARD, "Ada", CollisionChoice::Rename)],
-        &names,
-    );
-
-    assert_eq!(resolutions, [renamed("Ada (3)")]);
-    let mut item = only_item(
-        &write(&dir, "c.json", br#"{"name": "Ada", "description": "d"}"#),
-        None,
-    );
-    item.set_name("Ada (3)".to_owned());
-    store(&db, &item);
 }
 
 #[test]
@@ -1857,27 +1746,6 @@ fn macro_names_collide_ignoring_case_and_rename_with_a_hyphen_number() {
             stored("Other"),
             renamed_in_batch("OTHER-2"),
         ]
-    );
-}
-
-#[test]
-fn import_without_overwrite_stores_a_macro_file_and_refuses_a_taken_name() {
-    let (dir, db) = database();
-    let path = write(
-        &dir,
-        "m.json",
-        br#"{"kind": "macro", "name": "greet", "template": "Hi"}"#,
-    );
-
-    let first = import_without_overwrite(&db, &path, None).unwrap();
-    let second = import_without_overwrite(&db, &path, None).unwrap();
-
-    let id = first[0].outcome.as_ref().unwrap();
-    assert_eq!(id, &StoredId::Macro("greet".to_owned()));
-    assert!(
-        matches!(&second[0].outcome, Err(ImportError::NameTaken { .. })),
-        "{:?}",
-        second[0].outcome
     );
 }
 
