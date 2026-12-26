@@ -464,6 +464,8 @@ pub fn render_html(description: &ExportDescription) -> String {
       gap: 2.25rem;
     }}
 
+    .turn > * {{ min-width: 0; }}
+
     .speaker {{
       font-family: ui-monospace, monospace;
       font-size: 0.72rem;
@@ -1174,6 +1176,12 @@ mod tests {
         for hiding in ["animation", "opacity"] {
             assert!(!result.contains(hiding), "{hiding}");
         }
+    }
+
+    #[test]
+    fn html_wraps_a_long_word_instead_of_widening_the_page() {
+        let result = render_html(&described(meta_blank(), &test_messages(), None));
+        assert!(result.contains(".turn > * { min-width: 0; }"));
     }
 
     #[test]
