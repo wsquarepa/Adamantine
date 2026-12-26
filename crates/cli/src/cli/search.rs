@@ -9,7 +9,7 @@ use adamantine_storage::search::{
     query::CompileError,
 };
 use anyhow::{Context, Result};
-use time::format_description::well_known::Rfc3339;
+use chrono::SecondsFormat;
 use zeroize::Zeroizing;
 
 use crate::cli::Args;
@@ -50,10 +50,6 @@ fn refuse_query(error: &dyn Error) -> anyhow::Error {
     ExitError::InvalidRequest(error_chain(error)).into()
 }
 
-#[expect(
-    clippy::expect_used,
-    reason = "message timestamps were written by this app and are within the RFC 3339 range"
-)]
 fn write_text(hits: &[search::SearchHit], full: bool) -> Result<()> {
     let stdout = io::stdout();
     let mut handle = stdout.lock();
@@ -66,7 +62,7 @@ fn write_text(hits: &[search::SearchHit], full: bool) -> Result<()> {
             "[{} | {} | {}]",
             name,
             hit.role,
-            hit.timestamp.format(&Rfc3339).expect("RFC 3339 format")
+            hit.timestamp.to_rfc3339_opts(SecondsFormat::AutoSi, true)
         )?;
         let body = if full {
             render_hl(&hit.full_text, tty)
@@ -135,10 +131,6 @@ fn to_marked(segments: &[HighlightSegment]) -> String {
     out
 }
 
-#[expect(
-    clippy::expect_used,
-    reason = "message timestamps were written by this app and are within the RFC 3339 range"
-)]
 fn write_json(hits: &[search::SearchHit]) -> Result<()> {
     let entries: Vec<serde_json::Value> = hits
         .iter()
@@ -148,7 +140,7 @@ fn write_json(hits: &[search::SearchHit]) -> Result<()> {
                 "session_display_name": h.session_name,
                 "message_id": h.message_id,
                 "role": h.role.to_string(),
-                "timestamp": h.timestamp.format(&Rfc3339).expect("RFC 3339 format"),
+                "timestamp": h.timestamp.to_rfc3339_opts(SecondsFormat::AutoSi, true),
                 "snippet": to_marked(&h.snippet),
                 "preview_text": to_marked(&h.full_text),
                 "score": h.score,

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use time::macros::format_description;
+use chrono::{DateTime, Local};
 use tracing::Subscriber;
 use tracing::span::{Attributes, Id, Record};
 use tracing_subscriber::Layer;
@@ -13,15 +13,15 @@ use tracing_subscriber::layer::Context as LayerContext;
 use tracing_subscriber::registry::LookupSpan;
 
 use super::format::FieldVisitor;
-use super::io_helpers::{create_output_file, local_now};
+use super::io_helpers::create_output_file;
 
-const DEFAULT_TIMESTAMP: &str = "1970-01-01 00:00:00.000 +00:00";
+const TIMESTAMP_FORMAT: &str = "%Y-%m-%d %H:%M:%S%.3f %:z";
 
 pub(super) struct TimingCollector {
     path: PathBuf,
     run_mode: String,
     start_instant: Instant,
-    start_wall: time::OffsetDateTime,
+    start_wall: DateTime<Local>,
     samples: Vec<TimingSample>,
 }
 
@@ -47,7 +47,7 @@ impl TimingCollector {
             path,
             run_mode: run_mode.to_owned(),
             start_instant: Instant::now(),
-            start_wall: local_now(),
+            start_wall: Local::now(),
             samples: Vec::new(),
         }
     }
@@ -75,7 +75,7 @@ impl TimingCollector {
         &mut self,
         debug_path: &Path,
     ) -> Result<(), super::DiagnosticsError> {
-        let end_wall = local_now();
+        let end_wall = Local::now();
         let run_duration_ms = self.start_instant.elapsed().as_secs_f64() * 1000.0;
         let mut file = create_output_file(&self.path).map_err(|e| super::DiagnosticsError::Io {
             context: format!("failed to create timings report at {}", self.path.display()),
@@ -83,9 +83,13 @@ impl TimingCollector {
         })?;
 
         writeln!(file, "Adamantine Chat Timings Report")?;
-        writeln!(file, "Generated: {}", format_timestamp(end_wall))?;
-        writeln!(file, "Run started: {}", format_timestamp(self.start_wall))?;
-        writeln!(file, "Run ended: {}", format_timestamp(end_wall))?;
+        writeln!(file, "Generated: {}", end_wall.format(TIMESTAMP_FORMAT))?;
+        writeln!(
+            file,
+            "Run started: {}",
+            self.start_wall.format(TIMESTAMP_FORMAT)
+        )?;
+        writeln!(file, "Run ended: {}", end_wall.format(TIMESTAMP_FORMAT))?;
         writeln!(file, "Run mode: {}", self.run_mode)?;
         writeln!(file, "Run duration ms: {:.3}", run_duration_ms)?;
         writeln!(file, "Debug log: {}", debug_path.display())?;
@@ -245,13 +249,6 @@ fn build_kv(fields: &[(String, String)]) -> String {
         out.push_str(value);
     }
     out
-}
-
-fn format_timestamp(ts: time::OffsetDateTime) -> String {
-    ts.format(format_description!(
-        "[year]-[month]-[day] [hour]:[minute]:[second].[subsecond digits:3] [offset_hour sign:mandatory]:[offset_minute]"
-    ))
-    .unwrap_or_else(|_| DEFAULT_TIMESTAMP.to_owned())
 }
 
 #[cfg(test)]

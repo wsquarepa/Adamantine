@@ -1,6 +1,4 @@
-use time::format_description::well_known::Rfc3339;
-use time::macros::format_description;
-use time::{OffsetDateTime, UtcDateTime};
+use chrono::{DateTime, Datelike as _, SubsecRound as _, TimeDelta, Utc};
 use unicode_properties::{GeneralCategory, GeneralCategoryGroup, UnicodeGeneralCategory as _};
 
 use crate::db::Database;
@@ -12,8 +10,8 @@ pub struct CompiledQuery {
     pub match_expr: String,
     pub session_ids: Option<Vec<String>>,
     pub role: Option<Role>,
-    pub before: Option<UtcDateTime>,
-    pub after: Option<UtcDateTime>,
+    pub before: Option<DateTime<Utc>>,
+    pub after: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -66,8 +64,8 @@ pub(crate) struct ParsedQuery {
     pub match_expr: String,
     pub session_substring: Option<String>,
     pub role: Option<Role>,
-    pub before: Option<UtcDateTime>,
-    pub after: Option<UtcDateTime>,
+    pub before: Option<DateTime<Utc>>,
+    pub after: Option<DateTime<Utc>>,
 }
 
 pub(crate) fn parse(raw: &str) -> Result<ParsedQuery, QueryError> {
@@ -155,17 +153,28 @@ fn apply_filter(query: &mut ParsedQuery, term: &str) -> Result<bool, QueryError>
     Ok(true)
 }
 
-/// The instant `value` names: an RFC 3339 date-time, or a date, which means its midnight in UTC.
-/// Errors with [`QueryError::ParseDate`] for anything else, and for an instant that falls outside
-/// the years a UTC date-time can hold.
-fn parse_date(value: &str) -> Result<UtcDateTime, QueryError> {
-    let instant = match OffsetDateTime::parse(value, &Rfc3339) {
-        Ok(date_time) => date_time.checked_to_utc(),
-        Err(_) => time::Date::parse(value, format_description!("[year]-[month]-[day]"))
-            .ok()
-            .map(|date| UtcDateTime::new(date, time::Time::MIDNIGHT)),
+/// The bound `value` names: an RFC 3339 date-time, or a date, which means its midnight in UTC. It
+/// is rounded up to the whole second, since a stored timestamp, being whole, is before a
+/// fractional bound exactly when it is before the next whole second.
+///
+/// Errors with [`QueryError::ParseDate`] for anything else, and for a bound past the year 9999 in
+/// UTC, whose text would not sort after the stored timestamps.
+fn parse_date(value: &str) -> Result<DateTime<Utc>, QueryError> {
+    let refused = || QueryError::ParseDate(value.to_owned());
+    let instant = DateTime::parse_from_rfc3339(value)
+        .or_else(|_| DateTime::parse_from_rfc3339(&format!("{value}T00:00:00Z")))
+        .map_err(|_| refused())?
+        .to_utc();
+    let whole = instant.trunc_subsecs(0);
+    let bound = if whole == instant {
+        whole
+    } else {
+        whole + TimeDelta::seconds(1)
     };
-    instant.ok_or_else(|| QueryError::ParseDate(value.to_owned()))
+    if bound.year() > 9999 {
+        return Err(refused());
+    }
+    Ok(bound)
 }
 
 #[derive(Debug)]
@@ -291,8 +300,10 @@ mod tests {
 
     #[test]
     fn before_filter_bad_date_errors() {
-        let err = parse("before:not-a-date x").unwrap_err();
-        assert_eq!(err, QueryError::ParseDate("not-a-date".into()));
+        for bad in ["not-a-date", "2026-1-5"] {
+            let err = parse(&format!("before:{bad} x")).unwrap_err();
+            assert_eq!(err, QueryError::ParseDate(bad.into()));
+        }
     }
 
     #[test]

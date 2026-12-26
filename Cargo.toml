@@ -87,7 +87,6 @@ sysinfo = "0.39"
 syntect = { version = "=5.3.0", default-features = false, features = ["parsing", "regex-fancy"] }
 tempfile = "3"
 thiserror = "2"
-time = { version = "0.3", features = ["formatting", "local-offset", "macros", "parsing"] }
 # interprocess's tokio feature calls AsyncFd::register_with_interest, added in tokio 1.53, but
 # interprocess declares only 1.36.
 tokio = { version = "1.53", features = ["rt-multi-thread", "macros", "sync", "time"] }

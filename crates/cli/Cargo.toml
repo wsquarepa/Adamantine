@@ -28,7 +28,6 @@ rpassword.workspace = true
 dialoguer.workspace = true
 rustyline.workspace = true
 rusqlite.workspace = true
-time.workspace = true
 uuid.workspace = true
 chrono.workspace = true
 zeroize.workspace = true

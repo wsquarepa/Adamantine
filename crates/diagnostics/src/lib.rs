@@ -21,14 +21,14 @@ use std::time::Instant;
 
 use adamantine_core::crypto::create_file_restricted;
 use adamantine_core::text::error_chain;
-use time::macros::format_description;
+use chrono::Local;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
 use banner::{BannerContext, BuildInfo, RuntimeInfo, render};
 use format::FileLayer;
-use io_helpers::{create_output_file, local_now};
+use io_helpers::create_output_file;
 use subscriber::resolve_filter;
 use sysinfo_snapshot::{collect_system, collect_terminal};
 use timings::{TimingCollector, TimingLayer};
@@ -146,7 +146,7 @@ pub fn init(params: InitParams<'_>) -> Result<DiagnosticsGuard, DiagnosticsError
         .map(|(p, _)| p.display().to_string())
         .unwrap_or_else(|| "disabled".to_owned());
 
-    let wall_clock = format_wall_clock(local_now());
+    let wall_clock = Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
     let system = collect_system();
     let terminal = collect_terminal();
     let executable = std::env::current_exe()
@@ -269,11 +269,4 @@ fn open_debug_file(debug_override: Option<&Path>) -> Result<(PathBuf, File), Dia
             Ok((path, file))
         }
     }
-}
-
-fn format_wall_clock(ts: time::OffsetDateTime) -> String {
-    ts.format(format_description!(
-        "[year]-[month]-[day] [hour]:[minute]:[second]"
-    ))
-    .unwrap_or_else(|_| "1970-01-01 00:00:00".to_owned())
 }

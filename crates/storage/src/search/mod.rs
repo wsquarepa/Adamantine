@@ -2,9 +2,8 @@
 
 pub mod query;
 
+use chrono::{DateTime, FixedOffset, SecondsFormat, Utc};
 use rusqlite::types::Value;
-use time::format_description::well_known::Rfc3339;
-use time::{OffsetDateTime, UtcDateTime};
 
 use crate::db::listed_uuid;
 use crate::db::named_rows::{ListedText, listed_text};
@@ -34,7 +33,7 @@ pub struct SearchHit {
     pub role: Role,
     /// The character recorded as the message's author, if any that can be read.
     pub speaker: Option<CharacterId>,
-    pub timestamp: OffsetDateTime,
+    pub timestamp: DateTime<FixedOffset>,
     /// At most 16 tokens around the best match, with `...` where the message was cut.
     pub snippet: Vec<HighlightSegment>,
     /// The whole message text.
@@ -83,7 +82,7 @@ pub enum CorruptColumn {
     Timestamp {
         value: String,
         #[source]
-        source: time::error::Parse,
+        source: chrono::ParseError,
     },
 }
 
@@ -113,32 +112,10 @@ pub fn search(
     result
 }
 
-/// The stored timestamp format: UTC to the whole second, as `now_iso8601` writes it, so text
-/// order is time order.
-const STORED_TIMESTAMP: &[time::format_description::BorrowedFormatItem<'static>] =
-    time::macros::format_description!("[year]-[month]-[day]T[hour]:[minute]:[second]Z");
-
-/// `bound` as text in the stored timestamp format that orders against stored timestamps as
-/// `bound` orders against their instants. It is rounded up to the whole second, since a stored
-/// instant, being whole, is before a fractional bound exactly when it is before the next whole
-/// second.
-#[expect(
-    clippy::expect_used,
-    reason = "zero nanoseconds are always valid, and the format names only components a \
-              date-time has, so formatting into a String cannot fail"
-)]
-fn stored_bound(bound: UtcDateTime) -> String {
-    let whole = bound
-        .replace_nanosecond(0)
-        .expect("zero nanoseconds are valid");
-    let rounded = if whole == bound {
-        whole
-    } else {
-        whole.saturating_add(time::Duration::SECOND)
-    };
-    rounded
-        .format(STORED_TIMESTAMP)
-        .expect("a UTC date-time formats in the stored timestamp format")
+/// `bound`, which is whole, in the stored timestamp format: UTC to the whole second, as
+/// `now_iso8601` writes it, so text order is time order.
+fn stored_bound(bound: DateTime<Utc>) -> String {
+    bound.to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
 fn run(
@@ -238,7 +215,7 @@ fn read_hit(row: &rusqlite::Row<'_>) -> Result<SearchHit, SearchError> {
         .parse()
         .map_err(|source| corrupt(CorruptColumn::Role(source)))?;
     let value: String = row.get(4)?;
-    let timestamp = OffsetDateTime::parse(&value, &Rfc3339)
+    let timestamp = DateTime::parse_from_rfc3339(&value)
         .map_err(|source| corrupt(CorruptColumn::Timestamp { value, source }))?;
     let ListedText(snippet) = row.get(6)?;
     let ListedText(full_text) = row.get(7)?;
@@ -424,16 +401,18 @@ mod executor_tests {
     fn a_bound_past_the_year_9999_in_utc_is_refused_as_no_date() {
         let db = seed();
 
-        let hits = query::compile("before:9999-12-31T23:59:59-01:00 redact", &db)
-            .map(|q| search(&db, &q, DEFAULT_MAX_HITS).unwrap().len());
+        for bound in ["9999-12-31T23:59:59-01:00", "9999-12-31T23:59:59.5Z"] {
+            let hits = query::compile(&format!("before:{bound} redact"), &db)
+                .map(|q| search(&db, &q, DEFAULT_MAX_HITS).unwrap().len());
 
-        assert!(
-            matches!(
-                hits,
-                Err(query::CompileError::Query(query::QueryError::ParseDate(_)))
-            ),
-            "{hits:?}"
-        );
+            assert!(
+                matches!(
+                    hits,
+                    Err(query::CompileError::Query(query::QueryError::ParseDate(_)))
+                ),
+                "{hits:?}"
+            );
+        }
     }
 
     #[test]
