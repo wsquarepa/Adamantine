@@ -47,17 +47,12 @@ fn render_handlebars_template(template: &str, vars: &ContextVars) -> SegmentedTe
             result.push_preset(&template[cursor..abs_pos]);
 
             if template[abs_pos..].starts_with(IF_OPEN) {
-                if let Some(block_end) = parse_if_block(&template[abs_pos..]) {
-                    let (var_name, body) = block_end;
+                if let Some((var_name, body, length)) = parse_if_block(&template[abs_pos..]) {
                     let value = lookup_var(vars, var_name);
                     if !value.is_empty() {
                         result.extend(&render_handlebars_template(body, vars));
                     }
-                    let skip = template[abs_pos..]
-                        .find(IF_CLOSE)
-                        .map(|p| p + IF_CLOSE.len())
-                        .unwrap_or(template.len() - abs_pos);
-                    cursor = abs_pos + skip;
+                    cursor = abs_pos + length;
                 } else {
                     result.push_preset("{{");
                     cursor = abs_pos + 2;
@@ -83,14 +78,16 @@ fn render_handlebars_template(template: &str, vars: &ContextVars) -> SegmentedTe
     result
 }
 
-fn parse_if_block(s: &str) -> Option<(&str, &str)> {
+/// The variable name, the body and the length of the `{{#if}}` block that `s` starts with, or `None`
+/// when it is not closed.
+fn parse_if_block(s: &str) -> Option<(&str, &str, usize)> {
     let after_prefix = s.strip_prefix(IF_OPEN)?;
     let close_brace = after_prefix.find("}}")?;
     let var_name = after_prefix[..close_brace].trim();
     let body_start = IF_OPEN.len() + close_brace + 2;
     let body_end = s[body_start..].find(IF_CLOSE)?;
     let body = &s[body_start..body_start + body_end];
-    Some((var_name, body))
+    Some((var_name, body, body_start + body_end + IF_CLOSE.len()))
 }
 
 /// What a name in a story string stands for. The renderer and the validator both read this, so
@@ -282,6 +279,7 @@ mod tests {
         assert_eq!(render(nested, ""), "C");
         assert_eq!(render("{{#if persona}}X", "P"), "{{#if persona}}X");
         assert_eq!(render("X{{/if}}Y", "P"), "XY");
+        assert_eq!(render("{{#if x{{/if}}BODY{{/if}}", "P"), "");
     }
 
     fn story(story_string: &str) -> ContextPreset {
