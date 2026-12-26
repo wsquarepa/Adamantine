@@ -19,7 +19,6 @@ use adamantine_core::system_prompt::{CharacterPresence, built_in_for};
 use adamantine_core::text::{contains_ignoring_case, error_chain};
 
 type SessionRow = (
-    Option<String>, // model
     Option<PersonaId>,
     Option<i64>,    // head_id
     Option<String>, // chat_mode
@@ -178,12 +177,11 @@ fn insert_session_row(conn: &Connection, id: &str, session: &Session) -> Result<
     let (note_text, note_depth) = author_note_columns(session.author_note.as_ref());
 
     conn.execute(
-        "INSERT INTO sessions (id, display_name, model, system_prompt_id, persona_id, head_id, chat_mode, scenario, created_at, updated_at, author_note, author_note_depth)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+        "INSERT INTO sessions (id, display_name, system_prompt_id, persona_id, head_id, chat_mode, scenario, created_at, updated_at, author_note, author_note_depth)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
         params![
             id,
             name,
-            session.model,
             default_system_prompt(session).to_string(),
             session.persona.as_ref().map(PersonaId::to_string),
             head_id,
@@ -1019,8 +1017,8 @@ impl Database {
                 let now = now_iso8601();
                 // A column added to `sessions` belongs here unless it describes the one session.
                 tx.execute(
-                    "INSERT INTO sessions (id, custom_name, head_id, created_at, updated_at, display_name, model, system_prompt_id, persona_id, sampling_preset_id, chat_mode, scenario, author_note, author_note_depth)
-                     SELECT ?1, ?2, ?3, ?4, ?4, display_name, model, system_prompt_id, persona_id, sampling_preset_id, chat_mode, scenario, author_note, author_note_depth
+                    "INSERT INTO sessions (id, custom_name, head_id, created_at, updated_at, display_name, system_prompt_id, persona_id, sampling_preset_id, chat_mode, scenario, author_note, author_note_depth)
+                     SELECT ?1, ?2, ?3, ?4, ?4, display_name, system_prompt_id, persona_id, sampling_preset_id, chat_mode, scenario, author_note, author_note_depth
                      FROM sessions WHERE id = ?5",
                     params![fork_id, fork_name(&name), head as i64, now, source_id],
                 )
@@ -1053,7 +1051,6 @@ impl Database {
     pub fn load_session(&self, id: &str) -> Result<Session> {
         adamantine_core::timed_result!(tracing::Level::INFO, "db.session.load", session_id = id ; {
                 let (
-                    model,
                     persona,
                     head_id,
                     chat_mode_str,
@@ -1062,20 +1059,19 @@ impl Database {
                     author_note_depth,
                 ): SessionRow = self.conn
                     .query_row(
-                        "SELECT model, persona_id, head_id,
+                        "SELECT persona_id, head_id,
                                 chat_mode, scenario,
                                 author_note, author_note_depth
                          FROM sessions WHERE id = ?1",
                         params![id],
                         |row| {
                             Ok((
-                                row.get(0)?,
-                                super::read_optional_uuid(row, 1)?.map(PersonaId::from_uuid),
+                                super::read_optional_uuid(row, 0)?.map(PersonaId::from_uuid),
+                                row.get(1)?,
                                 row.get(2)?,
                                 row.get(3)?,
                                 row.get(4)?,
                                 row.get(5)?,
-                                row.get(6)?,
                             ))
                         },
                     )
@@ -1096,7 +1092,6 @@ impl Database {
 
                 Ok(Session {
                     tree,
-                    model,
                     worldbooks,
                     persona,
                     scenario,
@@ -1453,7 +1448,6 @@ mod tests {
         let tree = MessageTree::from_parts(nodes, Some(1), HashMap::new());
         Session {
             tree,
-            model: Some("test-model".to_owned()),
             worldbooks: vec![BOOK_TWO, BOOK_ONE],
             persona: Some(persona("TestUser")),
             scenario: None,
@@ -2046,7 +2040,6 @@ mod tests {
         db.insert_session("sess-1", &session, None).unwrap();
         let loaded = db.load_session("sess-1").unwrap();
 
-        assert_eq!(loaded.model, session.model);
         assert_eq!(loaded.character(), session.character());
         assert_eq!(loaded.persona, session.persona);
         assert_eq!(loaded.worldbooks, session.worldbooks);
@@ -2132,7 +2125,6 @@ mod tests {
         let tree = MessageTree::from_parts(nodes, Some(3), preferred_child);
         let session = Session {
             tree,
-            model: None,
             worldbooks: vec![],
             persona: None,
             scenario: None,
@@ -2168,7 +2160,6 @@ mod tests {
 
         let session2 = Session {
             tree: MessageTree::new(),
-            model: None,
             worldbooks: vec![],
             persona: None,
             scenario: None,
@@ -2503,7 +2494,6 @@ mod tests {
 
         let session = Session {
             tree: MessageTree::new(),
-            model: None,
             characters: vec![
                 CharacterAttachment {
                     id: character("alice"),

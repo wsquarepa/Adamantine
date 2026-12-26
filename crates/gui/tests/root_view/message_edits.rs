@@ -334,8 +334,8 @@ async fn an_open_session_that_cannot_be_loaded_says_so_and_its_edit_is_in_a_repo
         let (view, mut visual) = open_chatting(cx, "http://127.0.0.1:9/v1", startup);
         let text = place.edit(&mut visual);
         stored_database()
-            .execute_batch("UPDATE sessions SET model = x'00'")
-            .expect("the model is changed");
+            .execute_batch("UPDATE sessions SET scenario = x'00'")
+            .expect("the scenario is changed");
 
         click_row(&mut visual, &ids[1]);
 

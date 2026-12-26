@@ -1425,7 +1425,10 @@ async fn a_remembered_session_that_cannot_open_stays_in_the_config(cx: &mut Test
     .unwrap();
     rusqlite::Connection::open(data_dir.path().join("data.db"))
         .unwrap()
-        .execute("UPDATE sessions SET model = x'00' WHERE id = ?1", [&ids[0]])
+        .execute(
+            "UPDATE sessions SET scenario = x'00' WHERE id = ?1",
+            [&ids[0]],
+        )
         .unwrap();
 
     let (view, visual) = open_visual_app_with_config(cx, saved_config(), startup);

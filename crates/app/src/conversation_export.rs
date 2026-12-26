@@ -125,10 +125,6 @@ pub fn export_conversation(
         .collect();
     let worldbooks = worldbook_names(db, config, &session)?;
     let presets = PresetLibrary::load(db)?;
-    let model = [session.model.as_deref(), loaded_model]
-        .into_iter()
-        .flatten()
-        .find(|model| !model.is_empty());
     let cast = authors.live_cast_names();
     let exported_at = now_iso8601();
     let description = ExportDescription {
@@ -136,7 +132,7 @@ pub fn export_conversation(
             character: authors.live_character_name(),
             cast: &cast,
             persona: authors.live_persona_name(),
-            model,
+            model: loaded_model.filter(|model| !model.is_empty()),
             template: Some(&presets.instruct(config).preset.name),
             worldbooks: &worldbooks,
             exported_at: &exported_at,

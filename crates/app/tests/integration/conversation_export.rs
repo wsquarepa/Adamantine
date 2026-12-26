@@ -53,21 +53,13 @@ fn insert_named(db: &mut Database, session: &Session, name: &str) -> String {
 }
 
 /// Stores `messages` one under the other as a session named `name`, and returns its id.
-fn store(db: &mut Database, name: &str, model: Option<&str>, messages: &[Message]) -> String {
-    store_nodes(db, name, model, messages).0
+fn store(db: &mut Database, name: &str, messages: &[Message]) -> String {
+    store_nodes(db, name, messages).0
 }
 
 /// [`store`], also returning the node of each of `messages`, in order.
-fn store_nodes(
-    db: &mut Database,
-    name: &str,
-    model: Option<&str>,
-    messages: &[Message],
-) -> (String, Vec<NodeId>) {
-    let mut session = Session {
-        model: model.map(str::to_owned),
-        ..Session::default()
-    };
+fn store_nodes(db: &mut Database, name: &str, messages: &[Message]) -> (String, Vec<NodeId>) {
+    let mut session = Session::default();
     let mut nodes = Vec::with_capacity(messages.len());
     for message in messages {
         nodes.push(session.tree.push(nodes.last().copied(), message.clone()));
@@ -183,7 +175,7 @@ fn jsonl_renders_the_branch_path_to_the_head() {
 #[test]
 fn a_session_with_no_message_is_refused() {
     let (_dir, mut db) = database();
-    let id = store(&mut db, "Empty", None, &[]);
+    let id = store(&mut db, "Empty", &[]);
 
     let refused = export_conversation(
         &db,
@@ -217,7 +209,6 @@ fn export_rules_rewrite_the_roles_they_target_and_never_a_file_snapshot() {
     let id = store(
         &mut db,
         "Rules",
-        None,
         &[
             message(Role::System, &snapshot, SENT_AT),
             message(Role::User, "my secret", SENT_AT),
@@ -240,16 +231,15 @@ fn export_rules_rewrite_the_roles_they_target_and_never_a_file_snapshot() {
 }
 
 #[test]
-fn the_model_is_the_sessions_own_then_the_loaded_one_for_the_open_session() {
+fn the_model_is_the_loaded_one_for_the_open_session() {
     let (_dir, mut db) = database();
     let hello = [message(Role::User, "Hello", SENT_AT)];
-    let stored = store(&mut db, "Stored", Some("stored-model"), &hello);
-    let unstored = store(&mut db, "Unstored", None, &hello);
-    let model_line = |id: &str, loaded: Option<&str>| {
+    let id = store(&mut db, "Hello", &hello);
+    let model_line = |loaded: Option<&str>| {
         text(&export(
             &db,
             &Config::default(),
-            id,
+            &id,
             ExportFormat::Markdown,
             loaded,
         ))
@@ -259,16 +249,12 @@ fn the_model_is_the_sessions_own_then_the_loaded_one_for_the_open_session() {
     };
 
     assert_eq!(
-        model_line(&stored, Some("loaded-model")).as_deref(),
-        Some("- **Model:** stored-model")
-    );
-    assert_eq!(
-        model_line(&unstored, Some("loaded-model")).as_deref(),
+        model_line(Some("loaded-model")).as_deref(),
         Some("- **Model:** loaded-model"),
         "the open session takes the loaded model"
     );
     assert_eq!(
-        model_line(&unstored, None),
+        model_line(None),
         None,
         "a session that is not open has no model"
     );
@@ -280,7 +266,6 @@ fn the_template_and_reasoning_are_the_active_global_presets() {
     let id = store(
         &mut db,
         "Thinking",
-        None,
         &[
             message(Role::User, "Why?", SENT_AT),
             message(
@@ -312,8 +297,8 @@ fn the_template_and_reasoning_are_the_active_global_presets() {
 fn the_suggested_name_is_the_title_made_safe_with_the_formats_extension() {
     let (_dir, mut db) = database();
     let hello = [message(Role::User, "Hello", SENT_AT)];
-    let tea = store(&mut db, "Tea / Biscuits", None, &hello);
-    let dots = store(&mut db, "..", None, &hello);
+    let tea = store(&mut db, "Tea / Biscuits", &hello);
+    let dots = store(&mut db, "..", &hello);
     let suggested = |id: &str, format| export(&db, &Config::default(), id, format, None).file_name;
 
     assert_eq!(suggested(&tea, ExportFormat::Html), "Tea _ Biscuits.html");
@@ -420,7 +405,6 @@ fn an_export_of_a_session_whose_parent_links_form_a_loop_ends() {
     let id = store(
         &mut db,
         "Loop",
-        None,
         &[
             message(Role::User, "one", SENT_AT),
             message(Role::Assistant, "two", ANSWERED_AT),
@@ -806,7 +790,6 @@ fn attached(db: &mut Database) -> (String, [String; 2]) {
     let id = store(
         db,
         "Attached",
-        None,
         &[
             message(Role::System, &notes, FIRST_FILE_AT),
             message(Role::System, &todo, SECOND_FILE_AT),
@@ -883,7 +866,6 @@ fn a_run_of_file_snapshots_with_no_user_message_after_it_is_a_file_row() {
     let id = store(
         &mut db,
         "Orphans",
-        None,
         &[
             message(Role::User, "hello", SENT_AT),
             message(Role::Assistant, "hi", ANSWERED_AT),
@@ -1113,7 +1095,6 @@ fn condensed_nodes(db: &mut Database) -> (String, NodeId) {
     let (id, nodes) = store_nodes(
         db,
         "Condensed",
-        None,
         &[
             message(Role::System, &notes, "2026-03-01T09:59:00Z"),
             message(Role::User, "old question", SENT_AT),
@@ -1247,7 +1228,6 @@ fn a_file_row_above_the_last_summary_is_condensed_too() {
     let id = store(
         &mut db,
         "Orphan",
-        None,
         &[
             message(Role::User, "hello", SENT_AT),
             message(Role::System, &notes, ANSWERED_AT),
@@ -1293,7 +1273,6 @@ fn a_summary_at_the_start_condenses_nothing() {
     let id = store(
         &mut db,
         "First",
-        None,
         &[
             message(Role::Summary, "Gist.", SENT_AT),
             message(Role::User, "hi", ANSWERED_AT),

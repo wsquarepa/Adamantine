@@ -12,11 +12,10 @@ use crate::character::CharacterId;
 use crate::persona::PersonaId;
 use crate::system_prompt::CharacterPresence;
 
-/// A conversation session: a message tree plus metadata (model, character, worldbooks, etc.).
+/// A conversation session: a message tree plus metadata (characters, World books, author's note and so on).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Session {
     pub tree: MessageTree,
-    pub model: Option<String>,
     /// The World books the session attaches, in attaching order.
     pub worldbooks: Vec<uuid::Uuid>,
     pub persona: Option<PersonaId>,

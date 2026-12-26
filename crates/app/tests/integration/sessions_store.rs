@@ -300,7 +300,6 @@ fn store_configured_session(db: &mut Database) -> uuid::Uuid {
         .unwrap()
     });
     let mut session = Session {
-        model: Some("test-model".to_owned()),
         persona: Some(
             db.insert_persona(&PersonaFile {
                 name: "Charles".to_owned(),
@@ -342,7 +341,6 @@ fn store_configured_session(db: &mut Database) -> uuid::Uuid {
 fn settings_of(session: &Session) -> String {
     let Session {
         tree: _,
-        model,
         worldbooks,
         persona,
         scenario,
@@ -353,7 +351,6 @@ fn settings_of(session: &Session) -> String {
     format!(
         "{:?}",
         (
-            model,
             worldbooks,
             persona,
             scenario,
