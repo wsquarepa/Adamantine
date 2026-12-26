@@ -887,25 +887,25 @@ fn search_json_marks_matches_at_both_ends_of_a_message() {
 }
 
 #[test]
-fn search_full_prints_highlight_text() {
-    let dir = common::seed_search_db(&[("alpha", "user", "remember to redact PII before sending")]);
+fn search_full_prints_the_whole_message_where_the_default_prints_a_snippet() {
+    let message = format!("redact {}lastword", "filler ".repeat(30));
+    let dir = common::seed_search_db(&[("alpha", "user", &message)]);
 
-    let output = std::process::Command::new(common::client_bin())
-        .arg("-d")
-        .arg(dir.path())
-        .arg("--no-encrypt")
-        .arg("search")
-        .arg("redact")
-        .arg("--full")
-        .output()
-        .expect("client search did not run");
+    for (extra, whole) in [(&[][..], false), (&["--full"][..], true)] {
+        let output = std::process::Command::new(common::client_bin())
+            .arg("-d")
+            .arg(dir.path())
+            .arg("--no-encrypt")
+            .args(["search", "redact"])
+            .args(extra)
+            .output()
+            .expect("client search did not run");
 
-    assert!(output.status.success());
-    let stdout = String::from_utf8(output.stdout).unwrap();
-    assert!(
-        stdout.contains("**redact**"),
-        "expected ** delimiters around 'redact', got: {stdout}"
-    );
+        assert!(output.status.success(), "{extra:?}");
+        let stdout = String::from_utf8(output.stdout).unwrap();
+        assert!(stdout.contains("**redact**"), "{extra:?}: {stdout}");
+        assert_eq!(stdout.contains("lastword"), whole, "{extra:?}: {stdout}");
+    }
 }
 
 #[test]
