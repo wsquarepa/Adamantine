@@ -1,4 +1,4 @@
-//! Personas in the Library: the editor, how it opens, what it refuses and what it stores.
+//! Personas in the Library: the editor, how it opens and what it stores.
 
 use adamantine_core::persona::{PersonaFile, PersonaId};
 use adamantine_gui::app_view::AppView;
