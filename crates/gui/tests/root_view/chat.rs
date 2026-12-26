@@ -28,8 +28,7 @@ use adamantine_gui::screens::UNLOCK_SELECTOR;
 use adamantine_gui::settings_modal::{CLOSE_SELECTOR, Field, SEND_WITH_ENTER_SELECTOR, Section};
 use adamantine_gui::sidebar::row_selector;
 use gpui::{
-    Entity, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, TestAppContext, VisualTestContext, px,
-    size,
+    Entity, KeyDownEvent, KeyUpEvent, Keystroke, TestAppContext, VisualTestContext, px, size,
 };
 use tokio::runtime::Runtime;
 use wiremock::matchers::{header, method, path};
@@ -1172,11 +1171,7 @@ async fn keyboard_only_unlock_create_send_stop_retry_and_switch_branches(cx: &mu
 
     visual.simulate_keystrokes(PANE_FOCUS_KEYS[1]);
     visual.simulate_keystrokes("up tab");
-    let space = Keystroke {
-        modifiers: Modifiers::none(),
-        key: "space".to_owned(),
-        key_char: None,
-    };
+    let space = Keystroke::parse("space").expect("the key parses");
     visual.simulate_event(KeyDownEvent {
         keystroke: space.clone(),
         is_held: false,

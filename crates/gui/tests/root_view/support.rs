@@ -1631,11 +1631,7 @@ pub(crate) fn focus_composer(visual: &mut VisualTestContext) {
 /// does that: macOS routes an unhandled Return to the keybinding path, not to text insertion.
 pub(crate) fn press_enter(visual: &mut VisualTestContext) {
     visual.simulate_event(KeyDownEvent {
-        keystroke: Keystroke {
-            modifiers: Modifiers::none(),
-            key: "enter".to_owned(),
-            key_char: None,
-        },
+        keystroke: Keystroke::parse("enter").expect("the key parses"),
         is_held: false,
         prefer_character_input: false,
     });
@@ -1644,11 +1640,7 @@ pub(crate) fn press_enter(visual: &mut VisualTestContext) {
 /// Presses Shift+Enter as a platform delivers it, which like Enter is without a character.
 pub(crate) fn press_shift_enter(visual: &mut VisualTestContext) {
     visual.simulate_event(KeyDownEvent {
-        keystroke: Keystroke {
-            modifiers: Modifiers::shift(),
-            key: "enter".to_owned(),
-            key_char: None,
-        },
+        keystroke: Keystroke::parse("shift-enter").expect("the key parses"),
         is_held: false,
         prefer_character_input: false,
     });
@@ -2497,11 +2489,7 @@ pub(crate) const PASTE_KEYS: &str = if cfg!(target_os = "macos") {
 pub(crate) fn activate_focused(visual: &mut VisualTestContext) {
     press_enter(visual);
     visual.simulate_event(KeyUpEvent {
-        keystroke: Keystroke {
-            modifiers: Modifiers::none(),
-            key: "enter".to_owned(),
-            key_char: None,
-        },
+        keystroke: Keystroke::parse("enter").expect("the key parses"),
     });
     settle_stored_work(visual);
 }

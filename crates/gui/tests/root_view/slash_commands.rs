@@ -143,11 +143,7 @@ async fn changing_the_draft_drops_a_pending_macro_result(cx: &mut TestAppContext
         // Dispatch both inputs without pumping the foreground executor between them.
         visual.update(|window, cx| {
             let enter = KeyDownEvent {
-                keystroke: Keystroke {
-                    modifiers: Modifiers::none(),
-                    key: "enter".to_owned(),
-                    key_char: None,
-                },
+                keystroke: Keystroke::parse("enter").expect("the key parses"),
                 is_held: false,
                 prefer_character_input: false,
             };
