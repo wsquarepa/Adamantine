@@ -102,11 +102,12 @@ impl Environment {
     }
 }
 
-/// Resolves optional GitHub authentication from the caller's environment lookup.
+/// The GitHub token of the caller's environment lookup, where an empty variable counts as unset.
 fn github_token_from_lookup(lookup: impl Fn(&str) -> Option<String>) -> Option<String> {
-    lookup("GITHUB_TOKEN")
-        .or_else(|| lookup("GH_TOKEN"))
-        .filter(|token| !token.is_empty())
+    ["GITHUB_TOKEN", "GH_TOKEN"]
+        .into_iter()
+        .filter_map(lookup)
+        .find(|token| !token.is_empty())
 }
 
 /// The connection settings given on the command line. No flag takes a secret, since the process
@@ -814,6 +815,17 @@ mod tests {
             (Auth::Header { value, .. } | Auth::Query { value, .. }, "value") => value,
             (auth, _) => panic!("{} has no {setting}", auth.kind()),
         }
+    }
+
+    #[test]
+    fn an_empty_github_token_counts_as_unset() {
+        let environment = Environment::from_lookup(|name| match name {
+            "GITHUB_TOKEN" => Some(String::new()),
+            "GH_TOKEN" => Some("abc".to_owned()),
+            _ => None,
+        });
+
+        assert_eq!(environment.github_token(), Some("abc"));
     }
 
     #[test]
