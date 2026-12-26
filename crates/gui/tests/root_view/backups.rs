@@ -964,6 +964,31 @@ fn unlock_with_a_backup_index_that_opens(
 }
 
 #[gpui::test]
+async fn a_passkey_change_with_a_damaged_journal_shows_its_steps_after_unlock(
+    cx: &mut TestAppContext,
+) {
+    let feedback = capture_feedback(cx);
+    let _data_dir = isolated_data_dir();
+    let startup = interrupted_passkey_change_startup();
+    std::fs::write(rekey_journal_path(), "not a journal").expect("the journal is damaged");
+    let (view, mut visual) = open_visual_app_with(cx, startup);
+    unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
+
+    wait_until(&mut visual, |visual| toast_count(visual) == 1);
+    assert_toast_text(&feedback, "Could not open the backup index");
+    click(&mut visual, FEEDBACK_DETAILS_SELECTOR);
+    assert_report_text(
+        &feedback,
+        "Could not open the backup index",
+        &[
+            "its journal is damaged",
+            &format!("(2) move {} out of it", rekey_journal_path().display()),
+            "(3) rebuild the backup index",
+        ],
+    );
+}
+
+#[gpui::test]
 async fn a_settings_read_that_newly_finds_the_backup_index_unable_to_open_raises_the_toast(
     cx: &mut TestAppContext,
 ) {

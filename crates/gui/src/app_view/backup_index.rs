@@ -9,15 +9,20 @@
 //! for another reason. Settings opens the index each time it lists the backup points, so a fix
 //! made by hand is picked up there without a restart, and the toast is withdrawn.
 
-use adamantine_app::backup_points::IndexUnavailable;
+use adamantine_app::backup_points::{IndexUnavailable, ListBackupPointsError};
 use adamantine_app::data_operation::DataOperation;
+use adamantine_core::text::error_chain;
 use gpui::{Context, Window};
 
 use super::{AppView, feedback};
 
+const COULD_NOT_OPEN: &str = "Could not open the backup index";
+
 impl AppView {
     /// Opens the backup index once for the directory just unlocked, off the foreground thread,
     /// as a backup index read. It waits for a data operation that runs to end rather than skip.
+    /// A failure is said here, because only an open Settings shows it otherwise and no backup can be
+    /// taken until it is put right.
     pub(super) fn open_backup_index_after_unlock(
         &mut self,
         window: &mut Window,
@@ -36,8 +41,17 @@ impl AppView {
                 return;
             };
             let (points, operation) = work.await;
-            this.update(cx, |view, cx| view.finish_backup_points_read(points, cx))
-                .ok();
+            this.update_in(cx, |view, window, cx| {
+                let failure = match &points {
+                    Err(ListBackupPointsError::Index(error)) => Some(error_chain(error)),
+                    Err(ListBackupPointsError::IndexUnavailable(_)) | Ok(_) => None,
+                };
+                view.finish_backup_points_read(points, cx);
+                if let Some(report) = failure {
+                    feedback::failure_to_go_by(COULD_NOT_OPEN, report, window, cx);
+                }
+            })
+            .ok();
             drop(operation);
         })
         .detach();
