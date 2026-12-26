@@ -459,7 +459,7 @@ mod tests {
         assert_eq!(session.tree.head(), Some(node_id));
         assert_eq!(siblings(&session, node_id).expect("node exists"), (1, 2));
         assert_eq!(
-            prompts_sent(&server).await.len(),
+            server.received_requests().await.unwrap().len(),
             1,
             "no second request is made"
         );
@@ -550,7 +550,7 @@ mod tests {
             Err(ChatError::EmptyMessage)
         ));
         assert_eq!(stored(&store).tree.node_count(), 3);
-        assert_eq!(prompts_sent(&server).await.len(), 1);
+        assert_eq!(server.received_requests().await.unwrap().len(), 1);
     }
 
     #[tokio::test]

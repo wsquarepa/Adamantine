@@ -1388,9 +1388,8 @@ pub(crate) mod tests {
             .expect("the chat is relinked");
         finished_turn(&ctx, &session_id, say("Hello?")).await;
 
-        let prompts = prompts_sent(&server).await;
-        assert_eq!(prompts.len(), 2);
-        let prompt = &prompts[1];
+        assert_eq!(server.received_requests().await.unwrap().len(), 2);
+        let prompt = &prompts_sent(&server).await[1];
         assert!(prompt.contains("Bob is here."), "prompt: {prompt}");
         assert!(!prompt.contains("Ada"), "prompt: {prompt}");
     }

@@ -655,7 +655,7 @@ mod tests {
             [ids[0], ids[1], ids[2], ids[3], summary, ids[4], ids[5]]
         );
         let prompts = prompts_sent(&server).await;
-        assert_eq!(prompts.len(), 1);
+        assert_eq!(server.received_requests().await.unwrap().len(), 1);
         assert!(prompts[0].contains("User: apple") && prompts[0].contains("Assistant: date"));
         assert!(!prompts[0].contains("elder") && !prompts[0].contains("grape"));
     }
@@ -713,7 +713,7 @@ mod tests {
         assert_eq!(node.children, [ids[3]]);
         let prompts = prompts_sent(&server).await;
         assert_eq!(
-            prompts.len(),
+            server.received_requests().await.unwrap().len(),
             2,
             "one file summary, then the summary: {prompts:?}"
         );
@@ -767,7 +767,7 @@ mod tests {
         assert_eq!(condensed(&store, &off).await, Condensed::NotNeeded);
 
         assert_eq!(stored(&store).tree.node_count(), 6);
-        assert!(prompts_sent(&server).await.is_empty());
+        assert!(server.received_requests().await.unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -1216,7 +1216,7 @@ mod tests {
             shown.starts_with("the server that gives the replies could not count"),
             "{shown}"
         );
-        assert!(prompts_sent(&summarizing).await.is_empty());
+        assert!(summarizing.received_requests().await.unwrap().is_empty());
     }
 
     #[tokio::test]
