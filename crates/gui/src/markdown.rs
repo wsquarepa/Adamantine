@@ -253,7 +253,10 @@ fn collect_tab_stops(
             let children = children_of(node);
             let mut index = 0;
             while let Some(child) = children.get(index) {
-                if let Some(close) = link_close(children, index) {
+                // The toolkit draws each HTML block on its own, so tags in two of them make no link.
+                if in_pieces.is_some()
+                    && let Some(close) = link_close(children, index)
+                {
                     stops.push(TabStops {
                         source: source_of(child)
                             .zip(source_of(&children[close]))
@@ -688,6 +691,15 @@ mod tests {
                 vec![
                     (Some("<a href=\"u\">b</a>"), 1..=MANY),
                     (Some("[d](v)"), 1..=MANY),
+                ],
+            ),
+            (
+                "<a href=\"u\">\n\nb\n\n[c](v)\n\n```\nd\n```\n\n</a>",
+                vec![
+                    (None, 0..=MANY),
+                    (Some("[c](v)"), 1..=1),
+                    (Some("```\nd\n```"), 1..=1),
+                    (None, 0..=MANY),
                 ],
             ),
             ("```\na\n```\n\n    b", vec![(Some("```\na\n```"), 1..=1)]),
