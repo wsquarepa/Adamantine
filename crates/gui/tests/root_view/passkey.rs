@@ -854,7 +854,7 @@ async fn keys_the_keyring_takes_after_the_passkey_changed_are_not_remembered(
         feedback.borrow_mut().clear();
         let _data_dir = isolated_data_dir();
         let (store, unlock_keyring) = LockedStore::new();
-        let (window, view, mut visual) = open_visual_authenticating(
+        let (_window, view, mut visual) = open_visual_authenticating(
             cx,
             Config::default(),
             encrypted_dir_startup(),
@@ -897,7 +897,7 @@ async fn keys_the_keyring_takes_after_the_passkey_changed_are_not_remembered(
             title == REFUSAL
         });
         assert_report_text(&feedback, REFUSAL, said);
-        close_app(window, view, visual, cx);
+        close_app(view, visual, cx);
     }
 }
 

@@ -759,9 +759,7 @@ fn stored_prompt_named(name: &str) -> adamantine_core::system_prompt::SystemProm
 fn prompt_editor_from_the_chip(visual: &mut VisualTestContext, action: &'static str) {
     click(visual, PROMPT_CHIP_SELECTOR);
     click(visual, action);
-    wait_until(visual, |visual| {
-        editor_shown(visual, Kind::SystemPrompt)
-    });
+    wait_until(visual, |visual| editor_shown(visual, Kind::SystemPrompt));
 }
 
 #[gpui::test]

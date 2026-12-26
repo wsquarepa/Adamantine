@@ -4,9 +4,6 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::library_editors::show_section;
-use crate::presets::open_preset_library;
-use crate::world_books::store_book;
 #[cfg(unix)]
 use adamantine_app::characters::encode_picture;
 use adamantine_core::crypto::DerivedKey;
@@ -40,7 +37,10 @@ use adamantine_storage::db::Database;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use uuid::Uuid;
 
+use crate::library_editors::show_section;
+use crate::presets::open_preset_library;
 use crate::support::*;
+use crate::world_books::store_book;
 
 const PROMPT_ID: Uuid = Uuid::from_u128(0x5a);
 

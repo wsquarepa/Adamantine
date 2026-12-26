@@ -3,7 +3,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::world_books::store_book;
 use adamantine_app::{preset_store, regex_rules};
 use adamantine_core::config::{Auth, AuthKind, Config};
 use adamantine_core::group_chat::CharacterAttachment;
@@ -42,6 +41,7 @@ use uuid::Uuid;
 use crate::restore::safety_copies;
 use crate::support::*;
 use crate::verify::open_with_an_archived_chain;
+use crate::world_books::store_book;
 
 type Step = Box<dyn Fn(&mut VisualTestContext)>;
 

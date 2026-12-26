@@ -6,7 +6,6 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::world_books::store_book;
 use adamantine_core::character::CharacterCard;
 use adamantine_core::config::{Config, ThemeChoice};
 use adamantine_core::group_chat::CharacterAttachment;
@@ -54,6 +53,7 @@ use gpui_component::Theme;
 use uuid::Uuid;
 
 use crate::support::*;
+use crate::world_books::store_book;
 
 fn many_characters_startup(count: usize) -> Startup {
     many_cards_startup(Kind::Character, count)

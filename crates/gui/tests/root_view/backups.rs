@@ -970,7 +970,7 @@ async fn a_passkey_change_with_a_damaged_journal_shows_its_steps_after_unlock(
 
     wait_until(&mut visual, |visual| toast_count(visual) == 1);
     assert_toast_text(&feedback, "Could not open the backup index");
-    click(&mut visual, FEEDBACK_DETAILS_SELECTOR);
+    open_toast_details(&mut visual);
     assert_report_text(
         &feedback,
         "Could not open the backup index",
