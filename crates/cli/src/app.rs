@@ -363,6 +363,7 @@ async fn run_command(writer_lock: &mut Option<WriterLock>) -> anyhow::Result<()>
             | OneShotError::SettingOutsideGroup { .. }
             | OneShotError::SpeakerOutsideGroup { .. }
             | OneShotError::SpeakerNotInCast { .. }
+            | OneShotError::EmptyMessage
             | OneShotError::Storage(DbError::SessionNotFound { .. })),
         ) => {
             return Err(refuse_request(&error));

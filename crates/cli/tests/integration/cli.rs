@@ -338,6 +338,21 @@ fn a_name_or_an_id_that_nothing_has_exits_with_2() {
 }
 
 #[test]
+fn a_blank_message_exits_with_2() {
+    let data = directory_with_my_template();
+
+    let output = plaintext_run(data.path())
+        .args(["-m", " "])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("spawn client");
+
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert_eq!(stderr, "error: a message cannot be empty\n");
+}
+
+#[test]
 fn parse_no_encrypt_without_data_errors() {
     let result = Args::try_parse_from(["admc", "--no-encrypt"]);
     assert!(
