@@ -69,55 +69,17 @@ mod tests {
     use crate::db::Database;
 
     #[test]
-    fn unknown_hash_is_not_dismissed() {
-        let db = Database::in_memory();
-        assert!(!db.is_template_dismissed("deadbeef").unwrap());
-    }
-
-    #[test]
-    fn record_is_idempotent() {
-        let db = Database::in_memory();
-        db.record_template_dismissal("abc123").unwrap();
-        db.record_template_dismissal("abc123").unwrap();
-        assert!(db.is_template_dismissed("abc123").unwrap());
-        let count: i64 = db
-            .conn()
-            .query_row(
-                "SELECT COUNT(*) FROM dismissed_template_prompts",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(count, 1);
-    }
-
-    #[test]
-    fn clear_all_removes_entries_and_returns_count() {
-        let db = Database::in_memory();
-        db.record_template_dismissal("h1").unwrap();
-        db.record_template_dismissal("h2").unwrap();
-        db.record_template_dismissal("h3").unwrap();
-        let removed = db.clear_dismissed_templates().unwrap();
-        assert_eq!(removed, 3);
-        assert!(!db.is_template_dismissed("h1").unwrap());
-    }
-
-    #[test]
     fn count_follows_records_and_clearing() {
         let db = Database::in_memory();
         assert_eq!(db.count_dismissed_templates().unwrap(), 0);
+        assert!(!db.is_template_dismissed("h1").unwrap());
         db.record_template_dismissal("h1").unwrap();
         db.record_template_dismissal("h2").unwrap();
         db.record_template_dismissal("h2").unwrap();
+        assert!(db.is_template_dismissed("h1").unwrap());
         assert_eq!(db.count_dismissed_templates().unwrap(), 2);
-        db.clear_dismissed_templates().unwrap();
+        assert_eq!(db.clear_dismissed_templates().unwrap(), 2);
+        assert!(!db.is_template_dismissed("h1").unwrap());
         assert_eq!(db.count_dismissed_templates().unwrap(), 0);
-    }
-
-    #[test]
-    fn clear_all_on_empty_returns_zero() {
-        let db = Database::in_memory();
-        let removed = db.clear_dismissed_templates().unwrap();
-        assert_eq!(removed, 0);
     }
 }

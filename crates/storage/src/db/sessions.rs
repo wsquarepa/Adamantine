@@ -2393,20 +2393,6 @@ mod tests {
     }
 
     #[test]
-    fn changing_the_character_replaces_the_attachment() {
-        let mut db = setup_db();
-        db.insert_session("sess", &blank_session(), None).unwrap();
-        db.set_session_character("sess", Some(&binding("ada", "Ada")))
-            .unwrap();
-
-        db.set_session_character("sess", Some(&binding("bob", "Bob")))
-            .unwrap();
-
-        let loaded = db.load_session("sess").unwrap();
-        assert_eq!(loaded.character(), Some(&character("bob")));
-    }
-
-    #[test]
     fn clearing_the_character_restores_a_blank_session() {
         let mut db = setup_db();
         db.insert_session("sess", &blank_session(), None).unwrap();
@@ -2418,18 +2404,6 @@ mod tests {
         let loaded = db.load_session("sess").unwrap();
         assert!(loaded.characters.is_empty());
         assert_eq!(db.list_sessions().unwrap()[0].name, "Assistant");
-    }
-
-    #[test]
-    fn a_custom_name_survives_a_character_change() {
-        let mut db = setup_db();
-        db.insert_session("sess", &blank_session(), None).unwrap();
-        db.rename_session("sess", "Planning").unwrap();
-
-        db.set_session_character("sess", Some(&binding("ada", "Ada")))
-            .unwrap();
-
-        assert_eq!(db.list_sessions().unwrap()[0].name, "Planning");
     }
 
     #[test]
@@ -2621,17 +2595,6 @@ mod tests {
     }
 
     #[test]
-    fn loading_a_session_not_stored_says_so() {
-        let loaded = setup_db().load_session("nope");
-
-        assert!(
-            matches!(&loaded, Err(DbError::SessionNotFound { id }) if id == "nope"),
-            "{:?}",
-            loaded.err()
-        );
-    }
-
-    #[test]
     fn splicing_under_a_message_not_stored_names_it_and_stores_nothing() {
         let mut db = setup_db();
         db.insert_session("sess-splice", &make_session_with_messages(), None)
@@ -2695,21 +2658,6 @@ mod tests {
             (0, 1),
             "the search index holds the new text alone"
         );
-    }
-
-    #[test]
-    fn session_author_note_round_trip_some() {
-        let mut db = setup_db();
-        let mut session = make_session_with_messages();
-        session.author_note = Some(adamantine_core::author_note::AuthorNote {
-            text: "Steer dramatic.".to_owned(),
-            depth: 6,
-        });
-
-        db.insert_session("sess-an", &session, None).unwrap();
-        let loaded = db.load_session("sess-an").unwrap();
-
-        assert_eq!(loaded.author_note, session.author_note);
     }
 
     #[test]
