@@ -2,6 +2,7 @@ use crate::common;
 
 use std::process::Command;
 
+use adamantine_core::preset::InstructPreset;
 use adamantine_storage::db::Database;
 use common::client_bin;
 
@@ -239,11 +240,11 @@ fn fixture(name: &str) -> std::path::PathBuf {
     clippy::unwrap_used,
     reason = "test helper: a failed read should panic at its call site"
 )]
-fn preset_names<T: adamantine_storage::db::PresetRow>(db: &Database) -> Vec<String> {
-    db.list_presets::<T>()
+fn instruct_preset_names(db: &Database) -> Vec<String> {
+    db.list_presets::<InstructPreset>()
         .unwrap()
         .into_iter()
-        .map(|row| row.preset.row_name().to_owned())
+        .map(|row| row.preset.name)
         .collect()
 }
 
@@ -295,7 +296,6 @@ fn import_says_what_it_leaves_out_of_a_file() {
 
 #[test]
 fn a_master_export_imported_twice_fails_every_item_whose_name_is_taken() {
-    use adamantine_core::preset::InstructPreset;
     let dir = common::temp_dir();
     let data_dir = dir.path().join("data");
     let master = fixture("preset-master-export.json");
@@ -315,7 +315,7 @@ fn a_master_export_imported_twice_fails_every_item_whose_name_is_taken() {
     }
     let db = Database::open(&data_dir.join("data.db"), None).unwrap();
     assert_eq!(
-        preset_names::<InstructPreset>(&db)
+        instruct_preset_names(&db)
             .iter()
             .filter(|name| name.as_str() == "Master ChatML")
             .count(),

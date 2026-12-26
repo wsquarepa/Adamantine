@@ -1,5 +1,4 @@
-//! Character cards keyed by UUID (ADR-0018), through the `admc` contract: name lookup at the input
-//! boundaries.
+//! Character cards through the `admc` contract.
 #![expect(
     clippy::unwrap_used,
     reason = "test helpers: a failed setup step should panic at its call site"

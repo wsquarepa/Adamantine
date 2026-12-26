@@ -754,6 +754,7 @@ mod tests {
         let entry = &wb.entries[0];
         assert_eq!(entry.keys, vec!["sword", "blade"]);
         assert_eq!(entry.content, "A sharp weapon.");
+        assert_eq!(entry.title, "");
         assert!(!entry.constant);
         assert!(entry.enabled);
     }

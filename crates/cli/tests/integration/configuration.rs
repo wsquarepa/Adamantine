@@ -1,7 +1,5 @@
 use crate::common;
-use adamantine_app::data_dir_validation::{
-    DataDirContents, is_adamantine_data_dir, validate_data_dir,
-};
+use adamantine_app::data_dir_validation::{DataDirContents, validate_data_dir};
 
 use std::process::Command;
 
