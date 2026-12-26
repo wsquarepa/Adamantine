@@ -1232,7 +1232,6 @@ mod tests {
         let choices = PromptChoices {
             prompts: vec![prompt(1, "Assistant"), prompt(2, "Muse")],
             linked: uuid(2),
-            built_in: uuid(1),
             card: CardSlot::Overridden {
                 id: CharacterId::from_uuid(uuid(1)),
                 character: "Ada Lovelace".to_owned(),

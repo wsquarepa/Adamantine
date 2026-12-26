@@ -4,7 +4,7 @@
 use adamantine_core::author_note::{AuthorNote, MAX_NOTE_DEPTH};
 use adamantine_core::character::{CharacterCard, CharacterId};
 use adamantine_core::system_block::SystemSlot;
-use adamantine_core::system_prompt::{SystemPrompt, built_in_for};
+use adamantine_core::system_prompt::SystemPrompt;
 use adamantine_core::text::error_chain;
 use adamantine_storage::db::Database;
 use thiserror::Error;
@@ -70,8 +70,6 @@ pub struct PromptChoices {
     pub prompts: Vec<SystemPrompt>,
     /// The prompt the session links.
     pub linked: Uuid,
-    /// The built-in of the session's type, which is what a new session of it links.
-    pub built_in: Uuid,
     pub card: CardSlot,
     /// The session's own note, whose text is empty when it has none. Its depth is kept either
     /// way.
@@ -136,7 +134,6 @@ pub fn choices_for_session(
     Ok(PromptChoices {
         prompts: db.list_system_prompts()?,
         linked: db.session_system_prompt(session_id)?.id,
-        built_in: built_in_for(session.character_presence()),
         card,
         note: db.session_author_note(session_id)?,
         card_note,
@@ -146,7 +143,7 @@ pub fn choices_for_session(
 #[cfg(test)]
 mod tests {
     use adamantine_core::session::Session;
-    use adamantine_core::system_prompt::{ASSISTANT_SYSTEM_PROMPT_ID, ROLEPLAY_SYSTEM_PROMPT_ID};
+    use adamantine_core::system_prompt::ROLEPLAY_SYSTEM_PROMPT_ID;
 
     use super::*;
     use crate::characters::tests::{chat_with, database};
@@ -265,7 +262,7 @@ mod tests {
     }
 
     #[test]
-    fn a_session_reports_its_link_its_types_built_in_and_its_cards_effect() {
+    fn a_session_reports_its_link_and_its_cards_effect() {
         let (_dir, mut db) = database();
         let ada_id = db.insert_character(&card("Only Ada.")).unwrap();
         let muse = Uuid::new_v4();
@@ -279,12 +276,10 @@ mod tests {
         let solo = choices_for_session(&db, &chat).unwrap();
 
         assert_eq!(plain.linked, muse);
-        assert_eq!(plain.built_in, ASSISTANT_SYSTEM_PROMPT_ID);
         assert_eq!(plain.card, CardSlot::Linked);
         let names: Vec<&str> = plain.prompts.iter().map(|p| p.name.as_str()).collect();
         assert_eq!(names, ["Assistant", "Roleplay", "Muse"]);
         assert_eq!(solo.linked, ROLEPLAY_SYSTEM_PROMPT_ID);
-        assert_eq!(solo.built_in, ROLEPLAY_SYSTEM_PROMPT_ID);
         assert_eq!(
             solo.card,
             CardSlot::Overridden {
