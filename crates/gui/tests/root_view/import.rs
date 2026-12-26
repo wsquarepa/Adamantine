@@ -1839,8 +1839,7 @@ async fn replace_overwrites_a_custom_themes_file_keeping_its_name_and_shows_it_a
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
     write_theme_file("my-ocean.json", OCEAN_THEME);
-    let mut config = Config::default();
-    config.appearance.theme = custom("Ocean");
+    let config = config_choosing("Ocean");
     adamantine_config::save(&config).expect("config.toml is saved");
     let (view, mut visual) = open_visual_app_with_config(cx, config, startup);
     assert_eq!(active_background(&mut visual), gpui::rgb(0x102030).into());

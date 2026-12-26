@@ -235,8 +235,7 @@ async fn a_notification_that_stays_is_out_of_sight_while_its_details_are_open(
 async fn a_notification_with_a_long_text_keeps_its_button_in_a_low_window(cx: &mut TestAppContext) {
     const OPEN_THEMES: &str = "theme-fallback-open-themes";
     let _data_dir = isolated_data_dir();
-    let mut config = Config::default();
-    config.appearance.theme = custom(&"Missing theme ".repeat(60));
+    let config = config_choosing(&"Missing theme ".repeat(60));
     let (view, mut visual) = open_visual_app_with_config(cx, config, plaintext_startup());
     wait_for_layout(&view, &mut visual);
     advance_feedback_clock(&visual, Duration::from_secs(1));

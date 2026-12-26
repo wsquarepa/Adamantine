@@ -566,6 +566,13 @@ pub(crate) fn custom(name: &str) -> ThemeChoice {
     ThemeChoice::try_from(name.to_owned()).expect("the test theme name is a valid choice")
 }
 
+/// A config whose `[appearance] theme` names the custom theme `name`.
+pub(crate) fn config_choosing(name: &str) -> Config {
+    let mut config = Config::default();
+    config.appearance.theme = custom(name);
+    config
+}
+
 /// Writes `theme` into the data directory's themes folder as a theme set holding only it, under
 /// its name. Call after the directory is set up: a folder there beforehand makes it look foreign.
 pub(crate) fn write_theme(theme: Value) {

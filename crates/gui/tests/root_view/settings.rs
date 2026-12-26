@@ -1372,8 +1372,7 @@ async fn the_select_lists_every_custom_theme_in_name_order_and_shows_the_chosen_
 ) {
     let _data_dir = isolated_data_dir();
     let ash = json!({ "name": "Ash", "mode": "light" });
-    let mut config = Config::default();
-    config.appearance.theme = custom("night");
+    let config = config_choosing("night");
     let (view, mut visual) = open_with_themes(cx, config, [paper(), night(), ash]);
 
     open_settings_at(&mut visual, Section::Appearance);
@@ -1426,9 +1425,7 @@ async fn a_chosen_theme_that_is_not_available_shows_in_the_select_with_an_error_
         "mode": "dark",
         "colors": { "background": "midnight" }
     });
-    let mut config = Config::default();
-    config.appearance.theme = custom("Paper");
-    let (view, mut visual) = open_with_themes(cx, config, [broken_night]);
+    let (view, mut visual) = open_with_themes(cx, config_choosing("Paper"), [broken_night]);
     open_settings_at(&mut visual, Section::Appearance);
     let shown = |visual: &mut VisualTestContext| {
         settings_modal(&view, visual).read_with(visual, |settings, cx| {

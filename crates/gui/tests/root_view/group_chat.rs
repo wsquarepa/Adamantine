@@ -3,7 +3,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use adamantine_core::config::Config;
 use adamantine_core::session::Role;
 use adamantine_gui::chat_view::{
     ChatView, REPLYING_STATUS_SELECTOR, RETRY_SELECTOR, STOP_SELECTOR,
@@ -174,8 +173,6 @@ async fn a_custom_themes_speaker_colour_names_the_member_at_its_cast_position(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let mut config = Config::default();
-    config.appearance.theme = custom("Speakers");
     let theme = json!({
         "name": "Speakers",
         "mode": "light",
@@ -183,7 +180,7 @@ async fn a_custom_themes_speaker_colour_names_the_member_at_its_cast_position(
     });
     let (view, visual, _) = open_group_with(
         cx,
-        config,
+        config_choosing("Speakers"),
         "http://127.0.0.1:9/v1",
         GroupSetup::default(),
         &[

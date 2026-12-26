@@ -232,12 +232,9 @@ async fn a_custom_theme_chosen_matches_its_name_whatever_the_case_and_shows_in_i
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let mut config = Config::default();
-    config.appearance.theme = custom("night");
-
     let (_view, mut visual) = open_with_themes(
         cx,
-        config,
+        config_choosing("night"),
         [
             json!({ "name": "Paper", "mode": "light", "colors": { "background": "#fdf6e3" } }),
             json!({ "name": "Night", "mode": "dark", "colors": { "background": "#002b36" } }),
@@ -749,13 +746,6 @@ async fn the_speaker_palette_loads_from_a_theme_file_and_is_listed_with_the_app_
     }
 }
 
-/// A config whose `[appearance] theme` names the custom theme `name`.
-fn config_choosing(name: &str) -> Config {
-    let mut config = Config::default();
-    config.appearance.theme = custom(name);
-    config
-}
-
 /// The colours the hit rows' snippets are drawn in under the theme shown.
 fn shown_snippet_colours(visual: &mut VisualTestContext) -> SnippetColours {
     visual.update(|_, cx| snippet_colours(cx))
@@ -876,14 +866,12 @@ async fn a_missing_custom_theme_falls_back_to_the_system_built_in_with_a_sticky_
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let mut config = Config::default();
-    config.appearance.theme = custom("Paper");
     let Opened {
         mut visual,
         shown,
         config_text: written,
         ..
-    } = open_with_theme_files(cx, config, &[]);
+    } = open_with_theme_files(cx, config_choosing("Paper"), &[]);
 
     // The headless platform's windows report a light appearance.
     assert_eq!(shown_theme(&mut visual), "Light");
@@ -910,8 +898,7 @@ async fn theme_toasts_wait_for_the_main_screen(cx: &mut TestAppContext) {
     let shown = capture_feedback(cx);
     let _data_dir = isolated_data_dir();
     let startup = encrypted_dir_startup();
-    let mut config = Config::default();
-    config.appearance.theme = custom("Paper");
+    let config = config_choosing("Paper");
     adamantine_config::save(&config).expect("config.toml is saved");
     let folder = adamantine_config::data_dir().join("themes");
     fs::create_dir_all(&folder).expect("the themes folder is created");
@@ -971,14 +958,12 @@ async fn a_dismissed_fallback_toast_is_not_raised_again_by_a_reapply_that_falls_
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let mut config = Config::default();
-    config.appearance.theme = custom("Paper");
     let Opened {
         view,
         mut visual,
         shown,
         ..
-    } = open_with_theme_files(cx, config, &[]);
+    } = open_with_theme_files(cx, config_choosing("Paper"), &[]);
     assert_eq!(toast_count(&mut visual), 1);
     visual.update(|window, cx| window.clear_notifications(cx));
 
@@ -1091,15 +1076,16 @@ async fn a_swatch_of_the_panels_own_colour_still_has_an_edge(cx: &mut TestAppCon
 #[gpui::test]
 async fn the_library_lists_built_in_and_custom_themes_by_name(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let mut config = Config::default();
-    config.appearance.theme = custom("paper");
     let paper = json!({
         "name": "Paper",
         "mode": "light",
         "colors": { "background": "#123456" }
     });
-    let Opened { mut visual, .. } =
-        open_with_theme_files(cx, config, &[("paper.json", theme_file(paper))]);
+    let Opened { mut visual, .. } = open_with_theme_files(
+        cx,
+        config_choosing("paper"),
+        &[("paper.json", theme_file(paper))],
+    );
 
     show_themes(&mut visual);
 
@@ -1124,13 +1110,11 @@ async fn invalid_rows_name_the_file_key_and_value_and_prefer_the_files_own_fault
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let mut config = Config::default();
-    config.appearance.theme = custom("ink");
     let Opened {
         view, mut visual, ..
     } = open_with_theme_files(
         cx,
-        config,
+        config_choosing("ink"),
         &[
             ("broken.json", b"not-json".to_vec()),
             (
@@ -1213,8 +1197,6 @@ async fn invalid_rows_name_the_file_key_and_value_and_prefer_the_files_own_fault
 #[gpui::test]
 async fn an_invalid_chosen_theme_falls_back_and_its_toast_opens_themes(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let mut config = Config::default();
-    config.appearance.theme = custom("paper");
     let Opened {
         mut visual,
         shown,
@@ -1222,7 +1204,7 @@ async fn an_invalid_chosen_theme_falls_back_and_its_toast_opens_themes(cx: &mut 
         ..
     } = open_with_theme_files(
         cx,
-        config,
+        config_choosing("paper"),
         &[(
             "paper.json",
             theme_file(json!({
@@ -1257,14 +1239,12 @@ async fn opening_themes_from_a_toast_preserves_an_outside_editors_return_path(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let mut config = Config::default();
-    config.appearance.theme = custom("Missing");
     let Opened {
         view,
         mut visual,
         shown,
         ..
-    } = open_with_theme_files(cx, config, &[]);
+    } = open_with_theme_files(cx, config_choosing("Missing"), &[]);
 
     view.update(&mut visual, |view, cx| {
         view.open_system_prompt_editor(
@@ -1308,14 +1288,12 @@ async fn deleting_the_chosen_theme_confirms_that_the_setting_resets_and_reapplie
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let mut config = Config::default();
-    config.appearance.theme = custom("NIGHT");
     let file = adamantine_config::data_dir().join("themes/night.json");
     let Opened {
         mut visual, shown, ..
     } = open_with_theme_files(
         cx,
-        config,
+        config_choosing("NIGHT"),
         &[(
             "night.json",
             theme_file(json!({"name": "Night", "mode": "dark"})),
@@ -1356,12 +1334,10 @@ async fn a_config_write_failure_keeps_the_theme_file_and_reports_in_the_confirma
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let mut config = Config::default();
-    config.appearance.theme = custom("Paper");
     let file = adamantine_config::data_dir().join("themes/paper.json");
     let Opened { mut visual, .. } = open_with_theme_files(
         cx,
-        config,
+        config_choosing("Paper"),
         &[(
             "paper.json",
             theme_file(json!({"name": "Paper", "mode": "light"})),
@@ -1529,11 +1505,9 @@ fn wait_for_reload(
 #[gpui::test]
 async fn reloading_one_invalid_chosen_theme_shows_only_the_fallback_toast(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
-    let mut config = Config::default();
-    config.appearance.theme = custom("Paper");
     let Opened {
         mut visual, shown, ..
-    } = open_with_theme_files(cx, config, &[]);
+    } = open_with_theme_files(cx, config_choosing("Paper"), &[]);
     assert_eq!(
         toasts(&shown),
         [r#"The theme "Paper" is missing, so Light is shown"#]
@@ -1599,8 +1573,7 @@ fn paper(background: &str) -> Vec<u8> {
 
 /// Opens the window showing Paper, a light theme with the background #123456, from `paper.json`.
 fn open_showing_paper(cx: &mut TestAppContext) -> Opened {
-    let mut config = Config::default();
-    config.appearance.theme = custom("Paper");
+    let config = config_choosing("Paper");
     let mut opened = open_with_theme_files(cx, config, &[("paper.json", paper("#123456"))]);
     assert_eq!(shown_theme(&mut opened.visual), "Paper");
     assert_eq!(
@@ -1895,8 +1868,7 @@ async fn saving_writes_the_changed_colour_and_keeps_every_key_the_form_does_not_
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let mut config = Config::default();
-    config.appearance.theme = custom("Paper");
+    let config = config_choosing("Paper");
     let paper = json!({
         "name": "Paper",
         "mode": "light",
@@ -1970,8 +1942,7 @@ async fn the_editor_offers_no_colour_the_app_never_draws_and_keeps_those_a_file_
         "mode": "light",
         "colors": { "background": "#123456", "chart.1": "#ff0000" }
     }));
-    let mut config = Config::default();
-    config.appearance.theme = custom("Paper");
+    let config = config_choosing("Paper");
     let mut visual = open_with_theme_files(cx, config, &[("paper.json", file)]).visual;
     edit_theme(&mut visual, "Paper");
 
@@ -2078,11 +2049,13 @@ async fn renaming_a_theme_in_use_rewrites_its_file_under_the_new_name_and_update
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let mut config = Config::default();
-    config.appearance.theme = custom("paper");
     let Opened {
         view, mut visual, ..
-    } = open_with_theme_files(cx, config, &[("paper.json", paper("#123456"))]);
+    } = open_with_theme_files(
+        cx,
+        config_choosing("paper"),
+        &[("paper.json", paper("#123456"))],
+    );
     assert_eq!(shown_theme(&mut visual), "Paper");
     edit_theme(&mut visual, "Paper");
 
@@ -2485,8 +2458,7 @@ async fn saving_a_reset_removes_base_and_other_colours_and_keeps_non_colour_keys
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let mut config = Config::default();
-    config.appearance.theme = custom("Paper");
+    let config = config_choosing("Paper");
     let paper = json!({
         "name": "Paper",
         "mode": "light",
@@ -2818,8 +2790,6 @@ async fn save_after_keep_editing_writes_every_colour_the_form_shows_including_al
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let mut config = Config::default();
-    config.appearance.theme = custom("Paper");
     let paper = |colors: Value| {
         theme_file(json!({ "name": "Paper", "mode": "light", "radius": 3, "colors": colors }))
     };
@@ -2827,7 +2797,7 @@ async fn save_after_keep_editing_writes_every_colour_the_form_shows_including_al
         view, mut visual, ..
     } = open_with_theme_files(
         cx,
-        config,
+        config_choosing("Paper"),
         &[(
             "paper.json",
             paper(json!({ "background": "#123456", "popover.background": "#222222" })),
@@ -2875,11 +2845,13 @@ async fn saving_writes_the_edited_file_and_never_another_that_takes_its_name(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
-    let mut config = Config::default();
-    config.appearance.theme = custom("Paper");
     let Opened {
         view, mut visual, ..
-    } = open_with_theme_files(cx, config, &[("zz-paper.json", paper("#123456"))]);
+    } = open_with_theme_files(
+        cx,
+        config_choosing("Paper"),
+        &[("zz-paper.json", paper("#123456"))],
+    );
     edit_theme(&mut visual, "Paper");
     set_colour(&mut visual, "foreground", "#111111");
     let namesake = paper("#999999");
