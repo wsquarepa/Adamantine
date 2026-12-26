@@ -4,7 +4,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use adamantine_core::crypto::DerivedKey;
-use rusqlite::Connection;
+use rusqlite::{Connection, OpenFlags};
 
 use crate::error::{BackupError, Result};
 
@@ -18,16 +18,17 @@ const MAX_DATABASE_BYTES: i64 = 2_147_483_391;
 /// Checkpoints the WAL, then copies the database into memory, so that nothing of an encrypted
 /// one reaches a file in plaintext.
 ///
-/// Returns an error if the key is wrong, the database is corrupt or does not fit in memory, and
-/// [`BackupError::DatabaseTooLarge`] for one over 2 GiB.
+/// Returns an error if the file is missing, the key is wrong, the database is corrupt or does not
+/// fit in memory, and [`BackupError::DatabaseTooLarge`] for one over 2 GiB.
 pub fn export_plaintext_db(db_path: &Path, key: Option<&DerivedKey>) -> Result<Vec<u8>> {
     export_up_to(MAX_DATABASE_BYTES, db_path, key)
 }
 
 fn export_up_to(max_bytes: i64, db_path: &Path, key: Option<&DerivedKey>) -> Result<Vec<u8>> {
     let statement_error = sqlite_error("failed to execute database statement during export");
-    let src =
-        Connection::open(db_path).map_err(sqlite_error("failed to open database for export"))?;
+    let existing_only = OpenFlags::default().difference(OpenFlags::SQLITE_OPEN_CREATE);
+    let src = Connection::open_with_flags(db_path, existing_only)
+        .map_err(sqlite_error("failed to open database for export"))?;
     if let Some(derived_key) = key {
         src.execute_batch(&derived_key.key_pragma())
             .map_err(statement_error)?;
@@ -167,6 +168,15 @@ mod tests {
                 "{error:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_missing_database_is_not_created_by_an_export() {
+        let dir = TempDir::new().unwrap();
+        let path = dir.path().join("data.db");
+
+        assert!(export_plaintext_db(&path, None).is_err());
+        assert!(!path.exists());
     }
 
     #[test]

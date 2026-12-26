@@ -5,7 +5,7 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use adamantine_core::config::BackupConfig;
-use adamantine_core::crypto::{KeySet, sync_dir, write_atomic};
+use adamantine_core::crypto::{KeySet, holds_database, sync_dir, write_atomic};
 use adamantine_core::text::{error_chain, strip_terminal_controls};
 use chrono::{DateTime, Utc};
 
@@ -33,6 +33,8 @@ use crate::restore::{ChainReplayer, OpenedBase, check_content};
 /// An index that lost its entries (see [`BackupIndex::lost_its_entries`]) is first rebuilt from the
 /// backup files, so that the new point does not become the only one listed. Errors with
 /// [`BackupError::UnlistedBackups`] when that would leave a file out, before it writes anything.
+///
+/// Errors with [`BackupError::NoDatabase`] when the database is missing or empty.
 pub fn create_snapshot(
     data_dir: &Path,
     keys: Option<&KeySet>,
@@ -87,6 +89,13 @@ fn snapshot(
     config: &BackupConfig,
     only_when_changed: bool,
 ) -> Result<Snapshot> {
+    let database = data_dir.join("data.db");
+    if !holds_database(&database).map_err(BackupError::io(
+        "the database could not be looked for",
+        &database,
+    ))? {
+        return Err(BackupError::NoDatabase { path: database });
+    }
     let backups_dir = data_dir.join("backups");
     std::fs::create_dir_all(&backups_dir).map_err(BackupError::io(
         "the backups folder could not be created",
@@ -98,7 +107,7 @@ fn snapshot(
     let mut index = open_index(&index_path, keys)?;
     let db_key = keys.map(KeySet::db_key);
     // Before a rebuild, because only this proves the keys.
-    let plaintext = crate::export::export_plaintext_db(&data_dir.join("data.db"), db_key)?;
+    let plaintext = crate::export::export_plaintext_db(&database, db_key)?;
     if index.lost_its_entries(&backups_dir)? {
         index = whole_rebuilt_index(&backups_dir, keys)?;
         save_index(&index_path, &index)?;

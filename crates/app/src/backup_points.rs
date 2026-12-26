@@ -364,6 +364,36 @@ mod tests {
     }
 
     #[test]
+    fn a_database_that_is_gone_or_emptied_is_not_backed_up() {
+        for (case, emptied) in [("gone", false), ("emptied", true)] {
+            let dir = tempfile::tempdir().expect("temp dir");
+            drop(set_up_plaintext(dir.path()).expect("plaintext database is created"));
+            back_up_now(dir.path(), None, &AUTOMATIC_BACKUPS_OFF).expect("the point is taken");
+            let database = dir.path().join("data.db");
+            std::fs::remove_file(&database).expect("the database is gone");
+            if emptied {
+                std::fs::write(&database, "").expect("an empty file stands in its place");
+            }
+
+            let error = back_up_now(dir.path(), None, &AUTOMATIC_BACKUPS_OFF)
+                .expect_err("there is nothing to back up");
+
+            assert_eq!(
+                error.to_string(),
+                format!(
+                    "the database {} is missing or empty, so there is nothing to back up; put it \
+                     back, or restore a backup point",
+                    database.display()
+                ),
+                "{case}"
+            );
+            assert_eq!(database.exists(), emptied, "{case}");
+            let points = list_backup_points(dir.path(), None).expect("the points are listed");
+            assert_eq!(points.len(), 1, "{case}");
+        }
+    }
+
+    #[test]
     fn a_lost_index_is_an_error_that_names_the_rebuild_and_not_an_empty_list() {
         let dir = tempfile::tempdir().expect("temp dir");
         set_up_plaintext(dir.path()).expect("plaintext database is created");

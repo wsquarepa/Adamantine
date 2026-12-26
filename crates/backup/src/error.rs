@@ -217,6 +217,13 @@ pub enum BackupError {
     FlushReplacedDatabase(#[source] std::io::Error),
 
     // ---- payload and crypto ----
+    /// There is no database to take a backup point of.
+    #[error(
+        "the database {path} is missing or empty, so there is nothing to back up; put it back, or \
+         restore a backup point"
+    )]
+    NoDatabase { path: PathBuf },
+
     /// The database is larger than a backup point can hold.
     #[error(
         "the database is too large to back up: a backup point holds at most {}",
