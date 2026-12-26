@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use adamantine_backup::BackupError;
 use adamantine_backup::snapshot::{Snapshot, create_snapshot, holds_database};
 use adamantine_core::config::BackupConfig;
-use adamantine_core::crypto::{DerivedKey, KeySet, chmod_0600, with_suffix};
+use adamantine_core::crypto::{DerivedKey, KeySet, chmod_0600, sqlite_sidecars, with_suffix};
 use adamantine_core::text::error_chain;
 use adamantine_storage::db::migrations::schema_version;
 use adamantine_storage::db::{BASE_VERSION, CURRENT_VERSION, Database, connect_without_a_trace};
@@ -17,7 +17,7 @@ use rusqlite::{Connection, OpenFlags};
 use thiserror::Error;
 
 use crate::backup_points::IndexUnavailable;
-use crate::data_dir::{DATABASE_FILE, is_not_a_database, sidecar_paths};
+use crate::data_dir::{DATABASE_FILE, is_not_a_database};
 
 const REPLACEMENT_SUFFIX: &str = ".import.tmp";
 
@@ -292,14 +292,14 @@ fn build_replacement(
 }
 
 fn remove_sidecars(live: &Path) -> Result<(), DatabaseReplaceError> {
-    sidecar_paths(live)
+    sqlite_sidecars(live)
         .iter()
         .try_for_each(|path| remove_if_present(path))
 }
 
 /// The database at `path`, then the files `SQLite` keeps beside it.
 fn database_files(path: &Path) -> impl Iterator<Item = PathBuf> {
-    std::iter::once(path.to_path_buf()).chain(sidecar_paths(path))
+    std::iter::once(path.to_path_buf()).chain(sqlite_sidecars(path))
 }
 
 fn remove_if_present(path: &Path) -> Result<(), DatabaseReplaceError> {
@@ -607,7 +607,7 @@ mod tests {
             // sidecar that is a folder.
             let dir = tempfile::tempdir().expect("temp dir");
             let live = dir.path().join(DATABASE_FILE);
-            let blocked = sidecar_paths(&live)[sidecar].clone();
+            let blocked = sqlite_sidecars(&live)[sidecar].clone();
             std::fs::create_dir(&blocked).expect("a folder blocks the sidecar");
 
             let error = replace_database(dir.path(), None, &copy, &BackupConfig::default())

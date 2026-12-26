@@ -18,7 +18,7 @@ use adamantine_backup::BackupError;
 use adamantine_backup::index::{BackupIndex, backup_file_ids, holds_encrypted_base, load_index};
 use adamantine_backup::snapshot::holds_database;
 use adamantine_core::crypto::{
-    self, CryptoError, DerivedKey, KeySet, SALT_LEN, derive_key_set, with_suffix,
+    self, CryptoError, DerivedKey, KeySet, SALT_LEN, derive_key_set, sqlite_sidecars,
 };
 use adamantine_core::text::error_chain;
 use adamantine_storage::db::Database;
@@ -34,7 +34,6 @@ use crate::writer_lock::{WriterLock, WriterLockError};
 
 pub(crate) const DATABASE_FILE: &str = "data.db";
 pub(crate) const SALT_FILE: &str = ".salt";
-const SQLITE_SIDECAR_SUFFIXES: [&str; 3] = ["-wal", "-shm", "-journal"];
 
 /// The release channel of a build that was not given one: a developer build.
 pub const DEV_CHANNEL: &str = "unknown";
@@ -707,17 +706,12 @@ fn database_open_error(path: &Path, key: Option<&DerivedKey>, source: DbError) -
     }
 }
 
-/// The WAL, the SHM and the rollback journal of the `SQLite` database at `database`.
-pub(crate) fn sidecar_paths(database: &Path) -> [PathBuf; 3] {
-    SQLITE_SIDECAR_SUFFIXES.map(|suffix| with_suffix(database, suffix))
-}
-
 /// Removes the salt and database files of a set-up that failed. Only called on a directory that
 /// was a first run, so nothing removed here was there before. A file that cannot be removed is
 /// logged; the directory then reports `SaltWithoutDatabase` or an existing database next launch.
 fn discard_partial_setup(path: &Path) {
     let database = path.join(DATABASE_FILE);
-    let sidecars = sidecar_paths(&database);
+    let sidecars = sqlite_sidecars(&database);
     for file in [path.join(SALT_FILE), database].into_iter().chain(sidecars) {
         match std::fs::remove_file(&file) {
             Ok(()) => {}

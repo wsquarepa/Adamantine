@@ -475,6 +475,12 @@ pub fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// The files `SQLite` may keep beside the database at `database`: the write-ahead log, the index of
+/// that log and the rollback journal.
+pub fn sqlite_sidecars(database: &Path) -> [PathBuf; 3] {
+    ["-wal", "-shm", "-journal"].map(|suffix| with_suffix(database, suffix))
+}
+
 /// Makes every file created, renamed or removed in `dir` so far survive a power cut, so that no
 /// later change can reach the disk without them.
 ///
