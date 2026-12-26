@@ -3084,36 +3084,6 @@ async fn a_hand_edit_written_just_before_save_shows_the_notice_instead_of_mergin
 }
 
 #[gpui::test]
-async fn save_after_keep_editing_over_a_file_that_no_longer_parses_writes_that_file_and_no_other(
-    cx: &mut TestAppContext,
-) {
-    let _data_dir = isolated_data_dir();
-    let Opened {
-        view, mut visual, ..
-    } = open_showing_paper(cx);
-    edit_theme(&mut visual, "Paper");
-    set_colour(&mut visual, "foreground", "#111111");
-
-    save_theme_file("paper.json", b"{ \"themes\": [".to_vec());
-    wait_for_reload(&mut visual, |visual| {
-        rendered(visual, THEME_FILE_NOTICE_SELECTOR).is_some()
-    });
-    click(&mut visual, THEME_FILE_KEEP_EDITING_SELECTOR);
-    save_draft(&mut visual);
-
-    assert_eq!(editor_breadcrumb(&view, &visual), None);
-    assert_eq!(theme_files(), ["paper.json"], "no second file is written");
-    assert_eq!(
-        stored_theme("paper.json"),
-        json!({
-            "name": "Paper",
-            "mode": "light",
-            "colors": { "background": "#123456", "foreground": "#111111" }
-        })
-    );
-}
-
-#[gpui::test]
 async fn after_keep_editing_the_preview_shows_what_save_writes(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let Opened { mut visual, .. } = open_showing_paper(cx);
@@ -3206,9 +3176,14 @@ async fn a_save_under_the_file_notice_says_to_keep_editing_until_that_is_pressed
 
     save_draft(&mut visual);
     assert_eq!(editor_breadcrumb(&view, &visual), None);
+    assert_eq!(theme_files(), ["paper.json"], "no second file is written");
     assert_eq!(
-        stored_theme("paper.json")["colors"]["foreground"],
-        json!("#111111")
+        stored_theme("paper.json"),
+        json!({
+            "name": "Paper",
+            "mode": "light",
+            "colors": { "background": "#123456", "foreground": "#111111" }
+        })
     );
 }
 
