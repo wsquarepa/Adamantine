@@ -42,9 +42,9 @@ The icon sources are in `packaging/icons/`. The 256 and 512 pixel PNGs are commi
 
 1. Set `pkgver` to the new version and `pkgrel` to `1`.
 2. Update the checksum from the tag tarball: `updpkgsums` (from `pacman-contrib`), or `curl -fsSL https://github.com/wsquarepa/Adamantine/archive/refs/tags/vX.Y.Z.tar.gz | sha256sum`. The committed `SKIP` is a placeholder for a tag that does not exist yet and must not be published.
-3. Regenerate the metadata: `cd packaging/aur && makepkg --printsrcinfo > .SRCINFO`.
+3. Copy `PKGBUILD` to a checkout of `ssh://aur@aur.archlinux.org/adamantine-chat.git` and regenerate the metadata there: `makepkg --printsrcinfo > .SRCINFO`.
 4. Build once in a clean directory with `makepkg` (no `-i`) to confirm it still builds.
-5. Commit `PKGBUILD` and `.SRCINFO` here, then push both files to `ssh://aur@aur.archlinux.org/adamantine-chat.git`.
+5. Commit only `PKGBUILD` here, then push `PKGBUILD` and `.SRCINFO` from the AUR checkout.
 
 `depends` is the measured link set of the release binaries (`ldd target/release/adamantine` and `admc`, each library mapped with `pacman -Qo`) plus the libraries the GUI loads at run time with `dlopen` (Wayland client, Vulkan loader). When the GUI's dependencies change, re-measure with `ldd` and `strings -a target/release/adamantine | rg 'lib[a-zA-Z0-9-]+\.so'`, then update `depends` and `makedepends` to match.
 
