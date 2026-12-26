@@ -362,13 +362,9 @@ async fn every_ask_sends_the_prompt_it_always_has_and_that_is_the_one_counted_an
     let mut sent = String::new();
     for chat in [Chat::Solo, Chat::Group] {
         for context_limit in CONTEXT_LIMITS {
-            let count = asks(chat, &stage(chat, LAST_REPLY, context_limit).await)
-                .await
-                .len();
-            for index in 0..count {
+            let probe = stage(chat, LAST_REPLY, context_limit).await;
+            for (index, (_, head, _)) in asks(chat, &probe).await.into_iter().enumerate() {
                 // Each request is made of a chat of its own, whose ids differ.
-                let probe = stage(chat, LAST_REPLY, context_limit).await;
-                let head = asks(chat, &probe).await[index].1;
                 let stage = stage(chat, head, context_limit).await;
                 let (name, _, ask) = asks(chat, &stage).await.swap_remove(index);
                 let (shown, count) = counted_and_previewed(&stage.ctx, ask.clone()).await;
