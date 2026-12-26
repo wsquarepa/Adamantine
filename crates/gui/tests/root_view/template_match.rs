@@ -91,12 +91,14 @@ fn banner_text(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<Str
     chat_value(view, visual, |chat, _| chat.template_banner())
 }
 
+#[track_caller]
 fn wait_for_banner(view: &Entity<AppView>, visual: &mut VisualTestContext) -> String {
     wait_until(visual, |visual| banner_text(view, visual).is_some());
     banner_text(view, visual).expect("the banner is shown")
 }
 
 /// [`open_chat_against`] under Ask, and the banner it raises.
+#[track_caller]
 fn open_with_banner(
     cx: &mut TestAppContext,
     server: &MockServer,

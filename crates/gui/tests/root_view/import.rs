@@ -846,6 +846,7 @@ pub(crate) fn stored_character_names() -> Vec<String> {
     names
 }
 
+#[track_caller]
 fn row_states(view: &Entity<AppView>, visual: &mut VisualTestContext) -> Vec<RowState> {
     import_rows(view, visual)
         .into_iter()

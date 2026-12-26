@@ -127,6 +127,7 @@ fn open_regex_rules_in(
     (view, visual, stored_ids())
 }
 
+#[track_caller]
 fn delete_behind_the_app(id: Uuid) {
     stored_database()
         .delete_regex_rule(id)

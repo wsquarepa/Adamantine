@@ -67,6 +67,7 @@ pub(crate) struct ScriptedStream {
 const STREAM_DONE: &str = "data: [DONE]\n\n";
 
 /// A listener on a free port of this machine, and the API URL that reaches it.
+#[track_caller]
 fn listen(runtime: &Runtime) -> (TcpListener, String) {
     let listener = runtime
         .block_on(TcpListener::bind("127.0.0.1:0"))
@@ -528,6 +529,7 @@ pub(crate) fn requests_to(runtime: &Runtime, server: &MockServer, request_path: 
 }
 
 /// The bodies of the completion requests the server received, oldest first.
+#[track_caller]
 fn completion_bodies(runtime: &Runtime, server: &MockServer) -> Vec<Value> {
     runtime
         .block_on(server.received_requests())

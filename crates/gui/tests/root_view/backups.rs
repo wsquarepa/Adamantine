@@ -664,6 +664,7 @@ async fn closing_after_a_damaged_full_backup_takes_a_new_one_and_asks_nothing(
 
 /// Writes over the journal of an interrupted passkey change one that names two other passkeys, so
 /// it matches neither the passkey that unlocks nor the one before it.
+#[track_caller]
 fn write_unresolvable_journal() {
     let fingerprint = |text: &str| {
         adamantine_backup::crypto::compute_kek_fingerprint(derived_keys(text).backup_key())
