@@ -204,6 +204,7 @@ mod tests {
             assert_eq!(config.backup.keep_all_days, 7, "{empty:?}");
             assert_eq!(config.files.per_file_bytes, 524_288, "{empty:?}");
             assert_eq!(config.group_chat.max_consecutive_turns, 6, "{empty:?}");
+            assert!(config.composer.send_with_enter, "{empty:?}");
         }
     }
 
