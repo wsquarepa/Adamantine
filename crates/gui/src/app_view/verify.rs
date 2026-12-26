@@ -166,6 +166,7 @@ impl AppView {
                     total = report.total,
                     error_count = report.errors.len(),
                     not_replayed = report.not_replayed.len(),
+                    unusable = report.unusable.len(),
                     cancelled = report.cancelled,
                     "app_view.verify"
                 );
