@@ -876,22 +876,6 @@ async fn a_stored_rename_leaves_the_name_typed_since_into_the_same_row(cx: &mut 
 }
 
 #[gpui::test]
-async fn escape_cancels_an_inline_rename(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let (startup, ids) = seeded_startup(&[("Alpha", 0)]);
-    let (view, mut visual) = open_visual_app_with(cx, startup);
-
-    begin_rename_by_double_click(&view, &mut visual, &ids[0]);
-    replace_edited_text(&mut visual, "Never saved");
-    visual.simulate_keystrokes("escape");
-    visual.run_until_parked();
-
-    assert!(!is_renaming(&view, &visual));
-    assert_eq!(listed_names(&view, &visual), ["Alpha"]);
-    assert_eq!(stored_sessions()[0].name, "Alpha");
-}
-
-#[gpui::test]
 async fn an_empty_name_is_refused_in_its_row_and_the_next_name_is_typed_at_once(
     cx: &mut TestAppContext,
 ) {
@@ -1029,12 +1013,14 @@ async fn delete_chosen_from_the_menu_asks_and_cancelling_returns_to_the_row(
     cx: &mut TestAppContext,
 ) {
     let _data_dir = isolated_data_dir();
+    let shown = capture_feedback(cx);
     let (view, mut visual, ids) = open_with_a_focused_row(cx);
 
     keys(&mut visual, "shift-f10");
     choose_from_menu(&mut visual, 2);
 
     assert!(dialog_open(&mut visual), "the second entry is Delete");
+    assert_eq!(shown.borrow().last(), Some(&delete_question("Second")));
     assert!(!menu_is_open(&mut visual));
     keys(&mut visual, "escape");
     assert!(!dialog_open(&mut visual));
@@ -1301,22 +1287,6 @@ async fn a_delete_asked_by_key_starts_on_cancel_and_enter_does_not_confirm_it(
 }
 
 #[gpui::test]
-async fn delete_session_confirmed_from_the_menu_removes_that_session(cx: &mut TestAppContext) {
-    let _data_dir = isolated_data_dir();
-    let shown = capture_feedback(cx);
-    let (view, mut visual, _) = open_with_a_focused_row(cx);
-
-    keys(&mut visual, "shift-f10");
-    choose_from_menu(&mut visual, 2);
-    click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-
-    assert_eq!(listed_names(&view, &visual), ["Third", "First"]);
-    assert_eq!(stored_sessions().len(), 2);
-    keys(&mut visual, "delete");
-    assert_eq!(shown.borrow().last(), Some(&delete_question("First")));
-}
-
-#[gpui::test]
 async fn confirming_a_delete_removes_the_session_and_opens_the_next(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, ids) = seeded_startup(&[("Alpha", 0), ("Beta", 0)]);
@@ -1545,10 +1515,13 @@ async fn escape_from_a_rename_leaves_the_keyboard_on_the_renamed_row(cx: &mut Te
     keys(&mut visual, PANE_FOCUS_KEYS[0]);
     keys(&mut visual, "down down f2");
     assert!(is_renaming(&view, &visual));
+    replace_edited_text(&mut visual, "Never saved");
 
     keys(&mut visual, "escape");
 
     assert!(!is_renaming(&view, &visual));
+    assert_eq!(listed_names(&view, &visual), ["Beta", "Alpha"]);
+    assert_eq!(stored_name(&ids[0]), "Alpha");
     assert!(outlined(&mut visual, leak(row_selector(&ids[0]))));
     assert!(!outlined(&mut visual, SIDEBAR_SELECTOR));
 }
