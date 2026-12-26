@@ -1,7 +1,6 @@
 //! Background conversation summarization engine.
 
 use std::collections::HashMap;
-use std::time::Instant;
 
 use crate::client::ApiClient;
 use crate::error::Result as ApiResult;
@@ -10,7 +9,6 @@ use adamantine_core::character::CharacterId;
 use adamantine_core::files::FileSummary;
 use adamantine_core::sampling::SamplingParams;
 use adamantine_core::session::{Message, Role};
-use adamantine_core::text::error_chain;
 
 /// The most tokens a conversation summary may take: `Summarizer::summarize`'s `max_tokens`.
 pub const MAX_CONVERSATION_SUMMARY_TOKENS: usize = 1024;
@@ -151,53 +149,27 @@ impl Summarizer {
             "summarize.run"
         );
 
-        let prompt = Self::format_prompt(
+        Ok(Self::format_prompt(
             scenario,
             &self.prompt_instruction,
             &trimmed,
             speakers,
             file_summaries,
-        );
-        tracing::info!(
-            phase = "prompt",
-            prompt_bytes = prompt.len(),
-            "summarize.run"
-        );
-        Ok(prompt)
+        ))
     }
 
     /// Asks the server for the summary that `prompt`, from [`Self::fitted_prompt`], calls for.
     /// Errors when the request fails.
     pub async fn summarize(&self, prompt: &str) -> ApiResult<String> {
-        let start = Instant::now();
         let sampling = SamplingParams {
             temperature: 0.3,
             max_tokens: MAX_CONVERSATION_SUMMARY_TOKENS as i64,
             ..SamplingParams::default()
         };
 
-        let result = self
-            .client
+        self.client
             .complete(prompt, SUMMARY_STOP_TOKENS, &sampling)
-            .await;
-        let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-        match &result {
-            Ok(summary) => tracing::info!(
-                phase = "done",
-                result = "ok",
-                elapsed_ms = elapsed_ms,
-                summary_bytes = summary.len(),
-                "summarize.run"
-            ),
-            Err(err) => tracing::error!(
-                phase = "done",
-                result = "error",
-                elapsed_ms = elapsed_ms,
-                error = %error_chain(&err),
-                "summarize.run"
-            ),
-        }
-        result
+            .await
     }
 }
 

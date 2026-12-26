@@ -914,7 +914,7 @@ mod tests {
 
         let logged = std::fs::read_to_string(log.path()).unwrap();
         assert!(logged.contains("client.stream"), "{logged}");
-        assert!(logged.contains("summarize.run"), "{logged}");
+        assert!(logged.contains("client.complete"), "{logged}");
         assert!(logged.contains("API returned 500"), "{logged}");
         assert!(!logged.contains(PROMPT), "{logged}");
         assert!(user_text(&streamed).ends_with(&format!("cannot answer: {PROMPT}")));
