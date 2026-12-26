@@ -257,12 +257,6 @@ fn a_reasoning_draft_ends_the_prompt_and_splits_the_sample_reply() {
     );
     let reply = shown.sample_reply.unwrap();
     assert_eq!(
-        reply.text,
-        "<think>\nJun wants the strangest chart. The one with the island nobody has found \
-         again.\n</think>*She unrolls a yellowed chart across the table.* This one. Look at the \
-         bay."
-    );
-    assert_eq!(
         reply.shown.reasoning.as_deref(),
         Some("Jun wants the strangest chart. The one with the island nobody has found again.")
     );

@@ -100,13 +100,10 @@ pub enum PreviewSource {
     Sample,
 }
 
-/// The sample reply a reasoning draft is previewed with, and how the chat shows it.
+/// The sample reply a reasoning draft is previewed with, as the chat shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SampleReply {
-    /// The reply as stored: a thinking block in the draft's prefix and suffix, then the body.
-    pub text: String,
-    /// The reply as the chat shows it: its thinking, when the draft recognises the block, and
-    /// the rest.
+    /// Its thinking, when the draft recognises the block, and the rest.
     pub shown: ShownMessage,
     /// The seconds its "Thought for Ns" label names, `None` when no thinking was recognised.
     pub thought_seconds: Option<u32>,
@@ -186,7 +183,6 @@ fn split_sample_reply(preset: &ReasoningPreset, rules: &[RegexRule]) -> SampleRe
         .closed
         .then_some(SAMPLE_THOUGHT_SECONDS);
     SampleReply {
-        text,
         shown,
         thought_seconds,
     }
