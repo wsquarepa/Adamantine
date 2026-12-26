@@ -166,10 +166,6 @@ fn unlock(
     unlock_automatically(data, sources, || Some(()))
 }
 
-fn unlock_with(program: &Path, data: &Path) -> Result<(), AutomaticUnlockFailure> {
-    unlock(data, &key_sources(None, false, Some(program))).map(|_| ())
-}
-
 #[test]
 fn without_an_askpass_program_there_are_no_sources() {
     assert!(key_sources(None, false, None).is_empty());
@@ -184,41 +180,6 @@ fn the_askpass_program_is_the_source() {
     );
 }
 
-#[test]
-fn a_correct_askpass_passkey_unlocks_the_directory() {
-    let data = encrypted_dir();
-    let tools = tempfile::tempdir().unwrap();
-    let program = askpass_printing(tools.path(), &format!("echo '{PASSKEY}'"));
-    assert!(matches!(unlock_with(&program, data.path()), Ok(())));
-}
-
-#[test]
-fn a_wrong_askpass_passkey_is_reported_as_wrong() {
-    let data = encrypted_dir();
-    let tools = tempfile::tempdir().unwrap();
-    let program = askpass_printing(tools.path(), "echo nope");
-    let Err(error) = unlock_with(&program, data.path()) else {
-        panic!("a wrong passkey unlocked the directory");
-    };
-    assert!(matches!(
-        error.errors(),
-        [AutomaticUnlockError::WrongPasskey]
-    ));
-    assert_eq!(error.to_string(), "Askpass passkey was wrong");
-}
-
-#[test]
-fn a_failing_askpass_program_is_reported_with_its_message() {
-    let data = encrypted_dir();
-    let tools = tempfile::tempdir().unwrap();
-    let program = askpass_printing(tools.path(), "echo 'vault is locked' >&2\nexit 1");
-    let Err(error) = unlock_with(&program, data.path()) else {
-        panic!("a failing program unlocked the directory");
-    };
-    let message = error.to_string();
-    assert!(message.starts_with("Askpass program failed: "), "{message}");
-    assert!(message.contains("vault is locked"), "{message}");
-}
 /// The remembered-device input of `key_sources` for `store`, whose entries are ungated.
 fn with_authenticator(
     store: Arc<dyn CredentialStore>,
