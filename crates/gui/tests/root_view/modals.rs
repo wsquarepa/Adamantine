@@ -4,7 +4,6 @@ use std::time::Duration;
 
 use adamantine_app::sessions_store;
 use adamantine_core::config::Config;
-use adamantine_core::crypto::DerivedKey;
 use adamantine_core::regex_rules::Target;
 use adamantine_core::sampling::DEFAULT_SAMPLING_PRESET_ID;
 use adamantine_gui::app_view::{
@@ -41,12 +40,6 @@ use gpui_component::WindowExt as _;
 use crate::composer_chips::{prompt_option, startup_with_prompts, write_note};
 use crate::late_answers::{open_app_with_settings_toast, store_group};
 use crate::support::*;
-
-/// The stored database of an app that [`open_app_with_settings_toast`] opened with `key`.
-fn unlocked_database(key: &DerivedKey) -> Database {
-    Database::open(&adamantine_config::data_dir().join("data.db"), Some(key))
-        .expect("the encrypted database opens")
-}
 
 /// Opens the Library at a new World book from the chat's World books chip.
 fn new_book_from_the_chip(visual: &mut VisualTestContext) {

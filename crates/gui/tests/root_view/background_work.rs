@@ -9,8 +9,7 @@ use adamantine_app::regex_rules;
 use adamantine_app::sessions_store;
 use adamantine_core::character::CharacterId;
 use adamantine_core::config::Config;
-use adamantine_core::macros::Macro;
-use adamantine_core::regex_rules::{RegexRule, Scope, Target as RuleTarget};
+use adamantine_core::regex_rules::Target as RuleTarget;
 use adamantine_core::session::{Session, generate_session_id};
 use adamantine_gui::app_view::{
     AppView, LOAN_PROGRESS_SELECTOR, OPEN_SETTINGS_KEYS, REMEMBERED_DEVICE_SETTINGS_SELECTOR,
@@ -99,12 +98,7 @@ impl Write {
 
     fn is_stored_in(self, db: &Database) -> bool {
         match self {
-            Self::Fork | Self::WizardChat => {
-                sessions_store::list_sessions(db, &DisplaySettings::new(&[], None))
-                    .expect("the sessions are listed")
-                    .len()
-                    == 2
-            }
+            Self::Fork | Self::WizardChat => session_count(db) == 2,
             Self::SystemPrompt => db.load_system_prompt(PROMPT_ID).is_err(),
             Self::RegexRule => {
                 !db.list_regex_rules().expect("the rules are listed")[0]
@@ -152,14 +146,7 @@ fn prepare_database(db: &mut Database) {
     store_preset(db, "Creative", 1.3);
     db.insert_system_prompt(PROMPT_ID, "Alpha", "Talk.")
         .expect("the system prompt is stored");
-    let rule = RegexRule {
-        name: "spelling".to_owned(),
-        pattern: "colour".to_owned(),
-        replacement: "color".to_owned(),
-        scopes: [Scope::Display].into(),
-        targets: [RuleTarget::Assistant].into(),
-        enabled: true,
-    };
+    let rule = display_rule("colour", "color", RuleTarget::Assistant);
     regex_rules::create(db, &rule).expect("the rule is stored");
 }
 
@@ -405,11 +392,7 @@ async fn a_passkey_change_waits_for_a_write(cx: &mut TestAppContext) {
     settle_stored_work(&mut visual);
 
     assert!(!began, "the change began before the write was stored");
-    let db = Database::open(
-        &data_dir.path().join("data.db"),
-        Some(derived_keys(NEW_PASSKEY).db_key()),
-    )
-    .expect("the database opens under the new passkey");
+    let db = unlocked_database(derived_keys(NEW_PASSKEY).db_key());
     assert_eq!(session_count(&db), 2);
 }
 
@@ -451,16 +434,7 @@ async fn a_passkey_change_is_refused_while_a_reply_that_began_under_its_form_str
 ) {
     let (_runtime, stream, _data_dir) = stream_fixture(vec![vec!["Half a".to_owned()]]);
     let startup = encrypted_startup();
-    Database::open(
-        &adamantine_config::data_dir().join("data.db"),
-        Some(derived_keys(PASSKEY).db_key()),
-    )
-    .expect("the database opens")
-    .insert_macro(&Macro {
-        name: "greet".to_owned(),
-        template: "Hello {{1}}!".to_owned(),
-    })
-    .expect("the macro is stored");
+    insert_macro(&encrypted_database(), "greet", "Hello {{1}}!");
     let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
     paste_into_composer(&mut visual, "/macro greet Ada");
@@ -502,10 +476,7 @@ async fn a_macro_looked_up_before_a_restore_is_not_run_in_the_restored_database(
     click_unsettled(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     assert!(input_blocked(&view, &visual), "the restore is under way");
     drop(hold);
-    wait_until(&mut visual, |visual| {
-        !input_blocked(&view, visual) && restore_result(&view, visual).is_some()
-    });
-    settle_stored_work(&mut visual);
+    wait_for_restore(&view, &mut visual);
 
     assert_eq!(composer_text(&view, &visual), invocation);
 }
@@ -549,10 +520,7 @@ async fn the_drawer_lists_the_macros_of_the_restored_database(cx: &mut TestAppCo
 
     ask_to_restore(&view, &mut visual, &point);
     click_unsettled(&mut visual, CONFIRM_ACCEPT_SELECTOR);
-    wait_until(&mut visual, |visual| {
-        !input_blocked(&view, visual) && restore_result(&view, visual).is_some()
-    });
-    settle_stored_work(&mut visual);
+    wait_for_restore(&view, &mut visual);
 
     assert_eq!(
         drawer_macros(&view, &visual),
@@ -590,18 +558,14 @@ async fn a_change_to_the_configuration_waits_for_the_database_write_before_it(
 ) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_visual_app_with(cx, startup_after(prepare_database));
-    Write::Fork.prepare(&view, &mut visual);
-    let held = hold_write_lock();
-    Write::Fork.ask(&mut visual);
+    let release = change_a_setting_behind_a_held_write(&view, &mut visual);
 
-    press_unsettled(&mut visual, OPEN_SETTINGS_KEYS);
-    click_unsettled(&mut visual, section_selector(Section::Connection));
-    click_unsettled(&mut visual, TLS_SELECTOR);
     run_while_held(&mut visual);
     let overtook = adamantine_config::load()
         .expect("the configuration loads")
         .tls_skip_verify;
-    store_what_waits(held, &mut visual);
+    release();
+    settle_stored_work(&mut visual);
 
     assert!(!overtook, "the configuration was written first");
     assert!(saved_config().tls_skip_verify);
@@ -659,11 +623,7 @@ async fn a_setting_changed_right_before_the_platform_quits_is_saved_without_the_
 }
 
 fn encrypted_database() -> Database {
-    Database::open(
-        &adamantine_config::data_dir().join("data.db"),
-        Some(derived_keys(PASSKEY).db_key()),
-    )
-    .expect("the encrypted database opens")
+    unlocked_database(derived_keys(PASSKEY).db_key())
 }
 
 /// Confirms deleting Bob in the Library while the write lock is held, then opens Settings in place

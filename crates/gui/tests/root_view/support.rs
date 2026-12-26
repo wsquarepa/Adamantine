@@ -213,6 +213,13 @@ pub(crate) fn startup_after(prepare: impl FnOnce(&mut Database)) -> Startup {
     acquire_startup()
 }
 
+/// Opens the encrypted database of the data directory with `key`.
+#[track_caller]
+pub(crate) fn unlocked_database(key: &DerivedKey) -> Database {
+    Database::open(&adamantine_config::data_dir().join("data.db"), Some(key))
+        .expect("the encrypted database opens")
+}
+
 /// Sets up the data directory without a passkey and returns its database.
 #[track_caller]
 pub(crate) fn plaintext_database() -> Database {

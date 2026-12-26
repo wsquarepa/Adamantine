@@ -385,13 +385,8 @@ fn advance_clock(visual: &mut VisualTestContext, duration: Duration) {
 
 fn change_the_database(view: &Entity<AppView>, visual: &VisualTestContext) {
     view.read_with(visual, |view, _| {
-        view.database()
-            .expect("the database is open")
-            .insert_persona(&adamantine_core::persona::PersonaFile {
-                name: "Alice".to_owned(),
-                persona: "curious".to_owned(),
-            })
-            .expect("a persona is stored");
+        let db = view.database().expect("the database is open");
+        import_persona(db, "Alice", "curious");
     });
 }
 
