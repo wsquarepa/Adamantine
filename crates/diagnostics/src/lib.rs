@@ -42,9 +42,7 @@ pub const LOG_FILTER_ENV: &str = "ADAMANTINE_LOG";
 /// The `value` of [`LOG_FILTER_ENV`] as text. Errors with [`DiagnosticsError::NonUnicodeFilter`] for
 /// any other.
 fn env_directive(value: &OsStr) -> Result<&str, DiagnosticsError> {
-    value.to_str().ok_or(DiagnosticsError::NonUnicodeFilter {
-        variable: LOG_FILTER_ENV,
-    })
+    value.to_str().ok_or(DiagnosticsError::NonUnicodeFilter)
 }
 
 /// The log filter that `directive` gives, such as `info,adamantine_storage::db=debug`. Errors with
@@ -76,12 +74,11 @@ pub enum DiagnosticsError {
         source: tracing_subscriber::filter::ParseError,
     },
 
-    #[error("{variable} is not valid Unicode")]
-    NonUnicodeFilter { variable: &'static str },
+    #[error("{} is not valid Unicode", LOG_FILTER_ENV)]
+    NonUnicodeFilter,
 
-    #[error("{variable} is set to an invalid filter {directive:?}")]
+    #[error("{} is set to an invalid filter {directive:?}", LOG_FILTER_ENV)]
     InvalidEnvFilter {
-        variable: &'static str,
         directive: String,
         #[source]
         source: tracing_subscriber::filter::ParseError,
@@ -90,7 +87,6 @@ pub enum DiagnosticsError {
     #[error("failed to install the log subscriber")]
     InstallSubscriber(#[source] Box<dyn std::error::Error + Send + Sync>),
 
-    /// Wraps an I/O error from writing a timings report or log file.
     #[error("write failed")]
     Write(#[from] std::io::Error),
 }

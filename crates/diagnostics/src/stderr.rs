@@ -1,18 +1,18 @@
 //! The desktop app's diagnostics: `tracing` events written to stderr, filtered by the value the
-//! process read from [`LOG_FILTER_ENV`].
+//! process read from [`LOG_FILTER_ENV`](crate::LOG_FILTER_ENV).
 
 use std::ffi::OsStr;
 
 use tracing_subscriber::EnvFilter;
 
-use crate::{DiagnosticsError, LOG_FILTER_ENV, env_directive};
+use crate::{DiagnosticsError, env_directive};
 
-/// The filter when [`LOG_FILTER_ENV`] is unset: a normal run writes only problems.
+/// The filter when [`LOG_FILTER_ENV`](crate::LOG_FILTER_ENV) is unset: a normal run writes only problems.
 const DEFAULT_FILTER: &str = "warn";
 
 /// Installs the process's subscriber, writing the events that pass the filter `env_value` to
-/// stderr. `env_value` is [`LOG_FILTER_ENV`] as the process read it, `None` when it is unset,
-/// which filters at `warn`; an `env_logger`-style directive such as
+/// stderr. `env_value` is [`LOG_FILTER_ENV`](crate::LOG_FILTER_ENV) as the process read it, `None`
+/// when it is unset, which filters at `warn`; an `env_logger`-style directive such as
 /// `info,adamantine_storage::db=debug` is accepted.
 ///
 /// # Errors
@@ -34,7 +34,6 @@ fn filter(env_value: Option<&OsStr>) -> Result<EnvFilter, DiagnosticsError> {
         Some(value) => env_directive(value)?,
     };
     EnvFilter::try_new(directive).map_err(|source| DiagnosticsError::InvalidEnvFilter {
-        variable: LOG_FILTER_ENV,
         directive: directive.to_owned(),
         source,
     })
@@ -45,6 +44,7 @@ mod tests {
     use tracing_subscriber::filter::LevelFilter;
 
     use super::*;
+    use crate::LOG_FILTER_ENV;
 
     #[test]
     fn an_unset_variable_filters_at_warn() {
