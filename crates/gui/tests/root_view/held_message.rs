@@ -215,7 +215,7 @@ async fn a_message_switched_to_its_end_by_key_from_below_its_header_stays_in_vie
     let list = bounds_of(&mut visual, MESSAGE_LIST_SELECTOR);
     assert!(name(&mut visual, REPLY).bottom() < list.top());
 
-    keys(&mut visual, "left");
+    press(&mut visual, "left");
     settle_stored_work(&mut visual);
     draw_next_frame(&mut visual);
 
@@ -329,7 +329,7 @@ async fn an_edited_reply_keeps_its_header_while_the_carets_line_is_in_view(
 
         // It goes on being in view as lines are added, and no more moves than shows it.
         for _ in 0..30 {
-            keys(visual, "shift-enter");
+            press(visual, "shift-enter");
         }
         draw_next_frame(visual);
         let editor = bounds_of(visual, EDITOR_SELECTOR);
@@ -339,7 +339,7 @@ async fn an_edited_reply_keeps_its_header_while_the_carets_line_is_in_view(
         );
 
         for _ in 0..40 {
-            keys(visual, "up");
+            press(visual, "up");
         }
         draw_next_frame(visual);
         let editor = bounds_of(visual, EDITOR_SELECTOR);
@@ -348,7 +348,7 @@ async fn an_edited_reply_keeps_its_header_while_the_carets_line_is_in_view(
             "{at}, at the first line: {editor:?} {list:?}"
         );
 
-        keys(visual, "escape");
+        press(visual, "escape");
         draw_next_frame(visual);
         assert_eq!(rendered(visual, EDITOR_SELECTOR), None);
         let row = bounds_of(visual, leak(message_selector(REPLY)));
@@ -395,7 +395,7 @@ async fn an_edit_saved_as_a_new_version_leaves_the_header_in_place(cx: &mut Test
         let place = name(&mut visual, REPLY);
         assert_eq!(place, header, "{window:?}");
 
-        keys(&mut visual, "enter");
+        press(&mut visual, "enter");
         settle_stored_work(&mut visual);
         draw_next_frame(&mut visual);
 
@@ -412,12 +412,12 @@ async fn an_edit_cancelled_out_of_view_leaves_the_list_at_its_end(cx: &mut TestA
     wheel(&mut visual, -100_000.);
     let at_end = under(&mut visual, REPLY);
     focus_message(&mut visual, 1);
-    keys(&mut visual, "e");
+    press(&mut visual, "e");
     draw_next_frame(&mut visual);
     wheel(&mut visual, -100_000.);
     assert_eq!(under(&mut visual, REPLY), at_end);
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     draw_next_frame(&mut visual);
 
     assert!(!chat_value(&view, &visual, |chat, _| chat.is_editing()));
@@ -450,7 +450,7 @@ async fn a_user_message_opened_in_the_composer_stays_as_the_composer_grows(
 
         assert_eq!(name(visual, asked), header, "{at}");
 
-        keys(visual, "escape");
+        press(visual, "escape");
         draw_next_frame(visual);
         assert_eq!(name(visual, asked), header, "{at}, cancelled");
     });
@@ -487,7 +487,7 @@ async fn the_room_under_a_shorter_version_goes_once_the_list_is_scrolled_or_resi
             wheel(&mut visual, 0.);
             click(&mut visual, leak(author_selector(REPLY)));
             type_message(&mut visual, "a");
-            keys(&mut visual, "backspace");
+            press(&mut visual, "backspace");
             assert!(under(&mut visual, REPLY) > at_end + LEAST_ROOM, "{what}");
 
             if over == 0. {

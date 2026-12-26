@@ -61,7 +61,7 @@ async fn editing_a_message_opens_it_in_the_composer_with_its_files_and_cancel_br
         "nothing is edited in the row"
     );
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     assert_eq!(composer_text(&view, &visual), "half a thought");
     assert_eq!(thumbnails(&view, &visual), draft_files);
@@ -76,7 +76,7 @@ async fn editing_a_message_opens_it_in_the_composer_with_its_files_and_cancel_br
         thumbnail_focused(&view, &mut visual, 0),
         "Tab from the text reaches the file, not Cancel"
     );
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     assert_eq!(composer_text(&view, &visual), "half a thought");
     assert_eq!(thumbnails(&view, &visual), draft_files);
@@ -313,7 +313,7 @@ async fn the_estimate_of_an_edit_counts_the_new_version_in_place_of_the_message(
 
     click(&mut visual, leak(edit_selector(0)));
     wait_for_counted_thumbnails(&view, &mut visual, 1);
-    type_into_focus(&mut visual, &format!(" {COUNTED_WORD}"));
+    type_text(&mut visual, &format!(" {COUNTED_WORD}"));
 
     wait_for_strip_reading(&view, &mut visual, &counting(4));
 }

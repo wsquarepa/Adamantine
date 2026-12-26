@@ -121,7 +121,7 @@ async fn the_library_marks_the_default_chosen_just_before_it_opened(cx: &mut Tes
         &mut visual,
         leak(object_selector(Kind::InstructPreset, chosen)),
     );
-    keys(&mut visual, "delete");
+    press(&mut visual, "delete");
 
     let shown = shown.borrow();
     let Some(FeedbackText::Question { body, .. }) = shown.last() else {
@@ -193,7 +193,7 @@ async fn a_setting_put_back_before_its_change_is_written_is_saved_as_put_back(
     for text in ["http://elsewhere.test/v1", &url] {
         click_unsettled(&mut visual, Field::ApiUrl.selector());
         press_unsettled(&mut visual, SELECT_ALL_KEYS);
-        type_into_focus(&mut visual, text);
+        type_text(&mut visual, text);
         press_unsettled(&mut visual, "enter");
     }
     for mode in [AuthKind::Bearer, AuthKind::None] {
@@ -224,7 +224,7 @@ async fn settings_stops_listing_a_preset_whose_delete_was_under_way_as_it_opened
         &mut visual,
         leak(object_selector(Kind::InstructPreset, deleted.id)),
     );
-    keys(&mut visual, "delete");
+    press(&mut visual, "delete");
     let (release, holder) = hold_write_lock();
 
     click_unsettled(&mut visual, CONFIRM_ACCEPT_SELECTOR);
@@ -310,11 +310,11 @@ impl OutsideChange {
         click(visual, leak(rail_selector(Kind::Theme)));
         click(visual, theme_row("Paper"));
         match self {
-            Self::DeleteChosenTheme => keys(visual, "delete"),
+            Self::DeleteChosenTheme => press(visual, "delete"),
             Self::RenameChosenTheme => {
                 click(visual, action(Kind::Theme, Act::Edit));
                 click(visual, EDITOR_NAME_SELECTOR);
-                keys(visual, "ctrl-a");
+                press(visual, "ctrl-a");
                 type_text(visual, "Parchment");
             }
             Self::ForgetDevice => unreachable!("it has nowhere to go"),
@@ -410,8 +410,8 @@ impl BackedUp {
                 open_settings_at(visual, Section::DataSecurity);
                 click(visual, OPEN_PASSKEY_DIALOG_SELECTOR);
                 for text in [PASSKEY, NEW_PASSKEY, NEW_PASSKEY] {
-                    type_into_focus(visual, text);
-                    keys(visual, "tab");
+                    type_text(visual, text);
+                    press(visual, "tab");
                 }
                 None
             }

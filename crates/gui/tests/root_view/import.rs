@@ -235,7 +235,7 @@ async fn an_import_button_held_off_by_a_data_operation_says_why(cx: &mut TestApp
     visual.run_until_parked();
     assert!(rendered(&mut visual, reason).is_some(), "in the wizard");
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     press_library_button(&mut visual);
     hover(&mut visual, LIBRARY_IMPORT_SELECTOR);
     visual.executor().advance_clock(Duration::from_secs(1));
@@ -317,7 +317,7 @@ async fn a_drop_on_a_changed_draft_asks_first_and_cancel_drops_the_import(cx: &m
     let (_files, paths) = files_on_disk(&[("grace.json", DROPPED_CARD)]);
     show_presets(&mut visual);
     press(&mut visual, NEW_ITEM_KEYS);
-    type_into_focus(&mut visual, "Terse");
+    type_text(&mut visual, "Terse");
     let position = in_the_library(&mut visual);
 
     drag_files_over(&mut visual, position, &paths);
@@ -389,7 +389,7 @@ async fn a_toasts_details_ask_about_a_changed_draft_before_they_show_the_import(
         .execute_batch("BEGIN IMMEDIATE")
         .expect("the write lock is taken");
     click(&mut visual, IMPORT_COMMIT_SELECTOR);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(library_closed(&view, &visual));
     holder
         .execute_batch("ROLLBACK")
@@ -398,7 +398,7 @@ async fn a_toasts_details_ask_about_a_changed_draft_before_they_show_the_import(
     press_library_button(&mut visual);
     show_presets(&mut visual);
     press(&mut visual, NEW_ITEM_KEYS);
-    type_into_focus(&mut visual, "Terse");
+    type_text(&mut visual, "Terse");
 
     advance_feedback_clock(&visual, Duration::from_secs(1));
     click(&mut visual, FEEDBACK_DETAILS_SELECTOR);
@@ -1109,7 +1109,7 @@ async fn a_commit_that_ends_after_the_library_closed_is_a_toast_that_reopens_the
         view.read_with(&visual, |view, _| view.data_operations().running()),
         Some(DataOperation::ImportCommit)
     );
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(library_closed(&view, &visual));
     holder
         .execute_batch("ROLLBACK")
@@ -1264,7 +1264,7 @@ async fn a_toasts_details_leave_an_import_that_is_still_committing_in_place(
         .execute_batch("BEGIN IMMEDIATE")
         .expect("the write lock is taken");
     click(&mut visual, IMPORT_COMMIT_SELECTOR);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(library_closed(&view, &visual));
     holder
         .execute_batch("ROLLBACK")
@@ -1400,7 +1400,7 @@ async fn an_import_is_chosen_and_committed_by_keyboard_alone(cx: &mut TestAppCon
     let (_files, paths) = files_on_disk(&[("ada.json", DROPPED_ADA), ("grace.json", DROPPED_CARD)]);
 
     // From the filter: Import….
-    keys(&mut visual, "tab");
+    press(&mut visual, "tab");
     activate_focused(&mut visual);
     assert!(visual.did_prompt_for_paths(), "the file dialog opens");
     visual.simulate_path_prompt_response(|_| Some(paths.clone()));
@@ -1408,12 +1408,12 @@ async fn an_import_is_chosen_and_committed_by_keyboard_alone(cx: &mut TestAppCon
     assert_eq!(import_rows(&view, &mut visual)[0].name, "Ada Lovelace (2)");
 
     // The first file's kind, then its collision choice.
-    keys(&mut visual, "tab tab");
-    keys(&mut visual, "enter down enter");
+    press(&mut visual, "tab tab");
+    press(&mut visual, "enter down enter");
     let rows = import_rows(&view, &mut visual);
     assert_eq!(rows[0].collision, Some(CollisionChoice::Skip));
     // The second file's kind, then "Import 1".
-    keys(&mut visual, "tab tab");
+    press(&mut visual, "tab tab");
     activate_focused(&mut visual);
     wait_until(&mut visual, |visual| {
         view.read_with(visual, |view, _| view.data_operations().running().is_none())
@@ -2417,7 +2417,7 @@ async fn the_open_chat_uses_the_presets_and_prompts_of_an_import_that_ends_after
         .expect("the write lock is taken");
     let import = import_view(&view, &visual).expect("the Import view is open");
     click(&mut visual, IMPORT_COMMIT_SELECTOR);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(library_closed(&view, &visual));
     settle_stored_work(&mut visual);
 
@@ -2455,7 +2455,7 @@ async fn the_open_chat_uses_the_presets_and_prompts_of_an_import_that_ends_after
     .map(|(chip, option)| {
         click(&mut visual, chip);
         let offered = rendered(&mut visual, option).is_some();
-        keys(&mut visual, "escape");
+        press(&mut visual, "escape");
         offered
     });
     adamantine_config::save(&Config {
@@ -2504,8 +2504,8 @@ async fn only_an_import_that_stored_a_preset_builds_the_chat_from_the_presets_ag
             .count();
         assert_eq!(taken, times, "{name}: {logged:?}");
         drop(logged);
-        keys(&mut visual, "escape");
-        keys(&mut visual, "escape");
+        press(&mut visual, "escape");
+        press(&mut visual, "escape");
     }
 }
 

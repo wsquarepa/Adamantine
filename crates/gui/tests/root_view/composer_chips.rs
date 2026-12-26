@@ -478,7 +478,7 @@ async fn the_sampling_chip_follows_world_books_and_chooses_by_keyboard(cx: &mut 
         DEFAULT_SAMPLING_PRESET_ID,
         "nothing is highlighted yet"
     );
-    type_into_focus(&mut visual, "default");
+    type_text(&mut visual, "default");
     assert!(
         rendered(&mut visual, sampling_option(creative)).is_some(),
         "the menu has no filter"
@@ -686,7 +686,7 @@ async fn a_preset_created_in_the_library_can_be_chosen_from_the_chip(cx: &mut Te
     show_presets(&mut visual);
 
     press(&mut visual, NEW_ITEM_KEYS);
-    type_into_focus(&mut visual, "Warm");
+    type_text(&mut visual, "Warm");
     set_parameter(&mut visual, Parameter::Temperature, "1.7");
     press(&mut visual, SAVE_DRAFT_KEYS);
     assert_eq!(editor_breadcrumb(&view, &visual), None);
@@ -885,7 +885,7 @@ async fn new_from_the_chip_links_the_saved_prompt_and_returns_to_the_chat(cx: &m
     type_text(&mut visual, "Directions");
     click(&mut visual, "system-prompt-editor-body");
     type_text(&mut visual, NEW_PROMPT_BODY);
-    keys(&mut visual, SAVE_DRAFT_KEYS);
+    press(&mut visual, SAVE_DRAFT_KEYS);
     saved_and_back_in_the_chat(&view, &mut visual);
 
     let created = stored_prompt_named("Directions");
@@ -905,7 +905,7 @@ async fn duplicate_from_the_chip_copies_the_row_without_picking_it_first(cx: &mu
         rendered(visual, SYSTEM_PROMPT_EDITOR_SELECTOR).is_some()
     });
     assert_eq!(linked_prompt(&id).id, ASSISTANT_SYSTEM_PROMPT_ID);
-    keys(&mut visual, SAVE_DRAFT_KEYS);
+    press(&mut visual, SAVE_DRAFT_KEYS);
     saved_and_back_in_the_chat(&view, &mut visual);
 
     let copy = linked_prompt(&id);
@@ -926,7 +926,7 @@ async fn cancelling_an_editor_opened_from_the_chip_links_nothing(cx: &mut TestAp
     wait_until(&mut visual, |visual| {
         rendered(visual, SYSTEM_PROMPT_EDITOR_SELECTOR).is_some()
     });
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     saved_and_back_in_the_chat(&view, &mut visual);
 
     assert_eq!(linked_prompt(&id).id, ASSISTANT_SYSTEM_PROMPT_ID);
@@ -944,7 +944,7 @@ async fn edit_from_the_chip_opens_an_unlinked_prompt_and_keeps_the_link(cx: &mut
         rendered(visual, SYSTEM_PROMPT_EDITOR_SELECTOR).is_some()
     });
     click(&mut visual, EDITOR_NAME_SELECTOR);
-    keys(
+    press(
         &mut visual,
         if cfg!(target_os = "macos") {
             "cmd-a"
@@ -953,7 +953,7 @@ async fn edit_from_the_chip_opens_an_unlinked_prompt_and_keeps_the_link(cx: &mut
         },
     );
     type_text(&mut visual, "Muse revised");
-    keys(&mut visual, SAVE_DRAFT_KEYS);
+    press(&mut visual, SAVE_DRAFT_KEYS);
     saved_and_back_in_the_chat(&view, &mut visual);
 
     assert_eq!(stored_prompt_named("Muse revised").id, muse);

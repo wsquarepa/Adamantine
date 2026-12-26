@@ -601,7 +601,7 @@ async fn an_error_raised_while_a_reply_is_written_is_shown_at_once(cx: &mut Test
     wait_for_draft(&view, &mut visual, "Once");
 
     focus_message(&mut visual, 1);
-    keys(&mut visual, "f");
+    press(&mut visual, "f");
     wait_until(&mut visual, |visual| chat_error(&view, visual).is_some());
 
     assert!(rendered(&mut visual, CHAT_ERROR_SELECTOR).is_some());

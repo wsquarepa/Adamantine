@@ -138,7 +138,7 @@ async fn a_file_read_after_attachments_are_turned_off_is_refused(cx: &mut TestAp
     assert_eq!(thumbnails(&view, &visual), ["slow.md, Reading\u{2026}"]);
 
     click(&mut visual, SHOW_THINKING_SELECTOR);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert_eq!(rendered(&mut visual, ATTACH_SELECTOR), None);
     drop(held_count);
     wait_until(&mut visual, |visual| !refusals(&view, visual).is_empty());
@@ -1191,13 +1191,13 @@ async fn a_restored_database_asks_for_its_own_summary_while_one_for_the_old_is_u
     };
     summarize(&mut visual);
     wait_until(&mut visual, |_| held.prompts().len() == 1);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     open_settings_at(&mut visual, Section::DataSecurity);
     show_listed_points(&view, &mut visual, 1);
     click(&mut visual, leak(restore_selector(&point)));
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     wait_for_restore(&view, &mut visual);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     summarize(&mut visual);
 
@@ -1926,7 +1926,7 @@ fn set_limit(visual: &mut VisualTestContext, query: &str, number: NumberSetting,
     open_settings(visual);
     find_setting(visual, query);
     type_into(visual, number_selector(number), value);
-    keys(visual, "escape");
+    press(visual, "escape");
     assert!(!dialog_open(visual), "Settings closes");
 }
 
@@ -2005,11 +2005,11 @@ async fn a_file_summary_prompt_changed_in_settings_is_sent_with_the_next_summary
     find_setting(&mut visual, "file summary prompt");
     activate_window(&mut visual);
     click(&mut visual, prompt_selector(PromptKind::File));
-    keys(&mut visual, SELECT_ALL_KEYS);
+    press(&mut visual, SELECT_ALL_KEYS);
     type_text(&mut visual, PROMPT);
-    keys(&mut visual, filter_shortcut());
+    press(&mut visual, filter_shortcut());
     // The first empties the search.
-    keys(&mut visual, "escape escape");
+    press(&mut visual, "escape escape");
     assert!(!dialog_open(&mut visual), "Settings closes");
 
     open_stored_viewer(&view, &mut visual);

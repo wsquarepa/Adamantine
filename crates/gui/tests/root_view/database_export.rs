@@ -250,7 +250,7 @@ async fn closing_settings_leaves_the_export_running_behind_a_gear_spinner_and_en
     answer_save_dialog(&mut visual, &destination);
     wait_until(&mut visual, |_| hold.reached());
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(view.read_with(&visual, |view, _| view.settings_modal().is_none()));
     assert!(rendered(&mut visual, SETTINGS_SPINNER_SELECTOR).is_some());
     hold.release();
@@ -278,7 +278,7 @@ async fn an_export_cancelled_before_settings_closed_ends_in_a_toast(cx: &mut Tes
     wait_until(&mut visual, |_| hold.reached());
     click(&mut visual, CANCEL_OPERATION_SELECTOR);
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(view.read_with(&visual, |view, _| view.settings_modal().is_none()));
     hold.release();
 
@@ -414,7 +414,7 @@ async fn a_failure_after_settings_closed_is_a_sticky_toast_with_details(cx: &mut
     open_data_security(&view, &mut visual);
 
     click(&mut visual, EXPORT_DATABASE_SELECTOR);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(view.read_with(&visual, |view, _| view.settings_modal().is_none()));
     answer_save_dialog(&mut visual, &destination);
     wait_until(&mut visual, |visual| toast_count(visual) > 0);

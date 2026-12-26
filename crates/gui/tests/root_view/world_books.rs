@@ -231,7 +231,7 @@ async fn an_exported_conversation_names_a_book_attached_to_every_chat_just_befor
 
     flip_global_switch(&mut visual, books.alpha);
     right_click(&mut visual, leak(row_selector(&chat)));
-    keys(&mut visual, "down down right down enter");
+    press(&mut visual, "down down right down enter");
     settle_stored_work(&mut visual);
     answer_save_dialog(&mut visual, Some(file.clone()));
     wait_until(&mut visual, |_| file.exists());
@@ -311,7 +311,7 @@ async fn renaming_a_book_keeps_its_attachments_and_refuses_a_name_taken_in_any_c
 
     press(&mut visual, "f2");
     press(&mut visual, "ctrl-a");
-    type_into_focus(&mut visual, "BETA");
+    type_text(&mut visual, "BETA");
     activate_focused(&mut visual);
 
     assert!(rendered(&mut visual, RENAME_ERROR_SELECTOR).is_some());
@@ -326,7 +326,7 @@ async fn renaming_a_book_keeps_its_attachments_and_refuses_a_name_taken_in_any_c
 
     press(&mut visual, "f2");
     press(&mut visual, "ctrl-a");
-    type_into_focus(&mut visual, "Middle Earth");
+    type_text(&mut visual, "Middle Earth");
     activate_focused(&mut visual);
 
     assert_eq!(stored_book(books.alpha).name, "Middle Earth");
@@ -361,7 +361,7 @@ async fn an_editor_opened_before_a_rename_is_stored_starts_from_the_new_name(
     let (release, holder) = hold_write_lock();
     press_unsettled(&mut visual, "f2");
     press_unsettled(&mut visual, "ctrl-a");
-    type_into_focus(&mut visual, "Middle Earth");
+    type_text(&mut visual, "Middle Earth");
     press_unsettled(&mut visual, "enter");
 
     click_unsettled(&mut visual, action(Kind::WorldBook, Act::Edit));
@@ -947,7 +947,7 @@ async fn the_filter_hides_rows_and_the_reorder_keys_while_it_is_not_empty(cx: &m
     click(&mut visual, ENTRY_TITLE_SELECTOR);
     press(&mut visual, filter_shortcut());
     assert_eq!(editor_part(&view, &mut visual), Some(EditorPart::Filter));
-    type_into_focus(&mut visual, "LIGHT");
+    type_text(&mut visual, "LIGHT");
 
     assert_eq!(entry_labels(&view, &visual), ["lighthouse, entry 2 of 3"]);
     select_entry(&mut visual, 1);
@@ -1646,7 +1646,7 @@ async fn a_number_refused_while_the_content_is_expanded_is_shown_with_the_focus_
 
     assert!(rendered(&mut visual, ENTRY_ORDER_SELECTOR).is_some());
     press(&mut visual, SELECT_ALL_KEYS);
-    type_into_focus(&mut visual, "7");
+    type_text(&mut visual, "7");
     press(&mut visual, SAVE_DRAFT_KEYS);
     assert!(!editor_open(&view, &visual), "the refused number is mended");
 }
@@ -1747,7 +1747,7 @@ async fn the_list_keys_act_on_the_focused_row_when_the_filter_hides_the_selected
 
     select_entry(&mut visual, 2);
     press(&mut visual, filter_shortcut());
-    type_into_focus(&mut visual, "O");
+    type_text(&mut visual, "O");
     assert_eq!(
         entry_labels(&view, &visual),
         ["Harbour, entry 1 of 3", "lighthouse, entry 2 of 3"],
@@ -1771,7 +1771,7 @@ async fn the_list_keys_act_on_the_focused_row_when_the_filter_hides_the_selected
     press(&mut visual, "ctrl-a backspace");
     select_entry(&mut visual, 0);
     press(&mut visual, filter_shortcut());
-    type_into_focus(&mut visual, "LIGHT");
+    type_text(&mut visual, "LIGHT");
     click(&mut visual, EDITOR_NAME_SELECTOR);
     press(&mut visual, "tab");
     assert_focused_row(&view, &mut visual, 1, "lighthouse, entry 2 of 3");
@@ -1797,7 +1797,7 @@ async fn the_list_keys_act_on_the_focused_row_when_the_filter_hides_the_selected
         "the cleared filter shows entries, none of them selected"
     );
 
-    type_into_focus(&mut visual, "O");
+    type_text(&mut visual, "O");
     click(&mut visual, EDITOR_NAME_SELECTOR);
     press(&mut visual, "tab");
     assert_focused_row(&view, &mut visual, 0, "Harbour, entry 1 of 2");
@@ -1836,7 +1836,7 @@ async fn deleting_under_a_filter_selects_the_next_shown_entry(cx: &mut TestAppCo
     activate_window(&mut visual);
 
     press(&mut visual, filter_shortcut());
-    type_into_focus(&mut visual, "O");
+    type_text(&mut visual, "O");
     click(&mut visual, EDITOR_NAME_SELECTOR);
     press(&mut visual, "tab");
     assert_focused_row(&view, &mut visual, 0, "Harbour, entry 1 of 3");
@@ -1981,7 +1981,7 @@ async fn export_in_the_detail_panel_writes_the_normalized_json_and_toasts_the_pa
     show_world_books(&mut visual);
     click(&mut visual, book_row(atlas));
     let out = tempfile::tempdir().expect("a directory to save in");
-    let file = exported_path(&out, "atlas.json");
+    let file = out.path().join("atlas.json");
 
     click(&mut visual, action(Kind::WorldBook, Act::Export));
     answer_save_dialog(&mut visual, Some(file.clone()));
@@ -2018,7 +2018,7 @@ async fn export_in_the_row_menu_saves_the_book_where_the_dialog_chooses(cx: &mut
     let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
     show_world_books(&mut visual);
     let out = tempfile::tempdir().expect("a directory to save in");
-    let file = exported_path(&out, "beta.json");
+    let file = out.path().join("beta.json");
 
     right_click(&mut visual, book_row(books.beta));
     press(&mut visual, "down down down down");
@@ -2072,7 +2072,7 @@ async fn an_exported_file_dropped_on_the_window_is_detected_as_a_world_book_and_
     show_world_books(&mut visual);
     click(&mut visual, book_row(atlas));
     let out = tempfile::tempdir().expect("a directory to save in");
-    let file = exported_path(&out, "atlas.json");
+    let file = out.path().join("atlas.json");
     click(&mut visual, action(Kind::WorldBook, Act::Export));
     answer_save_dialog(&mut visual, Some(file.clone()));
     wait_until(&mut visual, |visual| toast_count(visual) > 0);
@@ -2267,7 +2267,7 @@ async fn edit_opens_the_editor_by_click_and_by_f2_and_save_or_cancel_returns_to_
     );
     click(&mut visual, EDITOR_NAME_SELECTOR);
     press(&mut visual, "ctrl-a");
-    type_into_focus(&mut visual, "Beta renamed");
+    type_text(&mut visual, "Beta renamed");
     click(&mut visual, EDITOR_SAVE_SELECTOR);
     assert!(back_on_the_chip(&view, &mut visual, ChipKind::WorldBooks));
     assert_eq!(stored_book(books.beta).name, "Beta renamed");
@@ -2304,9 +2304,9 @@ async fn a_new_book_from_the_chip_is_attached_when_saved_and_nothing_is_attached
     open_world_books_menu(&mut visual);
     click(&mut visual, WORLD_BOOK_NEW_SELECTOR);
     press(&mut visual, "ctrl-a");
-    type_into_focus(&mut visual, "Harbour");
+    type_text(&mut visual, "Harbour");
     click(&mut visual, NEW_ENTRY_SELECTOR);
-    type_into_focus(&mut visual, "ignored");
+    type_text(&mut visual, "ignored");
     click(&mut visual, EDITOR_SAVE_SELECTOR);
 
     assert!(back_in_the_composer(&view, &mut visual));
@@ -2378,7 +2378,7 @@ async fn the_menu_filters_and_enter_picks_as_space_does_unless_the_filter_needs_
     assert_eq!(attached_books(&books.without), [books.alpha]);
     assert_eq!(chip_description(&view, &visual), "1 in this session");
 
-    type_into_focus(&mut visual, "coa");
+    type_text(&mut visual, "coa");
     assert!(rendered(&mut visual, option(books.alpha)).is_none());
     press(&mut visual, "space");
     assert_eq!(
@@ -2420,7 +2420,7 @@ async fn space_after_the_pointer_moved_the_highlight_types_into_a_filter_holding
     let (_view, mut visual) = open_visual_app_with(cx, startup);
     click_row(&mut visual, &books.without);
     open_world_books_menu(&mut visual);
-    type_into_focus(&mut visual, "a");
+    type_text(&mut visual, "a");
     press(&mut visual, "down");
 
     let row = rendered(&mut visual, option(books.coastline)).expect("the row renders");
@@ -2506,7 +2506,7 @@ async fn space_picks_a_row_clicked_while_the_filter_holds_text(cx: &mut TestAppC
     let (_view, mut visual) = open_visual_app_with(cx, startup);
     click_row(&mut visual, &books.without);
     open_world_books_menu(&mut visual);
-    type_into_focus(&mut visual, "coa");
+    type_text(&mut visual, "coa");
 
     click(&mut visual, option(books.coastline));
     assert_eq!(attached_books(&books.without), [books.coastline]);
@@ -2775,7 +2775,7 @@ async fn the_x_at_the_end_of_a_row_removes_that_entry_and_leaves_the_selected_on
     }
     select_entry(&mut visual, 1);
     click(&mut visual, ENTRY_KEYS_SELECTOR);
-    type_into_focus(&mut visual, "pending");
+    type_text(&mut visual, "pending");
 
     click(&mut visual, leak(entry_remove_selector(0)));
 
@@ -2845,7 +2845,7 @@ async fn removing_a_focused_row_that_is_not_selected_leaves_the_keyboard_somewhe
     edit_book(&mut visual, atlas);
     select_entry(&mut visual, 1);
     click(&mut visual, ENTRY_FILTER_SELECTOR);
-    type_into_focus(&mut visual, "harbour");
+    type_text(&mut visual, "harbour");
     assert_eq!(entry_labels(&view, &visual).len(), 1);
     while editor_part(&view, &mut visual) != Some(EditorPart::EntryList) {
         press(&mut visual, "tab");
@@ -2869,12 +2869,12 @@ async fn filtering_keeps_the_rows_in_place_and_says_when_nothing_matches(cx: &mu
     let row = bounds_of(&mut visual, first);
 
     click(&mut visual, ENTRY_FILTER_SELECTOR);
-    type_into_focus(&mut visual, "harbour");
+    type_text(&mut visual, "harbour");
 
     assert_eq!(bounds_of(&mut visual, first), row);
     assert!(rendered(&mut visual, ENTRY_NO_MATCHES_SELECTOR).is_none());
 
-    type_into_focus(&mut visual, "zzz");
+    type_text(&mut visual, "zzz");
 
     assert!(entry_labels(&view, &visual).is_empty());
     assert!(rendered(&mut visual, ENTRY_NO_MATCHES_SELECTOR).is_some());
@@ -2899,7 +2899,7 @@ async fn a_change_of_its_keys_withdraws_the_refusal_that_names_an_entry_by_them(
     );
 
     click(&mut visual, ENTRY_KEYS_SELECTOR);
-    type_into_focus(&mut visual, "pier");
+    type_text(&mut visual, "pier");
     press(&mut visual, "enter");
 
     assert_eq!(editor_error(&view, &visual), None);
@@ -2910,7 +2910,7 @@ async fn a_change_of_its_keys_withdraws_the_refusal_that_names_an_entry_by_them(
     let refused = name_error(&view, &visual);
     assert!(refused.is_some());
     click(&mut visual, ENTRY_KEYS_SELECTOR);
-    type_into_focus(&mut visual, "quay");
+    type_text(&mut visual, "quay");
     press(&mut visual, "enter");
 
     assert_eq!(name_error(&view, &visual), refused, "it is not about keys");

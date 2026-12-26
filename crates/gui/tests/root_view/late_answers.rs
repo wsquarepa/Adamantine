@@ -141,9 +141,9 @@ fn rename_twice(
     click(&mut visual, preset_row(creative));
     let held = hold_write_lock();
     press_unsettled(&mut visual, "f2 ctrl-a");
-    type_into_focus(&mut visual, first);
+    type_text(&mut visual, first);
     press_unsettled(&mut visual, "enter escape f2 ctrl-a");
-    type_into_focus(&mut visual, second);
+    type_text(&mut visual, second);
     store_what_waits(held, &mut visual);
     (view, visual)
 }
@@ -436,7 +436,7 @@ fn save_a_later_picture(
     };
     wait_until(visual, |visual| has_picture(visual).is_some());
     press_unsettled(visual, SELECT_ALL_KEYS);
-    type_into_focus(visual, name);
+    type_text(visual, name);
     click_unsettled(visual, CHARACTER_EDITOR_PICTURE_SELECTOR);
     visual.simulate_path_prompt_response(|_| Some(vec![later]));
     wait_until(visual, |visual| has_picture(visual) == Some(true));

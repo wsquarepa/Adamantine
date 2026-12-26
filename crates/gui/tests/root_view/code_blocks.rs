@@ -137,7 +137,7 @@ async fn each_blocks_copy_is_a_tab_stop_that_copies_exactly_its_code(cx: &mut Te
         "fn listed() {}",
         "quoted line\n  indented",
     ] {
-        keys(&mut visual, "tab");
+        press(&mut visual, "tab");
         activate_focused(&mut visual);
         assert_eq!(clipboard_text(&mut visual).as_deref(), Some(code));
     }
@@ -161,7 +161,7 @@ async fn tab_scrolls_a_long_reply_to_the_copy_it_reaches(cx: &mut TestAppContext
         if code == "second" {
             tab(&mut visual, REPLY_ACTION_STOPS + 1);
         }
-        keys(&mut visual, key);
+        press(&mut visual, key);
         activate_focused(&mut visual);
         assert_eq!(clipboard_text(&mut visual).as_deref(), Some(code));
         let copied = copied_bounds(&mut visual).expect("the block's Copy shows a check");
@@ -180,7 +180,7 @@ async fn tab_scrolls_a_detail_panel_to_the_copy_or_link_it_reaches(cx: &mut Test
     let view = bounds_of(&mut visual, DETAIL_SCROLLED_SELECTOR);
 
     press_until_focused(&mut visual, "tab", "Copy sh code");
-    keys(&mut visual, "tab");
+    press(&mut visual, "tab");
     let copy = bounds_of(&mut visual, SHOWN_CODE_COPY_SELECTOR);
     assert!(
         copy.top() >= view.top() && copy.bottom() <= view.bottom(),
@@ -207,8 +207,8 @@ async fn the_menu_of_a_message_with_several_blocks_lists_each_in_a_submenu(
         ["1. python, 1 line", "2. rust, 1 line", "3. 2 lines"]
     );
     focus_message(&mut visual, 1);
-    keys(&mut visual, "shift-f10");
-    keys(&mut visual, "down down down right down enter");
+    press(&mut visual, "shift-f10");
+    press(&mut visual, "down down down right down enter");
     assert_eq!(
         clipboard_text(&mut visual).as_deref(),
         Some("fn listed() {}")
@@ -239,7 +239,7 @@ async fn only_a_fenced_block_has_a_header_and_a_copy_code_entry(cx: &mut TestApp
         "only the fenced block at the start has a header"
     );
     assert!(code_copy_shown(&mut visual));
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     // Retry, Copy, then Copy code.
     choose_from_menu(&mut visual, 3);
     assert_eq!(clipboard_text(&mut visual).as_deref(), Some("ls -la"));
@@ -261,7 +261,7 @@ async fn the_menus_copy_code_copies_what_its_block_has_grown_to_since_the_menu_o
     wait_for_draft(&view, &mut visual, "```sh\nfirst");
 
     focus_message(&mut visual, 1);
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     stream.release();
     wait_for_draft(&view, &mut visual, "```sh\nfirst\nsecond");
     // Copy, then Copy code.
@@ -282,7 +282,7 @@ async fn choosing_the_copy_code_of_a_block_the_message_lost_says_so_and_copies_n
     let (_data_dir, view, mut visual) = open_reply(cx, ONE_BLOCK);
     cx.write_to_clipboard(ClipboardItem::new_string("before".to_owned()));
     focus_message(&mut visual, 1);
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
 
     // The row is replaced under the open menu by one without the block.
     show_changed(&view, &mut visual, |messages| {
@@ -303,7 +303,7 @@ async fn the_menus_copy_code_copies_from_its_message_once_a_summary_is_put_in_ab
 ) {
     let (_data_dir, view, mut visual) = open_reply(cx, ONE_BLOCK);
     focus_message(&mut visual, 1);
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
 
     put_in_a_summary(&view, &mut visual);
     // Retry, Copy, then Copy code.
@@ -321,7 +321,7 @@ async fn the_menu_of_a_message_without_code_offers_no_copy_code(cx: &mut TestApp
         Vec::<String>::new()
     );
     focus_message(&mut visual, 1);
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     // Retry, Copy, then Edit.
     choose_from_menu(&mut visual, 3);
     assert_eq!(
@@ -358,7 +358,7 @@ async fn copied_shows_after_a_block_copy_and_after_a_message_copy(cx: &mut TestA
     assert_eq!(copied_bounds(&mut visual), None);
 
     focus_message(&mut visual, 1);
-    keys(&mut visual, "c");
+    press(&mut visual, "c");
     assert!(
         copied_bounds(&mut visual).is_some_and(|copied| copied.bottom() <= body.top()),
         "the C key shows the check on message Copy"
@@ -397,7 +397,7 @@ async fn a_detail_panel_blocks_copy_shows_on_focus_or_hover_and_copies_exactly_i
             tabs < LIBRARY_TAB_STOPS,
             "Tab never reached the block's Copy"
         );
-        keys(&mut visual, "tab");
+        press(&mut visual, "tab");
         tabs += 1;
     }
     activate_focused(&mut visual);
@@ -408,7 +408,7 @@ async fn a_detail_panel_blocks_copy_shows_on_focus_or_hover_and_copies_exactly_i
     wait_out_feedback(&mut visual);
     assert_eq!(copied_bounds(&mut visual), None);
 
-    keys(&mut visual, "shift-tab");
+    press(&mut visual, "shift-tab");
     assert!(!code_copy_shown(&mut visual), "focus left the block");
     let message =
         rendered(&mut visual, LIBRARY_FIRST_MESSAGE_SELECTOR).expect("the first message shows");

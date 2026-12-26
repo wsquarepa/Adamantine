@@ -287,7 +287,7 @@ async fn closing_settings_leaves_a_rebuild_running_behind_a_gear_spinner_and_end
     open_settings_at(&mut visual, Section::DataSecurity);
     click(&mut visual, REBUILD_INDEX_SELECTOR);
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(view.read_with(&visual, |view, _| view.settings_modal().is_none()));
     assert!(rendered(&mut visual, SETTINGS_SPINNER_SELECTOR).is_some());
 
@@ -330,7 +330,7 @@ async fn closing_the_window_cancels_a_running_rebuild_and_takes_the_closing_back
     wait_until(&mut visual, |visual| {
         operation_progress(&view, visual).as_deref() == Some("Rebuilding the index… 1 of 2")
     });
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     assert!(!visual.simulate_close(), "the window waits for the backup");
     held.release();
@@ -365,7 +365,7 @@ async fn a_closing_backup_that_fails_with_settings_open_settles_its_point_list(
     wait_until(&mut visual, |visual| {
         operation_progress(&view, visual).as_deref() == Some("Rebuilding the index… 1 of 2")
     });
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     open_settings_at(&mut visual, Section::DataSecurity);
     assert_eq!(
         backup_points_status(&view, &visual).as_deref(),

@@ -78,7 +78,7 @@ async fn send_is_disabled_while_the_draft_is_empty_or_only_whitespace(cx: &mut T
     assert_eq!(stored_messages(&id), Vec::new());
 
     focus_composer(&mut visual);
-    keys(&mut visual, "ctrl-a backspace");
+    press(&mut visual, "ctrl-a backspace");
     type_text(&mut visual, "hi");
     tab_past_the_chips(&view, &mut visual);
     assert!(action_focused(&view, &mut visual), "Send follows the chips");
@@ -111,7 +111,7 @@ async fn the_send_hint_follows_the_send_with_enter_setting(cx: &mut TestAppConte
 
     open_settings(&mut visual);
     click(&mut visual, SEND_WITH_ENTER_SELECTOR);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     assert_eq!(send_hint(&view, &visual), MODIFIER_ENTER_SENDS_HINT);
 }
@@ -620,7 +620,7 @@ async fn typing_goes_on_after_a_text_that_came_back(cx: &mut TestAppContext) {
     press_enter(&mut visual);
     wait_until(&mut visual, |visual| chat_error(&view, visual).is_some());
 
-    type_into_focus(&mut visual, " again");
+    type_text(&mut visual, " again");
 
     assert_eq!(composer_text(&view, &visual), "Hello again");
 }
@@ -722,7 +722,7 @@ async fn a_reply_stopped_before_it_said_anything_leaves_retry_behind(cx: &mut Te
     visual.run_until_parked();
     assert_eq!(rendered(&mut visual, UNANSWERED_SELECTOR), None);
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     wait_for_idle_chat(&view, &mut visual);
     draw_again(&mut visual);
 

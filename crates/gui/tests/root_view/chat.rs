@@ -639,7 +639,7 @@ async fn showing_the_open_session_again_keeps_a_retried_reply_off_the_screen(
         &[(Role::User, "Question"), (Role::Assistant, "Old answer")],
     );
     focus_message(&mut visual, 1);
-    keys(&mut visual, "r");
+    press(&mut visual, "r");
     wait_for_draft(&view, &mut visual, "New answer");
 
     click_row(&mut visual, &id);
@@ -945,7 +945,7 @@ async fn a_probe_of_a_replaced_server_is_ignored(cx: &mut TestAppContext) {
         Field::ApiUrl.selector(),
         &mock_backend_url(&fast),
     );
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     wait_for_strip_reading(&view, &mut visual, "22 / 4,096 tokens");
 
     held.release();
@@ -979,7 +979,7 @@ async fn a_setting_that_leaves_the_connection_alone_does_not_probe_again(cx: &mu
 
     open_settings(&mut visual);
     click(&mut visual, SEND_WITH_ENTER_SELECTOR);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     wait_for_strip_reading(&view, &mut visual, "11 / 8,192 tokens");
     assert_eq!(requests_to(&runtime, &server, "/v1/models"), 1);

@@ -70,7 +70,7 @@ impl Write {
             Self::SystemPrompt => {
                 show_library(visual, Kind::SystemPrompt);
                 click(visual, system_prompt_row(PROMPT_ID));
-                keys(visual, "delete");
+                press(visual, "delete");
             }
             Self::RegexRule => {
                 let rule = stored_database()
@@ -131,7 +131,7 @@ impl Write {
 fn show_library(visual: &mut VisualTestContext, kind: Kind) {
     press_library_button(visual);
     click(visual, leak(rail_selector(kind)));
-    keys(visual, filter_shortcut());
+    press(visual, filter_shortcut());
 }
 
 /// Opens Settings › Data & security over whatever is open, with writes left in flight.
@@ -398,7 +398,7 @@ pub(crate) fn ask_for_a_passkey_change(visual: &mut VisualTestContext) {
     show_data_security(visual);
     click_unsettled(visual, OPEN_PASSKEY_DIALOG_SELECTOR);
     for text in [PASSKEY, NEW_PASSKEY, NEW_PASSKEY] {
-        type_into_focus(visual, text);
+        type_text(visual, text);
         press_unsettled(visual, "tab");
     }
 }
@@ -733,7 +733,7 @@ fn delete_bob_then_open_settings(
         &mut visual,
         leak(object_selector(Kind::Character, bob.uuid())),
     );
-    keys(&mut visual, "delete");
+    press(&mut visual, "delete");
     let key = derived_keys(PASSKEY).db_key().clone();
     let (release, holder) = hold_write_lock_of(Some(key), sql(&bob));
     click_unsettled(&mut visual, CONFIRM_ACCEPT_SELECTOR);

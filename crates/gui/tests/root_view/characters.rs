@@ -112,7 +112,7 @@ fn write_field(visual: &mut VisualTestContext, field: CharacterField, text: &str
     click_in_page(visual, field.selector());
     press(visual, SELECT_ALL_KEYS);
     press(visual, "backspace");
-    type_into_focus(visual, text);
+    type_text(visual, text);
 }
 
 #[gpui::test]
@@ -140,7 +140,7 @@ async fn a_character_is_edited_and_saved_entirely_by_keyboard(cx: &mut TestAppCo
         "Good day. Shall we *compute*?"
     );
     press(&mut visual, SELECT_ALL_KEYS);
-    type_into_focus(&mut visual, "Ada King");
+    type_text(&mut visual, "Ada King");
     assert_eq!(
         editor_name(&view, &visual),
         "Ada King",
@@ -149,7 +149,7 @@ async fn a_character_is_edited_and_saved_entirely_by_keyboard(cx: &mut TestAppCo
 
     press(&mut visual, "tab");
     press(&mut visual, SELECT_ALL_KEYS);
-    type_into_focus(
+    type_text(
         &mut visual,
         "Countess of Lovelace, who wrote the first program.",
     );
@@ -174,10 +174,10 @@ async fn a_character_is_edited_and_saved_entirely_by_keyboard(cx: &mut TestAppCo
     // Past About's Expand, to Description.
     press(&mut visual, "tab tab");
     press(&mut visual, SELECT_ALL_KEYS);
-    type_into_focus(&mut visual, "{{char}} writes programs.");
+    type_text(&mut visual, "{{char}} writes programs.");
     // Past Description's Expand, to Personality.
     press(&mut visual, "tab tab");
-    type_into_focus(&mut visual, "Curious.");
+    type_text(&mut visual, "Curious.");
     save(&mut visual);
 
     assert!(!editor_open(&view, &visual));
@@ -211,7 +211,7 @@ async fn a_renamed_character_keeps_its_sessions_whose_rows_show_the_new_name(
 
     edit_ada(&mut visual);
     press(&mut visual, SELECT_ALL_KEYS);
-    type_into_focus(&mut visual, "Countess Ada");
+    type_text(&mut visual, "Countess Ada");
     save(&mut visual);
 
     wait_until(&mut visual, |visual| {
@@ -317,7 +317,7 @@ async fn an_empty_or_taken_name_is_refused_at_the_name_field(cx: &mut TestAppCon
     );
     assert!(rendered(&mut visual, EDITOR_NAME_ERROR_SELECTOR).is_some());
 
-    type_into_focus(&mut visual, "bob builder");
+    type_text(&mut visual, "bob builder");
     assert_eq!(name_error(&view, &visual), None, "typing clears the error");
     save(&mut visual);
     assert_eq!(
@@ -328,7 +328,7 @@ async fn an_empty_or_taken_name_is_refused_at_the_name_field(cx: &mut TestAppCon
     assert_eq!(stored_card(&ada).name, ADA_NAME);
 
     press(&mut visual, SELECT_ALL_KEYS);
-    type_into_focus(&mut visual, "ADA LOVELACE");
+    type_text(&mut visual, "ADA LOVELACE");
     save(&mut visual);
     assert!(!editor_open(&view, &visual), "its own name in another case");
     assert_eq!(stored_card(&ada).name, "ADA LOVELACE");
@@ -472,7 +472,7 @@ async fn the_authors_note_keeps_its_depth_and_blank_text_is_no_note(cx: &mut Tes
     write_field(&mut visual, CharacterField::AuthorsNote, "Stay formal.");
     click_in_page(&mut visual, CHARACTER_EDITOR_DEPTH_SELECTOR);
     press(&mut visual, SELECT_ALL_KEYS);
-    type_into_focus(&mut visual, "1000");
+    type_text(&mut visual, "1000");
     assert_eq!(
         depth_error(&view, &visual).as_deref(),
         Some("Enter a whole number from 0 to 999")
@@ -485,7 +485,7 @@ async fn the_authors_note_keeps_its_depth_and_blank_text_is_no_note(cx: &mut Tes
     assert_eq!(stored_card(&ada).author_note, None);
 
     press(&mut visual, SELECT_ALL_KEYS);
-    type_into_focus(&mut visual, "0");
+    type_text(&mut visual, "0");
     assert_eq!(depth_error(&view, &visual), None);
     save(&mut visual);
     assert!(!editor_open(&view, &visual));
@@ -515,7 +515,7 @@ fn alternate_greetings(view: &Entity<AppView>, visual: &VisualTestContext) -> Ve
 /// Adds an alternate greeting with Add alternate greeting, which puts the focus in it, and types `text`.
 fn add_greeting(visual: &mut VisualTestContext, text: &str) {
     click_in_page(visual, CHARACTER_EDITOR_ADD_GREETING_SELECTOR);
-    type_into_focus(visual, text);
+    type_text(visual, text);
 }
 
 #[gpui::test]
@@ -617,7 +617,7 @@ async fn removing_a_greeting_puts_the_focus_in_the_next_row_else_the_one_before_
     }
 
     click_in_page(&mut visual, leak(remove_greeting_selector(1)));
-    type_into_focus(&mut visual, "x");
+    type_text(&mut visual, "x");
     let greetings = alternate_greetings(&view, &visual);
     assert_eq!(greetings[0], "A");
     assert!(
@@ -626,7 +626,7 @@ async fn removing_a_greeting_puts_the_focus_in_the_next_row_else_the_one_before_
     );
 
     click_in_page(&mut visual, leak(remove_greeting_selector(1)));
-    type_into_focus(&mut visual, "y");
+    type_text(&mut visual, "y");
     let greetings = alternate_greetings(&view, &visual);
     assert_eq!(greetings.len(), 1);
     assert!(
@@ -678,14 +678,14 @@ async fn a_character_is_created_and_saved_entirely_by_keyboard(cx: &mut TestAppC
         [ADA_NAME, BOB_NAME],
         "nothing is stored yet"
     );
-    type_into_focus(&mut visual, "Grace Hopper");
+    type_text(&mut visual, "Grace Hopper");
     assert_eq!(
         editor_name(&view, &visual),
         "Grace Hopper",
         "New puts the focus in Name"
     );
     press(&mut visual, "tab");
-    type_into_focus(&mut visual, "Admiral of the compiler.");
+    type_text(&mut visual, "Admiral of the compiler.");
     save(&mut visual);
 
     assert!(!editor_open(&view, &visual));
@@ -728,7 +728,7 @@ async fn abandoning_a_new_character_draft_stores_nothing(cx: &mut TestAppContext
 
     for route in [Route::Cancel, Route::Escape] {
         click(&mut visual, NEW_SELECTOR);
-        type_into_focus(&mut visual, "Grace Hopper");
+        type_text(&mut visual, "Grace Hopper");
         take_route(&mut visual, route, EDITOR_CANCEL_SELECTOR);
         assert!(guard_open(&mut visual), "{route:?}");
         click(&mut visual, UNSAVED_DISCARD_SELECTOR);
@@ -745,7 +745,7 @@ async fn new_in_an_empty_characters_list_opens_an_unsaved_draft(cx: &mut TestApp
 
     click(&mut visual, NEW_SELECTOR);
     assert!(editor_open(&view, &visual));
-    type_into_focus(&mut visual, "Grace Hopper");
+    type_text(&mut visual, "Grace Hopper");
     save(&mut visual);
 
     assert!(!editor_open(&view, &visual));
@@ -959,7 +959,7 @@ async fn deleting_from_the_narrow_card_details_returns_to_the_grid_or_the_filter
     assert_eq!(rendered(&mut visual, DETAIL_SELECTOR), None);
     assert!(card_labels(&view, &visual).is_empty());
     type_text(&mut visual, "x");
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(
         !library_closed(&view, &visual),
         "the filter of the emptied kind has the focus, so Escape empties it first"
@@ -1099,7 +1099,7 @@ async fn a_character_edited_in_the_library_applies_to_the_open_chat_from_the_nex
         Some("Library / Characters / Ada Lovelace")
     );
     press(&mut visual, SELECT_ALL_KEYS);
-    type_into_focus(&mut visual, "Ada King");
+    type_text(&mut visual, "Ada King");
     save(&mut visual);
     click(&mut visual, CLOSE_SELECTOR);
 
@@ -1148,7 +1148,7 @@ async fn a_character_menu_row_has_edit_and_the_menu_ends_in_new_both_reached_by_
         editor_breadcrumb(&view, &visual).as_deref(),
         Some("Library / Characters / New character")
     );
-    type_into_focus(&mut visual, "Grace Hopper");
+    type_text(&mut visual, "Grace Hopper");
     save(&mut visual);
 
     assert!(library_closed(&view, &visual));
@@ -1195,12 +1195,12 @@ async fn a_depth_that_cannot_be_read_takes_the_place_of_its_hint_and_save_goes_t
         draw_again(&mut visual);
         click_in_page(&mut visual, CHARACTER_EDITOR_DEPTH_SELECTOR);
         press(&mut visual, SELECT_ALL_KEYS);
-        type_into_focus(&mut visual, "4");
+        type_text(&mut visual, "4");
         let field = bounds_of(&mut visual, CHARACTER_EDITOR_DEPTH_SELECTOR);
         let hint = bounds_of(&mut visual, CHARACTER_EDITOR_DEPTH_HINT_SELECTOR);
 
         press(&mut visual, SELECT_ALL_KEYS);
-        type_into_focus(&mut visual, "abc");
+        type_text(&mut visual, "abc");
 
         assert!(rendered(&mut visual, CHARACTER_EDITOR_DEPTH_HINT_SELECTOR).is_none());
         let error = bounds_of(&mut visual, CHARACTER_EDITOR_DEPTH_ERROR_SELECTOR);
@@ -1235,7 +1235,7 @@ async fn a_depth_that_cannot_be_read_takes_the_place_of_its_hint_and_save_goes_t
             "{window:?}: {shown:?} in {page:?}"
         );
         press(&mut visual, SELECT_ALL_KEYS);
-        type_into_focus(&mut visual, "7");
+        type_text(&mut visual, "7");
         assert_eq!(
             in_editor(&view, &visual, |editor, cx| editor.depth(cx)),
             "7",
@@ -1244,7 +1244,7 @@ async fn a_depth_that_cannot_be_read_takes_the_place_of_its_hint_and_save_goes_t
     }
 
     press(&mut visual, SELECT_ALL_KEYS);
-    type_into_focus(&mut visual, "abc");
+    type_text(&mut visual, "abc");
     click_in_page(&mut visual, CharacterField::AuthorsNote.selector());
     press(&mut visual, EXPAND_FIELD_KEYS);
     press(&mut visual, SAVE_DRAFT_KEYS);

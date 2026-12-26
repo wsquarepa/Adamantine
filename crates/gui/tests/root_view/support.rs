@@ -1268,7 +1268,7 @@ pub(crate) fn type_without_leaving(
 ) {
     activate_window(visual);
     click_in_settings(visual, selector);
-    keys(visual, SELECT_ALL_KEYS);
+    press(visual, SELECT_ALL_KEYS);
     type_text(visual, text);
 }
 
@@ -2543,11 +2543,6 @@ pub(crate) fn unlock_with_typed_passkey(
     settle_stored_work(visual);
 }
 
-pub(crate) fn type_into_focus(visual: &mut VisualTestContext, text: &str) {
-    visual.simulate_input(text);
-    visual.run_until_parked();
-}
-
 pub(crate) fn drawer_open(view: &Entity<AppView>, visual: &VisualTestContext) -> bool {
     chat_value(view, visual, |chat, _| chat.drawer().is_some())
 }
@@ -2622,13 +2617,13 @@ pub(crate) const REPLY_ACTION_STOPS: usize = 5;
 
 /// Presses Tab `count` times.
 pub(crate) fn tab(visual: &mut VisualTestContext, count: usize) {
-    keys(visual, &"tab ".repeat(count));
+    press(visual, &"tab ".repeat(count));
 }
 
 /// Moves the keyboard focus to message `index`, counting from the top of the list.
 pub(crate) fn focus_message(visual: &mut VisualTestContext, index: usize) {
-    keys(visual, PANE_FOCUS_KEYS[1]);
-    keys(visual, &"down ".repeat(index + 1));
+    press(visual, PANE_FOCUS_KEYS[1]);
+    press(visual, &"down ".repeat(index + 1));
 }
 
 pub(crate) const FOUR_MESSAGES: [(Role, &str); 4] = [
@@ -2697,9 +2692,9 @@ pub(crate) fn menu_is_open(visual: &mut VisualTestContext) -> bool {
 pub(crate) fn choose_from_menu(visual: &mut VisualTestContext, downs: usize) {
     assert!(menu_is_open(visual), "no menu is open");
     for _ in 0..downs {
-        keys(visual, "down");
+        press(visual, "down");
     }
-    keys(visual, "enter");
+    press(visual, "enter");
 }
 
 pub(crate) fn right_click_at(visual: &mut VisualTestContext, position: gpui::Point<Pixels>) {
@@ -2793,10 +2788,6 @@ pub(crate) fn card_labels(view: &Entity<AppView>, visual: &VisualTestContext) ->
     library(view, visual).read_with(visual, |library, _| library.card_labels())
 }
 
-pub(crate) fn keys(visual: &mut VisualTestContext, keystrokes: &str) {
-    press(visual, keystrokes);
-}
-
 pub(crate) fn type_text(visual: &mut VisualTestContext, text: &str) {
     visual.simulate_input(text);
     visual.run_until_parked();
@@ -2812,8 +2803,8 @@ pub(crate) fn primary_enter() -> &'static str {
 
 /// Narrows Settings to the rows whose title contains `query`.
 pub(crate) fn find_setting(visual: &mut VisualTestContext, query: &str) {
-    keys(visual, filter_shortcut());
-    keys(visual, SELECT_ALL_KEYS);
+    press(visual, filter_shortcut());
+    press(visual, SELECT_ALL_KEYS);
     type_text(visual, query);
 }
 
@@ -2830,7 +2821,7 @@ pub(crate) fn filter_shortcut() -> &'static str {
 pub(crate) fn tab_stop_count(visual: &mut VisualTestContext) -> usize {
     let mut visited = Vec::new();
     loop {
-        keys(visual, "tab");
+        press(visual, "tab");
         let focused = visual
             .update(|window, cx| window.focused(cx))
             .expect("Tab focuses something");
@@ -3106,7 +3097,7 @@ pub(crate) fn new_chat_with(view: &Entity<AppView>, visual: &mut VisualTestConte
     open_wizard(view, visual);
     click(visual, leak(new_chat_card(name)));
     for _ in 0..3 {
-        keys(visual, primary_enter());
+        press(visual, primary_enter());
     }
     assert!(!wizard_is_open(view, visual), "the wizard finished");
 }
@@ -3564,11 +3555,6 @@ pub(crate) fn take_route(visual: &mut VisualTestContext, route: Route, cancel: &
     }
 }
 
-/// Where the save dialog is answered: a new directory and the file name it chose.
-pub(crate) fn exported_path(dir: &tempfile::TempDir, name: &str) -> PathBuf {
-    dir.path().join(name)
-}
-
 /// Fails the file dialog that is open as one that cannot open does. The test platform answers a
 /// path prompt only with a choice, so the answer is dropped unanswered, as a panic inside the
 /// response does.
@@ -3786,8 +3772,8 @@ pub(crate) fn operation_row_bounds(visual: &mut VisualTestContext) -> [Bounds<Pi
 /// What the input at `selector` shows.
 pub(crate) fn input_text(visual: &mut VisualTestContext, selector: &'static str) -> String {
     click(visual, selector);
-    keys(visual, SELECT_ALL_KEYS);
-    keys(visual, COPY_KEYS);
+    press(visual, SELECT_ALL_KEYS);
+    press(visual, COPY_KEYS);
     visual
         .read_from_clipboard()
         .and_then(|item| item.text())

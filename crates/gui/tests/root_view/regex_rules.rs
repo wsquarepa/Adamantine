@@ -127,7 +127,7 @@ fn open_regex_rules_in(
     visual.simulate_resize(size(px(width), px(720.)));
     press_library_button(&mut visual);
     click(&mut visual, leak(rail_selector(Kind::RegexRule)));
-    keys(&mut visual, filter_shortcut());
+    press(&mut visual, filter_shortcut());
     (view, visual, stored_ids())
 }
 
@@ -168,7 +168,7 @@ async fn the_regex_rules_open_in_the_order_they_run_with_a_filter_and_cursor(
     assert!(rendered(&mut visual, NEW_SELECTOR).is_some());
     assert_eq!(rendered(&mut visual, IMPORT_SELECTOR), None);
 
-    type_into_focus(&mut visual, "SHO");
+    type_text(&mut visual, "SHO");
     assert_eq!(
         row_labels(&view, &visual),
         ["shout, off, Display, Replies before saving for Assistant"]
@@ -629,7 +629,7 @@ async fn after_a_press_between_the_rows_the_keys_move_the_rule_at_the_cursor(
 async fn rules_cannot_be_moved_while_the_filter_hides_some(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, ids) = open_regex_rules(cx, &chained_rules());
-    type_into_focus(&mut visual, "s");
+    type_text(&mut visual, "s");
     assert_eq!(row_labels(&view, &visual).len(), 2);
     click(&mut visual, rule_row(ids[0]));
 
@@ -651,7 +651,7 @@ async fn a_move_is_not_announced_again_after_a_filter_that_nothing_matches(
     assert!(rendered(&mut visual, announcement).is_some());
 
     click(&mut visual, FILTER_SELECTOR);
-    type_into_focus(&mut visual, "z");
+    type_text(&mut visual, "z");
     assert!(row_labels(&view, &visual).is_empty());
     press(&mut visual, "backspace");
 
@@ -666,7 +666,7 @@ async fn the_drag_handles_are_hidden_while_the_filter_hides_rules(cx: &mut TestA
     let handle = leak(ordered_handle_selector(0));
     assert!(rendered(&mut visual, handle).is_some());
 
-    type_into_focus(&mut visual, "s");
+    type_text(&mut visual, "s");
 
     assert_eq!(rendered(&mut visual, handle), None);
 }

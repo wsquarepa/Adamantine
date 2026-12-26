@@ -165,7 +165,7 @@ async fn an_editor_opened_out_of_view_is_shown_and_takes_the_typing(cx: &mut Tes
             "out of view"
         );
 
-        keys(&mut visual, "e");
+        press(&mut visual, "e");
         draw_next_frame(&mut visual);
 
         let editor = bounds_of(&mut visual, EDITOR_SELECTOR);
@@ -174,7 +174,7 @@ async fn an_editor_opened_out_of_view_is_shown_and_takes_the_typing(cx: &mut Tes
             "{editor:?} {list:?}"
         );
         visual.simulate_input("!");
-        keys(&mut visual, "ctrl-enter");
+        press(&mut visual, "ctrl-enter");
         settle_stored_work(&mut visual);
         draw_again(&mut visual);
         assert_eq!(shown_texts(&view, &visual)[index], format!("{TEXT}!"));
@@ -317,7 +317,7 @@ async fn down_brings_a_long_message_not_yet_read_to_the_top(cx: &mut TestAppCont
     focus_message(&mut visual, 0);
     let list = bounds_of(&mut visual, MESSAGE_LIST_SELECTOR);
     for index in 1..10 {
-        keys(&mut visual, "down");
+        press(&mut visual, "down");
         let top = bounds_of(&mut visual, leak(message_selector(index))).top();
         assert_eq!(top, list.top() + px(2.), "message {index}");
     }
@@ -330,7 +330,7 @@ async fn down_brings_a_message_into_view_with_its_whole_focus_ring(cx: &mut Test
     focus_message(&mut visual, 0);
     let list = bounds_of(&mut visual, MESSAGE_LIST_SELECTOR);
     for index in 1..30 {
-        keys(&mut visual, "down");
+        press(&mut visual, "down");
         let bottom = bounds_of(&mut visual, leak(message_selector(index))).bottom();
         assert!(
             bottom <= list.bottom() - px(2.),
@@ -346,7 +346,7 @@ async fn down_brings_a_message_into_view_with_its_whole_focus_ring(cx: &mut Test
         bounds_of(&mut visual, next).bottom(),
         list.bottom() - px(1.)
     );
-    keys(&mut visual, "down");
+    press(&mut visual, "down");
     assert_eq!(
         bounds_of(&mut visual, next).bottom(),
         list.bottom() - px(2.)
@@ -490,7 +490,7 @@ async fn an_open_editor_out_of_view_keeps_its_place_in_the_tab_order(cx: &mut Te
     let _data_dir = isolated_data_dir();
     let (_view, mut visual) = open_messages(cx, NO_SERVER, 100);
     focus_message(&mut visual, 51);
-    keys(&mut visual, "e");
+    press(&mut visual, "e");
     focus_composer(&mut visual);
 
     wheel(&mut visual, 100_000.);
@@ -507,12 +507,12 @@ async fn typing_in_an_editor_left_above_the_view_brings_it_back_from_there(
     let _data_dir = isolated_data_dir();
     let (_view, mut visual) = open_messages(cx, NO_SERVER, 100);
     focus_message(&mut visual, 51);
-    keys(&mut visual, "e");
+    press(&mut visual, "e");
     wheel(&mut visual, -2000.);
     let (other, _) = rows_in_view(&mut visual, 100)[2];
     hover(&mut visual, leak(message_selector(other)));
     click(&mut visual, leak(raw_toggle_selector(other)));
-    keys(&mut visual, "left");
+    press(&mut visual, "left");
     draw_next_frame(&mut visual);
 
     let first = rows_in_view(&mut visual, 100)[0];
@@ -566,7 +566,7 @@ async fn tab_scrolls_back_to_the_chip_of_a_message_whose_header_a_wheel_moved_aw
     wheel(&mut visual, -300.);
     assert!(bounds_of(&mut visual, chip).bottom() < list.top());
 
-    keys(&mut visual, "tab");
+    press(&mut visual, "tab");
     assert_eq!(focused_name(&mut visual).as_deref(), Some("notes.md, 10 B"));
 
     let shown = bounds_of(&mut visual, chip);
@@ -592,7 +592,7 @@ fn assert_tab_comes_back_to(visual: &mut VisualTestContext, index: usize, delta_
             "before {key}: {away:?} in {list:?}"
         );
 
-        keys(visual, key);
+        press(visual, key);
 
         assert_eq!(focused_name(visual).as_deref(), Some(name));
         let text = bounds_of(visual, leak(body_selector(index)));
@@ -615,7 +615,7 @@ async fn tab_comes_back_to_a_message_the_wheel_moved_out_of_view(cx: &mut TestAp
     assert_tab_comes_back_to(&mut visual, 0, -900.);
 
     wheel(&mut visual, -900.);
-    keys(&mut visual, "shift-tab");
+    press(&mut visual, "shift-tab");
     let list = bounds_of(&mut visual, MESSAGE_LIST_SELECTOR);
     let shown = bounds_of(&mut visual, leak(message_selector(0)));
     assert!(
@@ -651,13 +651,13 @@ async fn a_chip_that_left_the_view_under_its_viewer_gets_the_focus_back(cx: &mut
         visual.update(|window, cx| chat.read(cx).chip_focused(4, 0, window))
     };
     focus_message(&mut visual, 0);
-    keys(&mut visual, "down down down down tab");
+    press(&mut visual, "down down down down tab");
     assert!(chip_focused(&mut visual));
     activate_focused(&mut visual);
     assert!(dialog_open(&mut visual));
 
     resize(&mut visual, NARROWEST);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     assert!(chip_focused(&mut visual));
 }

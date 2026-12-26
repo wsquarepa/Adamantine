@@ -43,17 +43,17 @@ fn answer_export_dialog(visual: &mut VisualTestContext, path: Option<PathBuf>) -
 /// Puts the focus on the row listed at `position`, counting from 1, and opens its menu by key.
 fn open_menu_by_key(visual: &mut VisualTestContext, position: usize) {
     activate_window(visual);
-    keys(visual, PANE_FOCUS_KEYS[0]);
-    keys(visual, &vec!["down"; position].join(" "));
-    keys(visual, "shift-f10");
+    press(visual, PANE_FOCUS_KEYS[0]);
+    press(visual, &vec!["down"; position].join(" "));
+    press(visual, "shift-f10");
     assert!(menu_is_open(visual));
 }
 
 /// Exports the first session by key into `out` and waits for its toast.
 fn export_to_toast(visual: &mut VisualTestContext, out: &TempDir) {
     open_menu_by_key(visual, 1);
-    keys(visual, INTO_EXPORT_AS);
-    keys(visual, "enter");
+    press(visual, INTO_EXPORT_AS);
+    press(visual, "enter");
     answer_export_dialog(visual, Some(out.path().join("alpha.html")));
     wait_until(visual, |visual| toast_count(visual) == 1);
     // A toast takes its clicks once it has finished appearing.
@@ -85,8 +85,8 @@ async fn the_open_sessions_menu_exports_it_as_markdown_from_the_keyboard(cx: &mu
     let file = out.path().join("gamma.md");
 
     open_menu_by_key(&mut visual, 1);
-    keys(&mut visual, INTO_EXPORT_AS);
-    keys(&mut visual, "down enter");
+    press(&mut visual, INTO_EXPORT_AS);
+    press(&mut visual, "down enter");
     let opened_in = answer_export_dialog(&mut visual, Some(file.clone()));
     wait_until(&mut visual, |visual| toast_count(visual) > 0);
 
@@ -112,8 +112,8 @@ async fn a_session_that_is_not_open_exports_from_its_right_click_menu(cx: &mut T
     let file = out.path().join("alpha.jsonl");
 
     right_click(&mut visual, leak(row_selector(&ids[0])));
-    keys(&mut visual, INTO_EXPORT_AS);
-    keys(&mut visual, "down down enter");
+    press(&mut visual, INTO_EXPORT_AS);
+    press(&mut visual, "down down enter");
     answer_export_dialog(&mut visual, Some(file.clone()));
     wait_until(&mut visual, |visual| toast_count(visual) > 0);
 
@@ -145,13 +145,13 @@ async fn only_the_open_sessions_export_names_the_loaded_model(cx: &mut TestAppCo
     let model_line = format!("- **Model:** {MOCK_MODEL}\n");
 
     right_click(&mut visual, leak(row_selector(&ids[1])));
-    keys(&mut visual, INTO_EXPORT_AS);
-    keys(&mut visual, "down enter");
+    press(&mut visual, INTO_EXPORT_AS);
+    press(&mut visual, "down enter");
     answer_export_dialog(&mut visual, Some(open.clone()));
     wait_until(&mut visual, |_| open.exists());
     right_click(&mut visual, leak(row_selector(&ids[0])));
-    keys(&mut visual, INTO_EXPORT_AS);
-    keys(&mut visual, "down enter");
+    press(&mut visual, INTO_EXPORT_AS);
+    press(&mut visual, "down enter");
     answer_export_dialog(&mut visual, Some(closed.clone()));
     wait_until(&mut visual, |_| closed.exists());
 
@@ -279,8 +279,8 @@ async fn a_failed_export_is_a_toast_whose_details_name_the_path_and_the_error(
     let unwritable = out.path().join("missing").join("alpha.html");
 
     open_menu_by_key(&mut visual, 1);
-    keys(&mut visual, INTO_EXPORT_AS);
-    keys(&mut visual, "enter");
+    press(&mut visual, INTO_EXPORT_AS);
+    press(&mut visual, "enter");
     answer_export_dialog(&mut visual, Some(unwritable.clone()));
     wait_until(&mut visual, |visual| toast_count(visual) > 0);
 
@@ -310,8 +310,8 @@ async fn a_save_dialog_that_fails_says_so_in_a_toast(cx: &mut TestAppContext) {
     let (_view, mut visual) = open_visual_app_with(cx, startup);
 
     open_menu_by_key(&mut visual, 1);
-    keys(&mut visual, INTO_EXPORT_AS);
-    keys(&mut visual, "enter");
+    press(&mut visual, INTO_EXPORT_AS);
+    press(&mut visual, "enter");
     wait_until(&mut visual, |visual| visual.did_prompt_for_new_path());
     fail_save_prompt(&mut visual);
     wait_until(&mut visual, |visual| toast_count(visual) == 1);
@@ -327,13 +327,13 @@ async fn the_next_export_opens_the_dialog_in_the_folder_of_the_last(cx: &mut Tes
     let out = tempfile::tempdir().expect("a directory to save in");
 
     right_click(&mut visual, leak(row_selector(&ids[1])));
-    keys(&mut visual, INTO_EXPORT_AS);
-    keys(&mut visual, "enter");
+    press(&mut visual, INTO_EXPORT_AS);
+    press(&mut visual, "enter");
     answer_export_dialog(&mut visual, Some(out.path().join("gamma.html")));
     wait_until(&mut visual, |visual| toast_count(visual) > 0);
     right_click(&mut visual, leak(row_selector(&ids[0])));
-    keys(&mut visual, INTO_EXPORT_AS);
-    keys(&mut visual, "enter");
+    press(&mut visual, INTO_EXPORT_AS);
+    press(&mut visual, "enter");
     let opened_in = answer_export_dialog(&mut visual, None);
 
     assert_eq!(opened_in, out.path());
@@ -353,9 +353,9 @@ async fn a_messages_menu_exports_the_conversation_up_to_that_message_from_the_ke
     let file = out.path().join("answer.md");
 
     focus_message(&mut visual, 1);
-    keys(&mut visual, "shift-f10");
-    keys(&mut visual, DOWN_TO_EXPORT_AS_ON_A_REPLY);
-    keys(&mut visual, "down enter");
+    press(&mut visual, "shift-f10");
+    press(&mut visual, DOWN_TO_EXPORT_AS_ON_A_REPLY);
+    press(&mut visual, "down enter");
     answer_export_dialog(&mut visual, Some(file.clone()));
     wait_until(&mut visual, |visual| toast_count(visual) > 0);
 
@@ -400,10 +400,10 @@ async fn a_message_still_being_stored_has_a_disabled_export_entry_that_is_passed
     );
 
     focus_message(&mut visual, 0);
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     // The sent message has no stored node yet: Copy, then a disabled "Export as" that Down passes
     // over, so a second Down wraps back to Copy.
-    keys(&mut visual, "down down enter");
+    press(&mut visual, "down down enter");
     held.release();
 
     assert!(!visual.did_prompt_for_new_path());

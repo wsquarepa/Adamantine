@@ -375,7 +375,7 @@ fn show_details(
     settle_stored_work(visual);
     click(visual, leak(rail_selector(kind)));
     press(visual, filter_shortcut());
-    type_into_focus(visual, stored_name(kind));
+    type_text(visual, stored_name(kind));
     press(visual, "down");
     let row = library(view, visual).read_with(visual, |library, _| {
         let card = library.selected_portrait().map(|card| card.uuid());
@@ -526,12 +526,12 @@ fn wizard_problems(view: &Entity<AppView>, visual: &mut VisualTestContext) -> Ve
     let mut problems = Vec::new();
     for number in 0..GROUP_SIZE {
         let name = format!("Member {number:02}");
-        keys(visual, filter_shortcut());
+        press(visual, filter_shortcut());
         press(visual, SELECT_ALL_KEYS);
         type_text(visual, &name);
         click(visual, leak(new_chat_card(&name)));
     }
-    keys(visual, filter_shortcut());
+    press(visual, filter_shortcut());
     press(visual, SELECT_ALL_KEYS);
     press(visual, "backspace");
     problems.extend(step("characters", vec![leak(new_chat_card("Member 00"))]).problems(visual));

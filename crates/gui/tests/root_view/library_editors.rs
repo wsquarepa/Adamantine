@@ -109,7 +109,7 @@ fn name_a_new_one(visual: &mut VisualTestContext, kind: Kind) {
     show_section(visual, kind);
     press(visual, NEW_ITEM_KEYS);
     press(visual, SELECT_ALL_KEYS);
-    type_into_focus(visual, "Kept");
+    type_text(visual, "Kept");
 }
 
 /// What the focused field holds, read as the user would by copying it. Leaves the caret at its end.
@@ -292,7 +292,7 @@ async fn a_failed_save_leaves_the_text_caret_and_footer_of_every_form_in_place(
         store_what_waits(held, &mut visual);
         let said = rendered(&mut visual, EDITOR_ERROR_SELECTOR).is_some();
         let kept = bounds_of(&mut visual, EDITOR_SAVE_SELECTOR) == footer;
-        type_into_focus(&mut visual, "?");
+        type_text(&mut visual, "?");
         let text = copied(&mut visual);
         allow_new_objects();
         press(&mut visual, "escape");
@@ -334,7 +334,7 @@ async fn a_save_whose_list_cannot_be_read_again_is_reported_as_stored(cx: &mut T
         show_section(&mut visual, kind);
         press(&mut visual, NEW_ITEM_KEYS);
         press(&mut visual, SELECT_ALL_KEYS);
-        type_into_focus(&mut visual, "Old");
+        type_text(&mut visual, "Old");
         press(&mut visual, SAVE_DRAFT_KEYS);
         name_a_new_one(&mut visual, kind);
         press(&mut visual, SAVE_DRAFT_KEYS);
@@ -417,7 +417,7 @@ async fn a_refused_name_is_said_at_its_field_in_every_section(cx: &mut TestAppCo
                 None,
                 "{kind:?}: a missing name has nothing more to say"
             );
-            type_into_focus(&mut visual, "N");
+            type_text(&mut visual, "N");
             assert_eq!(editor_name(&view, &visual), "N", "{kind:?} has the focus");
             assert_eq!(name_error(&view, &visual), None, "{kind:?}");
             click(&mut visual, EDITOR_CANCEL_SELECTOR);
@@ -478,10 +478,10 @@ async fn new_and_duplicate_answer_their_keys_from_the_filter_of_every_section(
                 click(&mut visual, NEW_SELECTOR);
             }
             press(&mut visual, SELECT_ALL_KEYS);
-            type_into_focus(&mut visual, "Kept");
+            type_text(&mut visual, "Kept");
             press(&mut visual, SAVE_DRAFT_KEYS);
             press(&mut visual, filter_shortcut());
-            type_into_focus(&mut visual, "Kept");
+            type_text(&mut visual, "Kept");
             press(&mut visual, DUPLICATE_ITEM_KEYS);
             // Some kinds store the copy at once and others open an editor on it.
             if editor_breadcrumb(&view, &visual).is_some() {
@@ -510,11 +510,11 @@ async fn a_copy_whose_list_cannot_be_read_again_is_reported_as_stored(cx: &mut T
         for name in ["Old", "Kept"] {
             name_a_new_one(&mut visual, kind);
             press(&mut visual, SELECT_ALL_KEYS);
-            type_into_focus(&mut visual, name);
+            type_text(&mut visual, name);
             press(&mut visual, SAVE_DRAFT_KEYS);
         }
         press(&mut visual, filter_shortcut());
-        type_into_focus(&mut visual, "Kept");
+        type_text(&mut visual, "Kept");
         press(&mut visual, DUPLICATE_ITEM_KEYS);
         let says_why = rendered(&mut visual, EMPTY_SELECTOR).is_some();
         (kind, kept_count(kind), says_why)
@@ -543,7 +543,7 @@ async fn the_log_names_each_changed_object_by_its_id_and_never_a_macro(cx: &mut 
     }
     show_section(&mut visual, Kind::WorldBook);
     press(&mut visual, filter_shortcut());
-    type_into_focus(&mut visual, "Kept");
+    type_text(&mut visual, "Kept");
     press(&mut visual, DUPLICATE_ITEM_KEYS);
     let copy = stored_id("worldbooks", "Kept (copy)");
     click(&mut visual, action(Kind::WorldBook, Act::Delete));
@@ -731,7 +731,7 @@ async fn a_second_close_while_a_save_runs_asks_only_about_what_was_typed_since(
         assert!(!visual.simulate_close(), "{kind:?}: the save is under way");
         assert!(visual.simulate_close(), "{kind:?}: nothing more is typed");
 
-        type_into_focus(&mut visual, "!");
+        type_text(&mut visual, "!");
         assert!(!visual.simulate_close(), "{kind:?}: the window would close");
         visual.run_until_parked();
         assert!(guard_open(&mut visual), "{kind:?}");
@@ -768,7 +768,7 @@ async fn a_second_close_while_a_save_runs_leaves_a_draft_that_cannot_be_saved_as
     press_unsettled(&mut visual, SAVE_DRAFT_KEYS);
     scroll_page(&mut visual, px(-5000.));
     click_unsettled(&mut visual, CHARACTER_EDITOR_DEPTH_SELECTOR);
-    type_into_focus(&mut visual, "x");
+    type_text(&mut visual, "x");
     scroll_page(&mut visual, px(5000.));
     let place = |visual: &mut VisualTestContext| {
         draw_again(visual);

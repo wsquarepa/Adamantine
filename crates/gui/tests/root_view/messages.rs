@@ -56,13 +56,13 @@ async fn message_actions_are_reachable_by_tab_and_enter(cx: &mut TestAppContext)
         clipboard_text(&mut visual).as_deref(),
         Some("The **answer**.")
     );
-    keys(&mut visual, "tab");
+    press(&mut visual, "tab");
     activate_focused(&mut visual);
     assert_eq!(
         chat_value(&view, &visual, |chat, cx| chat.editor_text(cx)).as_deref(),
         Some(THINKING_REPLY)
     );
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(!chat_value(&view, &visual, |chat, _| chat.is_editing()));
 
     focus_message(&mut visual, 1);
@@ -81,38 +81,38 @@ async fn a_focused_message_takes_the_branch_retry_copy_and_edit_keys(cx: &mut Te
     send_message(&view, &mut visual, "Hello");
 
     focus_message(&mut visual, 1);
-    keys(&mut visual, "r");
+    press(&mut visual, "r");
     wait_for_idle_chat(&view, &mut visual);
     assert_eq!(shown_texts(&view, &visual), ["Hello", "second answer"]);
 
     focus_message(&mut visual, 1);
-    keys(&mut visual, "left");
+    press(&mut visual, "left");
     assert_eq!(shown_texts(&view, &visual), ["Hello", "first answer"]);
-    keys(&mut visual, "left");
+    press(&mut visual, "left");
     assert_eq!(
         shown_texts(&view, &visual),
         ["Hello", "first answer"],
         "there is no branch before the first"
     );
-    keys(&mut visual, "right");
+    press(&mut visual, "right");
     assert_eq!(
         shown_texts(&view, &visual),
         ["Hello", "second answer"],
         "the message keeps the focus across a branch switch"
     );
 
-    keys(&mut visual, "c");
+    press(&mut visual, "c");
     assert_eq!(
         clipboard_text(&mut visual).as_deref(),
         Some("second answer")
     );
 
-    keys(&mut visual, "e");
+    press(&mut visual, "e");
     assert_eq!(
         chat_value(&view, &visual, |chat, cx| chat.editor_text(cx)).as_deref(),
         Some("second answer")
     );
-    keys(&mut visual, "left");
+    press(&mut visual, "left");
     type_text(&mut visual, "recf");
     assert_eq!(
         chat_value(&view, &visual, |chat, cx| chat.editor_text(cx)).as_deref(),
@@ -152,7 +152,7 @@ async fn f_on_a_focused_message_forks_the_session_up_to_it_and_opens_the_fork(
     let (view, mut visual, id) = open_chat(cx, "http://127.0.0.1:9/v1", &FOUR_MESSAGES);
 
     focus_message(&mut visual, 1);
-    keys(&mut visual, "f");
+    press(&mut visual, "f");
     let fork = wait_for_fork(&view, &mut visual, &id);
 
     let name = format!("{CHAT_NAME} (fork)");
@@ -163,7 +163,7 @@ async fn f_on_a_focused_message_forks_the_session_up_to_it_and_opens_the_fork(
     assert_eq!(stored_messages(&id), owned(&FOUR_MESSAGES));
 
     forget_clipboard(&mut visual);
-    keys(&mut visual, "down c");
+    press(&mut visual, "down c");
     assert_eq!(
         clipboard_text(&mut visual).as_deref(),
         Some("Question"),
@@ -193,7 +193,7 @@ async fn forking_waits_for_the_database_off_the_ui_thread_and_adds_one_fork_at_a
     assert_eq!(stored_sessions().len(), 2);
 
     focus_message(&mut visual, 0);
-    keys(&mut visual, "f");
+    press(&mut visual, "f");
     wait_for_fork(&view, &mut visual, &fork);
     assert_eq!(
         listed_names(&view, &visual)[0],
@@ -213,7 +213,7 @@ async fn a_messages_action_pill_and_menu_both_fork_it(cx: &mut TestAppContext) {
 
     click_row(&mut visual, &id);
     focus_message(&mut visual, 0);
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     // A user message's entries are Copy, Edit, Fork and Raw.
     choose_from_menu(&mut visual, 3);
     let from_menu = wait_for_fork(&view, &mut visual, &id);
@@ -227,7 +227,7 @@ async fn fork_from_a_menu_open_as_a_summary_is_put_in_above_ends_with_its_messag
     let _data_dir = isolated_data_dir();
     let (view, mut visual, id) = open_chat(cx, "http://127.0.0.1:9/v1", &FOUR_MESSAGES);
     focus_message(&mut visual, 2);
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
 
     put_in_a_summary(&view, &mut visual);
     choose_from_menu(&mut visual, 3);
@@ -344,7 +344,7 @@ async fn a_fork_that_cannot_be_stored_is_reported_under_the_messages(cx: &mut Te
         .expect("the trigger is created");
 
     focus_message(&mut visual, 1);
-    keys(&mut visual, "f");
+    press(&mut visual, "f");
     wait_until(&mut visual, |visual| chat_error(&view, visual).is_some());
 
     let error = chat_error(&view, &visual).expect("the failure is shown");
@@ -369,12 +369,12 @@ async fn retry_is_not_a_key_of_a_user_message(cx: &mut TestAppContext) {
     );
 
     focus_message(&mut visual, 0);
-    keys(&mut visual, "r");
+    press(&mut visual, "r");
 
     assert!(!is_generating(&view, &visual));
     assert!(completion_prompts(&runtime, &server).is_empty());
     assert_eq!(stored_messages(&id).len(), 2);
-    keys(&mut visual, "c");
+    press(&mut visual, "c");
     assert_eq!(clipboard_text(&mut visual).as_deref(), Some("Question"));
 }
 
@@ -757,7 +757,7 @@ async fn a_pictured_portrait_opens_the_whole_picture_and_a_monogram_opens_nothin
         "{shown:?} fits in the window {window:?}"
     );
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert_eq!(rendered(&mut visual, PORTRAIT_VIEWER_SELECTOR), None);
     let chat = view.read_with(&visual, |view, _| view.chat().clone());
     assert!(
@@ -786,7 +786,7 @@ async fn a_picture_is_decoded_whole_only_while_its_viewer_is_open(cx: &mut TestA
     click(&mut visual, leak(header_portrait_selector(0)));
     assert!(decoded_whole(&mut visual));
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert_eq!(rendered(&mut visual, PORTRAIT_VIEWER_SELECTOR), None);
     assert!(!decoded_whole(&mut visual), "closing the viewer drops it");
 }
@@ -821,7 +821,7 @@ async fn a_portrait_with_damaged_pixels_opens_at_its_shape_and_the_reason_is_sho
         failure.width <= shown.width && failure.height <= shown.height,
         "{failure:?} fits in the room of the picture, {shown:?}"
     );
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     activate_focused(&mut visual);
     assert!(rendered(&mut visual, PORTRAIT_VIEWER_FAILURE_SELECTOR).is_some());
     let logged = logged.lock().expect("the log is not poisoned");
@@ -973,15 +973,15 @@ async fn the_action_pill_shows_on_hover_and_while_the_message_has_the_focus(
 
     focus_message(&mut visual, 1);
     assert_eq!(rows_showing_actions(&mut visual, 2), [1]);
-    keys(&mut visual, "up");
+    press(&mut visual, "up");
     assert_eq!(rows_showing_actions(&mut visual, 2), [0]);
-    keys(&mut visual, "tab");
+    press(&mut visual, "tab");
     assert_eq!(
         rows_showing_actions(&mut visual, 2),
         [0],
         "the row keeps its actions while one of them has the focus"
     );
-    keys(&mut visual, PANE_FOCUS_KEYS[2]);
+    press(&mut visual, PANE_FOCUS_KEYS[2]);
     assert_eq!(rows_showing_actions(&mut visual, 2), Vec::<usize>::new());
 }
 
@@ -1008,9 +1008,9 @@ async fn the_streaming_row_shows_its_action_on_hover_and_focus_and_keeps_the_foc
     focus_message(&mut visual, 1);
     assert_eq!(rows_showing_actions(&mut visual, 2), [1]);
     visual.write_to_clipboard(gpui::ClipboardItem::new_string(String::new()));
-    keys(&mut visual, "c");
+    press(&mut visual, "c");
     assert_eq!(clipboard_text(&mut visual).as_deref(), Some("Partial"));
-    keys(&mut visual, "tab");
+    press(&mut visual, "tab");
 
     stream.release();
     wait_for_idle_chat(&view, &mut visual);
@@ -1028,7 +1028,7 @@ async fn the_streaming_row_shows_its_action_on_hover_and_focus_and_keeps_the_foc
         Some("Partial"),
         "the focused Copy button is still focused once the reply is stored"
     );
-    keys(&mut visual, "e");
+    press(&mut visual, "e");
     assert!(chat_value(&view, &visual, |chat, _| chat.is_editing()));
 }
 
@@ -1044,10 +1044,10 @@ async fn when_the_focused_row_goes_away_the_message_list_takes_the_focus(cx: &mu
     focus_message(&mut visual, 1);
     assert_eq!(rows_showing_actions(&mut visual, 2), [1]);
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     wait_for_idle_chat(&view, &mut visual);
     visual.run_until_parked();
-    keys(&mut visual, "down");
+    press(&mut visual, "down");
 
     assert_eq!(rows_showing_actions(&mut visual, 2), [0]);
 }
@@ -1071,7 +1071,7 @@ async fn shift_f10_and_the_menu_key_open_the_focused_messages_menu_and_closing_i
     for opener in ["shift-f10", "menu"] {
         focus_message(&mut visual, 1);
         forget_clipboard(&mut visual);
-        keys(&mut visual, opener);
+        press(&mut visual, opener);
         choose_from_menu(&mut visual, 2);
         assert_eq!(
             clipboard_text(&mut visual).as_deref(),
@@ -1080,7 +1080,7 @@ async fn shift_f10_and_the_menu_key_open_the_focused_messages_menu_and_closing_i
         );
         assert!(!menu_is_open(&mut visual));
         forget_clipboard(&mut visual);
-        keys(&mut visual, "c");
+        press(&mut visual, "c");
         assert_eq!(
             clipboard_text(&mut visual).as_deref(),
             Some("Answer"),
@@ -1088,14 +1088,14 @@ async fn shift_f10_and_the_menu_key_open_the_focused_messages_menu_and_closing_i
         );
     }
 
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     choose_from_menu(&mut visual, 5);
     assert_eq!(
         chat_value(&view, &visual, |chat, cx| chat.raw_text(1, cx)).as_deref(),
         Some("Answer")
     );
 
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     choose_from_menu(&mut visual, 3);
     type_text(&mut visual, "!");
     assert_eq!(
@@ -1114,15 +1114,15 @@ async fn a_message_menu_offers_the_branches_it_can_move_to(cx: &mut TestAppConte
     let (view, mut visual, _) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
     send_message(&view, &mut visual, "Hello");
     focus_message(&mut visual, 1);
-    keys(&mut visual, "r");
+    press(&mut visual, "r");
     wait_for_idle_chat(&view, &mut visual);
     focus_message(&mut visual, 1);
 
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     choose_from_menu(&mut visual, 1);
     assert_eq!(shown_texts(&view, &visual), ["Hello", "first answer"]);
 
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     choose_from_menu(&mut visual, 1);
     assert_eq!(
         shown_texts(&view, &visual),
@@ -1144,14 +1144,14 @@ async fn a_menu_opened_by_key_sits_at_its_row_under_the_not_sent_line(cx: &mut T
     for index in [1, 2] {
         focus_message(&mut visual, index);
         draw_again(&mut visual);
-        keys(&mut visual, "shift-f10");
+        press(&mut visual, "shift-f10");
         let row = rendered(&mut visual, leak(message_selector(index))).expect("the row is drawn");
         let menu = rendered(&mut visual, ROW_MENU_SELECTOR).expect("the menu is open");
         assert!(
             (menu.top() - row.top()).abs() < px(2.) && (menu.left() - row.left()).abs() < px(2.),
             "row {index}: menu {menu:?}, row {row:?}"
         );
-        keys(&mut visual, "escape");
+        press(&mut visual, "escape");
     }
 }
 
@@ -1169,23 +1169,23 @@ async fn the_menu_opens_where_it_was_asked_for(cx: &mut TestAppContext) {
 
     focus_message(&mut visual, 29);
     for _ in 0..4 {
-        keys(&mut visual, "up");
+        press(&mut visual, "up");
     }
     draw_again(&mut visual);
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     let row = rendered(&mut visual, leak(message_selector(25))).expect("the row is drawn");
     let menu = rendered(&mut visual, ROW_MENU_SELECTOR).expect("the menu is open");
     assert!(
         (menu.top() - row.top()).abs() < px(2.) && (menu.left() - row.left()).abs() < px(2.),
         "a menu opened by key sits at its row in a scrolled list: menu {menu:?}, row {row:?}"
     );
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(!menu_is_open(&mut visual));
 
     let position = rendered(&mut visual, leak(body_selector(26)))
         .expect("the message is drawn")
         .center();
-    keys(&mut visual, PANE_FOCUS_KEYS[2]);
+    press(&mut visual, PANE_FOCUS_KEYS[2]);
     right_click_at(&mut visual, position);
     let menu = rendered(&mut visual, ROW_MENU_SELECTOR).expect("right-click opens the menu");
     assert!(
@@ -1199,7 +1199,7 @@ async fn the_menu_opens_where_it_was_asked_for(cx: &mut TestAppContext) {
     // A user message's entries are Copy, Edit, Fork and Raw.
     choose_from_menu(&mut visual, 1);
     assert_eq!(clipboard_text(&mut visual).as_deref(), Some("message 27"));
-    keys(&mut visual, "e");
+    press(&mut visual, "e");
     assert_eq!(
         composer_text(&view, &visual),
         "message 27",
@@ -1219,11 +1219,11 @@ async fn the_menu_keys_work_from_a_message_button_and_leave_text_fields_alone(
         &[(Role::User, "Question"), (Role::Assistant, "Answer")],
     );
     focus_message(&mut visual, 1);
-    keys(&mut visual, "tab tab");
+    press(&mut visual, "tab tab");
 
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     assert!(menu_is_open(&mut visual));
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     activate_focused(&mut visual);
     assert_eq!(
         clipboard_text(&mut visual).as_deref(),
@@ -1232,7 +1232,7 @@ async fn the_menu_keys_work_from_a_message_button_and_leave_text_fields_alone(
     );
 
     activate_window(&mut visual);
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     visual.deactivate_window();
     visual.run_until_parked();
     assert!(
@@ -1240,17 +1240,17 @@ async fn the_menu_keys_work_from_a_message_button_and_leave_text_fields_alone(
         "another window being active changes nothing"
     );
     activate_window(&mut visual);
-    keys(&mut visual, PANE_FOCUS_KEYS[2]);
+    press(&mut visual, PANE_FOCUS_KEYS[2]);
     assert!(
         !menu_is_open(&mut visual),
         "a menu does not stay open once the focus has left it"
     );
 
     focus_message(&mut visual, 1);
-    keys(&mut visual, "e");
+    press(&mut visual, "e");
     draw_again(&mut visual);
     for opener in ["shift-f10", "menu"] {
-        keys(&mut visual, opener);
+        press(&mut visual, opener);
         assert!(!menu_is_open(&mut visual), "{opener} in the editor");
     }
     let editor = rendered(&mut visual, EDITOR_SELECTOR).expect("the editor is drawn");
@@ -1274,19 +1274,19 @@ async fn escape_closes_a_streaming_messages_menu_before_it_stops_the_reply(
     focus_message(&mut visual, 1);
 
     // The streaming reply's only entry is Copy, which a second Down wraps around to.
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     choose_from_menu(&mut visual, 2);
     assert_eq!(clipboard_text(&mut visual).as_deref(), Some("Partial"));
 
-    keys(&mut visual, "shift-f10");
-    keys(&mut visual, "escape");
+    press(&mut visual, "shift-f10");
+    press(&mut visual, "escape");
     assert!(!menu_is_open(&mut visual));
     assert!(
         rendered(&mut visual, STOP_SELECTOR).is_some(),
         "the reply is still streaming"
     );
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     wait_for_idle_chat(&view, &mut visual);
     assert_eq!(shown_texts(&view, &visual), ["Go", "Partial"]);
 }
@@ -1303,7 +1303,7 @@ async fn the_menu_of_a_row_that_goes_away_closes_and_leaves_the_list_focused(
     press_enter(&mut visual);
     visual.run_until_parked();
     focus_message(&mut visual, 1);
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     assert!(menu_is_open(&mut visual));
 
     // Stopped without a key or a click, either of which would reach the menu first.
@@ -1313,7 +1313,7 @@ async fn the_menu_of_a_row_that_goes_away_closes_and_leaves_the_list_focused(
     visual.run_until_parked();
 
     assert!(!menu_is_open(&mut visual));
-    keys(&mut visual, "down");
+    press(&mut visual, "down");
     assert_eq!(rows_showing_actions(&mut visual, 2), [0]);
 }
 
@@ -1324,7 +1324,7 @@ async fn a_menu_whose_message_gave_way_to_another_version_says_so_and_copies_not
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _) = open_chat(cx, "http://127.0.0.1:9/v1", &FOUR_MESSAGES);
     focus_message(&mut visual, 1);
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     forget_clipboard(&mut visual);
 
     show_changed(&view, &mut visual, |messages| {
@@ -1354,7 +1354,7 @@ async fn the_menu_opened_on_a_streaming_reply_copies_it_once_it_is_stored_and_no
         press_enter(&mut visual);
         wait_for_draft(&view, &mut visual, "Partial");
         focus_message(&mut visual, 1);
-        keys(&mut visual, "shift-f10");
+        press(&mut visual, "shift-f10");
         forget_clipboard(&mut visual);
 
         stream.release();
@@ -1397,10 +1397,10 @@ async fn the_menu_of_a_retry_that_is_not_stored_does_not_copy_the_reply_that_com
         }],
     );
     focus_message(&mut visual, 1);
-    keys(&mut visual, "r");
+    press(&mut visual, "r");
     wait_for_draft(&view, &mut visual, "<junk>");
     focus_message(&mut visual, 1);
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     forget_clipboard(&mut visual);
 
     stream.release();
@@ -1427,7 +1427,7 @@ async fn copied_on_a_streaming_reply_stays_once_it_is_stored_and_does_not_pass_t
         press_enter(&mut visual);
         wait_for_draft(&view, &mut visual, "Partial");
         focus_message(&mut visual, 1);
-        keys(&mut visual, "c");
+        press(&mut visual, "c");
         if stored_first {
             stream.release();
             wait_for_idle_chat(&view, &mut visual);
@@ -1461,7 +1461,7 @@ async fn a_fork_that_opens_under_a_message_menu_closes_it_and_the_message_list_h
     wait_for_fork(&view, &mut visual, &id);
 
     assert!(!menu_is_open(&mut visual));
-    keys(&mut visual, "down c");
+    press(&mut visual, "down c");
     assert_eq!(clipboard_text(&mut visual).as_deref(), Some("Question"));
 }
 
@@ -1482,26 +1482,26 @@ async fn the_command_drawer_takes_the_keys_of_a_focused_message_and_escape_close
     forget_clipboard(&mut visual);
 
     open_drawer_with_keys(&view, &mut visual);
-    keys(&mut visual, "shift-f10");
-    type_into_focus(&mut visual, "c");
+    press(&mut visual, "shift-f10");
+    type_text(&mut visual, "c");
     assert!(!menu_is_open(&mut visual));
     assert_eq!(clipboard_text(&mut visual), None, "nothing was copied");
     assert!(drawer_commands(&view, &visual).contains(&"/clear"));
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(!drawer_open(&view, &visual));
     assert!(composer_focused(&view, &mut visual));
     assert!(
         rendered(&mut visual, STOP_SELECTOR).is_some(),
         "the first Escape only closes the drawer"
     );
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     wait_for_idle_chat(&view, &mut visual);
     visual.run_until_parked();
 
     focus_message(&mut visual, 1);
     open_drawer_with_keys(&view, &mut visual);
-    type_into_focus(&mut visual, "re");
+    type_text(&mut visual, "re");
     assert!(!chat_value(&view, &visual, |chat, _| chat.is_editing()));
     assert!(!is_generating(&view, &visual));
 }
@@ -1519,24 +1519,24 @@ async fn an_open_message_menu_gives_way_to_the_command_drawer_and_to_a_chip_menu
     activate_window(&mut visual);
 
     focus_message(&mut visual, 1);
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     open_drawer_with_keys(&view, &mut visual);
     assert!(!menu_is_open(&mut visual));
-    type_into_focus(&mut visual, "ret");
+    type_text(&mut visual, "ret");
     assert_eq!(drawer_commands(&view, &visual), ["/retry"]);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(!drawer_open(&view, &visual));
     assert!(composer_focused(&view, &mut visual));
 
     focus_message(&mut visual, 1);
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     click(&mut visual, SAMPLING_CHIP_SELECTOR);
     assert!(!menu_is_open(&mut visual));
     assert_eq!(open_menu(&view, &visual), Some(ChipKind::Sampling));
     forget_clipboard(&mut visual);
-    type_into_focus(&mut visual, "c");
+    type_text(&mut visual, "c");
     assert_eq!(clipboard_text(&mut visual), None, "nothing was copied");
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert_eq!(open_menu(&view, &visual), None);
     assert!(!menu_is_open(&mut visual));
 }
@@ -1558,7 +1558,7 @@ async fn an_open_chip_menu_gives_way_to_the_command_drawer(cx: &mut TestAppConte
     assert_eq!(open_menu(&view, &visual), None);
     assert!(!replacement_open(&view, &visual));
     assert!(rendered(&mut visual, leak(character_option(BOB_NAME))).is_none());
-    type_into_focus(&mut visual, "ret");
+    type_text(&mut visual, "ret");
     assert_eq!(drawer_commands(&view, &visual), ["/retry"]);
 }
 
@@ -1713,7 +1713,7 @@ async fn keyboard_message_cursor_keeps_its_row_in_view_under_the_not_sent_divide
 
     focus_message(&mut visual, 2);
     for index in 3..messages.len() {
-        keys(&mut visual, "down");
+        press(&mut visual, "down");
         draw_again(&mut visual);
         let row = rendered(&mut visual, leak(message_selector(index))).expect("the row is drawn");
         assert!(

@@ -109,14 +109,14 @@ impl App {
 
     fn type_message(&mut self) {
         click_unsettled(&mut self.visual, COMPOSER_SELECTOR);
-        type_into_focus(&mut self.visual, NEW);
+        type_text(&mut self.visual, NEW);
     }
 
     /// Types `name` in place of what the open editor's Name field holds.
     fn name_draft(&mut self, name: &str) {
         click_unsettled(&mut self.visual, EDITOR_NAME_SELECTOR);
         press_unsettled(&mut self.visual, SELECT_ALL_KEYS);
-        type_into_focus(&mut self.visual, name);
+        type_text(&mut self.visual, name);
     }
 
     fn open_presets(&mut self) {
@@ -138,7 +138,7 @@ impl App {
         sidebar.update_in(&mut self.visual, |sidebar, window, cx| {
             sidebar.begin_rename(&session, window, cx);
         });
-        type_into_focus(&mut self.visual, "Renamed");
+        type_text(&mut self.visual, "Renamed");
         press_unsettled(&mut self.visual, "enter");
     }
 

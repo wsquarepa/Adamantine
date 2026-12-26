@@ -293,7 +293,7 @@ async fn a_message_menu_open_as_a_summary_is_put_in_above_acts_on_its_message(
     wait_for_idle_chat(&view, &mut visual);
     let asked = 2;
     focus_message(&mut visual, asked);
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
 
     show_the_summary(&held, &view, &mut visual);
     assert_eq!(shown_texts(&view, &visual)[asked + 1], "Tell me a story");
@@ -318,7 +318,7 @@ async fn copied_stays_with_its_message_as_a_summary_is_put_in_above(cx: &mut Tes
     wait_for_idle_chat(&view, &mut visual);
     let asked = 2;
     focus_message(&mut visual, asked);
-    keys(&mut visual, "c");
+    press(&mut visual, "c");
 
     show_the_summary(&held, &view, &mut visual);
 
@@ -467,7 +467,7 @@ async fn stop_while_a_send_waits_cancels_condensing_and_sends(cx: &mut TestAppCo
 
 #[gpui::test]
 async fn escape_while_a_send_waits_cancels_condensing_and_sends(cx: &mut TestAppContext) {
-    cancelling_a_waiting_send_sends_without_a_summary(cx, |visual| keys(visual, "escape"));
+    cancelling_a_waiting_send_sends_without_a_summary(cx, |visual| press(visual, "escape"));
 }
 
 /// Lets the summary asked for be answered and waits until its row is drawn.
@@ -530,7 +530,7 @@ impl WaitingSend {
     /// Opens another session, a fork of this one at its first message.
     fn open_another_session(&mut self) {
         focus_message(&mut self.visual, 0);
-        keys(&mut self.visual, "f");
+        press(&mut self.visual, "f");
         wait_until(&mut self.visual, |visual| {
             open_id(&self.view, visual).is_some_and(|open| open != self.id)
         });
@@ -599,7 +599,7 @@ async fn a_restore_stops_condensing_which_stores_nothing_in_the_restored_databas
             .any(|shown| matches!(shown, FeedbackText::Report { .. }))
     );
 
-    keys(&mut chat.visual, "escape");
+    press(&mut chat.visual, "escape");
     send(&mut chat.visual, "Another");
     wait_until(&mut chat.visual, |_| !stored_summaries(&chat.id).is_empty());
 }
@@ -714,7 +714,7 @@ async fn a_stop_while_it_is_counted_whether_condensing_is_due_ends_the_waiting_s
         status(&view, visual).is_some_and(|line| line != CONDENSING_STATUS)
     });
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     wait_for_idle_chat(&view, &mut visual);
     counts.release();
 
@@ -750,7 +750,7 @@ async fn a_stop_while_the_finished_summary_is_stored_lets_the_send_go_on(cx: &mu
     held.release();
     // The summary arrives meanwhile, and then waits for the write lock.
     std::thread::sleep(Duration::from_millis(200));
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     release.send(()).expect("the lock holder is waiting");
     holder.join().expect("the lock holder ends");
     wait_for_idle_chat(&view, &mut visual);
@@ -794,7 +794,7 @@ async fn a_reply_edited_during_condensing_waits_in_its_editor_and_condensing_goe
     };
 
     focus_message(&mut waiting.visual, 1);
-    keys(&mut waiting.visual, "e");
+    press(&mut waiting.visual, "e");
     waiting.visual.simulate_input(" there");
     press_enter(&mut waiting.visual);
 
@@ -823,7 +823,7 @@ async fn a_request_made_while_a_send_waits_takes_its_place(cx: &mut TestAppConte
     let mut waiting = WaitingSend::start(cx);
 
     focus_message(&mut waiting.visual, 1);
-    keys(&mut waiting.visual, "r");
+    press(&mut waiting.visual, "r");
     waiting.held.release();
     wait_until(&mut waiting.visual, |_| {
         !prompts(&waiting.runtime, &waiting.server, true)
@@ -871,7 +871,7 @@ async fn escape_just_after_condensing_ends_stops_the_waiting_send(cx: &mut TestA
             std::thread::sleep(Duration::from_millis(5));
         }
     }
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     wait_for_idle_chat(&view, &mut visual);
 
     let replies = stored_messages(&id)
@@ -923,7 +923,7 @@ async fn the_condensing_retry_says_why_it_waits(cx: &mut TestAppContext) {
     let retry = ("Retry".to_owned(), waits.to_owned());
     let buttons = spoken(&mut visual, "Button");
     assert!(buttons.contains(&retry), "{buttons:?}");
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     wait_for_idle_chat(&view, &mut visual);
 
     let chat = view.read_with(&visual, |view, _| view.chat().clone());
@@ -1481,11 +1481,11 @@ async fn editing_a_summary_in_place_sends_the_edited_text_on_the_next_turn(
     assert_eq!(copied.as_deref(), Some(SUMMARY));
     focus_message(&mut visual, 1);
     visual.write_to_clipboard(gpui::ClipboardItem::new_string(String::new()));
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     choose_from_menu(&mut visual, 1);
     let copied = visual.read_from_clipboard().and_then(|item| item.text());
     assert_eq!(copied.as_deref(), Some(SUMMARY));
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     choose_from_menu(&mut visual, 2);
     visual.simulate_input(" Corrected.");
     click(&mut visual, EDIT_SAVE_SELECTOR);
@@ -1535,7 +1535,7 @@ async fn regenerating_a_summary_reuses_its_range_and_a_waiting_send_sees_it(
     );
 
     focus_message(&mut visual, 4);
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     choose_from_menu(&mut visual, 3);
     wait_until(&mut visual, |_| held.prompts().len() == 1);
     send(&mut visual, "Go on");
@@ -1764,7 +1764,7 @@ async fn enter_in_a_summary_editor_while_a_reply_streams_says_why_it_is_not_save
 
     click(&mut visual, leak(edit_selector(1)));
     visual.simulate_input(" Corrected.");
-    keys(&mut visual, "enter");
+    press(&mut visual, "enter");
 
     assert_eq!(
         chat_value(&view, &visual, |chat, _| chat.note().map(str::to_owned)),

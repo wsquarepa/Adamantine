@@ -161,7 +161,7 @@ async fn check_with_its_passkey_replays_one_archived_chain_and_refuses_a_wrong_p
         .finish();
     let _logging = tracing::subscriber::set_default(subscriber);
     click(&mut visual, leak(check_with_passkey_selector(&diff)));
-    type_into_focus(&mut visual, "not the passkey");
+    type_text(&mut visual, "not the passkey");
     submit_passkey_question(&mut visual);
     assert_eq!(
         question_error(&shown).as_deref(),
@@ -169,8 +169,8 @@ async fn check_with_its_passkey_replays_one_archived_chain_and_refuses_a_wrong_p
     );
     assert_eq!(verify_result(&view, &visual), None);
 
-    keys(&mut visual, "ctrl-a");
-    type_into_focus(&mut visual, ARCHIVED_PASSKEY);
+    press(&mut visual, "ctrl-a");
+    type_text(&mut visual, ARCHIVED_PASSKEY);
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
 
     assert_eq!(
@@ -212,7 +212,7 @@ async fn verify_shows_its_progress_again_in_a_reopened_settings_and_cancel_stops
         operation_progress(&view, visual).as_deref() == Some("Checking backup points… 0 of 2")
     });
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(view.read_with(&visual, |view, _| view.settings_modal().is_none()));
     open_settings_at(&mut visual, Section::DataSecurity);
     assert_eq!(
@@ -341,7 +341,7 @@ async fn closing_settings_leaves_verify_running_behind_a_gear_spinner_and_ends_i
     open_settings_at(&mut visual, Section::DataSecurity);
     click(&mut visual, VERIFY_SELECTOR);
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(view.read_with(&visual, |view, _| view.settings_modal().is_none()));
     assert!(rendered(&mut visual, SETTINGS_SPINNER_SELECTOR).is_some());
 
@@ -355,7 +355,7 @@ async fn closing_settings_leaves_verify_running_behind_a_gear_spinner_and_ends_i
         "The backup check finished",
         &["Checked 2 backup points. No errors found."],
     );
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert_eq!(rendered(&mut visual, SETTINGS_SPINNER_SELECTOR), None);
     assert_eq!(
         view.read_with(&visual, |view, _| view.data_operations().running()),
@@ -388,7 +388,7 @@ async fn closing_the_window_cancels_a_running_verify_and_takes_the_closing_backu
     wait_until(&mut visual, |visual| {
         operation_progress(&view, visual).as_deref() == Some("Checking backup points… 1 of 3")
     });
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     assert!(!visual.simulate_close(), "the window waits for the backup");
     held.release();
@@ -416,7 +416,7 @@ fn verify_after_settings_close(
 ) {
     let modal = settings_modal(view, visual);
     visual.update(|_, cx| modal.update(cx, |_, cx| cx.emit(SettingsEvent::Verify(scope))));
-    keys(visual, "escape");
+    press(visual, "escape");
     assert!(view.read_with(visual, |view, _| view.settings_modal().is_none()));
 }
 
@@ -495,7 +495,7 @@ async fn an_accepted_passkey_closes_its_form_and_not_a_dialog_opened_over_it(
     open_settings_at(&mut visual, Section::DataSecurity);
     show_listed_points(&view, &mut visual, 3);
     click(&mut visual, leak(check_with_passkey_selector(&diff)));
-    type_into_focus(&mut visual, ARCHIVED_PASSKEY);
+    type_text(&mut visual, ARCHIVED_PASSKEY);
 
     // Both happen before the derived keys can reach the foreground.
     click_without_running_tasks(&mut visual, CONFIRM_ACCEPT_SELECTOR);
@@ -516,7 +516,7 @@ async fn closing_while_a_chains_passkey_is_checked_leaves_the_chain_unchecked(
     open_settings_at(&mut visual, Section::DataSecurity);
     show_listed_points(&view, &mut visual, 3);
     click(&mut visual, leak(check_with_passkey_selector(&diff)));
-    type_into_focus(&mut visual, ARCHIVED_PASSKEY);
+    type_text(&mut visual, ARCHIVED_PASSKEY);
 
     // The window is asked to close before the derived keys can reach the foreground.
     click_without_running_tasks(&mut visual, CONFIRM_ACCEPT_SELECTOR);

@@ -86,7 +86,7 @@ fn seeded_with<'a>(
 /// Types `query` into the emptied search field and lets the message search run.
 fn search(visual: &mut VisualTestContext, query: &str) {
     click(visual, SEARCH_FIELD_SELECTOR);
-    keys(visual, "ctrl-a backspace");
+    press(visual, "ctrl-a backspace");
     visual.simulate_input(query);
     visual.run_until_parked();
     visual.executor().advance_clock(SEARCH_DELAY);
@@ -615,7 +615,7 @@ async fn escape_in_the_field_and_the_clear_button_both_empty_the_query(cx: &mut 
     let (view, mut visual) = open_visual_app_with(cx, startup);
 
     search(&mut visual, "lighthouse");
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     assert_eq!(query(&view, &visual), "");
     assert_eq!(messages_heading(&view, &visual), None);
@@ -673,20 +673,20 @@ async fn one_cursor_runs_from_the_field_through_sessions_then_messages_and_back(
 
     // Down enters the results at the session row; Up from it is back in the field, where
     // typing changes the query.
-    keys(&mut visual, "down up");
+    press(&mut visual, "down up");
     type_text(&mut visual, "s");
     assert_eq!(query(&view, &visual), "lighthouses");
-    keys(&mut visual, "backspace");
+    press(&mut visual, "backspace");
     visual.executor().advance_clock(SEARCH_DELAY);
     visual.run_until_parked();
 
-    keys(&mut visual, "down");
+    press(&mut visual, "down");
     activate_focused(&mut visual);
     assert_eq!(open_id(&view, &visual).as_deref(), Some(ids[1].as_str()));
 
     // Past the last hit the cursor stays; Esc on a result goes back to the field.
-    keys(&mut visual, filter_shortcut());
-    keys(&mut visual, "down down down down escape down");
+    press(&mut visual, filter_shortcut());
+    press(&mut visual, "down down down down escape down");
     activate_focused(&mut visual);
     assert_eq!(
         open_id(&view, &visual).as_deref(),
@@ -694,8 +694,8 @@ async fn one_cursor_runs_from_the_field_through_sessions_then_messages_and_back(
         "Esc went back to the field, so Down reached the session row again"
     );
 
-    keys(&mut visual, filter_shortcut());
-    keys(&mut visual, "down down down down up");
+    press(&mut visual, filter_shortcut());
+    press(&mut visual, "down down down down up");
     let first = hit_row(&view, &visual, 0).label;
     activate_focused(&mut visual);
 
@@ -716,7 +716,7 @@ async fn hit_rows_draw_their_focus_ring_only_for_the_keyboard(cx: &mut TestAppCo
     let (view, mut visual) = open_visual_app_with(cx, startup);
     search(&mut visual, "lighthouse");
 
-    keys(&mut visual, "down");
+    press(&mut visual, "down");
     assert!(ring_drawn_around(&mut visual, leak(hit_row_selector(0))));
 
     // The pointer moving leaves the keyboard focus on the row but hides its ring.
@@ -724,7 +724,7 @@ async fn hit_rows_draw_their_focus_ring_only_for_the_keyboard(cx: &mut TestAppCo
     visual.simulate_mouse_move(row.center(), None, Modifiers::none());
     visual.run_until_parked();
     assert!(!ring_drawn_around(&mut visual, leak(hit_row_selector(0))));
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert_eq!(
         query(&view, &visual),
         "lighthouse",
@@ -746,7 +746,7 @@ async fn the_jumped_message_shows_its_ring_after_enter_and_not_after_a_click(
     assert!(!ring_drawn_around(&mut visual, leak(message_selector(1))));
 
     search(&mut visual, "lighthouse");
-    keys(&mut visual, "down");
+    press(&mut visual, "down");
     activate_focused(&mut visual);
     assert!(ring_drawn_around(&mut visual, leak(message_selector(1))));
 }
@@ -814,7 +814,7 @@ async fn enter_on_a_hit_on_another_branch_opens_it_focused_and_stores_that_branc
     settle_stored_work(&mut visual);
 
     search(&mut visual, "lighthouse");
-    keys(&mut visual, "down");
+    press(&mut visual, "down");
     activate_focused(&mut visual);
 
     assert_eq!(open_id(&view, &visual).as_deref(), Some(ids[0].as_str()));
@@ -881,7 +881,7 @@ async fn the_query_and_results_remain_after_a_jump(cx: &mut TestAppContext) {
     let (view, mut visual, _) = open_branched(cx);
 
     search(&mut visual, "lighthouse");
-    keys(&mut visual, "down");
+    press(&mut visual, "down");
     activate_focused(&mut visual);
 
     assert_eq!(query(&view, &visual), "lighthouse");
@@ -900,7 +900,7 @@ async fn entering_a_hit_clears_the_sidebar_error_while_its_jump_waits_for_the_da
     let (view, mut visual, _) = open_branched(cx);
     let sidebar = view.read_with(&visual, |view, _| view.sidebar().clone());
     search(&mut visual, "lighthouse");
-    keys(&mut visual, "down");
+    press(&mut visual, "down");
     sidebar.update(&mut visual, |sidebar, cx| sidebar.fail("Not renamed", cx));
     visual.run_until_parked();
     assert!(rendered(&mut visual, SIDEBAR_ERROR_SELECTOR).is_some());
@@ -935,7 +935,7 @@ fn open_thoughtful(cx: &mut TestAppContext) -> (Entity<AppView>, VisualTestConte
 /// Enters the first hit for `query`.
 pub(crate) fn jump_to_first_hit(visual: &mut VisualTestContext, query: &str) {
     search(visual, query);
-    keys(visual, "down");
+    press(visual, "down");
     activate_focused(visual);
 }
 
@@ -997,7 +997,7 @@ async fn under_the_not_sent_divider_a_jump_puts_that_message_not_its_neighbour_a
     let viewport = bounds_of(&mut visual, MESSAGE_LIST_SELECTOR);
 
     search(&mut visual, "beacon");
-    keys(&mut visual, "down");
+    press(&mut visual, "down");
     activate_focused(&mut visual);
     draw_again(&mut visual);
 
@@ -1023,9 +1023,9 @@ async fn after_esc_empties_the_query_down_stops_at_the_last_session(cx: &mut Tes
     let last = listed.last().expect("two sessions are listed").clone();
     assert_eq!(last, ids[0], "the older session is listed last");
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert_eq!(query(&view, &visual), "");
-    keys(&mut visual, "down down down down");
+    press(&mut visual, "down down down down");
     activate_focused(&mut visual);
 
     assert_eq!(
@@ -1065,7 +1065,7 @@ async fn a_jump_into_the_open_session_while_it_generates_leaves_the_stored_branc
     wait_for_draft(&view, &mut visual, "Half of an answer");
 
     search(&mut visual, "west");
-    keys(&mut visual, "down");
+    press(&mut visual, "down");
     activate_focused(&mut visual);
     assert_eq!(
         focused_message(&view, &mut visual),
@@ -1074,7 +1074,7 @@ async fn a_jump_into_the_open_session_while_it_generates_leaves_the_stored_branc
     );
 
     search(&mut visual, "lighthouse");
-    keys(&mut visual, "down");
+    press(&mut visual, "down");
     activate_focused(&mut visual);
 
     assert!(is_generating(&view, &visual));
@@ -1136,11 +1136,11 @@ async fn a_jump_off_the_branch_closes_an_open_editor_unless_its_text_changed(
         let (view, mut visual) = open_visual_app_with(cx, startup);
         let before = shown_texts(&view, &visual);
         focus_message(&mut visual, 1);
-        keys(&mut visual, "e");
+        press(&mut visual, "e");
         visual.simulate_input(typed);
 
         search(&mut visual, "lighthouse");
-        keys(&mut visual, "down");
+        press(&mut visual, "down");
         activate_focused(&mut visual);
 
         let shown = shown_texts(&view, &visual);
@@ -1193,7 +1193,7 @@ async fn a_jump_drops_the_reason_a_reply_failed_only_when_it_moves_the_branch(
     assert_eq!(chat_error(&view, &visual), reason);
     assert!(rendered(&mut visual, RETRY_SELECTOR).is_some());
 
-    keys(&mut visual, "down e");
+    press(&mut visual, "down e");
     assert!(chat_value(&view, &visual, |chat, _| chat.is_editing()));
     jump_to_first_hit(&mut visual, "lighthouse");
 
@@ -1262,7 +1262,7 @@ async fn a_refresh_of_the_hits_leaves_the_keyboard_on_the_hit_row_it_was_on(
         .delete_session(&ids[first])
         .expect("session is deleted");
 
-    keys(&mut visual, "down");
+    press(&mut visual, "down");
     activate_focused(&mut visual);
 
     assert_eq!(
@@ -1348,7 +1348,7 @@ async fn a_hit_whose_session_is_gone_says_so_inline_and_leaves_the_open_session(
     assert_eq!(texts(&shown_messages(&view, &visual)), ["Hello"]);
 
     click(&mut visual, SEARCH_FIELD_SELECTOR);
-    keys(&mut visual, "down");
+    press(&mut visual, "down");
     activate_focused(&mut visual);
     settle_stored_work(&mut visual);
 
@@ -1436,14 +1436,14 @@ async fn a_stale_hit_in_the_open_session_keeps_its_open_edit(cx: &mut TestAppCon
     let (view, mut visual) = open_visual_app_with(cx, startup);
     assert_eq!(open_id(&view, &visual).as_deref(), Some(ids[0].as_str()));
     focus_message(&mut visual, 1);
-    keys(&mut visual, "e");
+    press(&mut visual, "e");
     assert!(chat_value(&view, &visual, |chat, _| chat.is_editing()));
     search(&mut visual, "lighthouse");
     stored_database()
         .execute_batch("DELETE FROM messages WHERE content LIKE '%lighthouse%'")
         .expect("the reply is deleted");
 
-    keys(&mut visual, "down");
+    press(&mut visual, "down");
     activate_focused(&mut visual);
 
     assert_eq!(
@@ -1471,7 +1471,7 @@ async fn a_search_the_store_cannot_run_is_a_failure_toast_with_details(cx: &mut 
     ask_to_replace_with(&mut visual, &copy);
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     wait_for_restore(&view, &mut visual);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(view.read_with(&visual, |view, _| view.settings_modal().is_none()));
     settle_stored_work(&mut visual);
 
@@ -1490,7 +1490,7 @@ async fn a_search_the_store_cannot_run_is_a_failure_toast_with_details(cx: &mut 
         click(&mut visual, FEEDBACK_DETAILS_SELECTOR);
         assert!(rendered(&mut visual, FEEDBACK_REPORT_SELECTOR).is_some());
         assert_report_text(&feedback, "Message search failed", &["no such table"]);
-        keys(&mut visual, "escape");
+        press(&mut visual, "escape");
     }
 }
 
@@ -1513,7 +1513,7 @@ async fn keys_reach_no_hit_of_a_query_the_field_has_left(cx: &mut TestAppContext
     );
 
     type_text(&mut visual, " beacon");
-    keys(&mut visual, "down");
+    press(&mut visual, "down");
     activate_focused(&mut visual);
 
     assert_eq!(
@@ -1524,7 +1524,7 @@ async fn keys_reach_no_hit_of_a_query_the_field_has_left(cx: &mut TestAppContext
 
     visual.executor().advance_clock(SEARCH_DELAY);
     settle_stored_work(&mut visual);
-    keys(&mut visual, "down");
+    press(&mut visual, "down");
     activate_focused(&mut visual);
 
     assert_eq!(open_id(&view, &visual).as_deref(), Some(ids[1].as_str()));
@@ -1576,7 +1576,7 @@ async fn a_hit_off_the_branch_while_the_reply_generates_says_to_wait_inline(
     wait_for_draft(&view, &mut visual, "Half of an answer");
 
     search(&mut visual, "lighthouse");
-    keys(&mut visual, "down");
+    press(&mut visual, "down");
     activate_focused(&mut visual);
 
     assert!(is_generating(&view, &visual));
@@ -1608,10 +1608,10 @@ async fn the_line_asking_to_end_an_edit_goes_only_once_the_edit_is_sent(cx: &mut
         let (startup, _) = seeded_sessions(vec![("Crossroads", branched_session())]);
         let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
         focus_message(&mut visual, edited);
-        keys(&mut visual, "e");
+        press(&mut visual, "e");
         visual.simulate_input(" again");
         search(&mut visual, "lighthouse");
-        keys(&mut visual, "down");
+        press(&mut visual, "down");
         activate_focused(&mut visual);
         assert_eq!(unopened_hit_line(&view, &visual), LINE);
 
@@ -1804,7 +1804,7 @@ fn enter_hit_holding(view: &Entity<AppView>, visual: &mut VisualTestContext, tex
         .unwrap_or_else(|| panic!("no hit holds {text}"));
     click(visual, SEARCH_FIELD_SELECTOR);
     for _ in 0..=index {
-        keys(visual, "down");
+        press(visual, "down");
     }
     activate_focused(visual);
 }
@@ -1955,7 +1955,7 @@ async fn hits_of_a_query_the_field_has_left_are_dimmed_and_inert_until_the_answe
     assert!(fills_under_the_pointer(&mut visual, 0));
 
     click(&mut visual, SEARCH_FIELD_SELECTOR);
-    keys(&mut visual, "end");
+    press(&mut visual, "end");
     type_text(&mut visual, " keeper");
 
     assert!(!match_drawn_at_full_strength(&mut visual, 0));
@@ -1969,7 +1969,7 @@ async fn hits_of_a_query_the_field_has_left_are_dimmed_and_inert_until_the_answe
         "the click left the keyboard in the field"
     );
 
-    keys(&mut visual, "backspace");
+    press(&mut visual, "backspace");
     visual.executor().advance_clock(SEARCH_DELAY);
     settle_stored_work(&mut visual);
 

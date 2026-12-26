@@ -110,7 +110,7 @@ async fn the_preset_list_is_in_name_order_filtered_and_driven_by_the_keyboard(
     assert_eq!(row_labels(&view, &visual), ["beta", "Creative", "Default"]);
 
     press(&mut visual, filter_shortcut());
-    type_into_focus(&mut visual, "EAT");
+    type_text(&mut visual, "EAT");
     assert_eq!(row_labels(&view, &visual), ["Creative"]);
     press(&mut visual, "ctrl-a backspace");
 
@@ -232,7 +232,7 @@ async fn a_draft_that_cannot_be_saved_stays_open_and_says_why(cx: &mut TestAppCo
         Some("a sampling preset needs a name")
     );
 
-    type_into_focus(&mut visual, "Creative");
+    type_text(&mut visual, "Creative");
     assert_eq!(name_error(&view, &visual), None);
     press(&mut visual, SAVE_DRAFT_KEYS);
     assert_eq!(
@@ -268,7 +268,7 @@ async fn renaming_a_preset_to_a_taken_name_is_refused_in_its_row(cx: &mut TestAp
 
     press(&mut visual, "f2");
     press(&mut visual, "ctrl-a");
-    type_into_focus(&mut visual, "Default");
+    type_text(&mut visual, "Default");
     let before = bounds_of(&mut visual, preset_row(creative));
     activate_focused(&mut visual);
 
@@ -289,7 +289,7 @@ async fn renaming_a_preset_to_a_taken_name_is_refused_in_its_row(cx: &mut TestAp
 
     press(&mut visual, "f2");
     press(&mut visual, "ctrl-a");
-    type_into_focus(&mut visual, "Warm");
+    type_text(&mut visual, "Warm");
     activate_focused(&mut visual);
 
     assert_eq!(stored_preset(creative).name, "Warm");
@@ -412,7 +412,7 @@ async fn a_toast_way_to_settings_asks_about_a_changed_draft_and_can_save_it(
     press_library_button(&mut visual);
     show_presets(&mut visual);
     press(&mut visual, NEW_ITEM_KEYS);
-    type_into_focus(&mut visual, "Terse");
+    type_text(&mut visual, "Terse");
 
     click(&mut visual, REMEMBERED_DEVICE_SETTINGS_SELECTOR);
 
@@ -430,7 +430,7 @@ async fn a_toast_way_to_settings_asks_about_a_changed_draft_and_can_save_it(
     assert_eq!(breadcrumb(&view, &visual), "Settings / Data & security");
     advance_feedback_clock(&visual, Duration::from_secs(1));
     assert_eq!(toast_count(&mut visual), 0);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(!dialog_open(&mut visual));
     press_library_button(&mut visual);
     show_presets(&mut visual);
@@ -450,12 +450,12 @@ async fn a_toast_whose_way_to_settings_was_cancelled_stays_until_its_section_is_
     press_library_button(&mut visual);
     show_presets(&mut visual);
     press(&mut visual, NEW_ITEM_KEYS);
-    type_into_focus(&mut visual, "Terse");
+    type_text(&mut visual, "Terse");
     click(&mut visual, REMEMBERED_DEVICE_SETTINGS_SELECTOR);
     click(&mut visual, UNSAVED_CANCEL_SELECTOR);
     click(&mut visual, EDITOR_CANCEL_SELECTOR);
     click(&mut visual, UNSAVED_DISCARD_SELECTOR);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(library_closed(&view, &visual));
 
     press(&mut visual, OPEN_SETTINGS_KEYS);
@@ -472,7 +472,7 @@ async fn a_save_from_the_guard_that_is_refused_keeps_the_editor(cx: &mut TestApp
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _, _) = open_preset_library(cx, WIDE_WINDOW);
     click(&mut visual, LIBRARY_NEW_SELECTOR);
-    type_into_focus(&mut visual, "Default");
+    type_text(&mut visual, "Default");
 
     click(&mut visual, EDITOR_CANCEL_SELECTOR);
     click(&mut visual, UNSAVED_SAVE_SELECTOR);
@@ -644,7 +644,7 @@ async fn what_is_typed_while_a_closing_save_runs_is_asked_about_by_the_next_clos
             click_unsettled(&mut visual, UNSAVED_SAVE_SELECTOR);
             click_unsettled(&mut visual, parameter_selector(Parameter::Temperature));
             press_unsettled(&mut visual, SELECT_ALL_KEYS);
-            type_into_focus(&mut visual, "0.7");
+            type_text(&mut visual, "0.7");
 
             assert!(!visual.simulate_close(), "{case}: 0.7 would be lost");
             visual.run_until_parked();
@@ -687,7 +687,7 @@ async fn what_is_typed_after_the_guards_save_is_asked_about_by_escape(cx: &mut T
     let type_temperature = |visual: &mut VisualTestContext, value: &str| {
         click_unsettled(visual, parameter_selector(Parameter::Temperature));
         press_unsettled(visual, SELECT_ALL_KEYS);
-        type_into_focus(visual, value);
+        type_text(visual, value);
     };
     set_parameter(&mut visual, Parameter::Temperature, "0.1");
     assert!(!visual.simulate_close());
@@ -833,7 +833,7 @@ async fn each_preset_row_has_a_context_menu_by_pointer_and_by_keyboard(cx: &mut 
     press(&mut visual, "down down");
     activate_focused(&mut visual);
     press(&mut visual, "ctrl-a");
-    type_into_focus(&mut visual, "Renamed");
+    type_text(&mut visual, "Renamed");
     activate_focused(&mut visual);
     assert_eq!(stored_preset(creative).name, "Renamed");
 
@@ -920,7 +920,7 @@ async fn an_editor_opened_before_a_rename_is_stored_starts_from_the_new_name(
     let (release, holder) = hold_write_lock();
     press_unsettled(&mut visual, "f2");
     press_unsettled(&mut visual, "ctrl-a");
-    type_into_focus(&mut visual, "Wild");
+    type_text(&mut visual, "Wild");
     press_unsettled(&mut visual, "enter");
 
     click_unsettled(&mut visual, action(Kind::SamplingPreset, Act::Edit));
@@ -942,7 +942,7 @@ async fn the_sampling_menus_editor_waits_for_every_change_still_being_stored(
     press_unsettled(&mut visual, DUPLICATE_ITEM_KEYS);
     press_unsettled(&mut visual, "f2");
     press_unsettled(&mut visual, "ctrl-a");
-    type_into_focus(&mut visual, "Wild");
+    type_text(&mut visual, "Wild");
     press_unsettled(&mut visual, "enter");
     click_unsettled(&mut visual, LIBRARY_CLOSE_SELECTOR);
 
@@ -967,7 +967,7 @@ async fn a_rename_that_fails_after_another_began_says_so_in_a_toast(cx: &mut Tes
     let (release, holder) = hold_write_lock();
     press_unsettled(&mut visual, "f2");
     press_unsettled(&mut visual, "ctrl-a");
-    type_into_focus(&mut visual, "beta");
+    type_text(&mut visual, "beta");
     press_unsettled(&mut visual, "enter");
 
     click_unsettled(&mut visual, preset_row(beta));
@@ -990,7 +990,7 @@ async fn a_rename_that_fails_after_the_library_closed_says_so_in_a_toast(cx: &mu
     let (release, holder) = hold_write_lock();
     press_unsettled(&mut visual, "f2");
     press_unsettled(&mut visual, "ctrl-a");
-    type_into_focus(&mut visual, "default");
+    type_text(&mut visual, "default");
     press_unsettled(&mut visual, "enter");
 
     click_unsettled(&mut visual, LIBRARY_CLOSE_SELECTOR);
@@ -1012,7 +1012,7 @@ async fn a_rename_asked_for_while_a_duplicate_is_stored_is_stored_after_it(
     press_unsettled(&mut visual, DUPLICATE_ITEM_KEYS);
 
     press_unsettled(&mut visual, "f2 ctrl-a");
-    type_into_focus(&mut visual, "Warm");
+    type_text(&mut visual, "Warm");
     press_unsettled(&mut visual, "enter");
     release.send(()).expect("the lock holder is waiting");
     holder.join().expect("the lock holder ends");
@@ -1193,7 +1193,7 @@ async fn a_new_preset_from_the_chip_returns_to_the_chat_when_saved(cx: &mut Test
         editor_breadcrumb(&view, &visual).as_deref(),
         Some("Library / Sampling presets / New preset")
     );
-    type_into_focus(&mut visual, "Terse");
+    type_text(&mut visual, "Terse");
     press(&mut visual, SAVE_DRAFT_KEYS);
     assert!(back_in_the_composer(&view, &mut visual));
     assert_eq!(stored_preset_names(), ["Creative", "Default", "Terse"]);
@@ -1335,7 +1335,7 @@ async fn the_filter_shortcut_leaves_an_open_editor_alone(cx: &mut TestAppContext
     edit_from_list(&mut visual, creative);
 
     press(&mut visual, filter_shortcut());
-    type_into_focus(&mut visual, "!");
+    type_text(&mut visual, "!");
     assert_eq!(editor_name(&view, &visual), "Creative!");
     press(&mut visual, "escape");
 
@@ -1541,10 +1541,10 @@ async fn an_instruct_preset_saved_from_its_editor_is_stored_without_blank_stop_r
         &mut visual,
         instruct_field_selector(InstructField::SeparatorSequence),
     );
-    keys(&mut visual, SELECT_ALL_KEYS);
-    type_into_focus(&mut visual, "<sep>");
+    press(&mut visual, SELECT_ALL_KEYS);
+    type_text(&mut visual, "<sep>");
     click_in_instruct_editor(&mut visual, INSTRUCT_STOP_ADD_SELECTOR);
-    type_into_focus(&mut visual, "</done>");
+    type_text(&mut visual, "</done>");
     click_in_instruct_editor(&mut visual, INSTRUCT_STOP_ADD_SELECTOR);
     assert_eq!(
         instruct_editor_stops(&view, &visual).len(),
@@ -1587,8 +1587,8 @@ async fn system_same_as_user_disables_both_system_fields_in_place(cx: &mut TestA
 
     for selector in selectors {
         click_in_instruct_editor(&mut visual, selector);
-        keys(&mut visual, SELECT_ALL_KEYS);
-        type_into_focus(&mut visual, selector);
+        press(&mut visual, SELECT_ALL_KEYS);
+        type_text(&mut visual, selector);
     }
     let show_system = |visual: &mut VisualTestContext| {
         let footer = bounds_of(visual, EDITOR_CANCEL_SELECTOR);
@@ -1611,7 +1611,7 @@ async fn system_same_as_user_disables_both_system_fields_in_place(cx: &mut TestA
 
     for (field, selector) in fields.into_iter().zip(selectors) {
         click(&mut visual, selector);
-        type_into_focus(&mut visual, "ignored");
+        type_text(&mut visual, "ignored");
         assert_eq!(
             editor.read_with(&visual, |editor, cx| editor.value(field, cx)),
             selector
@@ -1622,8 +1622,8 @@ async fn system_same_as_user_disables_both_system_fields_in_place(cx: &mut TestA
     show_system(&mut visual);
     for (field, selector) in fields.into_iter().zip(selectors) {
         click(&mut visual, selector);
-        keys(&mut visual, SELECT_ALL_KEYS);
-        type_into_focus(&mut visual, "editable again");
+        press(&mut visual, SELECT_ALL_KEYS);
+        type_text(&mut visual, "editable again");
         assert_eq!(
             editor.read_with(&visual, |editor, cx| editor.value(field, cx)),
             "editable again"
@@ -1694,8 +1694,8 @@ async fn an_instruct_editors_preview_follows_its_draft(cx: &mut TestAppContext) 
         &mut visual,
         instruct_field_selector(InstructField::InputSequence),
     );
-    keys(&mut visual, SELECT_ALL_KEYS);
-    type_into_focus(&mut visual, "[me]");
+    press(&mut visual, SELECT_ALL_KEYS);
+    type_text(&mut visual, "[me]");
 
     wait_for_turn_prompt_preview(&mut visual, &preview, |_, text| {
         text.contains("[me]Show me the strangest one.")
@@ -1848,8 +1848,8 @@ async fn a_broken_story_string_shows_its_error_and_is_not_saved_while_an_unknown
     assert_eq!(context_diagnostics(&view, &visual), []);
 
     click(&mut visual, CONTEXT_EDITOR_STORY_SELECTOR);
-    keys(&mut visual, SELECT_ALL_KEYS);
-    type_into_focus(&mut visual, "{{#if persona}}{{persona}}");
+    press(&mut visual, SELECT_ALL_KEYS);
+    type_text(&mut visual, "{{#if persona}}{{persona}}");
     let diagnostics = context_diagnostics(&view, &visual);
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
     assert_eq!(diagnostics[0].0, Severity::Error);
@@ -1866,8 +1866,8 @@ async fn a_broken_story_string_shows_its_error_and_is_not_saved_while_an_unknown
     assert_eq!(refusal.as_deref(), Some(BLOCKED_STORY_STRING));
     assert!(rendered(&mut visual, EDITOR_ERROR_SELECTOR).is_some());
 
-    keys(&mut visual, SELECT_ALL_KEYS);
-    type_into_focus(&mut visual, "{{persona}}{{mood}}");
+    press(&mut visual, SELECT_ALL_KEYS);
+    type_text(&mut visual, "{{persona}}{{mood}}");
     assert_eq!(
         context_diagnostics(&view, &visual),
         [(
@@ -1898,8 +1898,8 @@ async fn a_refused_save_shows_the_errors_in_a_wide_window_too_low_for_them(
     visual.simulate_resize(size(px(WIDE_WINDOW), px(MIN_WINDOW_HEIGHT)));
     visual.run_until_parked();
     click(&mut visual, CONTEXT_EDITOR_STORY_SELECTOR);
-    keys(&mut visual, SELECT_ALL_KEYS);
-    type_into_focus(&mut visual, "{{#if persona}}\n\n\n\n\n\n\n{{persona}}");
+    press(&mut visual, SELECT_ALL_KEYS);
+    type_text(&mut visual, "{{#if persona}}\n\n\n\n\n\n\n{{persona}}");
     let error = leak(editor_diagnostic_selector(0));
     let footer = bounds_of(&mut visual, EDITOR_SAVE_SELECTOR);
     let hidden = |error: Bounds<Pixels>| error.bottom() > footer.top();
@@ -1930,15 +1930,15 @@ async fn a_wide_window_lists_the_diagnostics_under_the_fields_and_the_preview_ke
 
     for expanded in [false, true] {
         click(&mut visual, CONTEXT_EDITOR_STORY_SELECTOR);
-        keys(&mut visual, SELECT_ALL_KEYS);
-        type_into_focus(&mut visual, "{{persona}}");
+        press(&mut visual, SELECT_ALL_KEYS);
+        type_text(&mut visual, "{{persona}}");
         if expanded {
-            keys(&mut visual, EXPAND_FIELD_KEYS);
+            press(&mut visual, EXPAND_FIELD_KEYS);
         }
         let preview = bounds_of(&mut visual, TURN_PROMPT_PREVIEW_SELECTOR);
         let save = bounds_of(&mut visual, EDITOR_SAVE_SELECTOR);
-        keys(&mut visual, SELECT_ALL_KEYS);
-        type_into_focus(&mut visual, &broken);
+        press(&mut visual, SELECT_ALL_KEYS);
+        type_text(&mut visual, &broken);
 
         assert_eq!(context_diagnostics(&view, &visual).len(), 13);
         assert_eq!(
@@ -1967,10 +1967,10 @@ async fn a_narrow_window_sums_the_diagnostics_up_in_a_line_kept_for_them(cx: &mu
             visual.simulate_resize(size(px(window.0), px(window.1)));
             draw_again(&mut visual);
             click(&mut visual, CONTEXT_EDITOR_STORY_SELECTOR);
-            keys(&mut visual, SELECT_ALL_KEYS);
-            type_into_focus(&mut visual, "{{persona}}");
+            press(&mut visual, SELECT_ALL_KEYS);
+            type_text(&mut visual, "{{persona}}");
             if expanded {
-                keys(&mut visual, EXPAND_FIELD_KEYS);
+                press(&mut visual, EXPAND_FIELD_KEYS);
             }
             // The field grows with its text unless it fills the form, so there only its place is
             // the notice's to move.
@@ -1980,8 +1980,8 @@ async fn a_narrow_window_sums_the_diagnostics_up_in_a_line_kept_for_them(cx: &mu
                 (story.origin, expanded.then_some(story.size), save)
             };
             let before = places(&mut visual);
-            keys(&mut visual, SELECT_ALL_KEYS);
-            type_into_focus(&mut visual, &broken);
+            press(&mut visual, SELECT_ALL_KEYS);
+            type_text(&mut visual, &broken);
 
             assert_eq!(context_diagnostics(&view, &visual).len(), 14);
             assert_eq!(
@@ -2001,9 +2001,9 @@ async fn a_narrow_window_sums_the_diagnostics_up_in_a_line_kept_for_them(cx: &mu
                     "Warning: Unknown variable {{mood}} renders as nothing.",
                 ],
             );
-            keys(&mut visual, "escape");
+            press(&mut visual, "escape");
             if expanded {
-                keys(&mut visual, "escape");
+                press(&mut visual, "escape");
             }
         }
     }
@@ -2030,8 +2030,8 @@ async fn a_reasoning_preset_with_only_a_prefix_warns_that_no_thinking_block_is_r
     assert_eq!(reasoning_diagnostics(&view, &visual), []);
 
     click(&mut visual, REASONING_EDITOR_SUFFIX_SELECTOR);
-    keys(&mut visual, SELECT_ALL_KEYS);
-    keys(&mut visual, "backspace");
+    press(&mut visual, SELECT_ALL_KEYS);
+    press(&mut visual, "backspace");
 
     assert_eq!(
         reasoning_diagnostics(&view, &visual),
@@ -2162,7 +2162,7 @@ async fn a_preset_rows_menu_holds_export_and_restore_built_in_on_an_edited_built
         preset_store::save(db, chatml_id(), &edited_chatml()).unwrap();
     });
     let out = tempfile::tempdir().expect("a directory to save in");
-    let file = exported_path(&out, "chatml.json");
+    let file = out.path().join("chatml.json");
 
     right_click(&mut visual, instruct_row(chatml_id()));
     press(&mut visual, "down down down down");
@@ -2318,7 +2318,7 @@ async fn exporting_an_instruct_preset_writes_its_json(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (_window, _view, mut visual) = open_library(cx, plaintext_startup(), WIDE_WINDOW);
     let out = tempfile::tempdir().expect("a directory to save in");
-    let file = exported_path(&out, "chatml.json");
+    let file = out.path().join("chatml.json");
     click(&mut visual, leak(rail_selector(Kind::InstructPreset)));
     click(
         &mut visual,
@@ -2422,7 +2422,7 @@ async fn the_prompt_of_an_editors_preview_stays_in_place_when_the_first_render_a
 
         let shown = bounds_of(&mut visual, TURN_PROMPT_PREVIEW_TEXT_SELECTOR);
         assert_eq!(shown.origin, waiting.origin, "{window:?}");
-        keys(&mut visual, "escape");
+        press(&mut visual, "escape");
     }
 }
 
@@ -2642,12 +2642,12 @@ async fn a_value_of_line_breaks_or_spaces_says_so_beside_its_label_and_moves_not
         visual.simulate_resize(size(px(window.0), px(window.1)));
         draw_again(&mut visual);
         click_in_instruct_editor(&mut visual, field);
-        keys(&mut visual, SELECT_ALL_KEYS);
-        keys(&mut visual, "backspace");
+        press(&mut visual, SELECT_ALL_KEYS);
+        press(&mut visual, "backspace");
         assert!(rendered(&mut visual, note).is_none(), "an empty value");
         let empty = bounds_of(&mut visual, field);
 
-        type_into_focus(&mut visual, " ");
+        type_text(&mut visual, " ");
 
         let said = bounds_of(&mut visual, note);
         assert!(said.bottom() <= empty.top(), "{said:?} above {empty:?}");

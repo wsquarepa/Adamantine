@@ -319,7 +319,7 @@ async fn under_always_the_setting_as_saved_when_the_template_arrives_decides(
         &mut visual,
         server_template_match_option_selector(ServerTemplateMatch::Ask),
     );
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     held.release();
     wait_for_template_match(&view, &mut visual, &runtime, &server, 2);
@@ -616,7 +616,7 @@ fn choose_match_mode(visual: &mut VisualTestContext, mode: ServerTemplateMatch) 
     open_settings_at(visual, Section::Generation);
     click_in_settings(visual, SERVER_TEMPLATE_MATCH_SELECTOR);
     click(visual, server_template_match_option_selector(mode));
-    keys(visual, "escape");
+    press(visual, "escape");
 }
 
 #[gpui::test]

@@ -63,7 +63,7 @@ fn save_a_book_from_the_library(
 ) -> (Vec<String>, usize) {
     press(visual, NEW_ITEM_KEYS);
     press(visual, SELECT_ALL_KEYS);
-    type_into_focus(visual, "Harbour");
+    type_text(visual, "Harbour");
     press(visual, SAVE_DRAFT_KEYS);
     let db = db();
     let books = db.list_worldbooks().expect("the books are listed");
@@ -136,7 +136,7 @@ async fn a_preset_is_chosen_in_the_wizard_only_when_the_editor_it_opened_saved_i
 
     click(&mut visual, EDITOR_BACK_SELECTOR);
     press(&mut visual, NEW_ITEM_KEYS);
-    type_into_focus(&mut visual, "Terse");
+    type_text(&mut visual, "Terse");
     press(&mut visual, SAVE_DRAFT_KEYS);
 
     assert_eq!(stored_preset_names(), ["Default", "Terse"]);

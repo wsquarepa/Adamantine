@@ -515,8 +515,8 @@ async fn clicking_the_toggle_does_not_leave_a_focus_ring_on_it(cx: &mut TestAppC
     );
     assert_eq!(ring_quads_around_toggle(&mut visual), 0);
 
-    keys(&mut visual, PANE_FOCUS_KEYS[0]);
-    keys(&mut visual, "shift-tab");
+    press(&mut visual, PANE_FOCUS_KEYS[0]);
+    press(&mut visual, "shift-tab");
     assert!(
         ring_quads_around_toggle(&mut visual) > 0,
         "the keyboard reaching the toggle draws its ring"
@@ -530,7 +530,7 @@ async fn collapsing_the_sidebar_moves_a_focus_inside_it_to_the_composer(cx: &mut
     click(&mut visual, SEARCH_FIELD_SELECTOR);
     assert!(!composer_focused(&view, &mut visual));
 
-    keys(&mut visual, TOGGLE_SIDEBAR_KEYS);
+    press(&mut visual, TOGGLE_SIDEBAR_KEYS);
 
     assert!(view.read_with(&visual, |view, cx| view.sidebar_collapsed(cx)));
     assert!(composer_focused(&view, &mut visual));
@@ -573,7 +573,7 @@ fn chats_heading(view: &Entity<AppView>, visual: &VisualTestContext) -> Option<S
 
 fn search_chats(visual: &mut VisualTestContext, query: &str) {
     click(visual, SEARCH_FIELD_SELECTOR);
-    keys(visual, "ctrl-a backspace");
+    press(visual, "ctrl-a backspace");
     visual.simulate_input(query);
     visual.run_until_parked();
 }
@@ -660,8 +660,8 @@ async fn the_arrows_move_only_over_the_rows_the_filter_shows(cx: &mut TestAppCon
     let (view, mut visual) = open_visual_app_with(cx, startup);
     search_chats(&mut visual, "keep");
 
-    keys(&mut visual, PANE_FOCUS_KEYS[0]);
-    keys(&mut visual, "down down");
+    press(&mut visual, PANE_FOCUS_KEYS[0]);
+    press(&mut visual, "down down");
     activate_focused(&mut visual);
     visual.run_until_parked();
 
@@ -683,12 +683,12 @@ async fn down_on_the_last_session_hands_the_key_on(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (startup, _) = seeded_startup(&[("First", 0), ("Second", 0)]);
     let (_view, mut visual) = open_visual_app_with(cx, startup);
-    keys(&mut visual, PANE_FOCUS_KEYS[0]);
+    press(&mut visual, PANE_FOCUS_KEYS[0]);
     let handed_on = count_downs_handed_on(&mut visual);
 
-    keys(&mut visual, "down down");
+    press(&mut visual, "down down");
     assert_eq!(handed_on.get(), 0, "the cursor moved for both");
-    keys(&mut visual, "down");
+    press(&mut visual, "down");
 
     assert_eq!(handed_on.get(), 1);
 }
@@ -701,12 +701,12 @@ async fn down_on_the_last_message_hands_the_key_on(cx: &mut TestAppContext) {
         "http://127.0.0.1:9/v1",
         &[(Role::User, "Question"), (Role::Assistant, "Answer")],
     );
-    keys(&mut visual, PANE_FOCUS_KEYS[1]);
+    press(&mut visual, PANE_FOCUS_KEYS[1]);
     let handed_on = count_downs_handed_on(&mut visual);
 
-    keys(&mut visual, "down down");
+    press(&mut visual, "down down");
     assert_eq!(handed_on.get(), 0, "the cursor moved for both");
-    keys(&mut visual, "down");
+    press(&mut visual, "down");
 
     assert_eq!(handed_on.get(), 1);
     assert_eq!(
@@ -724,8 +724,8 @@ async fn a_row_the_filter_hides_after_a_rename_leaves_the_keyboard_in_the_sideba
     let (startup, _) = seeded_startup(&[("Keep me", 0)]);
     let (view, mut visual) = open_visual_app_with(cx, startup);
     search_chats(&mut visual, "keep");
-    keys(&mut visual, PANE_FOCUS_KEYS[0]);
-    keys(&mut visual, "down f2 ctrl-a");
+    press(&mut visual, PANE_FOCUS_KEYS[0]);
+    press(&mut visual, "down f2 ctrl-a");
     visual.simulate_input("Gone");
 
     press_enter(&mut visual);
@@ -760,14 +760,14 @@ async fn ctrl_f_focuses_the_sidebar_search_from_anywhere_in_the_main_window(
     let (view, mut visual) = open_visual_app_with(cx, startup);
 
     for (index, pane) in PANE_FOCUS_KEYS.into_iter().enumerate() {
-        keys(&mut visual, pane);
+        press(&mut visual, pane);
 
-        keys(&mut visual, filter_shortcut());
+        press(&mut visual, filter_shortcut());
         visual.simulate_input("alp");
         visual.run_until_parked();
 
         assert_eq!(shown_names(&view, &visual), ["Alpha"], "from pane {index}");
-        keys(&mut visual, "ctrl-a backspace");
+        press(&mut visual, "ctrl-a backspace");
     }
 }
 
@@ -779,7 +779,7 @@ async fn ctrl_f_brings_a_collapsed_sidebar_back_to_search_it(cx: &mut TestAppCon
     config.window.sidebar_collapsed = true;
     let (view, mut visual) = open_visual_app_with_config(cx, config, startup);
 
-    keys(&mut visual, filter_shortcut());
+    press(&mut visual, filter_shortcut());
     visual.simulate_input("alp");
     visual.run_until_parked();
 
@@ -796,7 +796,7 @@ async fn ctrl_f_does_nothing_while_a_dialog_is_open(cx: &mut TestAppContext) {
     let (view, mut visual) = open_visual_app_with_config(cx, config, startup);
     ask_to_delete(&view, &mut visual, &ids[0]);
 
-    keys(&mut visual, filter_shortcut());
+    press(&mut visual, filter_shortcut());
     visual.simulate_input("alp");
     visual.run_until_parked();
 
@@ -813,7 +813,7 @@ async fn double_clicking_a_row_renames_it_inline_on_enter(cx: &mut TestAppContex
 
     begin_rename_by_double_click(&view, &mut visual, &ids[0]);
     replace_edited_text(&mut visual, "  Dragon plans ");
-    keys(&mut visual, "enter");
+    press(&mut visual, "enter");
 
     assert!(!is_renaming(&view, &visual));
     assert_eq!(rendered(&mut visual, RENAME_INPUT_SELECTOR), None);
@@ -843,7 +843,7 @@ async fn a_stored_rename_leaves_the_name_typed_since_into_the_same_row(cx: &mut 
     holder.join().expect("the lock holder ends");
     settle_stored_work(&mut visual);
     assert!(is_renaming(&view, &visual));
-    keys(&mut visual, "enter");
+    press(&mut visual, "enter");
 
     assert_eq!(listed_names(&view, &visual), ["Second!"]);
 }
@@ -877,11 +877,11 @@ async fn an_empty_name_is_refused_in_its_row_and_the_next_name_is_typed_at_once(
         assert_eq!(parts(&mut visual), before, "{window:?}");
         assert_eq!(rendered(&mut visual, SIDEBAR_ERROR_SELECTOR), None);
 
-        keys(&mut visual, "ctrl-a");
+        press(&mut visual, "ctrl-a");
         type_text(&mut visual, "Alph");
         assert_eq!(rendered(&mut visual, RENAME_ERROR_SELECTOR), None);
         type_text(&mut visual, "a");
-        keys(&mut visual, "enter");
+        press(&mut visual, "enter");
         assert!(!is_renaming(&view, &visual));
         assert_eq!(stored_name(&ids[0]), "Alpha");
         assert!(a_row_has_the_keyboard(&mut visual));
@@ -890,9 +890,9 @@ async fn an_empty_name_is_refused_in_its_row_and_the_next_name_is_typed_at_once(
 
 /// Whether a session row has the keyboard, which its Delete key shows.
 fn a_row_has_the_keyboard(visual: &mut VisualTestContext) -> bool {
-    keys(visual, "delete");
+    press(visual, "delete");
     let asked = dialog_open(visual);
-    keys(visual, "escape");
+    press(visual, "escape");
     asked
 }
 
@@ -910,8 +910,8 @@ fn open_with_a_focused_row(
     let (startup, ids) = seeded_startup(&[("First", 0), ("Second", 0), ("Third", 0)]);
     let (view, mut visual) = open_visual_app_with(cx, startup);
     activate_window(&mut visual);
-    keys(&mut visual, PANE_FOCUS_KEYS[0]);
-    keys(&mut visual, "down down");
+    press(&mut visual, PANE_FOCUS_KEYS[0]);
+    press(&mut visual, "down down");
     (view, visual, ids)
 }
 
@@ -920,7 +920,7 @@ async fn the_new_item_key_in_the_session_list_focuses_the_start_screen(cx: &mut 
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _ids) = open_with_a_focused_row(cx);
 
-    keys(&mut visual, NEW_ITEM_KEYS);
+    press(&mut visual, NEW_ITEM_KEYS);
 
     assert_eq!(open_id(&view, &visual), None);
     assert!(rendered(&mut visual, NO_SESSION_SELECTOR).is_some());
@@ -934,9 +934,9 @@ async fn the_new_item_key_in_an_empty_session_list_focuses_the_start_screen(
 ) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
-    keys(&mut visual, PANE_FOCUS_KEYS[0]);
+    press(&mut visual, PANE_FOCUS_KEYS[0]);
 
-    keys(&mut visual, NEW_ITEM_KEYS);
+    press(&mut visual, NEW_ITEM_KEYS);
 
     assert_eq!(open_id(&view, &visual), None);
     assert!(rendered(&mut visual, NO_SESSION_SELECTOR).is_some());
@@ -950,7 +950,7 @@ async fn shift_f10_and_the_menu_key_open_the_focused_rows_menu_at_the_row(cx: &m
     let open = open_id(&view, &visual);
 
     for opener in ["shift-f10", "menu"] {
-        keys(&mut visual, opener);
+        press(&mut visual, opener);
 
         assert_eq!(
             menu_session(&view, &visual).as_ref(),
@@ -964,16 +964,16 @@ async fn shift_f10_and_the_menu_key_open_the_focused_rows_menu_at_the_row(cx: &m
             "menu {menu:?}, row {row:?}"
         );
 
-        keys(&mut visual, "escape");
+        press(&mut visual, "escape");
         assert!(!menu_is_open(&mut visual));
         assert_eq!(menu_session(&view, &visual), None);
     }
 
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     choose_from_menu(&mut visual, 1);
 
     assert!(is_renaming(&view, &visual), "the first entry is Rename");
-    keys(&mut visual, "ctrl-a");
+    press(&mut visual, "ctrl-a");
     visual.simulate_input("Renamed");
     press_enter(&mut visual);
     settle_stored_work(&mut visual);
@@ -989,16 +989,16 @@ async fn delete_chosen_from_the_menu_asks_and_cancelling_returns_to_the_row(
     let shown = capture_feedback(cx);
     let (view, mut visual, ids) = open_with_a_focused_row(cx);
 
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     choose_from_menu(&mut visual, 2);
 
     assert!(dialog_open(&mut visual), "the second entry is Delete");
     assert_eq!(shown.borrow().last(), Some(&delete_question("Second")));
     assert!(!menu_is_open(&mut visual));
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(!dialog_open(&mut visual));
     assert_eq!(stored_sessions().len(), 3);
-    keys(&mut visual, "f2");
+    press(&mut visual, "f2");
     assert!(is_renaming(&view, &visual), "the row has the focus again");
     visual.simulate_input("Still second");
     press_enter(&mut visual);
@@ -1021,7 +1021,7 @@ async fn a_session_under_the_pointer_is_filled_apart_from_the_open_one(cx: &mut 
     let open = fill_of(&mut visual, open_row).expect("the open row is filled");
     assert_ne!(hovered, open);
 
-    keys(&mut visual, "f2");
+    press(&mut visual, "f2");
     assert!(is_renaming(&view, &visual));
     hover(&mut visual, hovered_row);
     draw_again(&mut visual);
@@ -1039,7 +1039,7 @@ async fn right_click_opens_that_rows_menu_at_the_pointer_and_its_entries_click(
     let _data_dir = isolated_data_dir();
     let (view, mut visual, ids) = open_with_a_focused_row(cx);
     let open = open_id(&view, &visual);
-    keys(&mut visual, PANE_FOCUS_KEYS[2]);
+    press(&mut visual, PANE_FOCUS_KEYS[2]);
     let position = bounds_of(&mut visual, leak(row_selector(&ids[0]))).center();
 
     let row = bounds_of(&mut visual, leak(row_selector(&ids[0])));
@@ -1079,7 +1079,7 @@ async fn right_click_opens_that_rows_menu_at_the_pointer_and_its_entries_click(
 
     assert!(!menu_is_open(&mut visual));
     assert!(is_renaming(&view, &visual), "clicking Rename renames");
-    keys(&mut visual, "ctrl-a");
+    press(&mut visual, "ctrl-a");
     visual.simulate_input("Clicked");
     press_enter(&mut visual);
     settle_stored_work(&mut visual);
@@ -1119,7 +1119,7 @@ fn assert_menus_stay_inside(
         right_click_at(visual, point(area.center().x, y));
         let menu = rendered(visual, ROW_MENU_SELECTOR);
         if menu.is_some() {
-            keys(visual, "escape");
+            press(visual, "escape");
         }
         menu
     };
@@ -1172,10 +1172,10 @@ async fn a_menu_stays_inside_the_window_frame_wherever_it_is_opened(cx: &mut Tes
 async fn a_row_menu_closes_when_the_focus_leaves_it(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _) = open_with_a_focused_row(cx);
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     assert!(menu_is_open(&mut visual));
 
-    keys(&mut visual, PANE_FOCUS_KEYS[2]);
+    press(&mut visual, PANE_FOCUS_KEYS[2]);
 
     assert!(!menu_is_open(&mut visual));
     assert_eq!(menu_session(&view, &visual), None);
@@ -1185,7 +1185,7 @@ async fn a_row_menu_closes_when_the_focus_leaves_it(cx: &mut TestAppContext) {
 async fn a_row_menu_closes_when_its_row_goes_away(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, ids) = open_with_a_focused_row(cx);
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     let sidebar = view.read_with(&visual, |view, _| view.sidebar().clone());
 
     sidebar.update(&mut visual, |sidebar, cx| {
@@ -1207,10 +1207,10 @@ async fn a_row_menu_closes_when_its_row_goes_away(cx: &mut TestAppContext) {
 async fn the_menu_keys_leave_the_rename_field_alone(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _) = open_with_a_focused_row(cx);
-    keys(&mut visual, "f2");
+    press(&mut visual, "f2");
 
     for opener in ["shift-f10", "menu"] {
-        keys(&mut visual, opener);
+        press(&mut visual, opener);
 
         assert!(!menu_is_open(&mut visual), "{opener}");
         assert!(is_renaming(&view, &visual));
@@ -1233,7 +1233,7 @@ async fn a_delete_asked_by_key_starts_on_cancel_and_enter_does_not_confirm_it(
     let shown = capture_feedback(cx);
     let (view, mut visual, ids) = open_with_a_focused_row(cx);
 
-    keys(&mut visual, "delete");
+    press(&mut visual, "delete");
     assert_eq!(shown.borrow().last(), Some(&delete_question("Second")));
 
     activate_focused(&mut visual);
@@ -1242,16 +1242,16 @@ async fn a_delete_asked_by_key_starts_on_cancel_and_enter_does_not_confirm_it(
     assert!(!dialog_open(&mut visual), "Enter pressed Cancel");
     assert_eq!(stored_sessions().len(), 3);
 
-    keys(&mut visual, "delete");
+    press(&mut visual, "delete");
     assert!(dialog_open(&mut visual), "the row has the focus again");
-    keys(&mut visual, "tab");
+    press(&mut visual, "tab");
     activate_focused(&mut visual);
     visual.run_until_parked();
 
     assert!(!dialog_open(&mut visual));
     assert_eq!(listed_names(&view, &visual), ["Third", "First"]);
     assert!(stored_sessions().iter().all(|summary| summary.id != ids[1]));
-    keys(&mut visual, "delete");
+    press(&mut visual, "delete");
     assert_eq!(
         shown.borrow().last(),
         Some(&delete_question("First")),
@@ -1413,7 +1413,7 @@ async fn a_click_on_a_row_puts_the_keyboard_in_the_composer(cx: &mut TestAppCont
     let (view, mut visual) = open_visual_app_with(cx, startup);
 
     for opened in ["another session", "the open session"] {
-        keys(&mut visual, PANE_FOCUS_KEYS[0]);
+        press(&mut visual, PANE_FOCUS_KEYS[0]);
         click_row(&mut visual, &ids[0]);
 
         assert_eq!(open_id(&view, &visual), Some(ids[0].clone()));
@@ -1466,7 +1466,7 @@ async fn the_rename_field_is_outlined_in_the_titles_place_with_the_name_selected
         next_row.origin
     );
 
-    type_into_focus(&mut visual, "Gamma");
+    type_text(&mut visual, "Gamma");
     press_enter(&mut visual);
     settle_stored_work(&mut visual);
     assert_eq!(stored_name(&ids[0]), "Gamma", "typing replaces the name");
@@ -1474,8 +1474,8 @@ async fn the_rename_field_is_outlined_in_the_titles_place_with_the_name_selected
 
 /// Deletes the focused row from the keyboard and confirms it.
 fn delete_focused_row(visual: &mut VisualTestContext) {
-    keys(visual, "delete");
-    keys(visual, "tab");
+    press(visual, "delete");
+    press(visual, "tab");
     activate_focused(visual);
 }
 
@@ -1484,12 +1484,12 @@ async fn escape_from_a_rename_leaves_the_keyboard_on_the_renamed_row(cx: &mut Te
     let _data_dir = isolated_data_dir();
     let (startup, ids) = seeded_startup(&[("Alpha", 0), ("Beta", 0)]);
     let (view, mut visual) = open_visual_app_with(cx, startup);
-    keys(&mut visual, PANE_FOCUS_KEYS[0]);
-    keys(&mut visual, "down down f2");
+    press(&mut visual, PANE_FOCUS_KEYS[0]);
+    press(&mut visual, "down down f2");
     assert!(is_renaming(&view, &visual));
     replace_edited_text(&mut visual, "Never saved");
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     assert!(!is_renaming(&view, &visual));
     assert_eq!(listed_names(&view, &visual), ["Beta", "Alpha"]);
@@ -1505,8 +1505,8 @@ async fn deleting_from_the_keyboard_moves_it_to_the_neighbouring_row_then_the_se
     let _data_dir = isolated_data_dir();
     let (startup, ids) = seeded_startup(&[("First", 0), ("Second", 0), ("Third", 0)]);
     let (view, mut visual) = open_visual_app_with(cx, startup);
-    keys(&mut visual, PANE_FOCUS_KEYS[0]);
-    keys(&mut visual, "down down");
+    press(&mut visual, PANE_FOCUS_KEYS[0]);
+    press(&mut visual, "down down");
 
     delete_focused_row(&mut visual);
 

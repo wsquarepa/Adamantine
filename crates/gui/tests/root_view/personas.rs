@@ -86,7 +86,7 @@ async fn a_persona_is_edited_and_saved_entirely_by_keyboard(cx: &mut TestAppCont
         "An inventor of engines."
     );
     press(&mut visual, SELECT_ALL_KEYS);
-    type_into_focus(&mut visual, "Charles Babbage");
+    type_text(&mut visual, "Charles Babbage");
     assert_eq!(
         editor_name(&view, &visual),
         "Charles Babbage",
@@ -96,7 +96,7 @@ async fn a_persona_is_edited_and_saved_entirely_by_keyboard(cx: &mut TestAppCont
     press(&mut visual, "tab");
     let tokens_before = in_editor(&view, &visual, |editor, cx| editor.token_line(cx));
     press(&mut visual, SELECT_ALL_KEYS);
-    type_into_focus(
+    type_text(
         &mut visual,
         "Designed the Analytical Engine, and wrote {{user}} into it.",
     );

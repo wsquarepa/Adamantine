@@ -261,7 +261,7 @@ async fn a_notification_with_a_long_text_keeps_its_button_in_a_low_window(cx: &m
         window.blur(cx);
         window.focus_prev(cx);
     });
-    keys(&mut visual, "pageup");
+    press(&mut visual, "pageup");
     assert!(text(&mut visual).top() > scrolled.top());
 }
 
@@ -348,7 +348,7 @@ async fn a_quit_signal_closes_through_the_app_view_without_asking_about_a_draft(
     let (window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
     show_presets(&mut visual);
     edit_from_list(&mut visual, creative);
-    type_into_focus(&mut visual, "!");
+    type_text(&mut visual, "!");
     toggle_sidebar(&view, &mut visual);
 
     let answered = cx.update(|cx| answer_quit_signal(window, cx));
@@ -371,7 +371,7 @@ async fn the_menus_quit_asks_about_a_draft_then_backs_up_and_closes_the_window(
     cx.update(|cx| set_app_menu(cx, window));
     show_presets(&mut visual);
     edit_from_list(&mut visual, creative);
-    type_into_focus(&mut visual, "!");
+    type_text(&mut visual, "!");
     let menus = cx.update(|cx| cx.get_menus()).expect("the app has a menu");
     let quit = menus
         .iter()
@@ -568,7 +568,7 @@ fn open_and_close_a_modal(
 ) {
     open(visual);
     wait_until(visual, dialog_open);
-    keys(visual, "escape");
+    press(visual, "escape");
     assert!(!dialog_open(visual));
 }
 
@@ -601,7 +601,7 @@ async fn closing_a_modal_opened_by_mouse_puts_the_keyboard_in_the_composer_or_a_
         open_and_close_a_modal(&mut visual, |visual| click(visual, button));
         type_text(&mut visual, "a");
         assert_eq!(searched(&visual), "a", "{button}");
-        keys(&mut visual, "backspace");
+        press(&mut visual, "backspace");
     }
 }
 

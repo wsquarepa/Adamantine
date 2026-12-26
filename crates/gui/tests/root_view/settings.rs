@@ -77,7 +77,7 @@ async fn slash_config_returns_to_the_composer_when_settings_closes(cx: &mut Test
     let (view, mut visual, _id) = open_chat(cx, "http://127.0.0.1:9/v1", &[]);
 
     submit(&mut visual, "/config");
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     assert!(!dialog_open(&mut visual));
     assert!(composer_focused(&view, &mut visual));
@@ -100,11 +100,11 @@ async fn settings_opens_on_its_search_field_and_traps_tab(cx: &mut TestAppContex
         click(&mut visual, section_selector(section));
         click(&mut visual, SEARCH_SELECTOR);
         for key in ["tab", "shift-tab"] {
-            for press in 0..16 {
-                keys(&mut visual, key);
+            for number in 0..16 {
+                press(&mut visual, key);
                 assert!(
                     settings_has_focus(&view, &mut visual),
-                    "{key} number {press} left Settings in {section:?}"
+                    "{key} number {number} left Settings in {section:?}"
                 );
             }
         }
@@ -201,9 +201,9 @@ async fn the_settings_rail_moves_between_sections_with_the_arrow_keys(cx: &mut T
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
     open_settings_at(&mut visual, Section::General);
 
-    keys(&mut visual, "down down");
+    press(&mut visual, "down down");
     assert_eq!(breadcrumb(&view, &visual), "Settings / Appearance");
-    keys(&mut visual, "up");
+    press(&mut visual, "up");
     assert_eq!(breadcrumb(&view, &visual), "Settings / Connection");
     assert!(row_shown(&mut visual, Row::ApiUrl));
 }
@@ -638,7 +638,7 @@ async fn a_search_keeps_only_the_headings_with_matches(cx: &mut TestAppContext) 
     assert!(rendered(&mut visual, "settings-heading-Server").is_some());
     assert!(rendered(&mut visual, "settings-heading-Authentication").is_some());
 
-    keys(&mut visual, filter_shortcut());
+    press(&mut visual, filter_shortcut());
     type_text(&mut visual, "tls");
 
     assert!(rendered(&mut visual, "settings-heading-Server").is_some());
@@ -659,7 +659,7 @@ async fn searching_filters_rows_across_sections_and_the_header_names_none(cx: &m
     ));
     assert!(!row_shown(&mut visual, Row::Theme));
 
-    keys(&mut visual, "ctrl-a");
+    press(&mut visual, "ctrl-a");
     type_text(&mut visual, "VER");
     assert!(
         row_shown(&mut visual, Row::TlsSkipVerify),
@@ -672,11 +672,11 @@ async fn searching_filters_rows_across_sections_and_the_header_names_none(cx: &m
     assert!(!row_shown(&mut visual, Row::Theme));
     assert_eq!(breadcrumb(&view, &visual), "Settings");
 
-    keys(&mut visual, "ctrl-a");
+    press(&mut visual, "ctrl-a");
     type_text(&mut visual, "restore");
     assert!(row_shown(&mut visual, Row::BackupPoints));
 
-    keys(&mut visual, "ctrl-a");
+    press(&mut visual, "ctrl-a");
     type_text(&mut visual, "no such setting");
     assert!(rendered(&mut visual, EMPTY_SEARCH_SELECTOR).is_some());
     assert_eq!(breadcrumb(&view, &visual), "Settings");
@@ -696,7 +696,7 @@ async fn the_settings_search_leaves_out_the_spaces_around_the_text(cx: &mut Test
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
     open_settings_at(&mut visual, Section::About);
-    keys(&mut visual, filter_shortcut());
+    press(&mut visual, filter_shortcut());
 
     type_text(&mut visual, " ");
 
@@ -716,11 +716,11 @@ async fn a_search_that_matches_the_open_section_keeps_it_selected(cx: &mut TestA
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
     open_settings_at(&mut visual, Section::About);
-    keys(&mut visual, filter_shortcut());
+    press(&mut visual, filter_shortcut());
 
     type_text(&mut visual, "ver");
-    keys(&mut visual, SELECT_ALL_KEYS);
-    keys(&mut visual, "backspace");
+    press(&mut visual, SELECT_ALL_KEYS);
+    press(&mut visual, "backspace");
 
     assert_eq!(breadcrumb(&view, &visual), "Settings / About");
 }
@@ -773,7 +773,7 @@ async fn the_default_preset_selects_list_names_save_identities_and_shape_the_nex
         saved.reasoning_preset,
         Some(DEEPSEEK_REASONING_PRESET_ID.to_string())
     );
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     send_message(&view, &mut visual, "hi");
     let prompts = completion_prompts(&runtime, &server);
     assert!(prompts[0].contains("<|im_start|>"), "{}", prompts[0]);
@@ -849,7 +849,7 @@ async fn the_send_with_enter_switch_starts_on_saves_and_changes_what_the_compose
     click(&mut visual, SEND_WITH_ENTER_SELECTOR);
     assert!(!settings.read_with(&visual, |s, cx| s.sends_with_enter(cx)));
     assert!(!saved_config().composer.send_with_enter);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     type_message(&mut visual, "one");
     press_enter(&mut visual);
     visual.run_until_parked();
@@ -859,9 +859,9 @@ async fn the_send_with_enter_switch_starts_on_saves_and_changes_what_the_compose
     open_settings(&mut visual);
     click(&mut visual, SEND_WITH_ENTER_SELECTOR);
     assert!(saved_config().composer.send_with_enter);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     focus_composer(&mut visual);
-    keys(&mut visual, "ctrl-a");
+    press(&mut visual, "ctrl-a");
     type_text(&mut visual, "two");
     press_shift_enter(&mut visual);
     assert_eq!(composer_text(&view, &visual), "two\n");
@@ -888,10 +888,10 @@ async fn a_value_typed_but_not_entered_is_saved_when_settings_closes(cx: &mut Te
     let (view, mut visual) = open_visual_app_with(cx, plaintext_startup());
     open_settings_at(&mut visual, Section::Connection);
     click(&mut visual, Field::ApiUrl.selector());
-    keys(&mut visual, "ctrl-a");
+    press(&mut visual, "ctrl-a");
     type_text(&mut visual, "http://left-in-place.test/v1");
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     assert!(!dialog_open(&mut visual));
     assert_eq!(
@@ -911,7 +911,7 @@ async fn enter_on_a_focused_settings_button_activates_it(cx: &mut TestAppContext
     open_settings(&mut visual);
 
     // From the search field: the rail, then the Close button.
-    keys(&mut visual, "tab tab");
+    press(&mut visual, "tab tab");
     activate_focused(&mut visual);
 
     assert!(!dialog_open(&mut visual));
@@ -1290,7 +1290,7 @@ async fn a_refused_value_does_not_keep_the_others_typed_with_it_from_being_saved
     choose_auth(&mut visual, AuthKind::Bearer);
     for (field, text) in [(Field::ApiUrl, "not a url"), (Field::BearerToken, "typed")] {
         click(&mut visual, field.selector());
-        keys(&mut visual, "ctrl-a");
+        press(&mut visual, "ctrl-a");
         visual.simulate_input(text);
         visual.run_until_parked();
     }
@@ -1712,7 +1712,7 @@ async fn max_consecutive_replies_shows_and_saves_the_group_chat_cap_from_1_to_50
         assert_eq!(saved_config().group_chat.max_consecutive_turns, 12);
     }
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     open_settings(&mut visual);
     find_setting(&mut visual, "max consecutive replies");
     assert_eq!(input_text(&mut visual, cap), "12");
@@ -1740,18 +1740,18 @@ async fn the_speaker_nudge_is_saved_emptied_to_disable_it_and_reset(cx: &mut Tes
     );
 
     click(&mut visual, nudge);
-    keys(&mut visual, SELECT_ALL_KEYS);
+    press(&mut visual, SELECT_ALL_KEYS);
     type_text(&mut visual, "[Only {{char}} speaks.]");
-    keys(&mut visual, filter_shortcut());
+    press(&mut visual, filter_shortcut());
     assert_eq!(
         saved_config().group_chat.nudge_prompt,
         "[Only {{char}} speaks.]"
     );
 
     click(&mut visual, nudge);
-    keys(&mut visual, SELECT_ALL_KEYS);
-    keys(&mut visual, "backspace");
-    keys(&mut visual, "escape");
+    press(&mut visual, SELECT_ALL_KEYS);
+    press(&mut visual, "backspace");
+    press(&mut visual, "escape");
     assert_eq!(saved_config().group_chat.nudge_prompt, "");
 
     open_settings(&mut visual);
@@ -1778,16 +1778,16 @@ async fn a_prompt_is_saved_on_leaving_and_reset_to_its_default(cx: &mut TestAppC
     activate_window(&mut visual);
 
     click(&mut visual, prompt_selector(PromptKind::File));
-    keys(&mut visual, "ctrl-a");
+    press(&mut visual, "ctrl-a");
     type_text(&mut visual, "Two lines");
-    keys(&mut visual, "enter");
+    press(&mut visual, "enter");
     type_text(&mut visual, "of advice.");
     assert_eq!(
         saved_config().files.summary_prompt,
         FilesConfig::default().summary_prompt,
         "nothing is saved while the field is being typed in"
     );
-    keys(&mut visual, filter_shortcut());
+    press(&mut visual, filter_shortcut());
     assert_eq!(saved_config().files.summary_prompt, "Two lines\nof advice.");
 
     click(&mut visual, leak(prompt_reset_selector(PromptKind::File)));
@@ -1823,15 +1823,15 @@ async fn the_session_prompt_is_saved_reset_and_refused_when_blank(cx: &mut TestA
     activate_window(&mut visual);
 
     click(&mut visual, prompt_selector(PromptKind::Session));
-    keys(&mut visual, "ctrl-a");
+    press(&mut visual, "ctrl-a");
     type_text(&mut visual, "Be terse.");
-    keys(&mut visual, filter_shortcut());
+    press(&mut visual, filter_shortcut());
     assert_eq!(saved_config().summarization.prompt, "Be terse.");
 
     click(&mut visual, prompt_selector(PromptKind::Session));
-    keys(&mut visual, "ctrl-a");
-    keys(&mut visual, "backspace");
-    keys(&mut visual, filter_shortcut());
+    press(&mut visual, "ctrl-a");
+    press(&mut visual, "backspace");
+    press(&mut visual, filter_shortcut());
     let error =
         refusal(&view, &visual, Row::Prompt(PromptKind::Session)).expect("the refusal is shown");
     assert!(
@@ -1863,7 +1863,7 @@ fn set_limit(visual: &mut VisualTestContext, query: &str, number: NumberSetting,
     open_settings(visual);
     find_setting(visual, query);
     type_into(visual, number_selector(number), text);
-    keys(visual, "escape");
+    press(visual, "escape");
 }
 
 #[gpui::test]
@@ -1877,7 +1877,7 @@ async fn turning_attachments_off_in_settings_ends_every_way_of_attaching_and_on_
     open_settings(&mut visual);
     find_setting(&mut visual, "allow attachments");
     click(&mut visual, FILES_ENABLED_SELECTOR);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     assert_eq!(rendered(&mut visual, ATTACH_SELECTOR), None);
     focus_composer(&mut visual);
@@ -1891,7 +1891,7 @@ async fn turning_attachments_off_in_settings_ends_every_way_of_attaching_and_on_
     open_settings(&mut visual);
     find_setting(&mut visual, "allow attachments");
     click(&mut visual, FILES_ENABLED_SELECTOR);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     assert!(rendered(&mut visual, ATTACH_SELECTOR).is_some());
 }
@@ -1954,7 +1954,7 @@ async fn turning_condensing_off_in_settings_stops_it_at_once(cx: &mut TestAppCon
     open_settings(&mut visual);
     find_setting(&mut visual, "condense");
     click(&mut visual, CONDENSING_ENABLED_SELECTOR);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     send(&mut visual, "Tell me a story");
     wait_for_idle_chat(&view, &mut visual);
 
@@ -1988,9 +1988,9 @@ async fn the_summary_url_and_prompt_set_in_settings_shape_the_next_summary_reque
     find_setting(&mut visual, "session summary prompt");
     activate_window(&mut visual);
     click(&mut visual, prompt_selector(PromptKind::Session));
-    keys(&mut visual, "ctrl-a");
+    press(&mut visual, "ctrl-a");
     type_text(&mut visual, "Answer in haiku.");
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     send(&mut visual, "Tell me a story");
     wait_until(&mut visual, |_| !stored_summaries(&id).is_empty());
 
@@ -2010,9 +2010,9 @@ async fn reset_clears_the_refusal_of_a_blank_prompt_even_when_the_default_is_alr
     find_setting(&mut visual, "file summary prompt");
     activate_window(&mut visual);
     click(&mut visual, prompt_selector(PromptKind::File));
-    keys(&mut visual, "ctrl-a");
-    keys(&mut visual, "backspace");
-    keys(&mut visual, filter_shortcut());
+    press(&mut visual, "ctrl-a");
+    press(&mut visual, "backspace");
+    press(&mut visual, filter_shortcut());
     assert!(
         refusal(&view, &visual, Row::Prompt(PromptKind::File)).is_some(),
         "the blank prompt is refused"
@@ -2187,14 +2187,14 @@ async fn an_editor_in_place_of_settings_hands_on_the_focus_settings_was_to_give_
         click(visual, SETTINGS_BUTTON_SELECTOR);
     };
     let from_a_row: fn(&mut VisualTestContext) = |visual| {
-        keys(visual, PANE_FOCUS_KEYS[0]);
-        keys(visual, "down");
-        keys(visual, OPEN_SETTINGS_KEYS);
+        press(visual, PANE_FOCUS_KEYS[0]);
+        press(visual, "down");
+        press(visual, OPEN_SETTINGS_KEYS);
     };
     for (origin, open) in [("search", from_the_search_field), ("row", from_a_row)] {
         open(&mut visual);
         // Where the focus is to return is known once Settings closes.
-        keys(&mut visual, "escape");
+        press(&mut visual, "escape");
         let focused = visual.update(|window, cx| window.focused(cx));
         assert!(!composer_focused(&view, &mut visual), "{origin}");
 
@@ -2205,7 +2205,7 @@ async fn an_editor_in_place_of_settings_hands_on_the_focus_settings_was_to_give_
         });
         click(&mut visual, EDITOR_CANCEL_SELECTOR);
         assert!(view.read_with(&visual, |view, _| view.settings_modal().is_some()));
-        keys(&mut visual, "escape");
+        press(&mut visual, "escape");
 
         assert!(!dialog_open(&mut visual));
         assert_eq!(
@@ -2246,7 +2246,7 @@ async fn edit_beside_the_default_persona_opens_its_editor_and_finishing_returns_
         Some("Library / Personas / Dana")
     );
     press(&mut visual, SELECT_ALL_KEYS);
-    type_into_focus(&mut visual, "Dana Scully");
+    type_text(&mut visual, "Dana Scully");
     press(&mut visual, adamantine_gui::keyboard::SAVE_DRAFT_KEYS);
     assert!(library_closed(&view, &visual), "Save closes the Library");
     assert_eq!(breadcrumb(&view, &visual), "Settings / General");
@@ -2548,7 +2548,7 @@ async fn saving_the_instruct_default_edited_from_settings_stores_it_and_returns_
     });
     click(&mut visual, EDITOR_NAME_SELECTOR);
     press(&mut visual, SELECT_ALL_KEYS);
-    type_into_focus(&mut visual, "My Tekken");
+    type_text(&mut visual, "My Tekken");
 
     click(&mut visual, EDITOR_SAVE_SELECTOR);
     wait_until(&mut visual, |visual| library_closed(&view, visual));
@@ -2774,7 +2774,7 @@ async fn an_entered_text_shows_as_it_was_saved_and_is_not_written_again(cx: &mut
 
     let edited_by_hand = format!("{}# by hand\n", saved_config_text());
     std::fs::write(adamantine_config::config_path(), &edited_by_hand).expect("config is written");
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert_eq!(saved_config_text(), edited_by_hand);
 }
 
@@ -2916,7 +2916,7 @@ fn report_of_the_toast(
         panic!("Details shows a report");
     };
     assert_eq!(reported, title);
-    keys(visual, "escape");
+    press(visual, "escape");
     advance_feedback_clock(visual, Duration::from_secs(1));
     body.to_string()
 }
@@ -2986,7 +2986,7 @@ async fn a_text_whose_whole_write_failed_is_marked_in_its_row_until_it_is_saved(
             .map(|row| bounds_of(visual, leak(settings_row_selector(row))))
     };
     let before = places(&mut visual);
-    keys(&mut visual, "tab");
+    press(&mut visual, "tab");
     settle_stored_work(&mut visual);
     std::fs::write(adamantine_config::config_path(), config).expect("config is repaired");
 
@@ -3004,7 +3004,7 @@ async fn a_text_whose_whole_write_failed_is_marked_in_its_row_until_it_is_saved(
     assert_eq!(places(&mut visual), before, "no row moves");
 
     click(&mut visual, Field::ApiUrl.selector());
-    keys(&mut visual, "tab");
+    press(&mut visual, "tab");
     settle_stored_work(&mut visual);
     assert_eq!(refusal(&view, &visual), None);
     assert_eq!(saved_config().api_url.as_deref(), Some(url));

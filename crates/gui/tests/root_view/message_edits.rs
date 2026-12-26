@@ -25,7 +25,7 @@ use crate::unsent_messages::close_behind_a_held_rename;
 /// key, because a row scrolled out of sight by a reply streaming in cannot be clicked.
 pub(crate) fn edit_row(visual: &mut VisualTestContext, index: usize, addition: &str) {
     focus_message(visual, index);
-    keys(visual, "e");
+    press(visual, "e");
     visual.simulate_input(addition);
     visual.run_until_parked();
 }
@@ -64,7 +64,7 @@ async fn a_row_edit_is_stored_without_a_connection(cx: &mut TestAppContext) {
         assert_eq!(shown_texts(&view, &visual), ["Question", "Answer, edited"]);
 
         focus_message(&mut visual, 1);
-        keys(&mut visual, "e");
+        press(&mut visual, "e");
         assert_eq!(
             editor(&view, &visual).as_deref(),
             Some("Answer, edited"),
@@ -373,7 +373,7 @@ async fn an_edit_marks_its_message_and_the_line_under_the_composer_says_what_ent
             );
         }
 
-        keys(&mut visual, "escape");
+        press(&mut visual, "escape");
         draw_again(&mut visual);
         let row = bounds_of(&mut visual, leak(message_selector(edited)));
         assert_eq!(fill_of(&mut visual, row), None, "{place:?}");

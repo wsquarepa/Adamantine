@@ -80,12 +80,12 @@ async fn escape_leaves_the_passkey_form_and_then_closes_settings(cx: &mut TestAp
     let (view, mut visual) = open_passkey_form_in_settings(cx);
     type_text(&mut visual, "typed into the current passkey");
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     assert!(view.read_with(&visual, |view, cx| view.passkey_dialog(cx).is_none()));
     assert!(rendered(&mut visual, SETTINGS_SELECTOR).is_some());
     assert!(settings_has_focus(&view, &mut visual));
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(!dialog_open(&mut visual));
 }
 
@@ -144,7 +144,7 @@ async fn a_passkey_changed_in_settings_cannot_be_abandoned_midway_and_returns_to
 
     click(&mut visual, CHANGE_PASSKEY_SELECTOR);
     assert_eq!(buttons.map(|button| bounds_of(&mut visual, button)), idle);
-    keys(&mut visual, "enter escape");
+    press(&mut visual, "enter escape");
     click(&mut visual, CANCEL_PASSKEY_SELECTOR);
     click(&mut visual, CLOSE_SELECTOR);
     assert!(form.read_with(&visual, |form, _| form.is_busy()));
@@ -251,7 +251,7 @@ async fn an_unencrypted_directory_lists_no_passkey_row(cx: &mut TestAppContext) 
     open_settings_at(&mut visual, Section::DataSecurity);
     assert!(!row_shown(&mut visual, Row::Passkey));
 
-    keys(&mut visual, filter_shortcut());
+    press(&mut visual, filter_shortcut());
     type_text(&mut visual, "passkey");
 
     assert!(!row_shown(&mut visual, Row::Passkey));
@@ -316,7 +316,7 @@ fn type_passkey_entries(
     confirmation: &str,
 ) {
     let form = passkey_form(view, visual);
-    type_into_focus(visual, current);
+    type_text(visual, current);
     for (handle, text) in [
         (form.read_with(visual, |form, cx| form.new_focus(cx)), new),
         (
@@ -325,7 +325,7 @@ fn type_passkey_entries(
         ),
     ] {
         visual.update(|window, cx| window.focus(&handle, cx));
-        type_into_focus(visual, text);
+        type_text(visual, text);
     }
 }
 
@@ -372,7 +372,7 @@ async fn a_passkey_change_waits_for_a_count_that_is_still_reading_and_the_chat_s
     let replacement = data_dir.path().join("config.toml.next");
     std::fs::write(&replacement, &config).expect("the config is rewritten");
     std::fs::rename(&replacement, &config_path).expect("the config is back");
-    keys(&mut visual, "ctrl-a backspace");
+    press(&mut visual, "ctrl-a backspace");
 
     fill_passkey_dialog(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
     let form = passkey_form(&view, &visual);
@@ -423,7 +423,7 @@ async fn changing_the_passkey_from_the_dialog_is_what_the_next_launch_asks_for(
     submit_passkey_dialog(&view, &mut visual);
 
     assert!(view.read_with(&visual, |view, cx| view.passkey_dialog(cx).is_none()));
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(!dialog_open(&mut visual), "Settings closes");
     assert!(rendered(&mut visual, CHAT_SELECTOR).is_some());
     paste_into_composer(&mut visual, "/macro ");
@@ -556,7 +556,7 @@ async fn the_chat_keeps_working_with_the_new_keys_after_the_passkey_changes(
     fill_passkey_dialog(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
     submit_passkey_dialog(&view, &mut visual);
     assert!(view.read_with(&visual, |view, cx| view.passkey_dialog(cx).is_none()));
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     send_message(&view, &mut visual, "After the change");
 
@@ -614,8 +614,8 @@ async fn a_wrong_current_passkey_or_mismatched_confirmation_is_refused_in_the_di
     assert!(rendered(&mut visual, PASSKEY_DIALOG_ERROR_SELECTOR).is_some());
 
     // The confirmation has the focus.
-    keys(&mut visual, SELECT_ALL_KEYS);
-    type_into_focus(&mut visual, NEW_PASSKEY);
+    press(&mut visual, SELECT_ALL_KEYS);
+    type_text(&mut visual, NEW_PASSKEY);
     assert_eq!(
         passkey_dialog_error(&view, &visual),
         None,
@@ -633,7 +633,7 @@ async fn a_wrong_current_passkey_or_mismatched_confirmation_is_refused_in_the_di
     assert!(view.read_with(&visual, |view, _| view.keys().is_some()));
 
     // Only the current passkey was emptied, and it has the focus.
-    type_into_focus(&mut visual, PASSKEY);
+    type_text(&mut visual, PASSKEY);
     submit_passkey_dialog(&view, &mut visual);
 
     assert!(
@@ -752,7 +752,7 @@ async fn keys_the_keyring_takes_after_the_passkey_changed_are_not_remembered(
     wait_until(&mut visual, |_| store.has_asked());
     fill_passkey_dialog(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
     submit_passkey_dialog(&view, &mut visual);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     unlock_keyring.send(()).expect("the store is waiting");
     let refusal = FeedbackText::Toast("Could not remember this device".into());

@@ -36,7 +36,7 @@ use adamantine_gui::library::{Kind, NEW_SELECTOR as LIBRARY_NEW_SELECTOR, rail_s
 /// Replaces the whole of the focused composer's text with `text`, as selecting it and typing does.
 fn replace_composer_text(visual: &mut VisualTestContext, text: &str) {
     visual.simulate_keystrokes("ctrl-a backspace");
-    type_into_focus(visual, text);
+    type_text(visual, text);
 }
 
 #[gpui::test]
@@ -76,7 +76,7 @@ async fn the_drawer_opens_from_every_pane_and_again_on_the_command_being_typed(
         visual.simulate_keystrokes(pane);
         visual.run_until_parked();
         open_drawer_with_keys(&view, &mut visual);
-        type_into_focus(&mut visual, "ret");
+        type_text(&mut visual, "ret");
         visual.simulate_keystrokes("escape");
         visual.run_until_parked();
         assert!(!drawer_open(&view, &visual), "{pane}");
@@ -200,7 +200,7 @@ async fn clicking_a_drawer_row_runs_its_command(cx: &mut TestAppContext) {
     let messages = [(Role::User, "Hello"), (Role::Assistant, "Hi")];
     let (view, mut visual, _id) = open_chat(cx, &mock_backend_url(&server), &messages);
     open_drawer_with_keys(&view, &mut visual);
-    type_into_focus(&mut visual, "re");
+    type_text(&mut visual, "re");
     assert_eq!(
         drawer_commands(&view, &visual)[..2],
         ["/retry", "/continue"]
@@ -301,7 +301,7 @@ async fn the_drawer_scrolls_to_keep_the_highlighted_row_in_view(cx: &mut TestApp
     let macros: Vec<_> = names.iter().map(|name| (&**name, "Hello")).collect();
     let (view, mut visual, _id) = open_chat_with_macros(cx, "http://127.0.0.1:9/v1", &macros);
     open_drawer_with_keys(&view, &mut visual);
-    type_into_focus(&mut visual, "macro ");
+    type_text(&mut visual, "macro ");
     settle_stored_work(&mut visual);
     let last = names.last().expect("macros are stored");
     let drawer = bounds_of(&mut visual, DRAWER_SELECTOR);
@@ -326,7 +326,7 @@ async fn the_drawer_highlights_the_current_row(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let (view, mut visual, _id) = open_chat(cx, "http://127.0.0.1:9/v1", &[]);
     open_drawer_with_keys(&view, &mut visual);
-    type_into_focus(&mut visual, "re");
+    type_text(&mut visual, "re");
     let accent = visual.update(|_, cx| Theme::global(cx).accent);
 
     for (keys, current) in [
@@ -581,7 +581,7 @@ async fn a_slash_in_an_empty_composer_opens_the_drawer(cx: &mut TestAppContext) 
     assert!(composer_focused(&view, &mut visual));
     assert_eq!(drawer_commands(&view, &visual).len(), solo_commands().len());
 
-    type_into_focus(&mut visual, "ret");
+    type_text(&mut visual, "ret");
     assert_eq!(drawer_commands(&view, &visual).first(), Some(&"/retry"));
     assert_eq!(composer_text(&view, &visual), "/ret");
 
@@ -609,7 +609,7 @@ async fn typing_two_slashes_sends_a_message_that_starts_with_one(cx: &mut TestAp
     assert!(composer_focused(&view, &mut visual));
     assert_eq!(composer_text(&view, &visual), "//");
 
-    type_into_focus(&mut visual, "hello");
+    type_text(&mut visual, "hello");
     assert_eq!(
         composer_text(&view, &visual),
         "//hello",
@@ -648,12 +648,12 @@ async fn after_macro_the_drawer_lists_the_macros_by_name_with_their_first_lines(
     );
     focus_composer(&mut visual);
 
-    type_into_focus(&mut visual, "/macro");
+    type_text(&mut visual, "/macro");
     assert!(
         drawer_macros(&view, &visual).is_empty(),
         "the command list is shown until the space"
     );
-    type_into_focus(&mut visual, " ");
+    type_text(&mut visual, " ");
 
     assert!(drawer_open(&view, &visual));
     assert!(drawer_commands(&view, &visual).is_empty());
@@ -677,16 +677,16 @@ async fn after_macro_the_drawer_lists_the_macros_by_name_with_their_first_lines(
         None
     );
 
-    type_into_focus(&mut visual, "GR");
+    type_text(&mut visual, "GR");
     assert_eq!(macro_list(&view, &visual), ["Greet", "grumble"]);
-    type_into_focus(&mut visual, "u");
+    type_text(&mut visual, "u");
     assert_eq!(macro_list(&view, &visual), ["grumble"]);
-    type_into_focus(&mut visual, "x");
+    type_text(&mut visual, "x");
     assert!(!drawer_open(&view, &visual), "nothing matches");
     visual.simulate_keystrokes("backspace");
     assert_eq!(macro_list(&view, &visual), ["grumble"]);
 
-    type_into_focus(&mut visual, "mble ");
+    type_text(&mut visual, "mble ");
     assert!(!drawer_open(&view, &visual), "whitespace ends the name");
 }
 
@@ -750,10 +750,10 @@ async fn a_failed_macro_list_stays_in_the_drawer_while_the_name_is_typed(cx: &mu
     focus_composer(&mut visual);
     let card = bounds_of(&mut visual, COMPOSER_CARD_SELECTOR);
 
-    type_into_focus(&mut visual, "/macro ");
+    type_text(&mut visual, "/macro ");
     let failure = unlisted_macros(&view, &visual).expect("the drawer says why");
     assert!(matches!(failure, Unlisted::Failed(_)));
-    type_into_focus(&mut visual, "gr");
+    type_text(&mut visual, "gr");
 
     assert_eq!(unlisted_macros(&view, &visual), Some(failure));
     assert!(rendered(&mut visual, DRAWER_UNLISTED_SELECTOR).is_some());
@@ -821,7 +821,7 @@ async fn escape_puts_back_what_was_typed_before_the_drawer_filled_anything(
 /// The Macros the drawer lists once `/macro ` is typed into the emptied composer.
 fn next_drawer(view: &Entity<AppView>, visual: &mut VisualTestContext) -> Vec<String> {
     select_all_and_clear(visual);
-    type_into_focus(visual, "/macro ");
+    type_text(visual, "/macro ");
     macro_list(view, visual)
 }
 
@@ -837,9 +837,9 @@ async fn the_next_drawer_lists_what_the_library_saved_deleted_and_imported(
     click(&mut visual, leak(rail_selector(Kind::Macro)));
 
     click(&mut visual, LIBRARY_NEW_SELECTOR);
-    type_into_focus(&mut visual, "second");
+    type_text(&mut visual, "second");
     click(&mut visual, MACRO_EDITOR_TEMPLATE_SELECTOR);
-    type_into_focus(&mut visual, "Two");
+    type_text(&mut visual, "Two");
     press(&mut visual, SAVE_DRAFT_KEYS);
     press(&mut visual, "escape");
     assert!(library_closed(&view, &visual));
@@ -878,12 +878,12 @@ async fn tab_or_enter_on_a_macro_fills_its_name_for_arguments_and_closes_the_dra
     );
     focus_composer(&mut visual);
 
-    type_into_focus(&mut visual, "/macro gr");
+    type_text(&mut visual, "/macro gr");
     press(&mut visual, "tab");
     assert_eq!(composer_text(&view, &visual), "/macro Greet ");
     assert!(!drawer_open(&view, &visual));
     assert!(composer_focused(&view, &mut visual));
-    type_into_focus(&mut visual, "Ada");
+    type_text(&mut visual, "Ada");
     assert_eq!(composer_text(&view, &visual), "/macro Greet Ada");
 
     replace_composer_text(&mut visual, "/m GR");
@@ -912,14 +912,14 @@ async fn running_bare_macro_fills_it_and_shows_the_list(cx: &mut TestAppContext)
 
     replace_composer_text(&mut visual, "");
     open_drawer_with_keys(&view, &mut visual);
-    type_into_focus(&mut visual, "mac");
+    type_text(&mut visual, "mac");
     press_enter(&mut visual);
     assert_eq!(composer_text(&view, &visual), "/macro ", "one Enter fills");
     assert_eq!(macro_list(&view, &visual), ["greet"]);
 
     replace_composer_text(&mut visual, "");
     open_drawer_with_keys(&view, &mut visual);
-    type_into_focus(&mut visual, "mac");
+    type_text(&mut visual, "mac");
     click(&mut visual, leak(drawer_row_selector("/macro")));
     assert_eq!(composer_text(&view, &visual), "/macro ");
     assert_eq!(macro_list(&view, &visual), ["greet"]);
@@ -935,7 +935,7 @@ async fn without_macros_the_list_offers_new_macro_which_returns_to_the_composer(
     activate_window(&mut visual);
     focus_composer(&mut visual);
 
-    type_into_focus(&mut visual, "/macro ");
+    type_text(&mut visual, "/macro ");
     settle_stored_work(&mut visual);
     assert!(drawer_open(&view, &visual));
     assert!(drawer_macros(&view, &visual).is_empty());
@@ -960,9 +960,9 @@ async fn without_macros_the_list_offers_new_macro_which_returns_to_the_composer(
 
     press(&mut visual, "tab");
     click(&mut visual, EDITOR_NAME_SELECTOR);
-    type_into_focus(&mut visual, "welcome");
+    type_text(&mut visual, "welcome");
     click(&mut visual, MACRO_EDITOR_TEMPLATE_SELECTOR);
-    type_into_focus(&mut visual, "Welcome {{}}!");
+    type_text(&mut visual, "Welcome {{}}!");
     press(&mut visual, SAVE_DRAFT_KEYS);
 
     assert!(library_closed(&view, &visual));
@@ -992,14 +992,14 @@ async fn enter_on_a_macro_typed_in_full_runs_it_and_tab_fills_it(cx: &mut TestAp
     );
     focus_composer(&mut visual);
 
-    type_into_focus(&mut visual, "/macro SUMMARY");
+    type_text(&mut visual, "/macro SUMMARY");
     assert_eq!(macro_list(&view, &visual), ["Summary"]);
     press(&mut visual, "tab");
     assert_eq!(composer_text(&view, &visual), "/macro Summary ");
     assert!(stored_messages(&id).is_empty());
 
     replace_composer_text(&mut visual, "");
-    type_into_focus(&mut visual, "/m SUMMARY");
+    type_text(&mut visual, "/m SUMMARY");
     assert_eq!(macro_list(&view, &visual), ["Summary"]);
     press_enter(&mut visual);
     settle_stored_work(&mut visual);

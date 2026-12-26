@@ -227,7 +227,7 @@ async fn the_banner_stands_under_the_last_message_and_typing_moves_nothing(
     assert_eq!(banner.bottom(), card.top(), "it stands on the composer");
     assert!(sent.bottom() <= banner.top(), "{sent:?} {banner:?}");
 
-    type_into_focus(&mut visual, "Never mind");
+    type_text(&mut visual, "Never mind");
     assert_eq!(rendered(&mut visual, WHO_SPEAKS_NEXT_STATUS_SELECTOR), None);
     assert_eq!(bounds_of(&mut visual, MESSAGE_LIST_SELECTOR), list);
     assert_eq!(
@@ -265,13 +265,13 @@ async fn an_open_drawer_takes_the_banners_place_and_typing_a_message_hides_it(
 
     press(&mut visual, "backspace");
     assert!(rendered(&mut visual, WHO_SPEAKS_NEXT_STATUS_SELECTOR).is_some());
-    type_into_focus(&mut visual, "/");
+    type_text(&mut visual, "/");
     assert!(drawer_open(&view, &visual));
     assert_eq!(rendered(&mut visual, WHO_SPEAKS_NEXT_STATUS_SELECTOR), None);
     assert!(who_speaks_next(&view, &visual).is_some());
 
     press(&mut visual, "backspace");
-    type_into_focus(&mut visual, "Never mind");
+    type_text(&mut visual, "Never mind");
     assert_eq!(who_speaks_next(&view, &visual), None);
     assert_eq!(rendered(&mut visual, WHO_SPEAKS_NEXT_STATUS_SELECTOR), None);
 }
@@ -306,7 +306,7 @@ async fn a_mention_with_text_posts_it_under_the_plain_name_and_that_muted_member
     assert_eq!(composer_text(&view, &visual), "Bob Builder ");
     assert!(mentions_listed(&view, &visual).is_empty());
 
-    type_into_focus(&mut visual, "hi @A");
+    type_text(&mut visual, "hi @A");
     assert!(
         mentions_listed(&view, &visual).is_empty(),
         "a later @ is plain text"
@@ -614,7 +614,7 @@ async fn up_and_down_wrap_through_the_mention_drawer_escape_closes_it_and_a_clic
     assert_eq!(composer_text(&view, &visual), "@");
     assert_eq!(mention_chip(&view, &visual), None);
 
-    type_into_focus(&mut visual, "B");
+    type_text(&mut visual, "B");
     assert_eq!(mentions_listed(&view, &visual), [BOB]);
     click(&mut visual, leak(drawer_row_selector(BOB)));
     visual.run_until_parked();
@@ -641,7 +641,7 @@ async fn a_refused_forced_send_comes_back_with_its_mention_chip(cx: &mut TestApp
     type_message(&mut visual, "@b");
     press_enter(&mut visual);
     visual.run_until_parked();
-    type_into_focus(&mut visual, "hi");
+    type_text(&mut visual, "hi");
     std::fs::write(adamantine_config::config_path(), "tls_skip_verify = nope\n")
         .expect("config.toml is writable");
 

@@ -256,7 +256,7 @@ async fn tab_passes_over_an_icon_that_the_pill_covers(cx: &mut TestAppContext) {
     );
 
     // The first control after the row. The icon would show the stored text.
-    keys(&mut visual, "tab");
+    press(&mut visual, "tab");
     activate_focused(&mut visual);
     draw_again(&mut visual);
 
@@ -441,12 +441,12 @@ async fn the_message_the_user_is_on_stays_in_view_when_the_window_changes_size(
         ("focused", 6, |visual| focus_message(visual, 6)),
         ("edited in its row", 7, |visual| {
             focus_message(visual, 7);
-            keys(visual, "e");
+            press(visual, "e");
             assert!(rendered(visual, EDITOR_SELECTOR).is_some());
         }),
         ("edited in the composer", 12, |visual| {
             focus_message(visual, 12);
-            keys(visual, "e");
+            press(visual, "e");
             assert!(rendered(visual, COMPOSER_EDIT_SELECTOR).is_some());
         }),
         ("clicked at the end", 12, |visual| {
@@ -463,7 +463,7 @@ async fn the_message_the_user_is_on_stays_in_view_when_the_window_changes_size(
             resize(&mut visual, window);
             assert_in_view(&mut visual, index, &format!("{what} at {window:?}"));
         }
-        keys(&mut visual, "escape");
+        press(&mut visual, "escape");
     }
 }
 
@@ -511,7 +511,7 @@ async fn a_list_back_at_its_end_follows_it_again(cx: &mut TestAppContext) {
         ("an edit cancelled in the composer", |visual| {
             hover(visual, leak(message_selector(12)));
             click(visual, leak(edit_selector(12)));
-            keys(visual, "escape");
+            press(visual, "escape");
             assert_eq!(rendered(visual, COMPOSER_EDIT_SELECTOR), None);
         }),
         ("a message clicked, then a narrow window", |visual| {
@@ -752,7 +752,7 @@ async fn a_draft_keeps_its_files_focus_and_undo_when_a_character_is_chosen(
     assert!(composer_focused(&view, &mut visual));
     assert_eq!(composer_text(&view, &visual), "Before choosing");
     assert_eq!(thumbnails(&view, &visual), files);
-    keys(
+    press(
         &mut visual,
         if cfg!(target_os = "macos") {
             "cmd-z"

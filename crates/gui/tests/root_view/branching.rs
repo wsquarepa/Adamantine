@@ -541,7 +541,7 @@ async fn opening_the_library_keeps_an_edit_and_leaving_the_session_ends_it_and_k
     click(&mut visual, leak(edit_selector(0)));
     click(&mut visual, LIBRARY_BUTTON_SELECTOR);
     assert!(editing_in_composer(&view, &visual));
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert_eq!(composer_text(&view, &visual), "message 0");
 
     click_row(&mut visual, &ids[1]);

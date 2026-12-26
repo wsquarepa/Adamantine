@@ -157,8 +157,8 @@ async fn choosing_a_character_opens_the_wizard_on_its_filter_and_escape_returns_
         ["Bob Builder, Used by no sessions"]
     );
     for key in ["tab", "shift-tab"] {
-        for press in 0..8 {
-            keys(&mut visual, key);
+        for number in 0..8 {
+            press(&mut visual, key);
             let wizard = wizard(&view, &visual);
             let inside = visual.update(|window, cx| {
                 wizard
@@ -166,11 +166,11 @@ async fn choosing_a_character_opens_the_wizard_on_its_filter_and_escape_returns_
                     .focus_handle(cx)
                     .contains_focused(window, cx)
             });
-            assert!(inside, "{key} number {press} left the wizard");
+            assert!(inside, "{key} number {number} left the wizard");
         }
     }
 
-    keys(&mut visual, "escape escape");
+    press(&mut visual, "escape escape");
 
     assert!(
         !dialog_open(&mut visual),
@@ -190,9 +190,9 @@ async fn the_wizard_is_finished_by_keyboard_alone(cx: &mut TestAppContext) {
     open_wizard(&view, &mut visual);
 
     type_text(&mut visual, "ada");
-    keys(&mut visual, "down enter");
+    press(&mut visual, "down enter");
     assert_eq!(chosen_character(&view, &visual).as_deref(), Some(ADA_NAME));
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
 
     assert_eq!(announced(&view, &visual), "Step 2 of 3");
     assert_eq!(
@@ -203,19 +203,19 @@ async fn the_wizard_is_finished_by_keyboard_alone(cx: &mut TestAppContext) {
         chosen_persona(&view, &visual),
         PersonaPick::Persona(persona_id(CHARLES_NAME))
     );
-    keys(&mut visual, "tab right");
+    press(&mut visual, "tab right");
     assert_eq!(
         chosen_persona(&view, &visual),
         PersonaPick::Persona(persona_id(CHARLES_NAME)),
         "arrows move the cursor without picking"
     );
-    keys(&mut visual, "space");
+    press(&mut visual, "space");
     assert_eq!(
         chosen_persona(&view, &visual),
         PersonaPick::Persona(persona_id(DANA_NAME))
     );
-    keys(&mut visual, "left space");
-    keys(&mut visual, primary_enter());
+    press(&mut visual, "left space");
+    press(&mut visual, primary_enter());
 
     assert_eq!(announced(&view, &visual), "Step 3 of 3");
     assert!(rendered(&mut visual, WIZARD_SUMMARY_SELECTOR).is_some());
@@ -224,9 +224,9 @@ async fn the_wizard_is_finished_by_keyboard_alone(cx: &mut TestAppContext) {
         Some("Ada Lovelace as Charles")
     );
     assert_eq!(chosen_preset(&view, &visual), DEFAULT_SAMPLING_PRESET_ID);
-    keys(&mut visual, "enter down enter");
+    press(&mut visual, "enter down enter");
     assert_eq!(chosen_preset(&view, &visual), warm);
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
 
     assert!(!dialog_open(&mut visual));
     assert!(!wizard_is_open(&view, &visual));
@@ -432,7 +432,7 @@ async fn new_preset_in_the_wizard_opens_the_editor_over_it_and_chooses_the_saved
         wizard_value(&view, &visual, |wizard, _| wizard.sampling_preset()),
         DEFAULT_SAMPLING_PRESET_ID
     );
-    type_into_focus(&mut visual, "Terse");
+    type_text(&mut visual, "Terse");
     press(&mut visual, SAVE_DRAFT_KEYS);
     wait_until(&mut visual, |visual| library_closed(&view, visual));
     let terse = stored_database()
@@ -495,7 +495,7 @@ async fn the_wizard_side_panel_shows_about_and_the_first_message_of_the_card_at_
     let (view, mut visual, _, _) = open_wizard_app(cx, None);
     open_wizard(&view, &mut visual);
 
-    keys(&mut visual, "tab");
+    press(&mut visual, "tab");
 
     assert_eq!(
         wizard_about(&view, &visual).as_deref(),
@@ -507,7 +507,7 @@ async fn the_wizard_side_panel_shows_about_and_the_first_message_of_the_card_at_
     assert!(panel.left() >= card.right());
     assert_eq!(chosen_character(&view, &visual), None);
 
-    keys(&mut visual, "right");
+    press(&mut visual, "right");
 
     assert_eq!(
         wizard_about(&view, &visual).as_deref(),
@@ -541,7 +541,7 @@ async fn the_wizard_details_show_unsupported_tags_literally(cx: &mut TestAppCont
         })
     };
 
-    keys(&mut visual, "tab");
+    press(&mut visual, "tab");
 
     assert_eq!(
         shown(&view, &visual),
@@ -551,9 +551,9 @@ async fn the_wizard_details_show_unsupported_tags_literally(cx: &mut TestAppCont
         ]
     );
 
-    keys(&mut visual, "space");
-    keys(&mut visual, primary_enter());
-    keys(&mut visual, "tab right");
+    press(&mut visual, "space");
+    press(&mut visual, primary_enter());
+    press(&mut visual, "tab right");
 
     assert_eq!(
         shown(&view, &visual),
@@ -571,7 +571,7 @@ async fn focusing_a_wizard_grid_with_the_mouse_leaves_its_cursor_alone(cx: &mut 
 
     visual.simulate_click(below_the_cards, Modifiers::none());
     visual.run_until_parked();
-    keys(&mut visual, "right");
+    press(&mut visual, "right");
 
     assert_eq!(
         wizard_about(&view, &visual).as_deref(),
@@ -724,7 +724,7 @@ async fn the_wizard_marks_the_picked_card_and_frames_the_highlighted_one(cx: &mu
         [(true, true, true), (false, false, false)]
     );
 
-    keys(&mut visual, "right");
+    press(&mut visual, "right");
     assert_eq!(
         marks(&mut visual),
         [(false, true, true), (true, false, false)]
@@ -826,7 +826,7 @@ async fn the_persona_step_shows_cards_with_a_search_and_a_description(cx: &mut T
     let (view, mut visual, _, _) = open_wizard_app(cx, Some(CHARLES_NAME));
     open_wizard(&view, &mut visual);
     click(&mut visual, leak(new_chat_card(ADA_NAME)));
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
     let without = leak(new_chat_persona(None));
     let charles = leak(new_chat_persona(Some(CHARLES_NAME)));
 
@@ -862,11 +862,11 @@ async fn the_persona_step_shows_cards_with_a_search_and_a_description(cx: &mut T
         PersonaPick::Persona(persona_id(CHARLES_NAME))
     );
 
-    keys(&mut visual, "tab");
+    press(&mut visual, "tab");
     assert_eq!(wizard_about(&view, &visual).as_deref(), Some("A reader."));
 
-    keys(&mut visual, filter_shortcut());
-    keys(&mut visual, "backspace backspace backspace backspace");
+    press(&mut visual, filter_shortcut());
+    press(&mut visual, "backspace backspace backspace backspace");
     assert_eq!(
         wizard_cards(&view, &visual),
         ["No persona", "Charles, default", "Dana"]
@@ -891,12 +891,12 @@ async fn escape_in_the_wizards_filter_empties_it_before_it_closes_the_wizard(
     type_text(&mut visual, "zzz");
     assert!(wizard_cards(&view, &visual).is_empty());
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     assert!(wizard_is_open(&view, &visual));
     assert_eq!(wizard_cards(&view, &visual), all);
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     assert!(!wizard_is_open(&view, &visual));
 }
@@ -907,7 +907,7 @@ async fn no_persona_is_drawn_as_nobody_on_its_card_and_beside_the_grid(cx: &mut 
     let (view, mut visual, _, _) = open_wizard_app(cx, None);
     open_wizard(&view, &mut visual);
     click(&mut visual, leak(new_chat_card(ADA_NAME)));
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
 
     let card = bounds_of(&mut visual, leak(new_chat_persona(None)));
     let panel = bounds_of(&mut visual, WIZARD_DETAIL_SELECTOR);
@@ -923,7 +923,7 @@ async fn space_places_the_persona_cursor_before_picking_a_card(cx: &mut TestAppC
     let (view, mut visual, _, _) = open_wizard_app(cx, Some(CHARLES_NAME));
     open_wizard(&view, &mut visual);
     click(&mut visual, leak(new_chat_card(ADA_NAME)));
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
     let card = bounds_of(&mut visual, leak(new_chat_persona(None)));
     let below_the_cards = point(card.center().x, card.bottom() + px(60.));
     visual.simulate_click(below_the_cards, Modifiers::none());
@@ -933,7 +933,7 @@ async fn space_places_the_persona_cursor_before_picking_a_card(cx: &mut TestAppC
         Some("An inventor of engines.")
     );
 
-    keys(&mut visual, "space");
+    press(&mut visual, "space");
 
     assert_eq!(wizard_about(&view, &visual), None);
     assert_eq!(
@@ -941,7 +941,7 @@ async fn space_places_the_persona_cursor_before_picking_a_card(cx: &mut TestAppC
         PersonaPick::Persona(persona_id(CHARLES_NAME))
     );
 
-    keys(&mut visual, "space");
+    press(&mut visual, "space");
 
     assert_eq!(chosen_persona(&view, &visual), PersonaPick::Without);
 }
@@ -952,8 +952,8 @@ async fn finalize_for_one_character_holds_the_sampling_preset_alone(cx: &mut Tes
     let (view, mut visual, _, _) = open_wizard_app(cx, Some(CHARLES_NAME));
     open_wizard(&view, &mut visual);
     click(&mut visual, leak(new_chat_card(ADA_NAME)));
-    keys(&mut visual, primary_enter());
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
 
     let dialog = bounds_of(&mut visual, NEW_CHAT_WIZARD_SELECTOR);
     let preset = bounds_of(&mut visual, WIZARD_PRESET_SELECTOR);
@@ -993,7 +993,7 @@ async fn space_picks_and_drops_a_character_and_the_footer_counts_them(cx: &mut T
         Some("Choose a character to continue")
     );
 
-    keys(&mut visual, "tab space");
+    press(&mut visual, "tab space");
     assert_eq!(chosen_character(&view, &visual).as_deref(), Some(ADA_NAME));
     assert_eq!(
         wizard_summary(&view, &visual).as_deref(),
@@ -1001,7 +1001,7 @@ async fn space_picks_and_drops_a_character_and_the_footer_counts_them(cx: &mut T
     );
     assert!(rendered(&mut visual, WIZARD_SUMMARY_SELECTOR).is_some());
 
-    keys(&mut visual, "space");
+    press(&mut visual, "space");
 
     assert_eq!(chosen_character(&view, &visual), None, "Space toggles off");
     assert_eq!(wizard_error(&view, &visual), None);
@@ -1014,7 +1014,7 @@ async fn advancing_needs_a_character_and_back_keeps_the_choices(cx: &mut TestApp
     open_wizard(&view, &mut visual);
     assert_eq!(rendered(&mut visual, WIZARD_BACK_SELECTOR), None);
 
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
     assert_eq!(announced(&view, &visual), "Step 1 of 3");
     assert_eq!(
         wizard_summary(&view, &visual).as_deref(),
@@ -1027,9 +1027,9 @@ async fn advancing_needs_a_character_and_back_keeps_the_choices(cx: &mut TestApp
     );
 
     click(&mut visual, leak(new_chat_card(BOB_NAME)));
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
     click(&mut visual, leak(new_chat_persona(Some(DANA_NAME))));
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
     assert_eq!(announced(&view, &visual), "Step 3 of 3");
 
     click(&mut visual, WIZARD_BACK_SELECTOR);
@@ -1042,14 +1042,14 @@ async fn advancing_needs_a_character_and_back_keeps_the_choices(cx: &mut TestApp
     assert_eq!(announced(&view, &visual), "Step 1 of 3");
     assert_eq!(chosen_character(&view, &visual).as_deref(), Some(BOB_NAME));
 
-    keys(&mut visual, "tab");
-    keys(&mut visual, filter_shortcut());
+    press(&mut visual, "tab");
+    press(&mut visual, filter_shortcut());
     type_text(&mut visual, "ada");
     assert_eq!(
         wizard_cards(&view, &visual),
         ["Ada Lovelace, Used by no sessions"]
     );
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
     assert_eq!(
         announced(&view, &visual),
         "Step 2 of 3",
@@ -1068,7 +1068,7 @@ async fn the_last_two_steps_say_their_line_in_one_place_after_back(cx: &mut Test
     let (view, mut visual, _, _) = open_wizard_app(cx, Some(CHARLES_NAME));
     open_wizard(&view, &mut visual);
     click(&mut visual, leak(new_chat_card(ADA_NAME)));
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
 
     for size in [
         size(px(MIN_WINDOW_WIDTH), px(MIN_WINDOW_HEIGHT)),
@@ -1076,7 +1076,7 @@ async fn the_last_two_steps_say_their_line_in_one_place_after_back(cx: &mut Test
     ] {
         visual.simulate_resize(size);
         let persona = bounds_of(&mut visual, WIZARD_SUMMARY_SELECTOR);
-        keys(&mut visual, primary_enter());
+        press(&mut visual, primary_enter());
         let back = bounds_of(&mut visual, WIZARD_BACK_SELECTOR);
         let create = bounds_of(&mut visual, WIZARD_NEXT_SELECTOR);
         let last = bounds_of(&mut visual, WIZARD_SUMMARY_SELECTOR);
@@ -1096,17 +1096,17 @@ async fn the_wizard_goes_back_by_keyboard(cx: &mut TestAppContext) {
     let (view, mut visual, _, _) = open_wizard_app(cx, Some(CHARLES_NAME));
     open_wizard(&view, &mut visual);
     click(&mut visual, leak(new_chat_card(BOB_NAME)));
-    keys(&mut visual, primary_enter());
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
     assert_eq!(announced(&view, &visual), "Step 3 of 3");
 
     // From the preset select, the next stop is Back.
-    keys(&mut visual, "tab");
+    press(&mut visual, "tab");
     activate_focused(&mut visual);
 
     assert_eq!(announced(&view, &visual), "Step 2 of 3");
     // From the persona filter: the grid, then Back.
-    keys(&mut visual, "tab tab");
+    press(&mut visual, "tab tab");
     activate_focused(&mut visual);
 
     assert_eq!(announced(&view, &visual), "Step 1 of 3");
@@ -1127,21 +1127,21 @@ async fn the_next_step_key_in_the_open_preset_list_picks_the_preset_and_creates_
     let (view, mut visual, _, warm) = open_wizard_app(cx, Some(CHARLES_NAME));
     open_wizard(&view, &mut visual);
     click(&mut visual, leak(new_chat_card(ADA_NAME)));
-    keys(&mut visual, primary_enter());
-    keys(&mut visual, primary_enter());
-    keys(&mut visual, "enter down");
+    press(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
+    press(&mut visual, "enter down");
     let option = leak(new_chat_preset_selector(warm));
     assert!(rendered(&mut visual, option).is_some(), "the list is open");
     assert_eq!(chosen_preset(&view, &visual), DEFAULT_SAMPLING_PRESET_ID);
 
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
 
     assert_eq!(rendered(&mut visual, option), None);
     assert_eq!(chosen_preset(&view, &visual), warm);
     assert!(wizard_is_open(&view, &visual));
     assert_eq!(stored_sessions().len(), 1);
 
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
 
     assert!(!wizard_is_open(&view, &visual));
     assert_eq!(stored_sessions().len(), 2);
@@ -1153,19 +1153,19 @@ async fn without_a_default_persona_the_wizard_preselects_none(cx: &mut TestAppCo
     let (view, mut visual, _, _) = open_wizard_app(cx, None);
     open_wizard(&view, &mut visual);
     click(&mut visual, leak(new_chat_card(BOB_NAME)));
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
 
     assert_eq!(
         wizard_cards(&view, &visual),
         ["No persona", "Charles", "Dana"]
     );
     assert_eq!(chosen_persona(&view, &visual), PersonaPick::Without);
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
     assert_eq!(
         wizard_summary(&view, &visual).as_deref(),
         Some("Bob Builder without a persona")
     );
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
 
     let created = open_id(&view, &visual).expect("the new chat is open");
     assert_eq!(stored_roles(&created), (Some(BOB_NAME.to_owned()), None));
@@ -1181,7 +1181,7 @@ async fn a_default_persona_that_is_not_stored_names_its_setting_and_a_persona_mu
     let (view, mut visual, _, _) = open_wizard_app_with(cx, || Some(PersonaId::generate()));
     open_wizard(&view, &mut visual);
     click(&mut visual, leak(new_chat_card(ADA_NAME)));
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
 
     let error = wizard_error(&view, &visual).expect("the problem is shown");
     assert!(
@@ -1190,7 +1190,7 @@ async fn a_default_persona_that_is_not_stored_names_its_setting_and_a_persona_mu
     );
     assert!(rendered(&mut visual, WIZARD_ERROR_SELECTOR).is_some());
     assert_eq!(chosen_persona(&view, &visual), PersonaPick::Undecided);
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
     assert_eq!(announced(&view, &visual), "Step 2 of 3");
     type_text(&mut visual, "dan");
     assert_eq!(
@@ -1198,12 +1198,12 @@ async fn a_default_persona_that_is_not_stored_names_its_setting_and_a_persona_mu
         Some("A reader."),
         "without a pick the panel describes the first listed persona"
     );
-    keys(&mut visual, "backspace backspace backspace");
+    press(&mut visual, "backspace backspace backspace");
 
-    keys(&mut visual, "tab space");
+    press(&mut visual, "tab space");
     assert_eq!(chosen_persona(&view, &visual), PersonaPick::Without);
     assert_eq!(wizard_error(&view, &visual), None);
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
     assert_eq!(announced(&view, &visual), "Step 3 of 3");
 }
 
@@ -1260,18 +1260,18 @@ async fn the_wizard_opens_past_stored_text_that_cannot_be_read(cx: &mut TestAppC
     refused(&mut visual, new_chat_card_selector(&bob));
     assert_eq!(chosen_character(&view, &visual), None);
     click(&mut visual, leak(new_chat_card_selector(&ada)));
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
     for persona in [&charles, &dana] {
         refused(&mut visual, new_chat_persona_selector(Some(persona)));
         assert_eq!(chosen_persona(&view, &visual), PersonaPick::Without);
     }
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
     let error = wizard_error(&view, &visual).expect("the last step says what it cannot offer");
     assert!(
         error.starts_with("The sampling presets cannot be listed:"),
         "{error}"
     );
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
     assert!(!wizard_is_open(&view, &visual), "the chat starts");
 }
 
@@ -1371,7 +1371,7 @@ async fn a_character_created_from_the_empty_wizard_is_listed_in_it(cx: &mut Test
     open_wizard(&view, &mut visual);
 
     click(&mut visual, WIZARD_CREATE_SELECTOR);
-    type_into_focus(&mut visual, "Grace Hopper");
+    type_text(&mut visual, "Grace Hopper");
     save(&mut visual);
 
     assert_eq!(
@@ -1463,7 +1463,7 @@ fn finalize_with(visual: &mut VisualTestContext, characters: &[&str], persona: O
 
 /// Closes the Library over the wizard's last step and goes back to its first.
 fn close_library_and_go_back(view: &Entity<AppView>, visual: &mut VisualTestContext) {
-    keys(visual, "escape");
+    press(visual, "escape");
     assert!(library_closed(view, visual));
     click(visual, WIZARD_BACK_SELECTOR);
     click(visual, WIZARD_BACK_SELECTOR);
@@ -1474,7 +1474,7 @@ async fn characters_changed_over_a_later_step_are_the_ones_back_leads_to(cx: &mu
     let _data_dir = isolated_data_dir();
     let (view, mut visual) = open_characters_over_the_last_step(cx);
     click(&mut visual, NEW_SELECTOR);
-    type_into_focus(&mut visual, "Grace");
+    type_text(&mut visual, "Grace");
     save(&mut visual);
     delete_card(&mut visual, Kind::Character, ADA_NAME);
 
@@ -1567,7 +1567,7 @@ async fn a_member_renamed_over_the_last_step_joins_the_group_under_the_new_name(
     click(&mut visual, leak(library_card(Kind::Character, BOB_NAME)));
     press(&mut visual, "f2");
     press(&mut visual, SELECT_ALL_KEYS);
-    type_into_focus(&mut visual, "Robert");
+    type_text(&mut visual, "Robert");
     save(&mut visual);
     press(&mut visual, "escape");
     click(&mut visual, WIZARD_NEXT_SELECTOR);
@@ -1589,13 +1589,13 @@ async fn personas_changed_over_a_later_step_are_the_ones_the_persona_step_shows(
     open_cards_over_the_last_step(&mut visual, Kind::Persona);
 
     click(&mut visual, NEW_SELECTOR);
-    type_into_focus(&mut visual, "Abe");
+    type_text(&mut visual, "Abe");
     save(&mut visual);
     click(&mut visual, leak(library_card(Kind::Persona, DANA_NAME)));
     press(&mut visual, "f2");
     press(&mut visual, "tab");
     press(&mut visual, SELECT_ALL_KEYS);
-    type_into_focus(&mut visual, "A writer.");
+    type_text(&mut visual, "A writer.");
     save(&mut visual);
     delete_card(&mut visual, Kind::Persona, CHARLES_NAME);
     press(&mut visual, "escape");
@@ -1703,7 +1703,7 @@ async fn an_unreadable_card_that_an_import_replaced_can_be_chosen(cx: &mut TestA
     choose_replace(&mut visual, 0, 0);
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     commit_import(&view, &mut visual);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     close_library_and_go_back(&view, &mut visual);
     click(&mut visual, leak(new_chat_card(ADA_NAME)));
@@ -1753,7 +1753,7 @@ async fn an_unreadable_default_persona_that_an_import_replaced_is_preselected(
     choose_replace(&mut visual, 1, 0);
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     commit_import(&view, &mut visual);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     click(&mut visual, leak(new_chat_card("Grace")));
     click(&mut visual, WIZARD_NEXT_SELECTOR);
 
@@ -1825,7 +1825,7 @@ async fn a_character_replaced_by_an_import_shows_its_new_picture_in_the_library_
     choose_replace(&mut visual, 0, 0);
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     commit_import(&view, &mut visual);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     let stored = db
         .load_character_picture(&ada)
@@ -1851,7 +1851,7 @@ async fn characters_imported_from_the_empty_wizard_are_listed_in_it(cx: &mut Tes
     settle_stored_work(&mut visual);
     import_rows(&view, &mut visual);
     commit_import(&view, &mut visual);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     assert_eq!(
         listed_cards(&view, &mut visual),
@@ -1879,7 +1879,7 @@ async fn an_import_that_ends_after_the_library_closed_still_lists_its_characters
         .expect("the write lock is taken");
 
     click(&mut visual, IMPORT_COMMIT_SELECTOR);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(library_closed(&view, &visual));
     assert!(wizard_cards(&view, &visual).is_empty());
     click(&mut visual, WIZARD_IMPORT_SELECTOR);

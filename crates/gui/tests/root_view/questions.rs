@@ -511,7 +511,7 @@ async fn a_working_question_takes_no_key_and_nothing_in_it_moves(cx: &mut TestAp
             assert!(accept.bottom() <= window.height && accept.right() <= window.width);
             if kind.is_some() {
                 click(&mut visual, CONFIRM_PASSKEY_SELECTOR);
-                type_into_focus(&mut visual, PASSKEY);
+                type_text(&mut visual, PASSKEY);
                 activate_focused(&mut visual);
             } else {
                 click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
@@ -523,7 +523,7 @@ async fn a_working_question_takes_no_key_and_nothing_in_it_moves(cx: &mut TestAp
             );
 
             activate_focused(&mut visual);
-            keys(&mut visual, "escape tab");
+            press(&mut visual, "escape tab");
             activate_focused(&mut visual);
             click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
             assert_eq!(started.borrow().len(), 1, "it works once");
@@ -547,7 +547,7 @@ async fn a_working_question_takes_no_key_and_nothing_in_it_moves(cx: &mut TestAp
             if kind.is_some() {
                 activate_focused(&mut visual);
                 assert_eq!(started.borrow().len(), 1, "the field is empty again");
-                type_into_focus(&mut visual, PASSKEY);
+                type_text(&mut visual, PASSKEY);
             }
             click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
             assert_eq!(started.borrow().len(), 2);
@@ -569,7 +569,7 @@ async fn a_passkey_leaves_its_field_for_the_work_alone(cx: &mut TestAppContext) 
     let _data_dir = isolated_data_dir();
     let (_view, mut visual) = open_visual_app_with(cx, plaintext_startup());
     let started = ask_directly(&mut visual, Some(Weight::Harmless), "Short.");
-    type_into_focus(&mut visual, PASSKEY);
+    type_text(&mut visual, PASSKEY);
     visual.write_to_clipboard(ClipboardItem::new_string("before".to_owned()));
     press(&mut visual, SELECT_ALL_KEYS);
     press(&mut visual, COPY_KEYS);
@@ -627,7 +627,7 @@ async fn the_passkey_forms_submit_on_enter_and_refuse_an_empty_field_in_place(
         FIRST_RUN_ERROR_SELECTOR,
         leak(said_line_selector(FIRST_RUN_ERROR_SELECTOR)),
     );
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(rendered(&mut visual, FIRST_RUN_ERROR_SELECTOR).is_some());
 
     let _data_dir = isolated_data_dir();
@@ -639,7 +639,7 @@ async fn the_passkey_forms_submit_on_enter_and_refuse_an_empty_field_in_place(
         UNLOCK_ERROR_SELECTOR,
         leak(said_line_selector(UNLOCK_ERROR_SELECTOR)),
     );
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(rendered(&mut visual, UNLOCK_ERROR_SELECTOR).is_some());
 
     unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
@@ -651,7 +651,7 @@ async fn the_passkey_forms_submit_on_enter_and_refuse_an_empty_field_in_place(
         CHANGE_PASSKEY_SELECTOR,
         PASSKEY_DIALOG_ERROR_SELECTOR,
     );
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert_eq!(rendered(&mut visual, PASSKEY_DIALOG_ERROR_SELECTOR), None);
 }
 

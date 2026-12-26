@@ -171,7 +171,7 @@ async fn back_up_now_is_switched_off_while_another_data_operation_runs(cx: &mut 
         open_settings(visual);
         type_text(visual, "back up now");
         let stops = tab_stop_count(visual);
-        keys(visual, "escape");
+        press(visual, "escape");
         stops
     };
     let idle = stops_around_back_up_now(&mut visual);
@@ -348,7 +348,7 @@ async fn a_back_up_now_that_ends_after_settings_closed_is_a_toast(cx: &mut TestA
 
     start_back_up_now(&view, &mut visual);
     // Escape reaches Settings before the executor takes the backup.
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     assert!(view.read_with(&visual, |view, _| view.settings_modal().is_none()));
     wait_until(&mut visual, |_| !shown.borrow().is_empty());
@@ -1132,8 +1132,8 @@ async fn the_backup_switch_and_a_retention_number_are_saved_to_config(cx: &mut T
     );
     assert_eq!(saved_config().backup.keep_all_days, 3);
 
-    keys(&mut visual, filter_shortcut());
-    keys(&mut visual, "ctrl-a");
+    press(&mut visual, filter_shortcut());
+    press(&mut visual, "ctrl-a");
     type_text(&mut visual, "automatic");
     click(&mut visual, BACKUPS_ENABLED_SELECTOR);
     assert!(!saved_config().backup.enabled);
@@ -1148,17 +1148,17 @@ async fn back_up_now_and_a_retention_number_work_from_the_keyboard(cx: &mut Test
 
     type_text(&mut visual, "back up now");
     // From the search field: the rail, the Close button, then Back up now.
-    keys(&mut visual, "tab tab tab");
+    press(&mut visual, "tab tab tab");
     activate_focused(&mut visual);
     assert_eq!(indexed_points_newest_first().len(), 1);
 
-    keys(&mut visual, "shift-tab shift-tab shift-tab");
-    keys(&mut visual, "ctrl-a");
+    press(&mut visual, "shift-tab shift-tab shift-tab");
+    press(&mut visual, "ctrl-a");
     type_text(&mut visual, "between full backups");
-    keys(&mut visual, "tab tab tab");
-    keys(&mut visual, "ctrl-a");
+    press(&mut visual, "tab tab tab");
+    press(&mut visual, "ctrl-a");
     type_text(&mut visual, "4");
-    keys(&mut visual, "enter");
+    press(&mut visual, "enter");
     assert_eq!(saved_config().backup.rebase_hard_ceiling, 4);
 }
 
@@ -1405,7 +1405,7 @@ async fn verify_keeps_a_retention_number_still_being_typed(cx: &mut TestAppConte
     click_in_settings(&mut visual, VERIFY_SELECTOR);
     wait_for_verify_result(&view, &mut visual);
     wait_for_restore(&view, &mut visual);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     assert!(!dialog_open(&mut visual));
     assert_eq!(saved_config().backup.rebase_hard_ceiling, 0);

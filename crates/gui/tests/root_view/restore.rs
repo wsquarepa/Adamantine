@@ -123,7 +123,7 @@ fn tab_to_backup_points(view: &Entity<AppView>, visual: &mut VisualTestContext) 
         if focused {
             return;
         }
-        keys(visual, "tab");
+        press(visual, "tab");
     }
     panic!("Tab never reached the backup point list");
 }
@@ -154,8 +154,8 @@ async fn up_and_down_pick_a_backup_point_whose_menu_outlasts_a_new_read_of_the_l
         .detach();
     });
 
-    keys(&mut visual, "down down down up");
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "down down down up");
+    press(&mut visual, "shift-f10");
     // A backup ends, and the list is read again with the new point on top.
     start_back_up_now(&view, &mut visual);
     show_listed_points(&view, &mut visual, 4);
@@ -198,12 +198,12 @@ async fn the_picked_backup_point_stays_picked_until_it_is_gone(cx: &mut TestAppC
         })
         .detach();
     });
-    keys(&mut visual, "down down");
+    press(&mut visual, "down down");
 
     start_back_up_now(&view, &mut visual);
     show_listed_points(&view, &mut visual, 4);
     tab_to_backup_points(&view, &mut visual);
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     choose_from_menu(&mut visual, 1);
     assert_eq!(asked.borrow().as_ref(), Some(&picked));
     assert_eq!(questions_asked(&shown, RESTORE_QUESTION), 1);
@@ -219,7 +219,7 @@ async fn the_picked_backup_point_stays_picked_until_it_is_gone(cx: &mut TestAppC
         listed.len() == 4 && listed.iter().all(|(id, _)| *id != picked)
     });
     tab_to_backup_points(&view, &mut visual);
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     assert!(!menu_is_open(&mut visual), "another point is picked");
 }
 
@@ -239,8 +239,8 @@ async fn a_restore_by_keyboard_brings_the_point_back_and_keeps_the_open_session_
     });
 
     tab_to_backup_points(&view, &mut visual);
-    keys(&mut visual, "down");
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "down");
+    press(&mut visual, "shift-f10");
     choose_from_menu(&mut visual, 1);
 
     let (title, body) = last_question(&shown);
@@ -265,9 +265,9 @@ async fn a_restore_by_keyboard_brings_the_point_back_and_keeps_the_open_session_
     );
     assert_eq!(stored_sessions().len(), 2, "nothing is restored on Cancel");
 
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     choose_from_menu(&mut visual, 1);
-    keys(&mut visual, "tab");
+    press(&mut visual, "tab");
     activate_focused(&mut visual);
     wait_for_restore(&view, &mut visual);
 
@@ -361,8 +361,8 @@ async fn the_window_takes_no_input_while_a_restore_runs_and_a_close_waits_for_it
         visual.run_until_parked();
         type_text(&mut visual, "typed during");
     }
-    keys(&mut visual, TOGGLE_SIDEBAR_KEYS);
-    keys(&mut visual, "escape");
+    press(&mut visual, TOGGLE_SIDEBAR_KEYS);
+    press(&mut visual, "escape");
     assert_eq!(
         settings_modal(&view, &visual).read_with(&visual, |s, cx| s.query(cx)),
         "",
@@ -523,7 +523,7 @@ async fn restoring_an_archived_point_asks_for_its_passkey_and_keeps_the_current_
     );
 
     click(&mut visual, CONFIRM_PASSKEY_SELECTOR);
-    type_into_focus(&mut visual, "not the passkey");
+    type_text(&mut visual, "not the passkey");
     submit_passkey_question(&mut visual);
     assert_eq!(
         question_error(&shown).as_deref(),
@@ -543,8 +543,8 @@ async fn restoring_an_archived_point_asks_for_its_passkey_and_keeps_the_current_
     let accept = bounds_of(&mut visual, CONFIRM_ACCEPT_SELECTOR);
 
     click(&mut visual, CONFIRM_PASSKEY_SELECTOR);
-    keys(&mut visual, "ctrl-a");
-    type_into_focus(&mut visual, ARCHIVED_PASSKEY);
+    press(&mut visual, "ctrl-a");
+    type_text(&mut visual, ARCHIVED_PASSKEY);
     assert_eq!(
         rendered(&mut visual, CONFIRM_ERROR_SELECTOR),
         None,
@@ -811,9 +811,9 @@ async fn an_open_edit_holds_back_a_restore_and_a_database_replace_and_an_unsaved
         Some("Save or cancel the open edit first.")
     );
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     focus_message(&mut visual, 1);
-    keys(&mut visual, "e escape");
+    press(&mut visual, "e escape");
     open_settings_at(&mut visual, Section::DataSecurity);
     show_listed_points(&view, &mut visual, 1);
     click(&mut visual, leak(restore_selector(&point)));
@@ -901,17 +901,17 @@ async fn an_archived_chains_passkey_never_reaches_the_credential_store(cx: &mut 
     show_listed_points(&view, &mut visual, 2);
 
     click(&mut visual, leak(check_with_passkey_selector(&archived)));
-    type_into_focus(&mut visual, ARCHIVED_PASSKEY);
+    type_text(&mut visual, ARCHIVED_PASSKEY);
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     wait_for_verify_result(&view, &mut visual);
     unchanged("checking the chain");
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     open_settings_at(&mut visual, Section::DataSecurity);
     show_listed_points(&view, &mut visual, 2);
     click_in_settings(&mut visual, leak(restore_selector(&archived)));
     click(&mut visual, CONFIRM_PASSKEY_SELECTOR);
-    type_into_focus(&mut visual, ARCHIVED_PASSKEY);
+    type_text(&mut visual, ARCHIVED_PASSKEY);
     submit_passkey_question(&mut visual);
     wait_for_restore(&view, &mut visual);
     assert_eq!(open_session_names(&view, &visual), ["From the old passkey"]);
@@ -1040,7 +1040,7 @@ async fn a_replace_whose_sessions_cannot_be_listed_says_so_and_lists_none_of_the
     assert_eq!(sidebar_session_ids(&view, &visual), Vec::<String>::new());
     assert_eq!(open_id(&view, &visual), None);
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     open_settings_at(&mut visual, Section::DataSecurity);
     assert_eq!(
         sidebar_error(&view, &visual),

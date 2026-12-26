@@ -137,7 +137,7 @@ async fn two_characters_sharing_a_name_are_refused_on_step_one(cx: &mut TestAppC
         "{refusal}"
     );
     assert!(rendered(&mut visual, WIZARD_ERROR_SELECTOR).is_some());
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
     assert_eq!(
         wizard_value(&view, &visual, |wizard, _| wizard.announcement()),
         "Step 1 of 3"
@@ -147,7 +147,7 @@ async fn two_characters_sharing_a_name_are_refused_on_step_one(cx: &mut TestAppC
     assert_eq!(error(&view, &visual), None, "dropping one clears it");
     click_card(&mut visual, "C3");
     assert_eq!(error(&view, &visual), None);
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
     assert_eq!(
         wizard_value(&view, &visual, |wizard, _| wizard.announcement()),
         "Step 2 of 3"
@@ -212,13 +212,13 @@ async fn a_group_is_created_by_keyboard_alone(cx: &mut TestAppContext) {
     let (view, mut visual, warm) = open_cast_app(cx);
     open_wizard(&view, &mut visual);
 
-    keys(&mut visual, "tab space right space right space");
+    press(&mut visual, "tab space right space right space");
     assert_eq!(
         chosen_names(&view, &visual),
         [ADA_NAME, BOB_NAME, CAROL_NAME]
     );
-    keys(&mut visual, primary_enter());
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
 
     assert_eq!(
         summary(&view, &visual).as_deref(),
@@ -226,28 +226,28 @@ async fn a_group_is_created_by_keyboard_alone(cx: &mut TestAppContext) {
     );
     assert_eq!(readings(&view, &visual), ["50%, 33% share"; 3]);
     assert_eq!(mode(&view, &visual), ChatMode::ActionValue);
-    keys(&mut visual, "enter down enter");
+    press(&mut visual, "enter down enter");
 
     // Three members give six notches, and each starts on the third.
-    keys(&mut visual, "tab right right right");
-    keys(&mut visual, "tab home");
-    keys(&mut visual, "tab left");
+    press(&mut visual, "tab right right right");
+    press(&mut visual, "tab home");
+    press(&mut visual, "tab left");
     assert_eq!(
         readings(&view, &visual),
         ["100%, 75% share", "0%, 0% share", "33%, 25% share"]
     );
 
-    keys(&mut visual, "tab down");
+    press(&mut visual, "tab down");
     assert_eq!(mode(&view, &visual), ChatMode::WeightedRandom);
-    keys(&mut visual, "down");
+    press(&mut visual, "down");
     assert_eq!(mode(&view, &visual), ChatMode::RoundRobin);
-    keys(&mut visual, "up");
+    press(&mut visual, "up");
     assert_eq!(mode(&view, &visual), ChatMode::WeightedRandom);
 
     // The speaker modes are one tab stop, so one Tab leaves them for the scenario.
-    keys(&mut visual, "tab");
+    press(&mut visual, "tab");
     type_text(&mut visual, "A shared workshop.");
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
 
     assert!(!wizard_is_open(&view, &visual));
     let created = open_id(&view, &visual).expect("the new group is open");
@@ -277,8 +277,8 @@ fn finalize_with(visual: &mut VisualTestContext, names: &[&str]) {
     for name in names {
         click_card(visual, name);
     }
-    keys(visual, primary_enter());
-    keys(visual, primary_enter());
+    press(visual, primary_enter());
+    press(visual, primary_enter());
 }
 
 /// Clicks the far end of the slider of the member at `position`.
@@ -339,8 +339,8 @@ async fn the_sliders_are_off_in_the_modes_that_ignore_talkativeness(cx: &mut Tes
     // Coming back to the step starts on the preset select, whose next stop is now the chosen
     // mode, Directed, rather than a slider.
     click(&mut visual, WIZARD_BACK_SELECTOR);
-    keys(&mut visual, primary_enter());
-    keys(&mut visual, "tab up up");
+    press(&mut visual, primary_enter());
+    press(&mut visual, "tab up up");
     assert_eq!(mode(&view, &visual), ChatMode::WeightedRandom);
 
     click_slider_end(&mut visual, 0);
@@ -372,7 +372,7 @@ async fn going_back_to_change_the_cast_keeps_the_choices_made_for_the_rest(
         ["100%, 50% share", "50%, 25% share", "50%, 25% share"]
     );
     assert_eq!(mode(&view, &visual), ChatMode::WeightedRandom);
-    keys(&mut visual, primary_enter());
+    press(&mut visual, primary_enter());
     let created = open_id(&view, &visual).expect("the new group is open");
     let session = sessions_store::open_session(&stored_database(), &created).expect("opens");
     assert_eq!(session.scenario.as_deref(), Some("Rain."));
@@ -388,7 +388,7 @@ async fn the_scenario_field_expands_over_the_step_and_escape_collapses_it(cx: &m
     let collapsed = bounds_of(&mut visual, SCENARIO_SELECTOR);
     click(&mut visual, SCENARIO_SELECTOR);
 
-    keys(&mut visual, EXPAND_FIELD_KEYS);
+    press(&mut visual, EXPAND_FIELD_KEYS);
 
     let expanded = bounds_of(&mut visual, SCENARIO_SELECTOR);
     assert!(
@@ -401,7 +401,7 @@ async fn the_scenario_field_expands_over_the_step_and_escape_collapses_it(cx: &m
         None
     );
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     assert!(wizard_is_open(&view, &visual));
     assert!(rendered(&mut visual, WIZARD_PRESET_SELECTOR).is_some());

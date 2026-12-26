@@ -578,7 +578,7 @@ async fn a_remembered_device_toast_replaces_an_open_library_with_settings(cx: &m
     assert_eq!(rendered(&mut visual, LIBRARY_SELECTOR), None);
     assert!(view.read_with(&visual, |view, _| view.library().is_none()));
     assert_eq!(breadcrumb(&view, &visual), "Settings / Data & security");
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(!dialog_open(&mut visual));
     press_library_button(&mut visual);
     assert!(rendered(&mut visual, LIBRARY_SELECTOR).is_some());
@@ -657,7 +657,7 @@ async fn forget_this_device_keeps_a_retention_number_still_being_typed(cx: &mut 
 
     click_in_settings(&mut visual, FORGET_DEVICE_SELECTOR);
     wait_until(&mut visual, |visual| toast_count(visual) == 1);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     assert!(!dialog_open(&mut visual));
     assert!(!remembered_entry_exists(&store));

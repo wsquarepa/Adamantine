@@ -132,16 +132,16 @@ async fn library_opens_on_its_filter_traps_tab_and_returns_focus_on_escape(
     );
 
     for key in ["tab", "shift-tab"] {
-        for press in 0..8 {
-            keys(&mut visual, key);
+        for number in 0..8 {
+            press(&mut visual, key);
             assert!(
                 library_has_focus(&view, &mut visual),
-                "{key} number {press} left the Library"
+                "{key} number {number} left the Library"
             );
         }
     }
 
-    keys(&mut visual, "escape escape");
+    press(&mut visual, "escape escape");
     assert!(
         !dialog_open(&mut visual),
         "the first one empties the filter"
@@ -196,21 +196,21 @@ async fn library_rail_switches_kinds_with_arrows_and_shows_an_empty_kind(cx: &mu
     assert!(rendered(&mut visual, leak(rail_selector(Kind::Persona))).is_some());
     type_text(&mut visual, "card");
 
-    keys(&mut visual, "shift-tab down");
+    press(&mut visual, "shift-tab down");
     assert!(
         rendered(&mut visual, LIBRARY_EMPTY_SELECTOR).is_some(),
         "no personas are stored"
     );
     assert!(card_labels(&view, &visual).is_empty());
 
-    keys(&mut visual, "down");
+    press(&mut visual, "down");
     assert!(
         rendered(&mut visual, LIBRARY_EMPTY_SELECTOR).is_some(),
         "no World books are stored"
     );
-    keys(&mut visual, "down down");
+    press(&mut visual, "down down");
     assert_eq!(row_labels(&view, &visual), ["Default"]);
-    keys(&mut visual, "down down up up up up up up");
+    press(&mut visual, "down down up up up up up up");
     assert_eq!(
         card_labels(&view, &visual),
         ["Card 000, Used by no sessions"]
@@ -486,7 +486,7 @@ async fn the_card_grids_focus_ring_has_the_inputs_rounded_corners(cx: &mut TestA
     let (_window, _view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
 
     click(&mut visual, leak(library_card(Kind::Character, ADA_NAME)));
-    keys(&mut visual, "down");
+    press(&mut visual, "down");
 
     let corners = ring_corners_around_card(&mut visual, ADA_NAME);
     let radius = visual.update(|window, cx| Theme::global(cx).radius.scale(window.scale_factor()));
@@ -583,12 +583,12 @@ async fn escape_in_the_library_filter_empties_it_before_it_closes_the_library(
     type_text(&mut visual, "zzz");
     assert!(card_labels(&view, &visual).is_empty());
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     assert!(dialog_open(&mut visual));
     assert_eq!(card_labels(&view, &visual), all);
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
 
     assert!(!dialog_open(&mut visual));
 }
@@ -804,21 +804,21 @@ async fn library_grid_is_virtualized_reflows_and_follows_the_arrow_keys(cx: &mut
     let per_row = widths[1];
 
     // From the filter, past Import… and New, to the grid.
-    keys(&mut visual, "tab tab tab");
+    press(&mut visual, "tab tab tab");
     assert_eq!(selected_card(&view, &visual).as_deref(), Some("Card 000"));
-    keys(&mut visual, "right down");
+    press(&mut visual, "right down");
     assert_eq!(
         selected_card(&view, &visual),
         Some(format!("Card {:03}", per_row + 1))
     );
-    keys(&mut visual, "up left left up");
+    press(&mut visual, "up left left up");
     assert_eq!(selected_card(&view, &visual).as_deref(), Some("Card 000"));
 
     for _ in 0..CARDS.div_ceil(per_row) {
-        keys(&mut visual, "down");
+        press(&mut visual, "down");
     }
     for _ in 1..per_row {
-        keys(&mut visual, "right");
+        press(&mut visual, "right");
     }
     assert_eq!(selected_card(&view, &visual).as_deref(), Some("Card 119"));
     assert!(
@@ -1018,7 +1018,7 @@ async fn a_cards_editor_opens_on_a_double_click_or_enter_and_not_on_a_single_cli
     settle_stored_work(&mut visual);
     assert_eq!(editor_breadcrumb(&view, &visual), editor);
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert_eq!(editor_breadcrumb(&view, &visual), None);
     double_click(&mut visual, character_card(ADA_NAME));
     assert_eq!(editor_breadcrumb(&view, &visual), editor);
@@ -1077,7 +1077,7 @@ async fn library_narrow_layout_opens_details_with_enter_and_goes_back(cx: &mut T
     assert!(rendered(&mut visual, character_card(BOB_NAME)).is_some());
     assert!(rendered(&mut visual, character_card(ADA_NAME)).is_none());
 
-    keys(&mut visual, "tab tab tab right");
+    press(&mut visual, "tab tab tab right");
     assert!(
         rendered(&mut visual, LIBRARY_DETAIL_SELECTOR).is_none(),
         "moving the cursor keeps the grid"
@@ -1104,7 +1104,7 @@ async fn library_narrow_layout_opens_details_with_enter_and_goes_back(cx: &mut T
 
     press_enter(&mut visual);
     visual.run_until_parked();
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(
         dialog_open(&mut visual),
         "Escape closes the detail view first"
@@ -1114,7 +1114,7 @@ async fn library_narrow_layout_opens_details_with_enter_and_goes_back(cx: &mut T
 
     press_enter(&mut visual);
     visual.run_until_parked();
-    keys(&mut visual, filter_shortcut());
+    press(&mut visual, filter_shortcut());
     assert!(rendered(&mut visual, LIBRARY_DETAIL_SELECTOR).is_none());
     type_text(&mut visual, "x");
     assert!(
@@ -1178,8 +1178,8 @@ async fn library_filter_shortcut_works_from_the_grid_and_a_widened_detail_view(
     let _data_dir = isolated_data_dir();
     let (startup, _) = library_startup();
     let (window, view, mut visual) = open_library(cx, startup, NARROW_WINDOW);
-    keys(&mut visual, "tab right");
-    keys(&mut visual, filter_shortcut());
+    press(&mut visual, "tab right");
+    press(&mut visual, filter_shortcut());
     type_text(&mut visual, "ada");
     assert_eq!(
         card_labels(&view, &visual),
@@ -1202,7 +1202,7 @@ async fn library_filter_shortcut_works_from_the_grid_and_a_widened_detail_view(
         library_has_focus(&view, &mut visual),
         "focus survives the removal of Back"
     );
-    keys(&mut visual, filter_shortcut());
+    press(&mut visual, filter_shortcut());
     type_text(&mut visual, "x");
     assert!(card_labels(&view, &visual).is_empty());
 }
@@ -1437,7 +1437,7 @@ async fn library_change_picture_updates_every_portrait_of_a_character(cx: &mut T
     click(&mut visual, character_card(BOB_NAME));
     assert_eq!(picture_error(&view, &visual), None);
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     press_library_button(&mut visual);
     wait_until(&mut visual, |visual| {
         library(&view, visual).read_with(visual, |library, _| {
@@ -1469,7 +1469,7 @@ async fn library_change_picture_stores_a_persona_picture_that_is_shown_again(
     )
     .expect("the picture file is written");
 
-    keys(&mut visual, "tab");
+    press(&mut visual, "tab");
     activate_focused(&mut visual);
     visual.run_until_parked();
     assert!(
@@ -1496,7 +1496,7 @@ async fn library_change_picture_stores_a_persona_picture_that_is_shown_again(
         stored
     );
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     press_library_button(&mut visual);
     click(&mut visual, leak(rail_selector(Kind::Persona)));
     wait_until(&mut visual, |visual| {
@@ -1633,7 +1633,7 @@ async fn library_picture_failure_after_closing_is_a_toast_with_details(cx: &mut 
     std::fs::write(&path, b"GIF89a").expect("the file is written");
     click(&mut visual, LIBRARY_CHANGE_PICTURE_SELECTOR);
 
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(view.read_with(&visual, |view, _| view.library().is_none()));
     visual.simulate_path_prompt_response(|_| Some(vec![path.clone()]));
     wait_until(&mut visual, |visual| toast_count(visual) > 0);
@@ -1696,7 +1696,7 @@ async fn system_prompt_drafts_create_validate_and_rename_in_place(cx: &mut TestA
     click(&mut visual, leak(rail_selector(Kind::SystemPrompt)));
     click(&mut visual, LIBRARY_NEW_SELECTOR);
     let body = bounds_of(&mut visual, "system-prompt-editor-body");
-    keys(&mut visual, SAVE_DRAFT_KEYS);
+    press(&mut visual, SAVE_DRAFT_KEYS);
     wait_until(&mut visual, |visual| {
         rendered(visual, EDITOR_NAME_ERROR_SELECTOR).is_some()
     });
@@ -1704,16 +1704,16 @@ async fn system_prompt_drafts_create_validate_and_rename_in_place(cx: &mut TestA
 
     click(&mut visual, EDITOR_NAME_SELECTOR);
     type_text(&mut visual, "aSSIsTANT");
-    keys(&mut visual, SAVE_DRAFT_KEYS);
+    press(&mut visual, SAVE_DRAFT_KEYS);
     wait_until(&mut visual, |visual| {
         rendered(visual, EDITOR_NAME_ERROR_SELECTOR).is_some()
     });
 
-    keys(&mut visual, SELECT_ALL_KEYS);
+    press(&mut visual, SELECT_ALL_KEYS);
     type_text(&mut visual, "Directions");
     click(&mut visual, "system-prompt-editor-body");
     type_text(&mut visual, "**Speak plainly.**");
-    keys(&mut visual, SAVE_DRAFT_KEYS);
+    press(&mut visual, SAVE_DRAFT_KEYS);
     wait_until(&mut visual, |visual| {
         rendered(visual, SYSTEM_PROMPT_EDITOR_SELECTOR).is_none()
     });
@@ -1735,12 +1735,12 @@ async fn system_prompt_drafts_create_validate_and_rename_in_place(cx: &mut TestA
     let row = system_prompt_row(created.id);
     wait_until(&mut visual, |visual| rendered(visual, row).is_some());
     click(&mut visual, row);
-    keys(&mut visual, "f2");
+    press(&mut visual, "f2");
     assert!(rendered(&mut visual, SYSTEM_PROMPT_USAGE_SELECTOR).is_some());
     click(&mut visual, EDITOR_NAME_SELECTOR);
-    keys(&mut visual, SELECT_ALL_KEYS);
+    press(&mut visual, SELECT_ALL_KEYS);
     type_text(&mut visual, "Directions revised");
-    keys(&mut visual, SAVE_DRAFT_KEYS);
+    press(&mut visual, SAVE_DRAFT_KEYS);
     wait_until(&mut visual, |visual| {
         rendered(visual, SYSTEM_PROMPT_EDITOR_SELECTOR).is_none()
     });
@@ -1784,7 +1784,7 @@ async fn a_built_in_prompts_editor_has_no_name_field_and_says_who_a_save_changes
     wait_until(&mut visual, |visual| rendered(visual, row).is_some());
     click(&mut visual, row);
 
-    keys(&mut visual, "f2");
+    press(&mut visual, "f2");
 
     assert_eq!(
         editor_breadcrumb(&view, &visual).as_deref(),
@@ -1833,13 +1833,13 @@ async fn system_prompt_list_filters_and_delete_relinks_plain_and_group_sessions(
     assert!(order.windows(2).all(|pair| pair[0] < pair[1]));
     assert!(rendered(&mut visual, action(Kind::SystemPrompt, Act::Delete)).is_none());
 
-    keys(&mut visual, filter_shortcut());
+    press(&mut visual, filter_shortcut());
     type_text(&mut visual, "ALP");
     assert!(rendered(&mut visual, system_prompt_row(other)).is_none());
     click(&mut visual, system_prompt_row(id));
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     assert!(rendered(&mut visual, ROW_MENU_SELECTOR).is_some());
-    keys(&mut visual, "escape delete");
+    press(&mut visual, "escape delete");
     assert_eq!(
         shown.borrow().last(),
         Some(&FeedbackText::Question {
@@ -1882,21 +1882,21 @@ async fn system_prompt_keyboard_drafts_and_expanded_body_preserve_the_unsaved_gu
     let assistant = system_prompt_row(ASSISTANT_SYSTEM_PROMPT_ID);
     wait_until(&mut visual, |visual| rendered(visual, assistant).is_some());
     click(&mut visual, assistant);
-    keys(&mut visual, "f2");
+    press(&mut visual, "f2");
     assert_eq!(
         editor_breadcrumb(&view, &visual).as_deref(),
         Some("Library / System prompts / Assistant")
     );
     assert_eq!(rendered(&mut visual, EDITOR_BACK_SELECTOR), None);
-    keys(&mut visual, "escape");
-    keys(&mut visual, DUPLICATE_ITEM_KEYS);
+    press(&mut visual, "escape");
+    press(&mut visual, DUPLICATE_ITEM_KEYS);
     assert_eq!(
         editor_breadcrumb(&view, &visual).as_deref(),
         Some("Library / System prompts / Assistant (copy)")
     );
     assert!(rendered(&mut visual, SYSTEM_PROMPT_USAGE_SELECTOR).is_none());
-    keys(&mut visual, "escape");
-    keys(&mut visual, NEW_ITEM_KEYS);
+    press(&mut visual, "escape");
+    press(&mut visual, NEW_ITEM_KEYS);
     assert_eq!(
         editor_breadcrumb(&view, &visual).as_deref(),
         Some("Library / System prompts / New system prompt")
@@ -1904,7 +1904,7 @@ async fn system_prompt_keyboard_drafts_and_expanded_body_preserve_the_unsaved_gu
     assert!(rendered(&mut visual, SYSTEM_PROMPT_USAGE_SELECTOR).is_none());
     click(&mut visual, "system-prompt-editor-body");
     type_text(&mut visual, "Keep this draft.");
-    keys(
+    press(
         &mut visual,
         if cfg!(target_os = "macos") {
             "cmd-shift-e"
@@ -1913,10 +1913,10 @@ async fn system_prompt_keyboard_drafts_and_expanded_body_preserve_the_unsaved_gu
         },
     );
     assert!(rendered(&mut visual, EDITOR_NAME_SELECTOR).is_none());
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(rendered(&mut visual, EDITOR_NAME_SELECTOR).is_some());
     assert!(!guard_open(&mut visual));
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(guard_open(&mut visual));
 }
 
@@ -2048,7 +2048,7 @@ async fn a_system_prompt_copy_opened_from_chat_returns_its_new_id_after_save(
     wait_until(&mut visual, |visual| {
         rendered(visual, SYSTEM_PROMPT_EDITOR_SELECTOR).is_some()
     });
-    keys(&mut visual, SAVE_DRAFT_KEYS);
+    press(&mut visual, SAVE_DRAFT_KEYS);
     wait_until(&mut visual, |_| saved.get().is_some());
 
     let id = saved.get().unwrap();
@@ -2069,14 +2069,14 @@ async fn macro_draft_creates_and_edits_a_stored_macro(cx: &mut TestAppContext) {
     type_text(&mut visual, "welcome");
     click(&mut visual, MACRO_EDITOR_TEMPLATE_SELECTOR);
     type_text(&mut visual, "Welcome {{}}!");
-    keys(&mut visual, SAVE_DRAFT_KEYS);
+    press(&mut visual, SAVE_DRAFT_KEYS);
 
     click(&mut visual, macro_row("welcome"));
-    keys(&mut visual, "f2");
+    press(&mut visual, "f2");
     assert!(rendered(&mut visual, EDITOR_NAME_SELECTOR).is_some());
-    keys(&mut visual, SELECT_ALL_KEYS);
+    press(&mut visual, SELECT_ALL_KEYS);
     type_text(&mut visual, "Welcome");
-    keys(&mut visual, SAVE_DRAFT_KEYS);
+    press(&mut visual, SAVE_DRAFT_KEYS);
     assert!(rendered(&mut visual, macro_row("Welcome")).is_some());
 
     let stored = stored_database().find_macro("welcome").unwrap().unwrap();
@@ -2084,10 +2084,10 @@ async fn macro_draft_creates_and_edits_a_stored_macro(cx: &mut TestAppContext) {
     assert_eq!(stored.template, "Welcome {{}}!");
 
     click(&mut visual, macro_row("Welcome"));
-    keys(&mut visual, "f2");
+    press(&mut visual, "f2");
     click(&mut visual, MACRO_EDITOR_ARGUMENTS_SELECTOR);
     type_text(&mut visual, "sample");
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(!guard_open(&mut visual));
     assert!(rendered(&mut visual, MACRO_EDITOR_SELECTOR).is_none());
 }
@@ -2110,12 +2110,12 @@ async fn renaming_a_macro_onto_another_macros_name_in_any_case_is_refused_at_the
 
     click(&mut visual, leak(rail_selector(Kind::Macro)));
     click(&mut visual, macro_row("greet"));
-    keys(&mut visual, "f2");
+    press(&mut visual, "f2");
     assert!(rendered(&mut visual, EDITOR_NAME_SELECTOR).is_some());
-    keys(&mut visual, SELECT_ALL_KEYS);
+    press(&mut visual, SELECT_ALL_KEYS);
     type_text(&mut visual, "tRANSLATE");
     let below = bounds_of(&mut visual, MACRO_EDITOR_ARGUMENTS_SELECTOR);
-    keys(&mut visual, SAVE_DRAFT_KEYS);
+    press(&mut visual, SAVE_DRAFT_KEYS);
 
     assert_eq!(
         bounds_of(&mut visual, MACRO_EDITOR_ARGUMENTS_SELECTOR),
@@ -2159,7 +2159,7 @@ async fn macros_list_filters_marks_invalid_templates_and_offers_keyboard_actions
     }
     let (_window, view, mut visual) = open_library(cx, startup, WIDE_WINDOW);
 
-    keys(
+    press(
         &mut visual,
         "shift-tab down down down down down down down down down",
     );
@@ -2173,16 +2173,16 @@ async fn macros_list_filters_marks_invalid_templates_and_offers_keyboard_actions
     assert_eq!(row_labels(&view, &visual), ["broken, {{0}}, Invalid"]);
     assert!(rendered(&mut visual, "library-macro-template-error").is_some());
     click(&mut visual, macro_row("broken"));
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     assert!(rendered(&mut visual, ROW_MENU_SELECTOR).is_some());
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(rendered(&mut visual, macro_row("broken")).is_some());
-    keys(&mut visual, "delete");
+    press(&mut visual, "delete");
     assert!(rendered(&mut visual, CONFIRM_ACCEPT_SELECTOR).is_some());
     activate_focused(&mut visual);
     assert!(rendered(&mut visual, CONFIRM_ACCEPT_SELECTOR).is_none());
     assert!(stored_database().find_macro("broken").unwrap().is_some());
-    keys(&mut visual, "delete");
+    press(&mut visual, "delete");
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
     assert!(rendered(&mut visual, macro_row("broken")).is_none());
     assert!(stored_database().find_macro("broken").unwrap().is_none());
@@ -2203,7 +2203,7 @@ async fn macro_duplicate_opens_an_unsaved_copy_under_the_first_free_name(cx: &mu
 
     click(&mut visual, leak(rail_selector(Kind::Macro)));
     click(&mut visual, macro_row("greet"));
-    keys(&mut visual, DUPLICATE_ITEM_KEYS);
+    press(&mut visual, DUPLICATE_ITEM_KEYS);
     assert_eq!(
         editor_breadcrumb(&view, &visual).as_deref(),
         Some("Library / Macros / greet-copy")
@@ -2214,7 +2214,7 @@ async fn macro_duplicate_opens_an_unsaved_copy_under_the_first_free_name(cx: &mu
             .unwrap()
             .is_none()
     );
-    keys(&mut visual, SAVE_DRAFT_KEYS);
+    press(&mut visual, SAVE_DRAFT_KEYS);
     assert!(rendered(&mut visual, macro_row("greet-copy")).is_some());
 
     click(&mut visual, macro_row("greet"));
@@ -2223,7 +2223,7 @@ async fn macro_duplicate_opens_an_unsaved_copy_under_the_first_free_name(cx: &mu
         editor_breadcrumb(&view, &visual).as_deref(),
         Some("Library / Macros / greet-copy-2")
     );
-    keys(&mut visual, SAVE_DRAFT_KEYS);
+    press(&mut visual, SAVE_DRAFT_KEYS);
     assert!(rendered(&mut visual, macro_row("greet-copy-2")).is_some());
     let stored = stored_database()
         .find_macro("greet-copy-2")
@@ -2243,18 +2243,18 @@ async fn macro_editor_refuses_invalid_values_and_previews_sample_arguments(
     click(&mut visual, leak(rail_selector(Kind::Macro)));
     click(&mut visual, LIBRARY_NEW_SELECTOR);
     type_text(&mut visual, "two words");
-    keys(&mut visual, SAVE_DRAFT_KEYS);
+    press(&mut visual, SAVE_DRAFT_KEYS);
     assert!(rendered(&mut visual, EDITOR_NAME_ERROR_SELECTOR).is_some());
-    keys(&mut visual, SELECT_ALL_KEYS);
+    press(&mut visual, SELECT_ALL_KEYS);
     type_text(&mut visual, "new-macro");
 
     click(&mut visual, MACRO_EDITOR_TEMPLATE_SELECTOR);
     type_text(&mut visual, "Translate {{0}}.");
     assert!(rendered(&mut visual, MACRO_EDITOR_TEMPLATE_ERROR_SELECTOR).is_some());
-    keys(&mut visual, SAVE_DRAFT_KEYS);
+    press(&mut visual, SAVE_DRAFT_KEYS);
     assert!(rendered(&mut visual, MACRO_EDITOR_SELECTOR).is_some());
     assert!(stored_database().find_macro("new-macro").unwrap().is_none());
-    keys(&mut visual, SELECT_ALL_KEYS);
+    press(&mut visual, SELECT_ALL_KEYS);
     type_text(&mut visual, "# Translate *{{}}*\nfor {{char}}.");
     assert!(rendered(&mut visual, MACRO_EDITOR_TEMPLATE_ERROR_SELECTOR).is_none());
 
@@ -2269,8 +2269,8 @@ async fn macro_editor_refuses_invalid_values_and_previews_sample_arguments(
     assert!(!outlined(&mut visual, "macro-editor-preview"));
     click(&mut visual, "macro-editor-preview");
     assert!(outlined(&mut visual, "macro-editor-preview"));
-    keys(&mut visual, SELECT_ALL_KEYS);
-    keys(&mut visual, COPY_KEYS);
+    press(&mut visual, SELECT_ALL_KEYS);
+    press(&mut visual, COPY_KEYS);
     assert_eq!(
         visual
             .read_from_clipboard()
@@ -2281,7 +2281,7 @@ async fn macro_editor_refuses_invalid_values_and_previews_sample_arguments(
     );
 
     click(&mut visual, MACRO_EDITOR_TEMPLATE_SELECTOR);
-    keys(
+    press(
         &mut visual,
         if cfg!(target_os = "macos") {
             "cmd-shift-e"
@@ -2290,10 +2290,10 @@ async fn macro_editor_refuses_invalid_values_and_previews_sample_arguments(
         },
     );
     assert!(rendered(&mut visual, MACRO_EDITOR_ARGUMENTS_SELECTOR).is_none());
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(rendered(&mut visual, MACRO_EDITOR_ARGUMENTS_SELECTOR).is_some());
     assert!(!guard_open(&mut visual));
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(guard_open(&mut visual));
 }
 
@@ -2325,7 +2325,7 @@ async fn macro_detail_opens_only_allowed_links_and_the_preview_none(cx: &mut Tes
 
     click(&mut visual, action(Kind::Macro, Act::Edit));
     click(&mut visual, MACRO_EDITOR_TEMPLATE_SELECTOR);
-    keys(&mut visual, SELECT_ALL_KEYS);
+    press(&mut visual, SELECT_ALL_KEYS);
     type_text(&mut visual, "[Open]({{}})");
     click(&mut visual, MACRO_EDITOR_ARGUMENTS_SELECTOR);
     type_text(&mut visual, "https://example.com/preview");
@@ -2470,6 +2470,6 @@ async fn why_a_template_cannot_be_expanded_takes_the_place_of_its_help(cx: &mut 
 
 fn replace_template(visual: &mut VisualTestContext, text: &str) {
     click(visual, MACRO_EDITOR_TEMPLATE_SELECTOR);
-    keys(visual, SELECT_ALL_KEYS);
+    press(visual, SELECT_ALL_KEYS);
     type_text(visual, text);
 }

@@ -423,7 +423,7 @@ async fn the_display_rule_badge_names_the_rules_and_toggles_raw_text(cx: &mut Te
         Some("# Colour chart")
     );
     focus_message(&mut visual, 1);
-    keys(&mut visual, "tab");
+    press(&mut visual, "tab");
     activate_focused(&mut visual);
     assert_eq!(raw_text(&view, &visual, 1), None);
     assert_eq!(
@@ -432,7 +432,7 @@ async fn the_display_rule_badge_names_the_rules_and_toggles_raw_text(cx: &mut Te
             .map(str::trim_end),
         Some("Color guide")
     );
-    keys(&mut visual, "space");
+    press(&mut visual, "space");
     visual.simulate_event(KeyUpEvent {
         keystroke: Keystroke::parse("space").expect("Space is a keystroke"),
     });
@@ -680,7 +680,7 @@ async fn a_reply_that_thought_in_this_run_says_for_how_long(cx: &mut TestAppCont
 fn switch_show_thinking(visual: &mut VisualTestContext) {
     open_settings(visual);
     click(visual, SHOW_THINKING_SELECTOR);
-    keys(visual, "escape");
+    press(visual, "escape");
 }
 
 #[gpui::test]
@@ -715,7 +715,7 @@ async fn show_thinking_by_default_is_off_and_sets_whether_reasoning_starts_open(
 
     assert!(settings.read_with(&visual, |s, cx| s.shows_thinking(cx)));
     assert!(saved_config().messages.show_thinking);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(reasoning_open(&view, &visual, 1));
     assert!(rendered(&mut visual, leak(reasoning_body_selector(3))).is_some());
 
@@ -1228,7 +1228,7 @@ async fn tab_scrolls_a_long_reply_just_so_far_that_its_link_is_in_view(cx: &mut 
         (1, "shift-tab", false),
         (0, "shift-tab", false),
     ] {
-        keys(&mut visual, key);
+        press(&mut visual, key);
         let line = paragraph_line(&mut visual, LINKS[link], COUNT);
         let height = line.end - line.start;
         let off = if at_the_bottom {
@@ -1281,7 +1281,7 @@ fn assert_tab_shows_each_part_of(cx: &mut TestAppContext, link: &str) {
     press_until_focused(&mut visual, "tab", "site");
 
     for part in ["see ", "x", " now"] {
-        keys(&mut visual, "tab");
+        press(&mut visual, "tab");
         assert_eq!(focused_name(&mut visual).as_deref(), Some(part));
         // It is the last line of the message.
         let text = bounds_of(&mut visual, leak(body_selector(0)));
@@ -1316,11 +1316,11 @@ async fn tab_shows_each_line_of_a_link_with_a_line_break_in_a_message_with_a_foo
     let start = bounds_of(&mut visual, leak(body_selector(0)));
     press_until_focused(&mut visual, "tab", "two");
 
-    keys(&mut visual, "tab");
+    press(&mut visual, "tab");
     assert_eq!(focused_name(&mut visual).as_deref(), Some("lines"));
     assert_eq!(bounds_of(&mut visual, leak(body_selector(0))), start);
 
-    keys(&mut visual, "tab");
+    press(&mut visual, "tab");
     assert_eq!(focused_name(&mut visual).as_deref(), Some("end"));
     let list = bounds_of(&mut visual, MESSAGE_LIST_SELECTOR);
     let moved = start.top() - bounds_of(&mut visual, leak(body_selector(0))).top();
@@ -1346,7 +1346,7 @@ async fn tab_shows_the_mark_of_a_footnote(cx: &mut TestAppContext) {
     press_until_focused(&mut visual, "tab", "1");
     let mut last = bounds_of(&mut visual, leak(body_selector(0))).top();
     for mark in ["2", "3"] {
-        keys(&mut visual, "tab");
+        press(&mut visual, "tab");
         assert_eq!(focused_name(&mut visual).as_deref(), Some(mark));
         let top = bounds_of(&mut visual, leak(body_selector(0))).top();
         assert!(top < last - list.size.height, "{mark} is shown");
@@ -1358,7 +1358,7 @@ async fn tab_shows_the_mark_of_a_footnote(cx: &mut TestAppContext) {
 async fn tab_leaves_the_link_back_of_a_footnote_in_view(cx: &mut TestAppContext) {
     let _data_dir = isolated_data_dir();
     let mut visual = open_reply_of(cx, &FOOTNOTES);
-    keys(&mut visual, PANE_FOCUS_KEYS[2]);
+    press(&mut visual, PANE_FOCUS_KEYS[2]);
     wheel(&mut visual, -10_000.);
     let end = bounds_of(&mut visual, leak(body_selector(0)));
 
@@ -1387,9 +1387,9 @@ async fn tab_shows_a_link_or_copy_clear_of_the_line_that_there_is_no_reply(
     assert!(copy.bottom() <= covers.top(), "{copy:?} over {covers:?}");
 
     // Under the line, and yet in the list.
-    keys(&mut visual, "shift-tab");
+    press(&mut visual, "shift-tab");
     wheel(&mut visual, 30.);
-    keys(&mut visual, "tab");
+    press(&mut visual, "tab");
     let copy = bounds_of(&mut visual, SHOWN_CODE_COPY_SELECTOR);
     assert!(copy.bottom() <= covers.top(), "{copy:?} over {covers:?}");
 }

@@ -1327,7 +1327,7 @@ async fn deleting_the_chosen_theme_confirms_that_the_setting_resets_and_reapplie
     show_themes(&mut visual);
     click(&mut visual, theme_row("Night"));
 
-    keys(&mut visual, "delete");
+    press(&mut visual, "delete");
     assert!(rendered(&mut visual, CONFIRM_ACCEPT_SELECTOR).is_some());
     assert_eq!(
         shown.borrow().last(),
@@ -1343,7 +1343,7 @@ async fn deleting_the_chosen_theme_confirms_that_the_setting_resets_and_reapplie
     );
     assert!(rendered(&mut visual, CONFIRM_ACCEPT_SELECTOR).is_none());
 
-    keys(&mut visual, "delete");
+    press(&mut visual, "delete");
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
 
     assert!(!file.exists());
@@ -1371,7 +1371,7 @@ async fn a_config_write_failure_keeps_the_theme_file_and_reports_in_the_confirma
     );
     show_themes(&mut visual);
     click(&mut visual, theme_row("Paper"));
-    keys(&mut visual, "delete");
+    press(&mut visual, "delete");
     fs::write(adamantine_config::config_path(), "[unclosed").unwrap();
 
     click(&mut visual, CONFIRM_ACCEPT_SELECTOR);
@@ -1472,7 +1472,7 @@ async fn an_invalid_theme_offers_folder_and_delete_through_its_detail_and_menu(
     assert!(rendered(&mut visual, action(Kind::Theme, Act::Export)).is_none());
     assert!(rendered(&mut visual, action(Kind::Theme, Act::Delete)).is_some());
     assert!(rendered(&mut visual, action(Kind::Theme, Act::ShowInFolder)).is_some());
-    keys(&mut visual, "shift-f10");
+    press(&mut visual, "shift-f10");
     choose_from_menu(&mut visual, 1);
     assert_eq!(revealed.borrow().as_slice(), std::slice::from_ref(&file));
 
@@ -1494,7 +1494,7 @@ async fn the_themes_rail_entry_scrolls_into_view_at_the_minimum_window_size(
     visual.run_until_parked();
     press_library_button(&mut visual);
 
-    keys(
+    press(
         &mut visual,
         "shift-tab down down down down down down down down down down",
     );
@@ -1747,8 +1747,8 @@ fn colour_field(key: &str) -> &'static str {
 /// Replaces what the colour field of `key` holds with `text`, leaving the focus in it.
 fn set_colour(visual: &mut VisualTestContext, key: &str, text: &str) {
     click(visual, colour_field(key));
-    keys(visual, SELECT_ALL_KEYS);
-    keys(visual, "backspace");
+    press(visual, SELECT_ALL_KEYS);
+    press(visual, "backspace");
     if !text.is_empty() {
         type_text(visual, text);
     }
@@ -1757,8 +1757,8 @@ fn set_colour(visual: &mut VisualTestContext, key: &str, text: &str) {
 /// Replaces the editor's name with `name`.
 fn set_theme_name(visual: &mut VisualTestContext, name: &str) {
     click(visual, EDITOR_NAME_SELECTOR);
-    keys(visual, SELECT_ALL_KEYS);
-    keys(visual, "backspace");
+    press(visual, SELECT_ALL_KEYS);
+    press(visual, "backspace");
     type_text(visual, name);
 }
 
@@ -1792,7 +1792,7 @@ fn edit_theme(visual: &mut VisualTestContext, name: &str) {
 }
 
 fn save_draft(visual: &mut VisualTestContext) {
-    keys(visual, SAVE_DRAFT_KEYS);
+    press(visual, SAVE_DRAFT_KEYS);
     settle_stored_work(visual);
 }
 
@@ -1856,7 +1856,7 @@ async fn a_draft_of_the_other_mode_previews_in_its_mode_and_back_or_escape_resto
 
     click(&mut visual, action(Kind::Theme, Act::Edit));
     assert_eq!(active_look(&mut visual).mode, ToolkitThemeMode::Dark);
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert_eq!(editor_breadcrumb(&view, &visual), None);
     assert_eq!(active_look(&mut visual), light);
 }
@@ -1888,11 +1888,11 @@ async fn the_mode_is_one_tab_stop_whose_arrow_keys_move_the_choice(cx: &mut Test
     edit_theme(&mut visual, "Paper");
     click(&mut visual, EDITOR_NAME_SELECTOR);
 
-    keys(&mut visual, "tab right");
+    press(&mut visual, "tab right");
     assert_eq!(active_look(&mut visual).mode, ToolkitThemeMode::Dark);
 
     // Coming back into the group lands on the chosen mode, Dark, rather than the first.
-    keys(&mut visual, "shift-tab tab left");
+    press(&mut visual, "shift-tab tab left");
     assert_eq!(active_look(&mut visual).mode, ToolkitThemeMode::Light);
 }
 
@@ -1991,7 +1991,7 @@ async fn the_editor_offers_no_colour_the_app_never_draws_and_keeps_those_a_file_
         "skeleton",
         "status_bar",
     ] {
-        keys(&mut visual, SELECT_ALL_KEYS);
+        press(&mut visual, SELECT_ALL_KEYS);
         type_text(&mut visual, &format!("{group}."));
         let heading = leak(colour_group_selector(group));
         assert_eq!(rendered(&mut visual, heading), None);
@@ -2001,8 +2001,8 @@ async fn the_editor_offers_no_colour_the_app_never_draws_and_keeps_those_a_file_
         );
     }
 
-    keys(&mut visual, SELECT_ALL_KEYS);
-    keys(&mut visual, "backspace");
+    press(&mut visual, SELECT_ALL_KEYS);
+    press(&mut visual, "backspace");
     assert!(rendered(&mut visual, leak(colour_group_selector("More colours"))).is_some());
     set_colour(&mut visual, "background", "#abcdef");
     save_draft(&mut visual);
@@ -2051,7 +2051,7 @@ async fn an_unreadable_colour_is_refused_when_its_field_loses_focus_and_save_is_
     );
     let next = leak(colour_field_selector("foreground"));
     let below = bounds_of(&mut visual, next);
-    keys(&mut visual, "tab");
+    press(&mut visual, "tab");
     assert_eq!(bounds_of(&mut visual, next), below);
     assert!(rendered(&mut visual, error).is_some());
     click(&mut visual, leak(colour_field_selector("background")));
@@ -2059,7 +2059,7 @@ async fn an_unreadable_colour_is_refused_when_its_field_loses_focus_and_save_is_
         rendered(&mut visual, error).is_none(),
         "the reason does not cover the text being corrected"
     );
-    keys(&mut visual, "tab");
+    press(&mut visual, "tab");
     assert!(rendered(&mut visual, error).is_some());
     assert_eq!(
         active_look(&mut visual).colors.background,
@@ -2190,7 +2190,7 @@ async fn new_starts_unnamed_in_the_window_mode_with_every_colour_derived_and_wri
     show_themes(&mut visual);
     click(&mut visual, theme_row("Dark"));
 
-    keys(&mut visual, NEW_ITEM_KEYS);
+    press(&mut visual, NEW_ITEM_KEYS);
 
     assert_eq!(
         editor_breadcrumb(&view, &visual).as_deref(),
@@ -2229,12 +2229,12 @@ async fn what_changes_in_a_theme_while_it_is_saved_is_an_unsaved_change_of_its_n
     let held = view.update(&mut visual, |view, cx| view.hold_writes(cx));
     click_unsettled(&mut visual, leak(rail_selector(Kind::Theme)));
     click_unsettled(&mut visual, NEW_SELECTOR);
-    type_into_focus(&mut visual, "Fresh");
+    type_text(&mut visual, "Fresh");
     press_unsettled(&mut visual, SAVE_DRAFT_KEYS);
     assert_eq!(theme_files(), Vec::<String>::new(), "the save waits");
-    type_into_focus(&mut visual, "er");
+    type_text(&mut visual, "er");
     click_unsettled(&mut visual, colour_field("background"));
-    type_into_focus(&mut visual, "#123456");
+    type_text(&mut visual, "#123456");
     drop(held);
     settle_stored_work(&mut visual);
 
@@ -2278,7 +2278,7 @@ async fn duplicating_a_built_in_copies_the_colours_it_shows_under_the_next_free_
     show_themes(&mut visual);
     click(&mut visual, theme_row("Light"));
 
-    keys(&mut visual, DUPLICATE_ITEM_KEYS);
+    press(&mut visual, DUPLICATE_ITEM_KEYS);
 
     assert_eq!(
         editor_breadcrumb(&view, &visual).as_deref(),
@@ -2287,7 +2287,7 @@ async fn duplicating_a_built_in_copies_the_colours_it_shows_under_the_next_free_
     assert!(!theme_file_exists("light-copy-2.json"));
     save_draft(&mut visual);
     assert_eq!(stored_theme("light-copy-2.json")["name"], "Light (copy 2)");
-    keys(&mut visual, "escape");
+    press(&mut visual, "escape");
     assert!(library_closed(&view, &visual));
     open_settings_at(&mut visual, Section::Appearance);
     pick_theme(&mut visual, &custom("Light (copy 2)"));
@@ -2330,8 +2330,8 @@ async fn f2_opens_the_editor_of_the_focused_theme_with_its_name_focused(cx: &mut
     show_themes(&mut visual);
     click(&mut visual, theme_row("Paper"));
 
-    keys(&mut visual, "f2");
-    keys(&mut visual, SELECT_ALL_KEYS);
+    press(&mut visual, "f2");
+    press(&mut visual, SELECT_ALL_KEYS);
     type_text(&mut visual, "Vellum");
     save_draft(&mut visual);
 
@@ -2408,14 +2408,14 @@ async fn filtering_colours_reveals_a_collapsed_field_and_editing_it_previews(
     );
 
     click(&mut visual, filter);
-    keys(&mut visual, SELECT_ALL_KEYS);
-    keys(&mut visual, "backspace");
+    press(&mut visual, SELECT_ALL_KEYS);
+    press(&mut visual, "backspace");
     type_text(&mut visual, "FoCuS RiNg");
     assert!(rendered(&mut visual, colour_field("ring")).is_some());
     assert!(rendered(&mut visual, popover).is_none());
 
-    keys(&mut visual, SELECT_ALL_KEYS);
-    keys(&mut visual, "backspace");
+    press(&mut visual, SELECT_ALL_KEYS);
+    press(&mut visual, "backspace");
     assert!(rendered(&mut visual, colour_field("background")).is_some());
     assert!(rendered(&mut visual, popover).is_none());
 
@@ -2440,8 +2440,8 @@ async fn filtering_colours_reveals_a_collapsed_field_and_editing_it_previews(
     click(&mut visual, filter);
     type_text(&mut visual, "Focus ring");
     assert!(rendered(&mut visual, popover).is_none());
-    keys(&mut visual, SELECT_ALL_KEYS);
-    keys(&mut visual, "backspace");
+    press(&mut visual, SELECT_ALL_KEYS);
+    press(&mut visual, "backspace");
     assert!(rendered(&mut visual, popover).is_some());
 
     save_draft(&mut visual);
@@ -2560,8 +2560,8 @@ async fn an_invalid_colour_remains_reachable_across_filters_and_after_a_refused_
     type_text(&mut visual, "button");
     set_colour(&mut visual, key, "#zz");
     click(&mut visual, filter);
-    keys(&mut visual, SELECT_ALL_KEYS);
-    keys(&mut visual, "backspace");
+    press(&mut visual, SELECT_ALL_KEYS);
+    press(&mut visual, "backspace");
     save_draft(&mut visual);
 
     assert!(rendered(&mut visual, EDITOR_ERROR_SELECTOR).is_some());
@@ -2591,8 +2591,8 @@ async fn an_invalid_colour_remains_reachable_across_filters_and_after_a_refused_
     assert!(rendered(&mut visual, inline_error).is_none());
     click(&mut visual, filter);
     assert!(rendered(&mut visual, button).is_none());
-    keys(&mut visual, SELECT_ALL_KEYS);
-    keys(&mut visual, "backspace");
+    press(&mut visual, SELECT_ALL_KEYS);
+    press(&mut visual, "backspace");
     assert!(
         rendered(&mut visual, button).is_none(),
         "the group's default collapse returns"

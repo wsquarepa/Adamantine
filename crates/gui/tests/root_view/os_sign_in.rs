@@ -476,8 +476,8 @@ async fn approving_the_prompt_after_a_passkey_change_stores_nothing(cx: &mut Tes
 
     click_in_settings(&mut visual, OPEN_PASSKEY_DIALOG_SELECTOR);
     for text in [PASSKEY, NEW_PASSKEY, NEW_PASSKEY] {
-        type_into_focus(&mut visual, text);
-        keys(&mut visual, "tab");
+        type_text(&mut visual, text);
+        press(&mut visual, "tab");
     }
     click(&mut visual, CHANGE_PASSKEY_SELECTOR);
     wait_until(&mut visual, |visual| {
