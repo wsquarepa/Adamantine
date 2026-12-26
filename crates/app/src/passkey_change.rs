@@ -30,6 +30,9 @@
 //!    which no longer open the database; the next launch reports it as stale and asks for the
 //!    passkey.
 //!
+//! The safety copies that restores left keep the passkey they have. They are named beside the new
+//! keys ([`PasskeyChange::safety_files`]) and not deleted, as they are kept until the next restore.
+//!
 //! Failures after step 4 are returned as [`CleanupFailure`]s beside the new keys, because the
 //! passkey has changed by then and the caller needs the new key set to keep working.
 //!
@@ -43,11 +46,12 @@
 //! step 4 fail), and must clear
 //! `[unlock] remember_device` itself with [`crate::remembered_device::set_enabled`].
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use adamantine_backup::BackupError;
 use adamantine_backup::kill_point;
 use adamantine_backup::rekey::{prepare_rekey, require_full_backups, settle_rekey};
+use adamantine_backup::restore::safety_files;
 use adamantine_backup::snapshot::{Snapshot, create_snapshot};
 use adamantine_core::config::BackupConfig;
 use adamantine_core::crypto::{CryptoError, KeySet};
@@ -104,6 +108,8 @@ pub enum CleanupFailure {
     BackupsUnsettled(#[source] BackupError),
     #[error("The remembered device could not be forgotten")]
     RememberedDevice(#[source] RememberedDeviceError),
+    #[error("A safety copy that a restore left may still open with the old passkey")]
+    SafetyCopiesUnknown(#[source] BackupError),
 }
 
 /// A passkey that has been changed.
@@ -112,6 +118,8 @@ pub struct PasskeyChange {
     pub keys: KeySet,
     /// The backup taken before the change.
     pub backup: Snapshot,
+    /// The files of the safety copies that restores left, which still open with the old passkey.
+    pub safety_files: Vec<PathBuf>,
     pub cleanup_failures: Vec<CleanupFailure>,
 }
 
@@ -201,9 +209,14 @@ pub fn change_passkey(
     {
         cleanup_failures.push(CleanupFailure::RememberedDevice(error));
     }
+    let safety_files = safety_files(path).unwrap_or_else(|error| {
+        cleanup_failures.push(CleanupFailure::SafetyCopiesUnknown(error));
+        Vec::new()
+    });
     Ok(PasskeyChange {
         keys: new_keys,
         backup,
+        safety_files,
         cleanup_failures,
     })
 }

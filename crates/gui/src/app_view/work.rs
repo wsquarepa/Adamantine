@@ -91,6 +91,8 @@ pub(super) enum Read {
     ImportReplacement,
     /// The `[backup]` settings a passkey change takes its backup with.
     BackupSettings,
+    /// The safety copies that a passkey change leaves out, for its form to open.
+    SafetyCopies,
     /// `config.toml`, read again for Settings to open.
     Settings,
     Themes,

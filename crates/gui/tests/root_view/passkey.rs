@@ -5,7 +5,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 #[cfg(unix)]
 use std::time::Duration;
 
-use adamantine_app::backup_points::back_up_now;
+use adamantine_app::backup_points::{back_up_now, list_backup_points};
+use adamantine_app::backup_restore::restore_backup;
 use adamantine_app::data_operation::DataOperation;
 use adamantine_app::remembered_device::{CredentialStore, CredentialStoreError};
 use adamantine_app::sessions_store::{self};
@@ -17,8 +18,8 @@ use adamantine_gui::app_view::{AppView, FEEDBACK_DETAILS_SELECTOR, FeedbackText,
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 use adamantine_gui::panes::CHAT_SELECTOR;
 use adamantine_gui::passkey_dialog::{
-    CANCEL_PASSKEY_SELECTOR, CHANGE_PASSKEY_SELECTOR, PASSKEY_DIALOG_ERROR_SELECTOR,
-    PASSKEY_DIALOG_SELECTOR,
+    CANCEL_PASSKEY_SELECTOR, CHANGE_PASSKEY_SELECTOR, KEPT_COPIES_SELECTOR,
+    PASSKEY_DIALOG_ERROR_SELECTOR, PASSKEY_DIALOG_SELECTOR,
 };
 use adamantine_gui::screens::{
     QUIT_SELECTOR, REMEMBER_SELECTOR, UNLOCK_SELECTOR, WRONG_PASSKEY_MESSAGE,
@@ -53,6 +54,7 @@ async fn change_passkey_opens_in_place_in_settings_and_cancel_returns_to_its_but
     let (view, mut visual) = open_passkey_form_in_settings(cx);
 
     assert!(rendered(&mut visual, PASSKEY_DIALOG_SELECTOR).is_some());
+    assert_eq!(rendered(&mut visual, KEPT_COPIES_SELECTOR), None);
     assert_eq!(
         breadcrumb(&view, &visual),
         "Settings / Data & security / Change passkey"
@@ -87,6 +89,43 @@ async fn escape_leaves_the_passkey_form_and_then_closes_settings(cx: &mut TestAp
     assert!(settings_has_focus(&view, &mut visual));
     press(&mut visual, "escape");
     assert!(!dialog_open(&mut visual));
+}
+
+#[gpui::test]
+async fn a_safety_copy_that_keeps_the_old_passkey_is_named_before_and_after_the_change(
+    cx: &mut TestAppContext,
+) {
+    let feedback = capture_feedback(cx);
+    let data_dir = isolated_data_dir();
+    let startup = encrypted_dir_startup();
+    let old = derived_keys(PASSKEY);
+    back_up_now(data_dir.path(), Some(&old), &BackupConfig::default()).expect("a point is taken");
+    let point =
+        list_backup_points(data_dir.path(), Some(&old)).expect("the points list")[0].clone();
+    restore_backup(data_dir.path(), &point.id, Some(&old), None).expect("the point is restored");
+    let copies: Vec<_> = std::fs::read_dir(data_dir.path().join("pre_restore"))
+        .expect("the folder lists")
+        .map(|entry| entry.expect("the entry reads").path())
+        .collect();
+    let [copy] = copies.as_slice() else {
+        panic!("{copies:?}");
+    };
+    let (view, mut visual) = open_visual_app_with(cx, startup);
+    unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
+
+    fill_passkey_dialog(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
+    assert!(rendered(&mut visual, KEPT_COPIES_SELECTOR).is_some());
+    submit_passkey_dialog(&view, &mut visual);
+
+    assert_toast_mentions(
+        &feedback,
+        &[
+            "The passkey is changed.",
+            "still opens with the old passkey",
+            &copy.display().to_string(),
+        ],
+    );
+    assert!(copy.exists());
 }
 
 /// An empty credential store whose deletions wait to be released. A passkey change deletes the

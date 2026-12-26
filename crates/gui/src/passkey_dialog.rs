@@ -4,9 +4,12 @@
 //! [`AppView`](crate::app_view::AppView) shows it in Settings, does the work and tells the form how
 //! it went.
 
+use std::path::PathBuf;
+
 use gpui::{
     Context, Entity, EventEmitter, FocusHandle, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement, Pixels, Render, ScrollHandle, SharedString, Styled, Window, px,
+    IntoElement, ParentElement, Pixels, Render, ScrollHandle, SharedString, Styled, Window, div,
+    px,
 };
 use gpui_component::button::ButtonVariants as _;
 use gpui_component::input::InputState;
@@ -19,12 +22,29 @@ use crate::screens::{check_new_passkey, credential_field, submitting_passkey_inp
 
 pub const PASSKEY_DIALOG_SELECTOR: &str = "passkey-dialog";
 pub const PASSKEY_DIALOG_ERROR_SELECTOR: &str = "passkey-dialog-error";
+pub const KEPT_COPIES_SELECTOR: &str = "passkey-dialog-kept-copies";
 pub const CHANGE_PASSKEY_SELECTOR: &str = "passkey-dialog-change";
 pub const CANCEL_PASSKEY_SELECTOR: &str = "passkey-dialog-cancel";
 
 const TITLE: &str = "Change passkey";
 const WARNING: &str = "Changing the passkey re-encrypts your sessions and backups. It cannot be \
     recovered if you forget it.";
+/// What a passkey change leaves under the old passkey: the `safety_files` that restores left. `None`
+/// when there are none.
+pub(crate) fn kept_under_the_old_passkey(safety_files: &[PathBuf]) -> Option<String> {
+    let paths: Vec<_> = safety_files
+        .iter()
+        .map(|path| path.display().to_string())
+        .collect();
+    (!paths.is_empty()).then(|| {
+        format!(
+            "The data that a restore replaced still opens with the old passkey. Delete it when you \
+             no longer need it: {}",
+            paths.join(", ")
+        )
+    })
+}
+
 const PADDING_X: Pixels = px(20.);
 const PADDING_Y: Pixels = px(8.);
 const CURRENT_PROMPT: &str = "Enter your current passkey";
@@ -41,6 +61,8 @@ pub struct PasskeyDialog {
     current: Entity<InputState>,
     new: Entity<InputState>,
     confirmation: Entity<InputState>,
+    /// What the change leaves under the old passkey.
+    kept: Option<SharedString>,
     error: Option<SharedString>,
     busy: bool,
     scroll: ScrollHandle,
@@ -49,7 +71,8 @@ pub struct PasskeyDialog {
 impl EventEmitter<PasskeyDialogEvent> for PasskeyDialog {}
 
 impl PasskeyDialog {
-    pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
+    /// `safety_files` are those of the directory's safety copies, which the form names.
+    pub fn new(safety_files: &[PathBuf], window: &mut Window, cx: &mut Context<Self>) -> Self {
         let [current, new, confirmation] =
             ["Current passkey", "New passkey", "Confirm new passkey"].map(|placeholder| {
                 submitting_passkey_input(
@@ -64,6 +87,7 @@ impl PasskeyDialog {
             current,
             new,
             confirmation,
+            kept: kept_under_the_old_passkey(safety_files).map(Into::into),
             error: None,
             busy: false,
             scroll: ScrollHandle::new(),
@@ -182,6 +206,11 @@ impl Render for PasskeyDialog {
             .py(PADDING_Y)
             .gap_3()
             .child(WARNING)
+            .children(self.kept.clone().map(|kept| {
+                div()
+                    .debug_selector(|| KEPT_COPIES_SELECTOR.to_owned())
+                    .child(kept)
+            }))
             .child(credential_field(&self.current).disabled(self.busy))
             .child(credential_field(&self.new).disabled(self.busy))
             .child(credential_field(&self.confirmation).disabled(self.busy));

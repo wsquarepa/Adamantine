@@ -285,7 +285,7 @@ fn write_live_database(
         &db_path,
     ))?;
     let earlier = if has_database || is_emptied_beside_a_log(&db_path) {
-        make_safety_copy(&data_dir.join("pre_restore"), &db_path, time)?
+        make_safety_copy(&data_dir.join(PRE_RESTORE_DIR), &db_path, time)?
     } else {
         Vec::new()
     };
@@ -500,6 +500,7 @@ fn remove_database_sidecars(db_path: &Path) -> Result<()> {
     Ok(())
 }
 
+const PRE_RESTORE_DIR: &str = "pre_restore";
 const SAFETY_COPY_PREFIX: &str = "pre-restore-";
 
 /// What a restore says when it stops because it could not keep the live database.
@@ -584,6 +585,26 @@ fn remove_safety_files(earlier: Vec<SafetyEntry>) -> Result<()> {
         kill_point::reached("earlier safety file removed");
     }
     Ok(())
+}
+
+/// The files of the safety copies that restores left in `data_dir`, each a database, its log or an
+/// unfinished copy, under the passkey the replaced database had. Errors with [`BackupError::Io`] when
+/// their folder cannot be read.
+pub fn safety_files(data_dir: &Path) -> Result<Vec<PathBuf>> {
+    let entries = match safety_entries(&data_dir.join(PRE_RESTORE_DIR)) {
+        Ok(entries) => entries,
+        Err(BackupError::Io { source, .. }) if source.kind() == io::ErrorKind::NotFound => {
+            return Ok(Vec::new());
+        }
+        Err(error) => return Err(error),
+    };
+    let mut files: Vec<_> = entries
+        .into_iter()
+        .filter(|entry| entry.is_file)
+        .map(|entry| entry.path)
+        .collect();
+    files.sort();
+    Ok(files)
 }
 
 /// An entry of the pre-restore directory named like a safety file.

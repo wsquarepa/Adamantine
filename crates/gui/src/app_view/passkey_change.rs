@@ -1,6 +1,8 @@
+use std::path::PathBuf;
+
 use adamantine_app::data_operation::DataOperation;
-use adamantine_app::passkey_change::{self, CleanupFailure, PasskeyChange, PasskeyChangeError};
-use adamantine_backup::snapshot::Snapshot;
+use adamantine_app::passkey_change::{self, PasskeyChange, PasskeyChangeError};
+use adamantine_backup::restore::safety_files;
 use adamantine_core::config::BackupConfig;
 use adamantine_core::text::error_chain;
 use gpui::{App, AppContext as _, Context, Entity, Window};
@@ -8,7 +10,7 @@ use gpui::{App, AppContext as _, Context, Entity, Window};
 use super::feedback::TAKEN_IN_FULL;
 use super::work::Read;
 use super::{AppView, feedback};
-use crate::passkey_dialog::{PasskeyDialog, PasskeyDialogEvent};
+use crate::passkey_dialog::{PasskeyDialog, PasskeyDialogEvent, kept_under_the_old_passkey};
 use crate::settings_modal::INDEX_UNAVAILABLE_NOTE;
 
 const PASSKEY_WHILE_GENERATING_NOTE: &str =
@@ -24,8 +26,8 @@ impl AppView {
     }
 
     /// Starts a passkey change in place of Settings' content. Settings must be open: the change
-    /// is asked for there.
-    pub(super) fn open_passkey_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// is asked for there. The form opens once it is known which safety copies it has to name.
+    pub(super) fn open_passkey_dialog(&mut self, cx: &mut Context<Self>) {
         let Some(modal) = self.settings_modal().cloned() else {
             tracing::warn!("app_view.passkey_change.settings_closed");
             return;
@@ -44,7 +46,38 @@ impl AppView {
             modal.update(cx, |modal, cx| modal.fail(note, cx));
             return;
         }
-        let form = cx.new(|cx| PasskeyDialog::new(window, cx));
+        let Some(directory) = self.session.directory().cloned() else {
+            return;
+        };
+        self.read_files(
+            Read::SafetyCopies,
+            move || safety_files(directory.path()),
+            |view, files, window, cx| {
+                // The change looks again and says so when it cannot.
+                let files = files.unwrap_or_else(|error| {
+                    tracing::warn!(error = %error_chain(error.as_ref()), "app_view.passkey_change.safety_copies");
+                    Vec::new()
+                });
+                view.show_passkey_form(&files, window, cx);
+            },
+            cx,
+        );
+    }
+
+    /// Shows the form in the open Settings, which names `safety_files`.
+    fn show_passkey_form(
+        &mut self,
+        safety_files: &[PathBuf],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(modal) = self.settings_modal().cloned() else {
+            return;
+        };
+        if modal.read(cx).passkey_form().is_some() {
+            return;
+        }
+        let form = cx.new(|cx| PasskeyDialog::new(safety_files, window, cx));
         cx.subscribe_in(
             &form,
             window,
@@ -164,11 +197,7 @@ impl AppView {
                         )
                     });
                 let (keys, changed) = match changed {
-                    Ok(PasskeyChange {
-                        keys,
-                        backup,
-                        cleanup_failures,
-                    }) => (keys, Ok((backup, cleanup_failures))),
+                    Ok(changed) => (changed.keys.clone(), Ok(changed)),
                     // `open` reaches no database any more.
                     Err(lost @ PasskeyChangeError::OutcomeUnknown { .. }) => return Err(lost),
                     Err(error) => (keys, Err(error)),
@@ -190,11 +219,11 @@ impl AppView {
 
     fn finish_passkey_change(
         &mut self,
-        changed: Result<(Snapshot, Vec<CleanupFailure>), PasskeyChangeError>,
+        changed: Result<PasskeyChange, PasskeyChangeError>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (backup, cleanup_failures) = match changed {
+        let changed = match changed {
             Ok(changed) => changed,
             Err(error) => {
                 tracing::warn!(error = %error_chain(&error), "app_view.passkey_change");
@@ -211,12 +240,13 @@ impl AppView {
                 return;
             }
         };
-        let mut problems: Vec<String> = cleanup_failures
+        let mut problems: Vec<String> = changed
+            .cleanup_failures
             .iter()
             .map(|failure| error_chain(failure))
             .collect();
         if !self.saved(cx).unlock.remember_device {
-            self.passkey_changed(backup, &problems, window, cx);
+            self.passkey_changed(&changed, &problems, window, cx);
             return;
         }
         self.record_remembered(
@@ -228,17 +258,18 @@ impl AppView {
                         error_chain(error.as_ref())
                     ));
                 }
-                view.passkey_changed(backup, &problems, window, cx);
+                view.passkey_changed(&changed, &problems, window, cx);
             },
             cx,
         );
     }
 
-    /// Leaves the form and says that the passkey is changed, which `problems` its cleanup had, and
-    /// whether the `backup` before it found the last full one lost.
+    /// Leaves the form and says that the passkey is changed, which `problems` its cleanup had,
+    /// whether the backup before it found the last full one lost, and what still opens with the old
+    /// passkey.
     fn passkey_changed(
         &mut self,
-        backup: Snapshot,
+        changed: &PasskeyChange,
         problems: &[String],
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -246,11 +277,16 @@ impl AppView {
         // The chains of the old passkey are archived now.
         self.load_backup_points(cx);
         self.close_passkey_dialog(window, cx);
-        let lost = backup.found_base_unreadable();
+        let lost = changed.backup.found_base_unreadable();
+        let to_know: Vec<String> = lost
+            .then(|| TAKEN_IN_FULL.to_owned())
+            .into_iter()
+            .chain(kept_under_the_old_passkey(&changed.safety_files))
+            .collect();
         if !problems.is_empty() {
             let mut report = format!("The passkey is changed. {}", problems.join(". "));
-            if lost {
-                report = format!("{report}. {TAKEN_IN_FULL}");
+            if !to_know.is_empty() {
+                report = format!("{report}. {}", to_know.join(" "));
             }
             feedback::failure(
                 "The passkey changed, but cleanup failed",
@@ -258,10 +294,11 @@ impl AppView {
                 window,
                 cx,
             );
-        } else if lost {
-            feedback::warning(format!("{PASSKEY_CHANGED} {TAKEN_IN_FULL}"), window, cx);
-        } else {
+        } else if to_know.is_empty() {
             feedback::success(PASSKEY_CHANGED, window, cx);
+        } else {
+            let said = format!("{PASSKEY_CHANGED} {}", to_know.join(" "));
+            feedback::warning(said, window, cx);
         }
     }
 }

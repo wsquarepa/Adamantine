@@ -546,7 +546,7 @@ impl AppView {
                 self.commit_typed_inputs(Row::TestConnection, Self::probe_connection, window, cx);
             }
             SettingsEvent::ForgetDismissedTemplates => self.forget_dismissed_templates(cx),
-            SettingsEvent::ChangePasskey => self.open_passkey_dialog(window, cx),
+            SettingsEvent::ChangePasskey => self.open_passkey_dialog(cx),
             SettingsEvent::ForgetThisDevice => self.forget_this_device(window, cx),
             SettingsEvent::RequireOsSignIn(gate) => self.require_os_sign_in(gate, cx),
             SettingsEvent::InstallPolkitAction => self.install_polkit_action(cx),
