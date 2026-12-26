@@ -2,7 +2,6 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-#[cfg(unix)]
 use std::time::Duration;
 
 use adamantine_app::backup_points::{back_up_now, list_backup_points};
@@ -14,7 +13,9 @@ use adamantine_app::writer_lock::WriterLock;
 use adamantine_backup::index::BackupType;
 use adamantine_core::config::{BackupConfig, Config};
 use adamantine_core::session::Role;
-use adamantine_gui::app_view::{AppView, FEEDBACK_DETAILS_SELECTOR, FeedbackText, Screen};
+use adamantine_gui::app_view::{
+    AppView, FEEDBACK_CLOSE_SELECTOR, FEEDBACK_DETAILS_SELECTOR, FeedbackText, Screen,
+};
 use adamantine_gui::confirm::CONFIRM_ACCEPT_SELECTOR;
 use adamantine_gui::panes::CHAT_SELECTOR;
 use adamantine_gui::passkey_dialog::{
@@ -842,34 +843,63 @@ async fn an_entry_that_cannot_be_deleted_after_a_passkey_change_is_reported_on_i
 async fn keys_the_keyring_takes_after_the_passkey_changed_are_not_remembered(
     cx: &mut TestAppContext,
 ) {
+    const REFUSAL: &str = "Could not remember this device";
     let feedback = capture_feedback(cx);
-    let _data_dir = isolated_data_dir();
-    let (store, unlock_keyring) = LockedStore::new();
-    let (_window, view, mut visual) = open_visual_authenticating(
-        cx,
-        Config::default(),
-        encrypted_dir_startup(),
-        TestInputs {
-            store: Some(store.clone()),
-            ..TestInputs::default()
-        },
-    );
-    click(&mut visual, REMEMBER_SELECTOR);
-    unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
-    wait_until(&mut visual, |_| store.has_asked());
-    fill_passkey_dialog(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
-    submit_passkey_dialog(&view, &mut visual);
-    press(&mut visual, "escape");
+    for (deletion_refused, said) in [
+        (false, &["The keys were removed from it again"][..]),
+        (
+            true,
+            &["The keys are still in it", "the keyring was locked again"],
+        ),
+    ] {
+        feedback.borrow_mut().clear();
+        let _data_dir = isolated_data_dir();
+        let (store, unlock_keyring) = LockedStore::new();
+        let (window, view, mut visual) = open_visual_authenticating(
+            cx,
+            Config::default(),
+            encrypted_dir_startup(),
+            TestInputs {
+                store: Some(store.clone()),
+                ..TestInputs::default()
+            },
+        );
+        click(&mut visual, REMEMBER_SELECTOR);
+        unlock_with_typed_passkey(&view, &mut visual, PASSKEY);
+        wait_until(&mut visual, |_| store.has_asked());
+        fill_passkey_dialog(&view, &mut visual, PASSKEY, NEW_PASSKEY, NEW_PASSKEY);
+        submit_passkey_dialog(&view, &mut visual);
+        press(&mut visual, "escape");
+        store
+            .refuses_deletion
+            .store(deletion_refused, Ordering::SeqCst);
 
-    unlock_keyring.send(()).expect("the store is waiting");
-    let refusal = FeedbackText::Toast("Could not remember this device".into());
-    wait_until(&mut visual, |_| feedback.borrow().contains(&refusal));
+        unlock_keyring.send(()).expect("the store is waiting");
+        let toast = FeedbackText::Toast(REFUSAL.into());
+        wait_until(&mut visual, |_| feedback.borrow().contains(&toast));
 
-    assert_eq!(
-        store.get(&remembered_account()).expect("the store answers"),
-        None
-    );
-    assert!(!saved_config().unlock.remember_device);
+        let kept = store.get(&remembered_account()).expect("the store answers");
+        assert_eq!(kept.is_some(), deletion_refused);
+        assert!(!saved_config().unlock.remember_device);
+        // The deletion of the replaced entry is refused too, and its toast can be the upper one. A
+        // toast takes its clicks once it has finished moving.
+        wait_until(&mut visual, |visual| {
+            advance_feedback_clock(visual, Duration::from_secs(1));
+            click(visual, FEEDBACK_DETAILS_SELECTOR);
+            let title = match feedback.borrow().last() {
+                Some(FeedbackText::Report { title, .. }) => *title,
+                _ => return false,
+            };
+            if title != REFUSAL {
+                press(visual, "escape");
+                click(visual, FEEDBACK_CLOSE_SELECTOR);
+                feedback.borrow_mut().clear();
+            }
+            title == REFUSAL
+        });
+        assert_report_text(&feedback, REFUSAL, said);
+        close_app(window, view, visual, cx);
+    }
 }
 
 #[gpui::test]

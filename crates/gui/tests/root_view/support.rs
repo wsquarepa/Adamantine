@@ -1032,6 +1032,8 @@ pub(crate) fn in_memory_store() -> Arc<InMemoryCredentialStore> {
 #[derive(Debug)]
 pub(crate) struct LockedStore {
     entries: InMemoryCredentialStore,
+    /// Whether it keeps what it has when it is asked to delete it.
+    pub(crate) refuses_deletion: AtomicBool,
     asked: AtomicBool,
     answer: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
 }
@@ -1041,6 +1043,7 @@ impl LockedStore {
         let (unlock, answer) = std::sync::mpsc::channel();
         let store = Self {
             entries: InMemoryCredentialStore::new(),
+            refuses_deletion: AtomicBool::new(false),
             asked: AtomicBool::new(false),
             answer: std::sync::Mutex::new(answer),
         };
@@ -1071,6 +1074,11 @@ impl CredentialStore for LockedStore {
     }
 
     fn delete(&self, account: &str) -> Result<(), CredentialStoreError> {
+        if self.refuses_deletion.load(Ordering::SeqCst) {
+            return Err(CredentialStoreError {
+                message: "the keyring was locked again".to_owned(),
+            });
+        }
         self.entries.delete(account)
     }
 }
