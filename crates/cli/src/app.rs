@@ -4,6 +4,7 @@ use adamantine_app::askpass;
 use adamantine_app::chat::one_shot::{OneShotError, OneShotRequest, SaveMode, send_one_shot};
 use adamantine_app::data_dir::{
     DEV_DEFAULT_DATA_DIR_ENV, SaltLost, dev_build_refuses_default_data_dir, made_before_4_0_0,
+    made_by_newer_version,
 };
 use adamantine_app::data_dir_migration::migrate_default_data_dir;
 use adamantine_app::data_dir_validation::{
@@ -47,19 +48,25 @@ use zeroize::Zeroizing;
 
 use cli::Args;
 
-/// Runs the command that the process was started with. One that is refused because a version before
-/// 4.0.0 made what it was to use (see [`made_before_4_0_0`]) leaves the directory without the lock
-/// files it created.
+/// Runs the command that the process was started with. One that is refused because this build does
+/// not open what it was to use leaves the directory without the lock files it created.
 pub async fn run() -> anyhow::Result<()> {
     let mut writer_lock = None;
     let result = run_command(&mut writer_lock).await;
     if let Err(error) = &result
-        && made_before_4_0_0(error.as_ref()).is_some()
+        && is_of_another_version(error)
         && let Some(lock) = writer_lock
     {
         lock.discard();
     }
     result
+}
+
+/// Whether `error` refuses a database, a copy or a backup because of the version that made it.
+fn is_of_another_version(error: &anyhow::Error) -> bool {
+    made_before_4_0_0(error.as_ref()).is_some()
+        || made_by_newer_version(error.as_ref())
+        || matches!(error.downcast_ref(), Some(ExitError::SchemaMismatch(_)))
 }
 
 /// Puts the writer lock of a command that writes into `writer_lock`, which holds it until the

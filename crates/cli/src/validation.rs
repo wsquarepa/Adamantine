@@ -6,7 +6,7 @@ use std::path::Path;
 
 use adamantine_app::askpass::{self, ARCHIVED_PASSKEY_PROMPT, PASSKEY_PROMPT};
 use adamantine_app::data_dir::{
-    DataDirState, UnlockError, classify, data_flag, made_before_4_0_0, read_salt,
+    DataDirState, classify, data_flag, made_before_4_0_0, made_by_newer_version, read_salt,
 };
 use adamantine_app::data_dir_validation::require_salt;
 use adamantine_app::os_reauth::OsAuthenticator;
@@ -250,7 +250,7 @@ fn consult_remembered(
                 database: Some(database),
             })),
             Err(RememberedDeviceError::Unlock(error))
-                if is_newer_schema(&error) || made_before_4_0_0(&error).is_some() =>
+                if made_by_newer_version(&error) || made_before_4_0_0(&error).is_some() =>
             {
                 Err(error.into())
             }
@@ -305,13 +305,6 @@ fn consult_remembered(
             error_chain(&error)
         ))),
     }
-}
-
-fn is_newer_schema(error: &UnlockError) -> bool {
-    matches!(
-        error,
-        UnlockError::Storage { source, .. } if matches!(**source, DbError::SchemaNewer { .. })
-    )
 }
 
 pub(crate) fn derive_keys(data_dir: &Path, passkey: Zeroizing<String>) -> Result<KeySet> {

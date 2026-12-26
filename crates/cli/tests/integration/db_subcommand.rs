@@ -27,6 +27,7 @@ fn import_rejects_schema_version_mismatch() {
             )
             .unwrap();
     }
+    let before = common::files_below(data_dir);
 
     let output = Command::new(client_bin())
         .args([
@@ -43,13 +44,7 @@ fn import_rejects_schema_version_mismatch() {
 
     assert_eq!(output.status.code(), Some(3), "expected exit code 3");
 
-    let after = Database::open(&db_path, None).expect("open data.db");
-    let personas = after.list_personas().expect("list");
-    assert_eq!(
-        personas.len(),
-        1,
-        "import must not have touched the live db"
-    );
+    assert!(common::files_below(data_dir) == before);
 }
 
 #[test]
@@ -141,7 +136,7 @@ fn every_command_refuses_a_newer_schema_and_writes_nothing() {
     let db_path = dir.path().join("data.db");
     common::seed_persona_db(&db_path);
     stamp_newer_schema(&rusqlite::Connection::open(&db_path).unwrap()).unwrap();
-    let before = std::fs::read(&db_path).unwrap();
+    let before = common::files_below(dir.path());
 
     run_every_command(dir.path(), &["--no-encrypt"], |command, output| {
         let stderr = String::from_utf8_lossy(&output.stderr);
@@ -151,11 +146,10 @@ fn every_command_refuses_a_newer_schema_and_writes_nothing() {
             "{command:?}: {stderr}"
         );
         assert!(
-            std::fs::read(&db_path).unwrap() == before,
-            "{command:?} wrote to the database"
+            common::files_below(dir.path()) == before,
+            "{command:?} changed a file"
         );
     });
-    assert!(!dir.path().join("backups").exists());
 }
 
 fn made_before_4_0_0(database: &Path) -> String {

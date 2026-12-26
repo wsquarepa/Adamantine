@@ -369,6 +369,18 @@ pub fn made_before_4_0_0<'a>(
     })
 }
 
+/// Whether `error` or one of its causes refuses a database or a backup that a newer version made.
+pub fn made_by_newer_version(error: &(dyn std::error::Error + 'static)) -> bool {
+    error_causes(error).any(|cause| {
+        let database_error = cause
+            .downcast_ref::<Box<DbError>>()
+            .map(Box::as_ref)
+            .or_else(|| cause.downcast_ref());
+        matches!(database_error, Some(DbError::SchemaNewer { .. }))
+            || matches!(cause.downcast_ref(), Some(RestoreError::NewerBackup { .. }))
+    })
+}
+
 /// The `admc` commands that show the backups of a directory and bring one back.
 #[derive(Debug)]
 struct RestoreCommands {

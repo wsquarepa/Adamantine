@@ -15,8 +15,8 @@ use adamantine_backup::snapshot::create_snapshot;
 use adamantine_core::config::BackupConfig;
 use adamantine_core::persona::PersonaFile;
 use adamantine_core::text::format_size;
-use adamantine_storage::db::Database;
-use adamantine_storage::db::migrations::rewind::stamp_older_schema;
+use adamantine_storage::db::migrations::rewind::{stamp_newer_schema, stamp_older_schema};
+use adamantine_storage::db::{CURRENT_VERSION, Database};
 use common::client_bin;
 
 #[test]
@@ -1513,32 +1513,39 @@ fn leaving_the_pickers_of_the_recover_menu_exits_with_0() {
 }
 
 #[test]
-fn a_backup_made_before_4_0_0_is_refused_and_leaves_the_directory_as_it_was() {
-    let dir = common::temp_dir();
-    let data_dir = dir.path();
-    let db_path = data_dir.join("data.db");
-    common::seed_persona_db(&db_path);
-    stamp_older_schema(&rusqlite::Connection::open(&db_path).unwrap()).unwrap();
-    create_snapshot(data_dir, None, &BackupConfig::default()).unwrap();
-    std::fs::remove_file(&db_path).unwrap();
-    drop(Database::open(&db_path, None).unwrap());
-    let index = load_index(&data_dir.join("backups/index.json")).unwrap();
-    let id = index.entries[0].id.as_str();
-    let before = common::files_below(data_dir);
-
-    let output = Command::new(client_bin())
-        .args(["-d", data_dir.to_str().unwrap(), "--no-encrypt"])
-        .args(["recover", "restore", id, "--yes"])
-        .output()
-        .unwrap();
-
-    assert_eq!(
-        String::from_utf8_lossy(&output.stderr),
-        "this backup was made by a version before 4.0.0 and cannot be opened\n"
+fn a_backup_of_a_version_that_cannot_be_opened_is_refused_and_leaves_the_directory_as_it_was() {
+    let older = "this backup was made by a version before 4.0.0 and cannot be opened\n".to_owned();
+    let newer = format!(
+        "Error: this backup has schema version {}, newer than the {CURRENT_VERSION} this version \
+         of the app knows; update the app to restore it\n",
+        CURRENT_VERSION + 1
     );
-    assert_eq!(output.status.code(), Some(3));
-    let after = common::files_below(data_dir);
-    assert!(after == before, "{:?}", after.keys());
+    let stamps: [fn(&rusqlite::Connection) -> rusqlite::Result<()>; 2] =
+        [stamp_older_schema, stamp_newer_schema];
+    for (stamp, (refusal, code)) in stamps.into_iter().zip([(older, 3), (newer, 1)]) {
+        let dir = common::temp_dir();
+        let data_dir = dir.path();
+        let db_path = data_dir.join("data.db");
+        common::seed_persona_db(&db_path);
+        stamp(&rusqlite::Connection::open(&db_path).unwrap()).unwrap();
+        create_snapshot(data_dir, None, &BackupConfig::default()).unwrap();
+        std::fs::remove_file(&db_path).unwrap();
+        drop(Database::open(&db_path, None).unwrap());
+        let index = load_index(&data_dir.join("backups/index.json")).unwrap();
+        let id = index.entries[0].id.as_str();
+        let before = common::files_below(data_dir);
+
+        let output = Command::new(client_bin())
+            .args(["-d", data_dir.to_str().unwrap(), "--no-encrypt"])
+            .args(["recover", "restore", id, "--yes"])
+            .output()
+            .unwrap();
+
+        assert_eq!(String::from_utf8_lossy(&output.stderr), refusal);
+        assert_eq!(output.status.code(), Some(code));
+        let after = common::files_below(data_dir);
+        assert!(after == before, "{:?}", after.keys());
+    }
 }
 
 #[test]
