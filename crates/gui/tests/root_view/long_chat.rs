@@ -22,17 +22,19 @@ use crate::support::*;
 const MESSAGES: usize = 300;
 const TEXT: &str = "Words";
 
+/// `count` messages, the user's `prompt` and the model's `reply` by turns.
+pub(crate) fn by_turns<'a>(prompt: &'a str, reply: &'a str, count: usize) -> Vec<(Role, &'a str)> {
+    let round = [(Role::User, prompt), (Role::Assistant, reply)];
+    round.into_iter().cycle().take(count).collect()
+}
+
 /// Opens a chat of `count` short messages, the user's own and replies by turns.
 fn open_messages(
     cx: &mut TestAppContext,
     api_url: &str,
     count: usize,
 ) -> (Entity<AppView>, VisualTestContext) {
-    let messages: Vec<_> = [(Role::User, TEXT), (Role::Assistant, TEXT)]
-        .into_iter()
-        .cycle()
-        .take(count)
-        .collect();
+    let messages = by_turns(TEXT, TEXT, count);
     let (view, mut visual, _) = open_chat(cx, api_url, &messages);
     resize(&mut visual, WIDE);
     (view, visual)
@@ -238,11 +240,7 @@ fn open_replies(
     lines: usize,
 ) -> (Entity<AppView>, VisualTestContext) {
     let reply = "Some words of a reply that goes on for a while.\n\n".repeat(lines);
-    let messages: Vec<_> = [(Role::User, TEXT), (Role::Assistant, &reply)]
-        .into_iter()
-        .cycle()
-        .take(count)
-        .collect();
+    let messages = by_turns(TEXT, &reply, count);
     let (view, mut visual, _) = open_chat(cx, CLOSED_API_URL, &messages);
     resize(&mut visual, WIDE);
     (view, visual)
@@ -416,11 +414,7 @@ async fn messages_scroll_evenly_once_thinking_is_shown_by_default(cx: &mut TestA
     let _data_dir = isolated_data_dir();
     let thought = "I think about it.\n".repeat(40);
     let reply = format!("<think>\n{thought}</think>\n\nWords");
-    let messages: Vec<_> = [(Role::User, TEXT), (Role::Assistant, &reply)]
-        .into_iter()
-        .cycle()
-        .take(30)
-        .collect();
+    let messages = by_turns(TEXT, &reply, 30);
     let (view, mut visual, _) =
         open_chat_configured(cx, reasoning_config(), CLOSED_API_URL, &messages);
     resize(&mut visual, WIDE);

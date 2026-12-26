@@ -33,6 +33,7 @@ use tokio::runtime::Runtime;
 use wiremock::ResponseTemplate;
 
 use crate::fake_servers::*;
+use crate::long_chat::by_turns;
 use crate::restore::sidebar_session_ids;
 use crate::sidebar::{chats_heading, search_chats};
 use crate::support::*;
@@ -823,11 +824,7 @@ async fn a_hit_in_a_long_chat_not_open_shows_no_other_part_of_it_first(cx: &mut 
     let reply = "Some words of a reply that goes on for a while.\n\n".repeat(150);
     for hit in [10, COUNT - 1] {
         let _data_dir = isolated_data_dir();
-        let mut long: Vec<_> = [(Role::User, "Go on"), (Role::Assistant, reply.as_str())]
-            .into_iter()
-            .cycle()
-            .take(COUNT)
-            .collect();
+        let mut long = by_turns("Go on", &reply, COUNT);
         long[hit].1 = "Where is the lighthouse?";
         let (startup, ids) = seeded(&[("Long", &long), ("Elsewhere", &[(Role::User, "Hello")])]);
         let (view, mut visual) = open_visual_app_with(cx, startup);
