@@ -75,7 +75,7 @@ pub fn user_msg(content: &str) -> Message {
 ///
 /// Messages are pushed sequentially so each is a child of the previous.
 pub fn linear_session(messages: Vec<Message>) -> Session {
-    let mut tree = MessageTree::new();
+    let mut tree = MessageTree::default();
     for m in messages {
         let parent = tree.head();
         tree.push(parent, m);

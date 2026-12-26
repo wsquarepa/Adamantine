@@ -2139,7 +2139,7 @@ mod tests {
         db.insert_session("sess-1", &session1, None).unwrap();
 
         let session2 = Session {
-            tree: MessageTree::new(),
+            tree: MessageTree::default(),
             worldbooks: vec![],
             persona: None,
             scenario: None,
@@ -2447,7 +2447,7 @@ mod tests {
         let mut db = setup_db();
 
         let session = Session {
-            tree: MessageTree::new(),
+            tree: MessageTree::default(),
             characters: vec![
                 CharacterAttachment {
                     id: character("alice"),
@@ -2488,7 +2488,7 @@ mod tests {
     fn save_and_load_message_round_trips_speaker_and_action_points() {
         let mut db = setup_db();
 
-        let mut tree = MessageTree::new();
+        let mut tree = MessageTree::default();
         let user_msg = Message::new(Role::User, "hello".to_owned());
         let user_id = tree.push(None, user_msg);
 

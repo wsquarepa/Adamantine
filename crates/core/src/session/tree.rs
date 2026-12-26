@@ -7,7 +7,6 @@ use super::message::Message;
 /// Index into the `MessageTree` arena, identifying a single node.
 pub type NodeId = usize;
 
-/// An arena-allocated node in the message tree, holding one message and its parent/child links.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Node {
     pub id: NodeId,
@@ -16,7 +15,8 @@ pub struct Node {
     pub message: Message,
 }
 
-/// Arena-backed branching message tree where `/retry` and `/edit` create sibling branches.
+/// Arena-backed branching message tree: retrying, continuing or editing a user message or a reply
+/// adds a sibling of it.
 ///
 /// Nodes are stored in a flat `Vec<Node>` indexed by `NodeId`. The `head` points to the
 /// currently active leaf. `preferred_child` tracks which branch was last visited at each
@@ -31,10 +31,6 @@ pub struct MessageTree {
 }
 
 impl MessageTree {
-    pub fn new() -> Self {
-        Self::default()
-    }
-
     /// A tree of `nodes`, each at the index its id gives. A `head` that names no node is none,
     /// a branch choice that names no child of its parent is dropped, and without any choice the
     /// branch that ends in `head` is the one chosen.
@@ -135,7 +131,6 @@ impl MessageTree {
             current = self
                 .preferred_child
                 .get(&current)
-                .filter(|&&c| self.nodes[current].children.contains(&c))
                 .copied()
                 .unwrap_or(self.nodes[current].children[0]);
         }
@@ -183,7 +178,7 @@ mod tests {
     }
 
     fn build_branching_tree() -> (MessageTree, BranchingIds) {
-        let mut tree = MessageTree::new();
+        let mut tree = MessageTree::default();
         let root = tree.push(None, Message::new(Role::User, "root".to_owned()));
         let intro = tree.push(
             Some(root),
@@ -269,7 +264,7 @@ mod tests {
 
     #[test]
     fn an_unknown_node_has_no_siblings() {
-        let mut tree = MessageTree::new();
+        let mut tree = MessageTree::default();
         tree.push(None, Message::new(Role::User, "first root".into()));
         tree.push(None, Message::new(Role::User, "second root".into()));
 
@@ -278,7 +273,7 @@ mod tests {
 
     #[test]
     fn a_first_message_nobody_answered_still_counts_as_a_sibling_after_switching_away() {
-        let mut tree = MessageTree::new();
+        let mut tree = MessageTree::default();
         let abandoned = tree.push(None, Message::new(Role::User, "abandoned".to_owned()));
         let kept = tree.push(None, Message::new(Role::User, "kept".to_owned()));
         tree.push(
@@ -292,7 +287,7 @@ mod tests {
 
     #[test]
     fn the_current_branch_is_the_path_to_the_head() {
-        let mut tree = MessageTree::new();
+        let mut tree = MessageTree::default();
         let root = tree.push(None, Message::new(Role::User, "root".into()));
         let left = tree.push(Some(root), Message::new(Role::Assistant, "left".into()));
         let right = tree.push(Some(root), Message::new(Role::Assistant, "right".into()));
