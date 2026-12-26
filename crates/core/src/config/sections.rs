@@ -209,6 +209,18 @@ mod tests {
     }
 
     #[test]
+    fn the_trigger_percent_is_read_as_stored_and_clamped_into_1_to_100() {
+        for (stored, effective) in [(0, 1), (1, 1), (100, 100), (250, 100)] {
+            let config: SummarizationConfig =
+                toml::from_str(&format!("trigger_percent = {stored}")).unwrap();
+            assert_eq!(
+                (config.trigger_percent, config.effective_trigger_percent()),
+                (stored, effective)
+            );
+        }
+    }
+
+    #[test]
     fn the_consecutive_replies_cap_is_clamped_into_1_to_50() {
         for (stored, effective) in [(0, 1), (1, 1), (25, 25), (50, 50), (51, 50), (u32::MAX, 50)] {
             let config = GroupChatConfig {

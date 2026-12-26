@@ -57,28 +57,6 @@ prompt = "Custom prompt"
     assert_eq!(config.summarization.prompt, "Custom prompt");
 }
 
-#[test]
-fn summarization_trigger_percent_clamps_on_out_of_range() {
-    let toml_str = r#"
-[summarization]
-trigger_percent = 250
-"#;
-    let config: adamantine_core::config::Config = toml::from_str(toml_str).unwrap();
-    assert_eq!(config.summarization.trigger_percent, 250);
-    assert_eq!(config.summarization.effective_trigger_percent(), 100);
-}
-
-#[test]
-fn summarization_trigger_percent_clamps_zero() {
-    let toml_str = r#"
-[summarization]
-trigger_percent = 0
-"#;
-    let config: adamantine_core::config::Config = toml::from_str(toml_str).unwrap();
-    assert_eq!(config.summarization.trigger_percent, 0);
-    assert_eq!(config.summarization.effective_trigger_percent(), 1);
-}
-
 // ---------------------------------------------------------------------------
 // Data directory validation tests
 // ---------------------------------------------------------------------------
