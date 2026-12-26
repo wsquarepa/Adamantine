@@ -1229,6 +1229,38 @@ fn passkey_is_rejected_for_plaintext_data_directory() {
     }
 }
 
+#[test]
+fn no_encrypt_ignores_the_passkey_of_the_environment_and_refuses_a_typed_one() {
+    let base = common::temp_dir();
+    let data = base.path().join("new");
+    let mut command = plaintext_run(&data);
+    command
+        .env("ADAMANTINE_PASSKEY", "secret")
+        .args(["db", "sql", "--write", "SELECT 1;"]);
+    for run in ["the run that creates the directory", "a later run"] {
+        let output = command.output().expect("spawn client");
+        assert!(
+            output.status.success(),
+            "{run}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    for data in [&data, &base.path().join("newer")] {
+        let output = plaintext_run(data)
+            .args(["--passkey", "secret", "db", "sql", "--write", "SELECT 1;"])
+            .output()
+            .expect("spawn client");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{stderr}");
+        assert!(
+            stderr.contains("--passkey cannot be used with --no-encrypt"),
+            "{stderr}"
+        );
+    }
+    assert!(!base.path().join("newer").exists());
+}
+
 #[tokio::test]
 async fn a_run_takes_the_url_from_its_flag_and_the_token_from_the_environment() {
     let server = MockServer::start().await;

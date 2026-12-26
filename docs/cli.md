@@ -10,7 +10,7 @@ These go before a subcommand, as in `admc -d ./data recover list`, and override 
 |---|---|
 | `-V`, `--version` | Print version and exit |
 | `-d`, `--data <PATH>` | Data directory, created when there is none at this path |
-| `--passkey <PASSKEY>` | Passkey of the data directory; requires `-d`. `ADAMANTINE_PASSKEY` does the same, and is ignored without `-d` |
+| `--passkey <PASSKEY>` | Passkey of the data directory; requires `-d`. `ADAMANTINE_PASSKEY` does the same, and is ignored without `-d` or with `--no-encrypt`, where `--passkey` is refused |
 | `--no-encrypt` | Use or create a data directory without encryption; requires `-d`. Every command on such a directory needs it |
 | `-m`, `--message <TEXT>` | Send one message and exit; use `-` to read stdin |
 | `--continue <SESSION_ID>` | Continue a saved session by ID; requires `-m` and `-d` |

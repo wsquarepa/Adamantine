@@ -29,33 +29,40 @@ use crate::cli::Args;
 use crate::exit::ExitError;
 use crate::os_reauth::NoTerminalAuthenticator;
 
-/// Takes the passkey out of `args`. An empty one is refused here as well as in [`derive_keys`], while
-/// the flag or the variable it came from can still be named and nothing has been created. An empty
-/// variable is unset for `--no-encrypt`, which needs no passkey.
+/// Takes the passkey out of `args`, where `source` says it came from. One from the environment is
+/// dropped where it cannot apply: without `--data`, and with `--no-encrypt`. A typed one is refused
+/// there. An empty one is refused here as well as in [`derive_keys`], while the flag or the variable
+/// it came from can still be named and nothing has been created.
 pub(crate) fn validate_passkey_argument(
     args: &mut Args,
     source: Option<ValueSource>,
 ) -> Result<Option<Zeroizing<String>>, clap::Error> {
     let passkey = args.passkey.take().map(Zeroizing::new);
-    if args.data.is_some() {
+    let (kind, message) = if args.data.is_none() {
+        (
+            ErrorKind::MissingRequiredArgument,
+            "the following required arguments were not provided:\n  --data <DATA>",
+        )
+    } else if args.no_encrypt {
+        (
+            ErrorKind::ArgumentConflict,
+            "--passkey cannot be used with --no-encrypt",
+        )
+    } else {
         if passkey.as_ref().is_none_or(|passkey| !passkey.is_empty()) {
             return Ok(passkey);
         }
         let given_by = match source {
             Some(ValueSource::CommandLine) => "--passkey",
-            _ if args.no_encrypt => return Ok(None),
             _ => "ADAMANTINE_PASSKEY",
         };
         return Err(Args::command().error(
             ErrorKind::InvalidValue,
             format!("the passkey given by {given_by} is empty"),
         ));
-    }
+    };
     if source == Some(ValueSource::CommandLine) {
-        return Err(Args::command().error(
-            ErrorKind::MissingRequiredArgument,
-            "the following required arguments were not provided:\n  --data <DATA>",
-        ));
+        return Err(Args::command().error(kind, message));
     }
     Ok(None)
 }
