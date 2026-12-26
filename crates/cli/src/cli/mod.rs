@@ -518,7 +518,7 @@ pub struct Args {
     #[arg(long)]
     pub auth_query_name: Option<String>,
 
-    /// Write debug log to this path instead of a temp file
+    /// Write a debug log to this path
     #[arg(long)]
     pub debug: Option<PathBuf>,
 

@@ -66,6 +66,27 @@ fn help_leaves_out_the_url_of_the_environment_which_can_hold_a_password() {
 }
 
 #[test]
+fn a_run_without_debug_writes_no_log_and_its_help_promises_none() {
+    let temporary = common::temp_dir();
+    let run = |arguments: &[&str]| {
+        std::process::Command::new(common::client_bin())
+            .args(arguments)
+            .env("TMPDIR", temporary.path())
+            .output()
+            .expect("spawn client")
+    };
+    let data = common::temp_dir();
+    let data_dir = data.path().to_str().expect("a UTF-8 path");
+
+    let help = String::from_utf8(run(&["--help"]).stdout).expect("help is UTF-8");
+    let listed = run(&["-d", data_dir, "--no-encrypt", "recover", "list"]);
+
+    assert!(listed.status.success(), "{listed:?}");
+    assert_eq!(std::fs::read_dir(temporary.path()).unwrap().count(), 0);
+    assert!(!help.contains("temp file"), "{help}");
+}
+
+#[test]
 fn no_summarize_is_a_visible_flag_that_sets_the_override() {
     let with_flag = Args::try_parse_from(["admc", "--no-summarize", "-m", "hello"]).unwrap();
     let without = Args::try_parse_from(["admc", "-m", "hello"]).unwrap();
