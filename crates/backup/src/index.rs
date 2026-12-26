@@ -451,6 +451,35 @@ pub fn parse_backup_filename(filename: &str) -> Option<(String, BackupFileKind)>
         .map(|id| (id.to_owned(), BackupFileKind::Base))
 }
 
+/// What the names of the copies start and end with that a rebuild makes of the index it replaces.
+const INDEX_COPY_PREFIX: &str = "index.json.";
+const INDEX_COPY_SUFFIX: &str = ".bak";
+
+/// The filename of the copy of an index that a rebuild replaces at the time `id` names (see
+/// [`generate_backup_id`]).
+pub fn index_copy_filename(id: &str) -> String {
+    format!("{INDEX_COPY_PREFIX}{id}{INDEX_COPY_SUFFIX}")
+}
+
+/// The regular files in `backups_dir` named as [`index_copy_filename`] does. Errors with
+/// [`BackupError::Io`] when the directory cannot be read.
+pub(crate) fn index_copies(backups_dir: &Path) -> Result<Vec<PathBuf>> {
+    let unreadable = BackupError::io("the backups folder could not be read", backups_dir);
+    let mut copies = Vec::new();
+    for entry in std::fs::read_dir(backups_dir).map_err(&unreadable)? {
+        let entry = entry.map_err(&unreadable)?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with(INDEX_COPY_PREFIX)
+            && name.ends_with(INDEX_COPY_SUFFIX)
+            && entry.file_type().map_err(&unreadable)?.is_file()
+        {
+            copies.push(entry.path());
+        }
+    }
+    Ok(copies)
+}
+
 /// The id of the backup file `name`, or `None` when that is not a name [`backup_file_ids`] counts.
 pub(crate) fn backup_file_id(name: &str) -> Option<String> {
     let (id, _) = parse_backup_filename(name)?;

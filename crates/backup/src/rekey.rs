@@ -3,12 +3,14 @@
 //! A chain's key is stored twice, wrapped under the backup key: in the header of its base file and
 //! in the index. A passkey change is a journal naming both backup keys, then the headers
 //! ([`prepare_rekey`]), then the database (the caller's step), then the index and the journal's
-//! removal ([`settle_rekey`]). From the journal until the database has changed, the index still
+//! removal ([`settle_rekey`]). The copies that rebuilds made of earlier indexes hold the keys a third
+//! time, and follow the index. From the journal until the database has changed, the index still
 //! holds every key as it was before, and from then on the headers hold every key as it is after,
 //! so whichever passkey opens the database, the other copy can be rebuilt from the one that
 //! passkey opens. Each stage is flushed to disk before the next one starts.
 
 use adamantine_core::crypto::{KeySet, holds_database, sync_dir, write_atomic};
+use adamantine_core::text::error_chain;
 use rusqlite::{ErrorCode, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -19,7 +21,7 @@ use crate::format::{decode_base_blob, encode_base_blob};
 use crate::hash::hash_bytes;
 use crate::index::{
     BackupEntry, BackupIndex, BackupType, FingerprintField, WrappedDek, backup_file_ids,
-    encrypted_base, load_index, open_index, refuse_other_version, save_index,
+    encrypted_base, index_copies, load_index, open_index, refuse_other_version, save_index,
 };
 use crate::kill_point;
 use crate::restore::read_backup_file;
@@ -180,6 +182,11 @@ pub fn prepare_rekey(data_dir: &Path, old_keys: &KeySet, new_keys: &KeySet) -> R
 /// `keys`. Does nothing when no change is pending. A kill part-way leaves a state this settles
 /// again.
 ///
+/// The copies of earlier indexes (see [`crate::index::index_copy_filename`]) get the wraps of the index too, so that
+/// none of them opens those chains with the other passkey. A copy keeps the wrap of a chain that the
+/// index does not have under `keys`, which may be the only one, and a copy that is no index of this
+/// version stays as it is.
+///
 /// Which way to settle rests on which passkey opens the database, so `keys` are tried on it first.
 /// Without a database file, either passkey the journal names will do.
 ///
@@ -216,6 +223,7 @@ pub fn settle_rekey(data_dir: &Path, keys: Option<&KeySet>) -> Result<()> {
     }
     restore_headers(&backups_dir, kek)?;
     adopt_headers(&backups_dir, kek, &current)?;
+    adopt_into_copies(&backups_dir, &current)?;
     sync(&backups_dir)?;
     remove(&journal_path(&backups_dir), "journal removed")
 }
@@ -294,6 +302,38 @@ fn adopt_headers(backups_dir: &Path, kek: &[u8; 32], current: &str) -> Result<()
     if adopted {
         save_index(&index_path, &index)?;
         kill_point::reached("index");
+    }
+    Ok(())
+}
+
+/// Gives the copies of earlier indexes the wraps that the index has under the key of the fingerprint
+/// `current`.
+fn adopt_into_copies(backups_dir: &Path, current: &str) -> Result<()> {
+    let index = load_index(&backups_dir.join("index.json"))?;
+    for path in index_copies(backups_dir)? {
+        let mut copy = match load_index(&path) {
+            Ok(copy) => copy,
+            Err(error @ BackupError::IndexRead { .. }) => return Err(error),
+            Err(error) => {
+                tracing::warn!(error = %error_chain(&error), "backup.rekey.index_copy_left");
+                continue;
+            }
+        };
+        let mut adopted = false;
+        for entry in &mut copy.entries {
+            if let Some(listed) = index.find_entry(&entry.id)
+                && is_base_under(listed, current)
+                && entry.wrapped_dek != listed.wrapped_dek
+            {
+                entry.wrapped_dek.clone_from(&listed.wrapped_dek);
+                entry.kek_fingerprint.clone_from(&listed.kek_fingerprint);
+                adopted = true;
+            }
+        }
+        if adopted {
+            save_index(&path, &copy)?;
+            kill_point::reached("index copy");
+        }
     }
     Ok(())
 }

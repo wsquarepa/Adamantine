@@ -12,7 +12,9 @@ use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
 use adamantine_backup::BackupError;
-use adamantine_backup::index::{BackupIndex, generate_backup_id, load_index, save_index};
+use adamantine_backup::index::{
+    BackupIndex, generate_backup_id, index_copy_filename, load_index, save_index,
+};
 use adamantine_backup::snapshot::{RebuiltFiles, SkippedFile, rebuild_index_stepwise};
 use adamantine_core::crypto::{CryptoError, KeySet, write_atomic};
 use adamantine_core::text::error_chain;
@@ -223,7 +225,7 @@ impl RebuiltIndex {
 /// name, so it waits for one that is free, which stays free under the writer lock.
 fn free_copy_path(index_path: &Path) -> PathBuf {
     loop {
-        let path = index_path.with_file_name(format!("index.json.{}.bak", generate_backup_id()));
+        let path = index_path.with_file_name(index_copy_filename(&generate_backup_id()));
         if !path.exists() {
             return path;
         }

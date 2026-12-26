@@ -24,8 +24,8 @@
 //!    new key and, when it cannot, reopens the lent connection with the key that opens the
 //!    database. When neither does, as when the disk fails at that moment, either passkey may apply:
 //!    the journal stays, and the next backup operation settles the backups under the right one.
-//! 5. Take the new wraps from the headers into the index and remove the journal (the backup
-//!    crate's [`settle_rekey`]). Until that is done, the next backup operation does it.
+//! 5. Take the new wraps from the headers into the index, and from there into the copies that index
+//!    rebuilds left, and remove the journal (the backup crate's [`settle_rekey`]). Until that is done, the next backup operation does it.
 //! 6. Delete the remembered device. A kill before this leaves an entry holding the old keys,
 //!    which no longer open the database; the next launch reports it as stale and asks for the
 //!    passkey.
@@ -223,7 +223,10 @@ mod tests {
     use std::fs::File;
     use std::path::{Path, PathBuf};
 
-    use adamantine_backup::index::{BackupEntry, BackupIndex, KeyStatus, load_index, save_index};
+    use adamantine_backup::crypto::{compute_kek_fingerprint, unwrap_dek};
+    use adamantine_backup::index::{
+        BackupEntry, BackupIndex, KeyStatus, chain_root, key_status, load_index, save_index,
+    };
     use adamantine_backup::kill_point::recording::{State, states_during};
     use adamantine_backup::rekey::journal_path;
     use adamantine_backup::snapshot::{create_snapshot, rebuild_index};
@@ -392,7 +395,8 @@ mod tests {
     }
 
     /// What a kill leaves, after the change it is named for, of a passkey change over two chains
-    /// with a diff each, the last of which is the point taken before the change.
+    /// with a diff each, the last of which is the point taken before the change. An index rebuild
+    /// left a copy of the index that lists the other three.
     struct Stop {
         after: &'static str,
         opens_with: &'static str,
@@ -401,7 +405,7 @@ mod tests {
         recovery: &'static [&'static str],
     }
 
-    const STOPS: [Stop; 8] = {
+    const STOPS: [Stop; 9] = {
         const fn stop(
             after: &'static str,
             opens_with: &'static str,
@@ -416,6 +420,7 @@ mod tests {
             }
         }
         const HEADER: &str = "base header";
+        const COPY: &str = "index copy";
         const DONE: &str = "journal removed";
         [
             stop("backup point file", OLD, 3, &[]),
@@ -423,8 +428,9 @@ mod tests {
             stop("journal", OLD, 4, &[DONE]),
             stop(HEADER, OLD, 4, &[HEADER, DONE]),
             stop(HEADER, OLD, 4, &[HEADER, HEADER, DONE]),
-            stop("database", NEW, 4, &["index", DONE]),
-            stop("index", NEW, 4, &[DONE]),
+            stop("database", NEW, 4, &["index", COPY, DONE]),
+            stop("index", NEW, 4, &[COPY, DONE]),
+            stop(COPY, NEW, 4, &[DONE]),
             stop(DONE, NEW, 4, &[]),
         ]
     };
@@ -458,6 +464,12 @@ mod tests {
             "{state}: {points:?}"
         );
         assert!(!journal_path(&dir.join("backups")).exists(), "{state}");
+        for (path, copy) in index_copies(dir) {
+            let current = compute_kek_fingerprint(keys.backup_key());
+            let is_current =
+                |entry| key_status(chain_root(&copy, entry), Some(&current)) == KeyStatus::Current;
+            assert!(copy.entries.iter().all(is_current), "{state}: {path:?}");
+        }
         // The hash of each file, and the content each chain replays to.
         let verified = verify_chain(dir, Some(&keys), None, true).unwrap();
         assert_eq!(verified.errors, Vec::<String>::new(), "{state}");
@@ -491,6 +503,51 @@ mod tests {
         back_up_and_restore(&next.keys);
     }
 
+    /// The copies of earlier indexes that rebuilds left in `dir`, with their paths.
+    fn index_copies(dir: &Path) -> Vec<(PathBuf, BackupIndex)> {
+        files(&dir.join("backups"))
+            .into_iter()
+            .map(|(path, _)| path)
+            .filter(|path| {
+                let name = path.file_name().unwrap().to_string_lossy();
+                name.starts_with("index.json.") && name.ends_with(".bak")
+            })
+            .map(|path| (path.clone(), load_index(&path).unwrap()))
+            .collect()
+    }
+
+    #[test]
+    fn a_copy_of_the_index_moves_to_the_new_passkey_and_keeps_the_keys_of_other_chains() {
+        let (dir, mut db, old) = encrypted_dir();
+        create_snapshot(dir.path(), Some(&old), &BACKUP).unwrap();
+        let backups = dir.path().join("backups");
+        rebuild_and_save(dir.path(), &old);
+        let (path, mut copy) = index_copies(dir.path()).remove(0);
+        // A chain whose files were moved away, so that the index does not list it any more.
+        copy.entries.push(BackupEntry {
+            id: "20200101T000000.000Z".to_owned(),
+            ..copy.entries[0].clone()
+        });
+        save_index(&path, &copy).unwrap();
+        let damaged = backups.join("index.json.20200101T000000.000Z.bak");
+        std::fs::write(&damaged, "damaged").unwrap();
+        let wrap_opens_with = |entry: &BackupEntry, keys: &KeySet| {
+            unwrap_dek(entry.wrapped_dek.as_ref().unwrap(), keys.backup_key()).is_ok()
+        };
+
+        let changed =
+            change_passkey(dir.path(), &mut db, &old, passkey(NEW), &BACKUP, None).unwrap();
+
+        assert!(changed.cleanup_failures.is_empty());
+        let copy = load_index(&path).unwrap();
+        let [listed, elsewhere] = copy.entries.as_slice() else {
+            panic!("{copy:?}");
+        };
+        assert!(wrap_opens_with(listed, &changed.keys) && !wrap_opens_with(listed, &old));
+        assert!(wrap_opens_with(elsewhere, &old), "its only key is kept");
+        assert_eq!(std::fs::read(&damaged).unwrap(), b"damaged");
+    }
+
     fn changes(states: &[State]) -> Vec<&'static str> {
         states.iter().map(|state| state.change).collect()
     }
@@ -507,6 +564,8 @@ mod tests {
                 .unwrap();
             create_snapshot(dir.path(), Some(&old), &config).unwrap();
         }
+        rebuild_and_save(dir.path(), &old);
+        assert_eq!(index_copies(dir.path()).len(), 1);
 
         let (changed, states) = states_during(dir.path(), || {
             change_passkey(dir.path(), &mut db, &old, passkey(NEW), &config, None)
