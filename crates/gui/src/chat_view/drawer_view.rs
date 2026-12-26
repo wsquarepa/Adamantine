@@ -8,9 +8,6 @@
 //! mentioned. Escape closes the drawer and puts back what was typed before a row
 //! filled anything in. A click runs a command, fills a Macro in and mentions a character.
 //! Over a message, which Ctrl/Cmd+K leaves as it is, Tab runs a command too.
-//!
-//! The owner gives the Macros ahead ([`ChatView::show_macros`]), so each key has a list to act on.
-//! Macros that could not be read say why in the drawer for as long as one's name is being typed.
 
 use adamantine_core::macros::Macro;
 use adamantine_core::text::error_chain;
@@ -128,7 +125,6 @@ fn unlisted_element(unlisted: &Unlisted, cx: &App) -> Stateful<Div> {
 }
 
 impl ChatView {
-    /// The drawer, while it is open.
     pub fn drawer(&self) -> Option<&Drawer> {
         self.drawer.as_ref()
     }
@@ -155,8 +151,8 @@ impl ChatView {
     }
 
     /// Lists the Macros as the owner read them, sorted by name, or says why it could not. The owner
-    /// gives them as the database opens and after each change, and an open drawer shows them at
-    /// once.
+    /// gives them as the database opens and after each change, so each key has a list to act on,
+    /// and an open drawer shows them at once.
     pub(crate) fn show_macros(
         &mut self,
         listed: &anyhow::Result<Vec<Macro>>,

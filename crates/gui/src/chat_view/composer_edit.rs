@@ -35,7 +35,6 @@ pub(super) struct ComposerEdit {
 }
 
 impl ChatView {
-    /// Whether the composer holds a user message being edited.
     pub fn is_editing_in_composer(&self) -> bool {
         self.composer_edit.is_some()
     }

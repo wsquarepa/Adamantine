@@ -535,7 +535,6 @@ impl ChatView {
         }
     }
 
-    /// Whether files dragged from the platform are over the composer now.
     pub fn file_drag_over_composer(&self) -> bool {
         self.file_drag_over_composer
     }

@@ -188,14 +188,12 @@ impl PendingAttachments {
         }
     }
 
-    /// Where `thumbnail` is, if it is one of these.
     pub(super) fn position(&self, thumbnail: &FocusHandle) -> Option<usize> {
         self.entries
             .iter()
             .position(|entry| entry.focus == *thumbnail)
     }
 
-    /// Shows `refusal` with the others.
     pub(super) fn refuse(&mut self, refusal: String) {
         self.refusals.push(refusal.into());
     }

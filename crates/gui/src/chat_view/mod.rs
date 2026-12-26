@@ -1174,7 +1174,6 @@ impl ChatView {
         cx.notify();
     }
 
-    /// How messages are shown now.
     pub(crate) fn display(&self) -> Arc<DisplaySettings> {
         self.display.clone()
     }
@@ -1272,7 +1271,6 @@ impl ChatView {
             .is_some_and(|row| row.focus.is_focused(window))
     }
 
-    /// Whether the portrait of row `index` has the keyboard focus.
     pub fn portrait_focused(&self, index: usize, window: &Window) -> bool {
         self.open
             .rows

@@ -157,7 +157,6 @@ impl ChatView {
             .is_some_and(PendingEntry::is_read)
     }
 
-    /// Whether thumbnail `index` has the keyboard focus.
     pub fn thumbnail_focused(&self, index: usize, window: &Window) -> bool {
         self.attachments
             .entries()
@@ -304,7 +303,6 @@ impl ChatView {
         self.finish_read(thumbnail, outcome, cx);
     }
 
-    /// Ends the read of `thumbnail` with `outcome`.
     fn finish_read(
         &mut self,
         thumbnail: &FocusHandle,
