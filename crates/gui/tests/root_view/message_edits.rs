@@ -14,7 +14,6 @@ use adamantine_gui::launch::Startup;
 use adamantine_gui::sidebar::NEW_CHAT_SELECTOR;
 use adamantine_gui::startup::answer_quit_signal;
 use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
-use tokio::runtime::Runtime;
 
 use crate::fake_servers::*;
 use crate::message_search::{jump_to_first_hit, seeded_sessions};
@@ -77,10 +76,9 @@ async fn a_row_edit_is_stored_without_a_connection(cx: &mut TestAppContext) {
 async fn an_edit_saved_while_a_reply_streams_waits_in_its_editor_and_the_reply_goes_on(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
     for window in [size(px(520.), px(400.)), size(px(1200.), px(800.))] {
-        let stream = ScriptedStream::start(&runtime, vec![phase(&["Half a"]), phase(&[" reply"])]);
-        let _data_dir = isolated_data_dir();
+        let (_runtime, stream, _data_dir) =
+            stream_fixture(vec![phase(&["Half a"]), phase(&[" reply"])]);
         let (view, mut visual, id) = open_chat(
             cx,
             &stream.api_url,
@@ -127,9 +125,7 @@ async fn an_edit_saved_while_a_reply_streams_waits_in_its_editor_and_the_reply_g
 async fn a_retry_that_waits_for_the_reply_it_stopped_does_not_take_the_place_of_an_edit(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Half a"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Half a"])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &FOUR_MESSAGES);
     visual.simulate_resize(size(px(1200.), px(1200.)));
     send(&mut visual, "Go on");

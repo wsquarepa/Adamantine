@@ -9,7 +9,6 @@ use adamantine_gui::chat_view::{
 };
 use adamantine_gui::startup::MIN_WINDOW_WIDTH;
 use gpui::{Entity, TestAppContext, VisualTestContext, px, size};
-use tokio::runtime::Runtime;
 
 use crate::fake_servers::*;
 use crate::support::*;
@@ -167,9 +166,7 @@ async fn hovering_a_tick_previews_its_prompt_to_the_left_of_the_rail(cx: &mut Te
 
 #[gpui::test]
 async fn the_rail_follows_the_messages_as_they_are_sent(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = streaming_backend(&runtime, "A reply");
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = streaming_backend_fixture("A reply");
     let (view, mut visual, _) = open_chat(
         cx,
         &mock_backend_url(&server),

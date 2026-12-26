@@ -1044,9 +1044,7 @@ fn stored_branch(id: &str) -> Vec<String> {
 async fn a_jump_into_the_open_session_while_it_generates_leaves_the_stored_branch(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Half of", " an answer"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Half of", " an answer"])]);
     let (startup, ids) = seeded_sessions(vec![
         ("Elsewhere", Session::default()),
         ("Crossroads", branched_session()),
@@ -1156,8 +1154,7 @@ async fn a_jump_off_the_branch_closes_an_open_editor_unless_its_text_changed(
 async fn a_jump_drops_the_reason_a_reply_failed_only_when_it_moves_the_branch(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
+    let (runtime, server, _data_dir) = server_fixture(start_mock_backend);
     let broken_off =
         sse_line("Half a") + "data: {\"error\":{\"message\":\"Model disconnected\"}}\n\n";
     mount_completions(
@@ -1165,7 +1162,6 @@ async fn a_jump_drops_the_reason_a_reply_failed_only_when_it_moves_the_branch(
         &server,
         ResponseTemplate::new(200).set_body_string(broken_off),
     );
-    let _data_dir = isolated_data_dir();
     let (view, mut visual, _) = open_chat(
         cx,
         &mock_backend_url(&server),
@@ -1270,10 +1266,7 @@ async fn a_refresh_of_the_hits_leaves_the_keyboard_on_the_hit_row_it_was_on(
 
 #[gpui::test]
 async fn sending_a_message_with_the_query_adds_it_to_the_group(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    mount_replies(&runtime, &server, &["Over the bay."]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = replies_fixture(&["Over the bay."]);
     let (view, mut visual, _) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
     search(&mut visual, "beacon");
     assert_eq!(messages_heading(&view, &visual), None);
@@ -1558,9 +1551,7 @@ async fn a_hit_a_display_rule_puts_inside_the_reasoning_opens_it(cx: &mut TestAp
 async fn a_hit_off_the_branch_while_the_reply_generates_says_to_wait_inline(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Half of", " an answer"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Half of", " an answer"])]);
     let (startup, ids) = seeded_sessions(vec![("Crossroads", branched_session())]);
     let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
     assert_eq!(open_id(&view, &visual).as_deref(), Some(ids[0].as_str()));
@@ -1617,13 +1608,13 @@ async fn the_line_asking_to_end_an_edit_goes_only_once_the_edit_is_sent(cx: &mut
     }
 }
 
-/// A group of Ada and Bob in the middle of a round, with Ada's reply "A1" streaming, and a former
-/// reply that names the lighthouse on a Branch not shown.
+/// A group of Ada and Bob in the middle of a round, and a former reply that names the lighthouse
+/// on a Branch not shown. The first of `replies` has taken its place, and the second, "A1" of
+/// Ada, is streaming.
 fn open_group_mid_round(
     cx: &mut TestAppContext,
-    runtime: &Runtime,
-) -> (Entity<AppView>, VisualTestContext, ScriptedReplies) {
-    let replies = ScriptedReplies::start(runtime, &["Go east.", "A1", "B1"]);
+    replies: &ScriptedReplies,
+) -> (Entity<AppView>, VisualTestContext) {
     let messages = [
         (Role::User, None, "Which way?"),
         (Role::Assistant, Some(ADA), "Follow the lighthouse."),
@@ -1642,14 +1633,13 @@ fn open_group_mid_round(
     send(&mut visual, "And then?");
     wait_for_draft(&view, &mut visual, "A1");
     settle_stored_work(&mut visual);
-    (view, visual, replies)
+    (view, visual)
 }
 
 #[gpui::test]
 async fn why_a_hit_did_not_open_is_said_until_the_round_ends(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, replies) = open_group_mid_round(cx, &runtime);
+    let (_runtime, replies, _data_dir) = turns_fixture(&["Go east.", "A1", "B1"]);
+    let (view, mut visual) = open_group_mid_round(cx, &replies);
     search(&mut visual, "lighthouse");
     click(&mut visual, leak(hit_row_selector(0)));
     let line = Some("Wait for the reply to finish");
@@ -1669,9 +1659,8 @@ async fn why_a_hit_did_not_open_is_said_until_the_round_ends(cx: &mut TestAppCon
 
 #[gpui::test]
 async fn a_search_and_the_deletion_of_a_hits_session_show_during_a_round(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, replies) = open_group_mid_round(cx, &runtime);
+    let (_runtime, replies, _data_dir) = turns_fixture(&["Go east.", "A1", "B1"]);
+    let (view, mut visual) = open_group_mid_round(cx, &replies);
     let mut other = Session::default();
     other.tree.push(
         None,
@@ -1718,9 +1707,8 @@ fn rename_in_sidebar(view: &Entity<AppView>, visual: &mut VisualTestContext, id:
 async fn during_a_round_only_a_change_to_a_session_among_the_hits_searches_again(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let _data_dir = isolated_data_dir();
-    let (view, mut visual, replies) = open_group_mid_round(cx, &runtime);
+    let (_runtime, replies, _data_dir) = turns_fixture(&["Go east.", "A1", "B1"]);
+    let (view, mut visual) = open_group_mid_round(cx, &replies);
     let stored = [
         ("Lighthouse 1", "Nothing to see here"),
         ("Lighthouse 2", "Nothing here either"),
@@ -1804,9 +1792,7 @@ fn enter_hit_holding(view: &Entity<AppView>, visual: &mut VisualTestContext, tex
 
 #[gpui::test]
 async fn revealing_a_hit_on_the_branch_drops_the_line_a_refused_hit_left(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Half of", " an answer"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Half of", " an answer"])]);
     let (startup, _) = seeded_sessions(vec![("Crossroads", harbour_crossroads())]);
     let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
     type_message(&mut visual, "And then?");
@@ -1831,9 +1817,7 @@ async fn revealing_a_hit_on_the_branch_drops_the_line_a_refused_hit_left(cx: &mu
 
 #[gpui::test]
 async fn a_reasoning_hit_in_the_session_generating_opens_its_reasoning(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Half of", " an answer"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Half of", " an answer"])]);
     let (startup, ids) = seeded(&[("Thoughtful", &THOUGHTFUL)]);
     let (view, mut visual) =
         open_chatting_configured(cx, reasoning_config(), &stream.api_url, startup);
@@ -1857,9 +1841,7 @@ async fn a_reasoning_hit_in_the_session_generating_opens_its_reasoning(cx: &mut 
 
 #[gpui::test]
 async fn saying_why_a_hit_did_not_open_moves_no_hit_row(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Half of", " an answer"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Half of", " an answer"])]);
     let (startup, _) = seeded_sessions(vec![("Crossroads", harbour_crossroads())]);
     let (view, mut visual) = open_chatting(cx, &stream.api_url, startup);
     type_message(&mut visual, "And then?");

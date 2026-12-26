@@ -32,9 +32,7 @@ use crate::support::*;
 
 #[gpui::test]
 async fn message_actions_are_reachable_by_tab_and_enter(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, _) = open_chat_configured(
         cx,
         reasoning_config(),
@@ -72,10 +70,7 @@ async fn message_actions_are_reachable_by_tab_and_enter(cx: &mut TestAppContext)
 
 #[gpui::test]
 async fn a_focused_message_takes_the_branch_retry_copy_and_edit_keys(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    mount_replies(&runtime, &server, &["first answer", "second answer"]);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = replies_fixture(&["first answer", "second answer"]);
     let (view, mut visual, id) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
     send_message(&view, &mut visual, "Hello");
 
@@ -239,14 +234,7 @@ async fn fork_from_a_menu_open_as_a_summary_is_put_in_above_ends_with_its_messag
 async fn a_reply_that_cannot_be_stored_stays_on_screen_marked_unsaved_until_a_retry(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    mount_replies(
-        &runtime,
-        &server,
-        &["Words already read", "A stored answer"],
-    );
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = replies_fixture(&["Words already read", "A stored answer"]);
     let (view, mut visual, id) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
     let db = stored_database();
     db.execute_batch(
@@ -282,10 +270,7 @@ async fn a_reply_that_cannot_be_stored_stays_on_screen_marked_unsaved_until_a_re
 
 #[gpui::test]
 async fn a_reply_that_cannot_be_stored_is_saved_as_it_was_read_with_save(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    mount_replies(&runtime, &server, &["Words already read"]);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = replies_fixture(&["Words already read"]);
     let (view, mut visual, id) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
     let db = stored_database();
     db.execute_batch(
@@ -358,9 +343,7 @@ async fn a_fork_that_cannot_be_stored_is_reported_under_the_messages(cx: &mut Te
 
 #[gpui::test]
 async fn retry_is_not_a_key_of_a_user_message(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = chat_server(&runtime);
-    let _data_dir = isolated_data_dir();
+    let (runtime, server, _data_dir) = server_fixture(chat_server);
     let (view, mut visual, id) = open_chat(
         cx,
         &mock_backend_url(&server),
@@ -846,9 +829,7 @@ fn a_replys_buttons_stay_put_as_it_ends_and_those_that_wait_say_so_at(
     cx: &mut TestAppContext,
     window: (f32, f32),
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Partial"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Partial"])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
     resize(&mut visual, window);
     type_message(&mut visual, "Go");
@@ -881,9 +862,7 @@ fn a_replys_buttons_stay_put_as_it_ends_and_those_that_wait_say_so_at(
 
 #[gpui::test]
 async fn the_streaming_row_is_headed_by_the_character(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Partial"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Partial"])]);
     adamantine_config::save(&Config {
         api_url: Some(stream.api_url.clone()),
         ..Config::default()
@@ -980,9 +959,7 @@ async fn the_action_pill_shows_on_hover_and_while_the_message_has_the_focus(
 async fn the_streaming_row_shows_its_action_on_hover_and_focus_and_keeps_the_focus_once_stored(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Partial"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Partial"])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
     type_message(&mut visual, "Go");
     press_enter(&mut visual);
@@ -1025,9 +1002,7 @@ async fn the_streaming_row_shows_its_action_on_hover_and_focus_and_keeps_the_foc
 
 #[gpui::test]
 async fn when_the_focused_row_goes_away_the_message_list_takes_the_focus(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&[])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&[])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
     type_message(&mut visual, "Go");
     press_enter(&mut visual);
@@ -1098,10 +1073,7 @@ async fn shift_f10_and_the_menu_key_open_the_focused_messages_menu_and_closing_i
 
 #[gpui::test]
 async fn a_message_menu_offers_the_branches_it_can_move_to(cx: &mut TestAppContext) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let server = start_mock_backend(&runtime);
-    mount_replies(&runtime, &server, &["first answer", "second answer"]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, server, _data_dir) = replies_fixture(&["first answer", "second answer"]);
     let (view, mut visual, _) = open_chat(cx, &format!("{}/v1", server.uri()), &[]);
     send_message(&view, &mut visual, "Hello");
     focus_message(&mut visual, 1);
@@ -1254,9 +1226,7 @@ async fn the_menu_keys_work_from_a_message_button_and_leave_text_fields_alone(
 async fn escape_closes_a_streaming_messages_menu_before_it_stops_the_reply(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Partial"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Partial"])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
     type_message(&mut visual, "Go");
     press_enter(&mut visual);
@@ -1286,9 +1256,7 @@ async fn escape_closes_a_streaming_messages_menu_before_it_stops_the_reply(
 async fn the_menu_of_a_row_that_goes_away_closes_and_leaves_the_list_focused(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&[])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&[])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
     type_message(&mut visual, "Go");
     press_enter(&mut visual);
@@ -1335,11 +1303,9 @@ async fn a_menu_whose_message_gave_way_to_another_version_says_so_and_copies_not
 async fn the_menu_opened_on_a_streaming_reply_copies_it_once_it_is_stored_and_no_other_version(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
     for gives_way in [false, true] {
-        let stream =
-            ScriptedStream::start(&runtime, vec![phase(&["Partial"]), phase(&[" and whole"])]);
-        let _data_dir = isolated_data_dir();
+        let (_runtime, stream, _data_dir) =
+            stream_fixture(vec![phase(&["Partial"]), phase(&[" and whole"])]);
         let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
         type_message(&mut visual, "Go");
         press_enter(&mut visual);
@@ -1374,9 +1340,8 @@ async fn the_menu_opened_on_a_streaming_reply_copies_it_once_it_is_stored_and_no
 async fn the_menu_of_a_retry_that_is_not_stored_does_not_copy_the_reply_that_comes_back(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["<junk>"]), phase(&["</junk>"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) =
+        stream_fixture(vec![phase(&["<junk>"]), phase(&["</junk>"])]);
     let (view, mut visual, _) = open_chat_configured_with_rules(
         cx,
         Config::default(),
@@ -1460,9 +1425,7 @@ async fn a_fork_that_opens_under_a_message_menu_closes_it_and_the_message_list_h
 async fn the_command_drawer_takes_the_keys_of_a_focused_message_and_escape_closes_it_first(
     cx: &mut TestAppContext,
 ) {
-    let runtime = Runtime::new().expect("test runtime starts");
-    let stream = ScriptedStream::start(&runtime, vec![phase(&["Partial"])]);
-    let _data_dir = isolated_data_dir();
+    let (_runtime, stream, _data_dir) = stream_fixture(vec![phase(&["Partial"])]);
     let (view, mut visual, _) = open_chat(cx, &stream.api_url, &[]);
     activate_window(&mut visual);
     type_message(&mut visual, "Go");
