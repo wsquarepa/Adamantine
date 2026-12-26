@@ -1092,7 +1092,7 @@ fn recover_rebuild_index_recovers_encrypted_backup_end_to_end() {
     assert_eq!(
         after.entries.len(),
         1,
-        "the type-3 base must be recovered from its header"
+        "the encrypted base must be recovered from its header"
     );
 }
 

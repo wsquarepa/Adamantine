@@ -316,7 +316,6 @@ mod tests {
     use std::path::Path;
 
     use adamantine_backup::crypto::compute_kek_fingerprint;
-    use adamantine_backup::format::decode_base_blob;
     use adamantine_backup::index::{FingerprintField, load_index};
     use adamantine_backup::rekey::prepare_rekey;
     use adamantine_core::config::BackupConfig;
@@ -478,8 +477,8 @@ mod tests {
 
     #[test]
     fn without_the_salt_a_rebuild_offers_no_empty_index_and_names_both_ways_on() {
-        for (readable, with_header) in [(true, true), (false, true), (true, false)] {
-            let case = format!("old index readable {readable}, header {with_header}");
+        for readable in [true, false] {
+            let case = format!("old index readable {readable}");
             let dir = tempfile::tempdir().expect("temp dir");
             let (opened, keys) = set_up_passkey(dir.path(), Zeroizing::new("passkey".to_owned()))
                 .expect("encrypted database is created");
@@ -491,11 +490,6 @@ mod tests {
                 .filename
                 .clone();
             let file = backups.join(&name);
-            if !with_header {
-                let stored = std::fs::read(&file).expect("the base reads");
-                let (_, payload) = decode_base_blob(&stored).expect("it has a header");
-                std::fs::write(&file, payload).expect("the header is taken off");
-            }
             if !readable {
                 std::fs::write(&index, b"damaged").expect("the index is damaged");
             }

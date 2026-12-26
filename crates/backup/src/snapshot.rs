@@ -1,5 +1,6 @@
 //! Snapshot creation pipeline with automatic base/diff decision logic.
 
+use std::borrow::Cow;
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
@@ -300,39 +301,28 @@ pub fn rebuild_index(
 /// skipped due to read/decompression/patch failures, if any. Callers should surface these to the
 /// user; they are also emitted via `tracing::warn!` for debug-log subscribers.
 ///
-/// Files are taken oldest first by the time their backup id records (see
-/// [`backup_id_time`]), which is also each point's `created_at`. A diff joins the base its file
-/// name names (see [`BackupFileKind`]), and is skipped with a warning when that base is missing
-/// or was skipped. A file whose id records no time is skipped with a warning. `step` is called with how many of the files are done, out of how many,
-/// before each file and once all are done; when it breaks, the rebuild stops there and
-/// returns its break value. A file being worked on is always finished first, so stopping
-/// leaves every file whole, though a legacy file it upgraded stays upgraded.
+/// Files are taken oldest first by the time their backup id records (see [`backup_id_time`]), which
+/// is also each point's `created_at`. A diff joins the base its file name names (see
+/// [`BackupFileKind`]), and is skipped with a warning when that base is missing or was skipped. A
+/// file whose id records no time is skipped with a warning. `step` is called with how many of the
+/// files are done, out of how many, before each file and once all are done; when it breaks, the
+/// rebuild stops there and returns its break value. A file being worked on is always finished
+/// first, so stopping leaves every file whole.
 ///
 /// For both unencrypted and encrypted data dirs, the rebuilt index carries accurate
 /// `plaintext_hash` and `plaintext_size` values when the payload can be recovered.
-/// For encrypted data dirs, the behavior depends on the file format:
+/// In an encrypted data dir, what becomes of a base and of the diffs that name it depends on the key
+/// in the base's header (see [`crate::format`]):
 ///
-/// - **Type-3 (header present):** unwraps the DEK from the header with the KEK,
-///   decrypts the payload, and records the real plaintext hash and size. Following
-///   diffs already under that DEK are left untouched and hashed via chain replay.
-/// - **No header, KEK-direct decrypt succeeds (type-1 legacy):** generates **one**
-///   fresh chain DEK, decompresses to record the real plaintext hash and size,
-///   re-encrypts the base as type-3 and re-encrypts every following type-1
-///   (KEK-direct) diff under that same DEK (hashing each diff via chain replay).
-/// - **Header present, whose DEK only the old index opens under the KEK:** the header gets the
-///   old index's copy, so that the file opens without an index.
-/// - **Header present, but neither its DEK nor the one the old index has for the base unwraps
-///   under the KEK:** the chain was made under an earlier passkey. The base and the diffs after
-///   it are kept as an archived chain whose key is unknown (`FingerprintField::Unknown`), with
-///   the base's wrapped DEK from the header and no recorded plaintext hash or size, since nothing
-///   of them can be read.
-/// - **No header, KEK decrypt fails (type-2):** the DEK is only in the old index. The base
-///   gets a header that holds it, and then counts as one that had it. Without the old index, or
-///   the base in it, the file is skipped with a warning, because its DEK is lost, and so it is
-///   when the old index has a DEK for this passkey that does not open.
-/// - **No header, KEK decrypt fails, no DEK in the old index, and the file is a bare zstd stream:**
-///   it was never encrypted. The base and the diffs made from it are kept as unencrypted points,
-///   and their files are left as they are.
+/// - **`keys` open it:** the points are current ones.
+/// - **`keys` open only the one the old index has for the base:** the header gets the old index's
+///   copy, so that the file opens without an index, and the points are current ones.
+/// - **`keys` open neither:** the chain was made under an earlier passkey. The points are kept as an
+///   archived chain whose key is unknown (`FingerprintField::Unknown`), with the base's wrapped
+///   DEK from the header and no recorded plaintext hash or size, since nothing of them can be
+///   read.
+/// - **There is no header, and the file is a bare zstd stream:** it was never encrypted. The points
+///   are kept as unencrypted ones.
 ///
 /// When `keys` is `None`, all encrypted entries are skipped with a warning.
 ///
@@ -531,7 +521,7 @@ impl Rebuild<'_> {
         match &file.kind {
             BackupFileKind::Base => self.base(file, &stored),
             BackupFileKind::Diff { base_id } => {
-                self.diff(file, stored, self.base_of_diff(base_id, files)?, replayer)
+                self.diff(file, &stored, self.base_of_diff(base_id, files)?, replayer)
             }
         }
     }
@@ -550,58 +540,32 @@ impl Rebuild<'_> {
     fn base(&self, file: &BackupFile, stored: &[u8]) -> std::result::Result<BackupEntry, Skipped> {
         let unpack =
             |compressed: &[u8]| crate::diff::decompress(compressed).map_err(because(UNREADABLE));
-        let old_entry = self.old_index.find_entry(&file.id);
         let Some(kek) = self.kek()? else {
-            // A file without a header only looks damaged, but the old index may know it.
-            if decode_base_blob(stored).is_some() || old_entry.is_some_and(|entry| entry.encrypted)
-            {
+            if decode_base_blob(stored).is_some() {
                 require_salt(self.backups_dir).map_err(Skipped::SaltMissing)?;
             }
             return Ok(self.entry(file, stored, Some(&unpack(stored)?)));
         };
-        let current = Some(FingerprintField::Known(compute_kek_fingerprint(kek)));
-
-        let in_old_index = old_entry.and_then(|entry| entry.wrapped_dek.clone());
-
         let Some((header, payload)) = decode_base_blob(stored) else {
-            // 2.0 encrypted files with the backup key itself. A later file without a header has
-            // its key only in the index.
-            let Ok(compressed) = decrypt_payload(stored, kek) else {
-                let Some(wrapped) = in_old_index else {
-                    // Only now, since an encrypted file can start with the same bytes by chance.
-                    if crate::diff::is_compressed(stored) {
-                        return Ok(BackupEntry {
-                            encrypted: false,
-                            ..self.entry(file, stored, Some(&unpack(stored)?))
-                        });
-                    }
-                    return Err(Skipped::Unusable(
-                        "it does not open with this passkey, and the old index has no key for it"
-                            .to_owned(),
-                    ));
-                };
-                // A key for another passkey cannot be tried here. One for this passkey must open
-                // before it goes into the file.
-                let made_with = old_entry.and_then(|entry| entry.kek_fingerprint.as_ref());
-                if made_with.is_none() || made_with == current.as_ref() {
-                    unwrap_dek(&wrapped, kek)
-                        .map_err(because("the key the old index has for it does not open"))?;
-                }
-                return self.base_with_header(file, &wrapped, stored);
-            };
-            let plaintext = unpack(&compressed)?;
-            let sealed = seal_base(&compressed, kek).map_err(because("re-encryption failed"))?;
-            self.rewrite(file, &sealed.file)?;
-            return Ok(BackupEntry {
-                wrapped_dek: Some(sealed.wrapped_dek),
-                kek_fingerprint: current,
-                ..self.entry(file, &sealed.file, Some(&plaintext))
-            });
+            if crate::diff::is_compressed(stored) {
+                return Ok(BackupEntry {
+                    encrypted: false,
+                    ..self.entry(file, stored, Some(&unpack(stored)?))
+                });
+            }
+            return Err(Skipped::Unusable(
+                "it starts neither as an encrypted full backup does nor as an unencrypted one"
+                    .to_owned(),
+            ));
         };
 
         let Ok(dek) = unwrap_dek(&header, kek) else {
+            let in_old_index = self
+                .old_index
+                .find_entry(&file.id)
+                .and_then(|entry| entry.wrapped_dek.as_ref());
             if let Some(wrapped) = in_old_index.filter(|wrapped| unwrap_dek(wrapped, kek).is_ok()) {
-                return self.base_with_header(file, &wrapped, payload);
+                return self.base_with_header(file, wrapped, payload);
             }
             tracing::info!(
                 result = "archived_unknown",
@@ -617,14 +581,15 @@ impl Rebuild<'_> {
         let compressed = decrypt_payload(payload, &dek).map_err(because(UNREADABLE))?;
         Ok(BackupEntry {
             wrapped_dek: Some(header),
-            kek_fingerprint: current,
+            kek_fingerprint: Some(FingerprintField::Known(compute_kek_fingerprint(kek))),
             ..self.entry(file, stored, Some(&unpack(&compressed)?))
         })
     }
 
     /// The entry of the base `file` once its header holds `wrapped`, the key that only the old
     /// index had, ahead of `payload`. The file is replaced only when it can be used with that
-    /// header.
+    /// header, and flushed to disk, so that in a power cut no saved index outlives the file it
+    /// describes.
     fn base_with_header(
         &self,
         file: &BackupFile,
@@ -634,14 +599,17 @@ impl Rebuild<'_> {
         let with_header = encode_base_blob(wrapped, payload)
             .map_err(because("failed to put its key in the file"))?;
         let entry = self.base(file, &with_header)?;
-        self.rewrite(file, &with_header)?;
+        write_atomic(&self.backups_dir.join(&file.name), &with_header)
+            .map_err(because("failed to put its key in the file"))?;
+        crate::kill_point::reached("backup file rewritten");
+        sync_dir(self.backups_dir).map_err(because("failed to flush the file"))?;
         Ok(entry)
     }
 
     fn diff(
         &self,
         file: &BackupFile,
-        mut stored: Vec<u8>,
+        stored: &[u8],
         base: &BackupEntry,
         replayer: &mut ChainReplayer<'_>,
     ) -> std::result::Result<BackupEntry, Skipped> {
@@ -649,28 +617,16 @@ impl Rebuild<'_> {
             // It cannot be read before the chain's passkey is given.
             return Ok(BackupEntry {
                 base_id: Some(base.id.clone()),
-                ..self.entry(file, &stored, None)
+                ..self.entry(file, stored, None)
             });
         }
         let kek = self.kek()?.filter(|_| base.encrypted);
         let compressed = match kek {
-            None => stored.clone(),
+            None => Cow::Borrowed(stored),
             Some(kek) => {
                 let dek = unwrap_chain_dek(base, kek)
                     .map_err(because("the key of its full backup cannot be read"))?;
-                match decrypt_payload(&stored, &dek) {
-                    Ok(compressed) => compressed,
-                    Err(_) => {
-                        // 2.0 encrypted it with the backup key itself. A restore opens the whole
-                        // chain with one key.
-                        let compressed =
-                            decrypt_payload(&stored, kek).map_err(because(UNREADABLE))?;
-                        stored = encrypt_payload(&compressed, &dek)
-                            .map_err(because("re-encryption failed"))?;
-                        self.rewrite(file, &stored)?;
-                        compressed
-                    }
-                }
+                Cow::Owned(decrypt_payload(stored, &dek).map_err(because(UNREADABLE))?)
             }
         };
         let base_plaintext = replayer
@@ -682,7 +638,7 @@ impl Rebuild<'_> {
         Ok(BackupEntry {
             base_id: Some(base.id.clone()),
             encrypted: base.encrypted,
-            ..self.entry(file, &stored, Some(&plaintext))
+            ..self.entry(file, stored, Some(&plaintext))
         })
     }
 
@@ -705,15 +661,6 @@ impl Rebuild<'_> {
                     },
                 )
             })
-    }
-
-    /// Replaces `file`, flushed to disk, so that in a power cut no diff outlives the base that holds
-    /// its key, and no saved index the files it describes.
-    fn rewrite(&self, file: &BackupFile, contents: &[u8]) -> std::result::Result<(), Skipped> {
-        write_atomic(&self.backups_dir.join(&file.name), contents)
-            .map_err(because("failed to persist re-encrypted file"))?;
-        crate::kill_point::reached("backup file rewritten");
-        sync_dir(self.backups_dir).map_err(because("failed to flush the re-encrypted file"))
     }
 
     /// The entry of `file`, which holds `stored`, without what only a base or a diff has.
@@ -1654,7 +1601,7 @@ mod tests {
     }
 
     /// Every kind of file an encrypted directory can hold, oldest first.
-    const MIXED_FILES: [MixedFile; 19] = {
+    const MIXED_FILES: [MixedFile; 18] = {
         use MixedResult::{Archived, Point, Skipped};
         [
             (
@@ -1669,20 +1616,15 @@ mod tests {
             ),
             (
                 "20260103T000000.000Z-base.bak",
-                |keys| under(&keys.current, &packed(ONE)),
+                |keys| base_under(&keys.current, &keys.chain, &packed(ONE)),
                 Point(ONE),
-            ),
-            (
-                "20260104T000000.000Z-base.bak",
-                |keys| under(&keys.current, b"not compressed"),
-                Skipped(
-                    "it cannot be read: failed to decompress the backup: Unknown frame descriptor",
-                ),
             ),
             (
                 "20260105T000000.000Z-base.bak",
                 |keys| under(&keys.chain, &packed(ONE)),
-                Skipped("it does not open with this passkey, and the old index has no key for it"),
+                Skipped(
+                    "it starts neither as an encrypted full backup does nor as an unencrypted one",
+                ),
             ),
             (
                 "20260106T000000.000Z-base.bak",
@@ -1749,7 +1691,7 @@ mod tests {
             (
                 "20260108T000007.000Z-diff-20260103T000000.000Z.bak",
                 // A diff can name a base that is not the newest one.
-                |keys| under(&keys.current, &patch()),
+                |keys| under(&keys.chain, &patch()),
                 Point(TWO),
             ),
             (UNENCRYPTED[0], |_| packed(ONE), Point(ONE)),
@@ -1832,17 +1774,10 @@ mod tests {
             .collect();
         assert_eq!(unencrypted, UNENCRYPTED);
 
-        // The files 2.0 encrypted with the backup key itself are under a chain key now, and every
-        // point opens: the archived ones with the earlier passkey.
+        // Every point opens: the archived ones with the earlier passkey.
         crate::index::save_index(&backups_dir.join("index.json"), &index).unwrap();
         for entry in &index.entries {
             crate::verify::check_point_file(&backups_dir, entry).unwrap();
-            let file = std::fs::read(backups_dir.join(&entry.filename)).unwrap();
-            assert!(
-                crate::crypto::decrypt_payload(&file, current.backup_key()).is_err(),
-                "{} is still under the backup key",
-                entry.filename
-            );
             crate::restore::replay_point(dir.path(), &entry.id, Some(&current), Some(&earlier))
                 .unwrap_or_else(|error| panic!("{}: {error:?}", entry.filename));
         }

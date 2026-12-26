@@ -373,7 +373,7 @@ mod tests {
     use chrono::Utc;
     use tempfile::TempDir;
 
-    /// Type-3 base plus a diff encrypted under the same chain DEK.
+    /// An encrypted base plus a diff under the same chain DEK.
     fn make_populated_with_diff(
         data_dir: &Path,
         passkey: &str,
@@ -446,7 +446,7 @@ mod tests {
     fn header(backups_dir: &Path, index: &BackupIndex, id: &str) -> WrappedDek {
         let base = index.find_entry(id).unwrap();
         let bytes = std::fs::read(backups_dir.join(&base.filename)).unwrap();
-        decode_base_blob(&bytes).expect("type-3 base").0
+        decode_base_blob(&bytes).expect("an encrypted base").0
     }
 
     #[test]

@@ -1,14 +1,12 @@
 //! On-disk layout for self-describing encrypted base backup files.
 //!
-//! A type-3 base file embeds the chain's wrapped DEK ahead of the payload so the
+//! An encrypted base file embeds the chain's wrapped DEK ahead of the payload so the
 //! data-encryption key travels with the ciphertext, letting the index be rebuilt
 //! from disk alone:
 //!
 //! ```text
 //! MAGIC(4) | format_version(1) | wrapped_dek_len(u16 BE) | wrapped_dek | payload
 //! ```
-//! "type-3" refers to the v3 backup-index schema introduced alongside this header;
-//! files written by earlier schema versions carry no header.
 
 use std::fs::File;
 use std::io::{self, Read as _};
@@ -22,7 +20,7 @@ const MAGIC: [u8; 4] = *b"LBKD";
 const FORMAT_VERSION: u8 = 1;
 const HEADER_PREFIX_LEN: usize = MAGIC.len() + 1 + 2;
 
-/// Prepends the type-3 header carrying `wrapped` to `payload`.
+/// Prepends the header carrying `wrapped` to `payload`.
 pub fn encode_base_blob(wrapped: &WrappedDek, payload: &[u8]) -> Result<Vec<u8>> {
     let dek_len =
         u16::try_from(wrapped.blob.len()).map_err(|_| BackupError::WrappedDekTooLarge {
@@ -37,10 +35,9 @@ pub fn encode_base_blob(wrapped: &WrappedDek, payload: &[u8]) -> Result<Vec<u8>>
     Ok(out)
 }
 
-/// A new encrypted base file, and the key of the chain it starts.
+/// A new encrypted base file, and the wrapped key of the chain it starts.
 pub struct SealedBase {
     pub file: Vec<u8>,
-    pub dek: [u8; 32],
     pub wrapped_dek: WrappedDek,
 }
 
@@ -50,21 +47,17 @@ pub fn seal_base(payload: &[u8], kek: &[u8; 32]) -> Result<SealedBase> {
     let dek = generate_dek();
     let wrapped_dek = wrap_dek(&dek, kek)?;
     let file = encode_base_blob(&wrapped_dek, &encrypt_payload(payload, &dek)?)?;
-    Ok(SealedBase {
-        file,
-        dek,
-        wrapped_dek,
-    })
+    Ok(SealedBase { file, wrapped_dek })
 }
 
-/// Whether `bytes` start as a type-3 base file of this format version does.
+/// Whether `bytes` start as an encrypted base file of this format version does.
 fn starts_with_header(bytes: &[u8]) -> bool {
     bytes
         .strip_prefix(&MAGIC)
         .is_some_and(|rest| rest.first() == Some(&FORMAT_VERSION))
 }
 
-/// Whether the file at `path` starts as a type-3 base file does, and so is encrypted. Reads no more
+/// Whether the file at `path` starts as an encrypted base file does. Reads no more
 /// than that start.
 pub(crate) fn file_has_header(path: &Path) -> io::Result<bool> {
     let mut start = Vec::new();
@@ -74,12 +67,10 @@ pub(crate) fn file_has_header(path: &Path) -> io::Result<bool> {
     Ok(starts_with_header(&start))
 }
 
-/// Splits a type-3 base file into its wrapped DEK and payload slice.
+/// Splits an encrypted base file into its wrapped DEK and payload slice.
 ///
 /// Returns `None` when the magic is absent, the format version is unknown, or the
-/// header is truncated. Callers treat `None` as a headerless (legacy) file and may
-/// also fall back to `None` handling if a matched magic later fails to decrypt,
-/// which keeps the ~2^-32 random-nonce collision non-fatal.
+/// header is truncated: the file is damaged or not an encrypted base.
 pub fn decode_base_blob(bytes: &[u8]) -> Option<(WrappedDek, &[u8])> {
     if bytes.len() < HEADER_PREFIX_LEN || !starts_with_header(bytes) {
         return None;

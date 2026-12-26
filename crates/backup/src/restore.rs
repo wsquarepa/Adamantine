@@ -147,10 +147,8 @@ pub(crate) fn read_backup_file(path: &Path) -> Result<Vec<u8>> {
 }
 
 /// What the encrypted base file `file` of `point`, read from `path`, holds, still compressed, and
-/// the key of its chain: the one in its header, else the one in the index, else `kek` itself, which
-/// 2.0 encrypted files with. A header that `kek` does not open was left by an older build that was
-/// killed after it re-wrapped headers and before its journal, or is damaged; the payload follows it
-/// all the same.
+/// the key of its chain: the one in its header, else, for a header that `kek` does not open, the one
+/// in the index.
 fn open_base(
     point: Point<'_>,
     file: &[u8],
@@ -159,15 +157,23 @@ fn open_base(
 ) -> Result<(Vec<u8>, [u8; 32])> {
     let base = point.base;
     let locked = |source| locked_chain_error(point, kek, source);
-    let (in_header, payload) = match decode_base_blob(file) {
-        Some((wrapped, payload)) => (unwrap_dek(&wrapped, kek).ok(), payload),
-        None => (None, file),
-    };
+    let split = decode_base_blob(file);
+    let in_header = split
+        .as_ref()
+        .and_then(|(wrapped, _)| unwrap_dek(wrapped, kek).ok());
     let dek = match (in_header, &base.wrapped_dek) {
         (Some(dek), _) => dek,
         (None, Some(wrapped)) => unwrap_dek(wrapped, kek).map_err(locked)?,
-        (None, None) => return Ok((decrypt_payload(payload, kek).map_err(locked)?, *kek)),
+        (None, None) => {
+            return Err(BackupError::MissingWrappedDek {
+                id: base.id.clone(),
+            });
+        }
     };
+    let (_, payload) = split.ok_or_else(|| BackupError::DamagedFile {
+        path: path.to_owned(),
+        source: Box::new(BackupError::NoBaseHeader),
+    })?;
     Ok((decrypt_file(payload, &dek, path)?, dek))
 }
 
@@ -1338,49 +1344,6 @@ mod tests {
     }
 
     #[test]
-    fn replay_reads_type2_base_via_index_wrapped_dek() {
-        let dir = tempfile::TempDir::new().unwrap();
-        let data_dir = dir.path();
-        let kek = *key_set(data_dir, "pw").backup_key();
-        let backups_dir = data_dir.join("backups");
-        std::fs::create_dir_all(&backups_dir).unwrap();
-
-        let plaintext = b"type-2 database bytes that must round-trip";
-        let compressed = crate::diff::compress(plaintext).unwrap();
-        let dek = crate::crypto::generate_dek();
-        let payload = crate::crypto::encrypt_payload(&compressed, &dek).unwrap();
-        let id = "20260601T070000.000Z".to_string();
-        let filename = crate::index::backup_filename(&id, &crate::index::BackupFileKind::Base);
-        adamantine_core::crypto::write_atomic(&backups_dir.join(&filename), &payload).unwrap();
-        let wrapped = crate::crypto::wrap_dek(&dek, &kek).unwrap();
-
-        let index = crate::index::BackupIndex {
-            version: crate::index::SCHEMA_VERSION,
-            unusable: Vec::new(),
-            entries: vec![crate::index::BackupEntry {
-                id: id.clone(),
-                entry_type: crate::index::BackupType::Base,
-                filename,
-                base_id: None,
-                plaintext_hash: crate::hash::hash_bytes(plaintext),
-                file_hash: crate::hash::hash_bytes(&payload),
-                plaintext_size: plaintext.len() as u64,
-                stored_size: payload.len() as u64,
-                encrypted: true,
-                created_at: chrono::Utc::now(),
-                wrapped_dek: Some(wrapped),
-                kek_fingerprint: None,
-            }],
-        };
-
-        let restored = replay(&backups_dir, index.point(&id).unwrap(), Some(&kek)).unwrap();
-        assert_eq!(
-            restored, plaintext,
-            "type-2 base must restore via the index wrapped DEK"
-        );
-    }
-
-    #[test]
     fn replay_reads_self_describing_base() {
         let dir = tempfile::TempDir::new().unwrap();
         let data_dir = dir.path();
@@ -1412,7 +1375,7 @@ mod tests {
         let plaintext = replay(&backups_dir, Point::of_base(base), Some(&kek)).unwrap();
         assert!(
             !plaintext.is_empty(),
-            "restored plaintext from a type-3 base must be non-empty"
+            "restored plaintext from an encrypted base must be non-empty"
         );
     }
 
@@ -1458,6 +1421,7 @@ mod tests {
 #[cfg(test)]
 mod archived_tests {
     use crate::crypto::{compute_kek_fingerprint, encrypt_payload, wrap_dek};
+    use crate::format::encode_base_blob;
     use crate::index::{
         BackupEntry, BackupIndex, BackupType, FingerprintField, SCHEMA_VERSION, backup_filename,
         save_index,
@@ -1480,8 +1444,11 @@ mod archived_tests {
         let dek = [7u8; 32];
         let filename = backup_filename(ID, &crate::index::BackupFileKind::Base);
         let path = backups_dir.join(&filename);
-        let intact = encrypt_payload(b"x", &dek).unwrap();
-        let damaged = vec![0; intact.len()];
+        let wrapped = wrap_dek(&dek, archived.backup_key()).unwrap();
+        let payload = encrypt_payload(b"x", &dek).unwrap();
+        let intact = encode_base_blob(&wrapped, &payload).unwrap();
+        let damaged = encode_base_blob(&wrapped, &vec![0; payload.len()]).unwrap();
+        let overwritten = vec![0; intact.len()];
         let known = || FingerprintField::Known(fingerprint.clone());
 
         let needs_known = format!("earlier passkey, with the fingerprint {fingerprint}. Give");
@@ -1495,6 +1462,7 @@ mod archived_tests {
             (known(), &intact, None, needs_known.as_str()),
             (known(), &intact, Some(&other), &wrong),
             (known(), &damaged, Some(&archived), &damage),
+            (known(), &overwritten, Some(&archived), &damage),
             (
                 FingerprintField::Unknown,
                 &intact,
@@ -1524,7 +1492,7 @@ mod archived_tests {
                     stored_size: 0,
                     encrypted: true,
                     created_at: Utc::now(),
-                    wrapped_dek: Some(wrap_dek(&dek, archived.backup_key()).unwrap()),
+                    wrapped_dek: Some(wrapped.clone()),
                     kek_fingerprint: Some(made_with),
                 }],
             };

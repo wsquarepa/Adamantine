@@ -175,8 +175,7 @@ pub enum BackupError {
     )]
     ArchivedPasskeyRefused { target_id: String },
 
-    /// No stored copy of the chain's key opens with the passkey that was tried, or, for a chain
-    /// without one, the base itself does not.
+    /// No stored copy of the chain's key opens with the passkey that was tried.
     #[error("the passkey does not open backup {id}")]
     ChainLocked {
         id: String,
@@ -240,11 +239,15 @@ pub enum BackupError {
     )]
     CiphertextTooShort { expected: usize, actual: usize },
 
+    /// An encrypted base file does not start with the header that holds its chain's key.
+    #[error("the file does not start as an encrypted full backup does")]
+    NoBaseHeader,
+
     /// An unwrapped DEK has the wrong byte length.
     #[error("the key of the backup has {actual} bytes, not 32")]
     UnwrappedDekWrongLength { actual: usize },
 
-    /// A wrapped DEK exceeds the u16 length field used in the type-3 base header.
+    /// A wrapped DEK exceeds the u16 length field of an encrypted base file's header.
     #[error("wrapped DEK too large for base header: {len} bytes exceeds u16::MAX")]
     WrappedDekTooLarge { len: usize },
 
