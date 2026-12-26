@@ -28,7 +28,6 @@ use crate::characters::{
     start_with_greetings,
 };
 use crate::chat::failure::{FrontEnd, ReplyFailure};
-use crate::chat::group_turn::cast_member;
 use crate::chat::turn::{Ask, Storing, Turn, TurnEnd, TurnEvent, run_turn};
 use crate::chat::{
     ChatContext, ChatError, SessionLane, StopHandle, StoreError, TurnOverrides, context_limit,
@@ -700,13 +699,18 @@ fn resolve_speaker(
             name: name.to_owned(),
         });
     }
-    match cast_member(session, db, name)? {
-        Some(member) => Ok(member),
-        None => Err(OneShotError::SpeakerNotInCast {
+    let names = cast_names(session, db)?;
+    let wanted = folded_name(name);
+    session
+        .characters
+        .iter()
+        .zip(&names)
+        .find(|(_, stored)| folded_name(stored) == wanted)
+        .map(|(member, _)| member.id.clone())
+        .ok_or_else(|| OneShotError::SpeakerNotInCast {
             name: name.to_owned(),
-            cast: quoted_or_none(&cast_names(session, db)?),
-        }),
-    }
+            cast: quoted_or_none(&names),
+        })
 }
 
 /// The names of the characters of `session`, in attaching order, as stored.

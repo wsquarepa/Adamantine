@@ -6,7 +6,6 @@ use adamantine_core::group_chat::ActionValueSnapshot;
 use adamantine_core::regex_rules::RegexRule;
 use adamantine_core::session::{Message, Role, Session};
 use adamantine_core::system_block::{GroupCast, SystemBlockInputs};
-use adamantine_core::text::folded_name;
 use adamantine_storage::DbError;
 use adamantine_storage::db::Database;
 use uuid::Uuid;
@@ -26,22 +25,6 @@ pub(crate) struct GroupTurnSettings<'a> {
     pub run_override: Option<&'a str>,
     /// The `[group_chat] nudge_prompt` template; blank sends no nudge.
     pub nudge: &'a str,
-}
-
-/// The member of `session`'s cast whose stored name is `name`, compared in any case, or `None`
-/// when no member has it. Errors when a member's name cannot be read.
-pub(crate) fn cast_member(
-    session: &Session,
-    db: &Database,
-    name: &str,
-) -> Result<Option<CharacterId>, DbError> {
-    let wanted = folded_name(name);
-    for member in &session.characters {
-        if folded_name(&db.load_character_name(&member.id)?) == wanted {
-            return Ok(Some(member.id.clone()));
-        }
-    }
-    Ok(None)
 }
 
 /// The prompt of `speaker`'s turn in the group `session`, whose branch ends where the reply goes:
