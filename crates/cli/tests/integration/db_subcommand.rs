@@ -1057,6 +1057,43 @@ fn the_shell_runs_every_statement_of_a_line() {
 }
 
 #[test]
+fn the_last_statement_of_a_script_runs_without_its_semicolon() {
+    let dir = common::temp_dir();
+    let database = dir.path().join("data.db");
+    let alice = common::seed_persona_db(&database);
+    let script = dir.path().join("script.sql");
+    std::fs::write(&script, "SELECT 'first';\nUPDATE personas SET name = 'X'\n")
+        .expect("write the script");
+
+    let output = run_shell(
+        dir.path(),
+        None,
+        &["--write", "--private"],
+        &format!(
+            ".mode csv\n.headers off\n.write on\n.read {}\nSELECT name\nFROM personas",
+            script.display()
+        ),
+    );
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "first\nX\n",
+        "{output:?}"
+    );
+    let database = Database::open(&database, None).expect("open db");
+    assert_eq!(database.load_persona(&alice).expect("load alice").name, "X");
+
+    std::fs::write(&script, "SELECT 'open;\nSELECT 'later';\n").expect("write the script");
+    for input in [
+        format!(".read {}\n", script.display()),
+        "SELECT 'open;\n".to_owned(),
+    ] {
+        let output = run_shell(dir.path(), None, &["--private"], &input);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("unrecognized token"), "{input}: {stderr}");
+    }
+}
+
+#[test]
 fn a_trigger_is_one_statement_whose_body_waits_for_its_event() {
     const TYPED: &str = "CREATE TRIGGER t AFTER INSERT ON regex_rules BEGIN
   SELECT 1;

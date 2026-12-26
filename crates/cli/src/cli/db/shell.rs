@@ -11,7 +11,7 @@
 //! Only a plaintext directory keeps history on disk: the file is never encrypted, and statements
 //! quote what the database holds.
 
-use std::io::{self, Write};
+use std::io::{self, IsTerminal as _, Write};
 
 use adamantine_core::text::error_chain;
 use adamantine_storage::db::{Database, QueryRows};
@@ -69,7 +69,6 @@ pub fn run(ctx: &mut DbContext, write: bool, private: bool) -> Result<()> {
     }
 
     let mut buffer = String::new();
-    let mut buffer_first_line_starts_with_space = false;
 
     loop {
         let prompt = if buffer.is_empty() {
@@ -80,8 +79,6 @@ pub fn run(ctx: &mut DbContext, write: bool, private: bool) -> Result<()> {
         match editor.readline(prompt) {
             Ok(line) => {
                 if buffer.is_empty() {
-                    buffer_first_line_starts_with_space =
-                        line.chars().next().is_some_and(|c| c == ' ' || c == '\t');
                     let trimmed = line.trim_start();
                     if trimmed.starts_with('.') {
                         match handle_dot_command(&mut state, trimmed) {
@@ -97,23 +94,21 @@ pub fn run(ctx: &mut DbContext, write: bool, private: bool) -> Result<()> {
                 }
                 buffer.push_str(&line);
                 if is_finished(&buffer) {
-                    let stmt = std::mem::take(&mut buffer);
-                    if !buffer_first_line_starts_with_space
-                        && let Err(err) = editor.add_history_entry(stmt.trim_end())
-                    {
-                        tracing::debug!(error = %error_chain(&err), "shell.history.add_failed");
-                    }
-                    if let Err(err) = run_statements(&state, &stmt) {
-                        eprintln!("{err:#}");
-                    }
+                    submit(&state, &mut editor, &std::mem::take(&mut buffer));
                 }
             }
             Err(ReadlineError::Interrupted) => {
                 buffer.clear();
-                buffer_first_line_starts_with_space = false;
                 eprintln!("(interrupted)");
             }
-            Err(ReadlineError::Eof) => break,
+            Err(ReadlineError::Eof) => {
+                if !io::stdin().is_terminal() {
+                    submit(&state, &mut editor, &buffer);
+                } else if !buffer.is_empty() {
+                    eprintln!("(unfinished statement dropped)");
+                }
+                break;
+            }
             Err(err) => {
                 eprintln!("readline error: {err:#}");
                 break;
@@ -127,6 +122,18 @@ pub fn run(ctx: &mut DbContext, write: bool, private: bool) -> Result<()> {
         eprintln!("warning: failed to save shell history: {err}");
     }
     Ok(())
+}
+
+/// Runs the `sql` the user entered, which joins the history unless it starts with a space.
+fn submit(state: &ShellState, editor: &mut DefaultEditor, sql: &str) {
+    if !sql.starts_with([' ', '\t'])
+        && let Err(err) = editor.add_history_entry(sql.trim_end())
+    {
+        tracing::debug!(error = %error_chain(&err), "shell.history.add_failed");
+    }
+    if let Err(err) = run_statements(state, sql) {
+        eprintln!("{err:#}");
+    }
 }
 
 fn handle_dot_command(state: &mut ShellState, line: &str) -> Result<DotCommandOutcome> {
@@ -167,17 +174,8 @@ fn handle_dot_command(state: &mut ShellState, line: &str) -> Result<DotCommandOu
             let path = arg.context(".read requires a file path")?;
             let contents =
                 std::fs::read_to_string(path).with_context(|| format!("failed to read {path}"))?;
-            let mut buffer = String::new();
-            for raw_line in contents.lines() {
-                if !buffer.is_empty() {
-                    buffer.push('\n');
-                }
-                buffer.push_str(raw_line);
-                if is_finished(&buffer) {
-                    let stmt = std::mem::take(&mut buffer);
-                    run_statements(state, &stmt)?;
-                }
-            }
+            // Text that spans lines is stored with the line breaks the app itself writes.
+            run_statements(state, &contents.replace("\r\n", "\n"))?;
             Ok(DotCommandOutcome::Continue)
         }
         ".write" => {

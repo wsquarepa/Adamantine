@@ -230,6 +230,8 @@ admc db import edited.db
 
 `sql` runs one statement, with or without its final `;`. `--format` prints its rows as `table` (the default), `pipe`, `csv` or `json`. Without `--write`, `sql` and `shell` are read-only. With it, `shell` still starts read-only until you type `.write on`.
 
+`shell` runs what you type once its last statement has its `;`, and a trigger once its body is closed with `END;`. At the end of piped input or of a `.read` file the last statement may go without. A statement that fails stops the rest of the same line or file.
+
 `shell` has dot-commands; `.help` lists them. In a plaintext directory it keeps your SQL statements in `<data_dir>/.db_shell_history`, except one that starts with a space; `--private` keeps none. In an encrypted directory statements are kept only until you leave the shell.
 
 Characters and personas are keyed by UUID (`id`); their `name_key` is the trimmed, lowercased `name` that keeps names unique regardless of case, so a manual rename sets both. A deleted character or persona keeps its row and name with `deleted_at` set, and its name can be used again, so leave those rows out as above.
