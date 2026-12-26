@@ -248,7 +248,7 @@ fn parse_import_with_type() {
 fn an_argument_that_is_not_valid_exits_with_2_before_the_data_directory_is_made() {
     let base = common::temp_dir();
     let data = base.path().join("new");
-    let cases: [(&[&str], &[&str]); 4] = [
+    let cases: [(&[&str], &[&str]); 5] = [
         (
             &["import", "--type", "bogus", "file.txt"],
             &["invalid value 'bogus'", "worldbook"],
@@ -265,6 +265,7 @@ fn an_argument_that_is_not_valid_exits_with_2_before_the_data_directory_is_made(
             &["db", "sql", "--write", "--format", "bogus", "SELECT 1;"],
             &["invalid value 'bogus'", "table, pipe, csv, json"],
         ),
+        (&["import"], &["required arguments", "<FILES>"]),
     ];
     for (arguments, expected) in cases {
         let output = plaintext_run(&data)

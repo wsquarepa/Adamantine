@@ -98,10 +98,6 @@ pub fn handle_import_command(
     forced: Option<ObjectKind>,
     db: &Database,
 ) -> Result<()> {
-    if files.is_empty() {
-        anyhow::bail!("No files specified. Usage: admc import <file>...");
-    }
-
     tracing::info!(
         phase = "start",
         file_count = files.len(),

@@ -288,6 +288,7 @@ pub enum Command {
     /// Import characters, world books, personas, system prompts, presets, or macros from files
     Import {
         /// File(s) to import (.json, .png, or .txt)
+        #[arg(required = true)]
         files: Vec<std::path::PathBuf>,
         /// Force content type: character, char, worldbook, wb, book, persona, prompt, system-prompt,
         /// instruct, context, reasoning, sampling, macro
