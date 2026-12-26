@@ -14,6 +14,7 @@ use adamantine_backup::index::{BackupEntry, SCHEMA_VERSION, load_index};
 use adamantine_backup::rekey::{journal_path, prepare_rekey};
 use adamantine_backup::snapshot::create_snapshot;
 use adamantine_core::config::BackupConfig;
+use adamantine_core::crypto::KeySet;
 use adamantine_core::persona::PersonaFile;
 use adamantine_core::text::format_size;
 use adamantine_storage::db::migrations::stamp::{stamp_newer_schema, stamp_older_schema};
@@ -1264,6 +1265,41 @@ fn a_backup_of_a_version_that_cannot_be_opened_is_refused_and_leaves_the_directo
         assert_eq!(String::from_utf8_lossy(&output.stderr), refusal);
         assert_eq!(output.status.code(), Some(code));
         let after = common::files_below(data_dir);
+        assert!(after == before, "{:?}", after.keys());
+    }
+}
+
+/// A directory of 3.x that lost its index: the version that made it still reads the backups.
+#[test]
+fn a_rebuild_beside_a_database_made_before_4_0_0_is_refused_and_leaves_the_directory_as_it_was() {
+    for passkey in [None, Some("right")] {
+        let dir = common::temp_dir();
+        let database = dir.path().join("data.db");
+        let keys = passkey.map(|passkey| common::key_set(dir.path(), passkey));
+        let key = keys.as_ref().map(KeySet::db_key);
+        drop(Database::open(&database, key).unwrap());
+        let connection = rusqlite::Connection::open(&database).unwrap();
+        if let Some(key) = key {
+            connection.execute_batch(&key.key_pragma()).unwrap();
+        }
+        stamp_older_schema(&connection).unwrap();
+        drop(connection);
+        create_snapshot(dir.path(), keys.as_ref(), &BackupConfig::default()).unwrap();
+        std::fs::remove_file(dir.path().join("backups/index.json")).unwrap();
+        let before = common::files_below(dir.path());
+        let options = passkey.map_or(vec!["--no-encrypt"], |passkey| vec!["--passkey", passkey]);
+
+        let output = recover(dir.path(), &options, &["rebuild-index"]);
+
+        assert_eq!(
+            String::from_utf8_lossy(&output.stderr),
+            format!(
+                "the database {} was made by a version before 4.0.0 and cannot be opened\n",
+                database.display()
+            )
+        );
+        assert_eq!(output.status.code(), Some(3));
+        let after = common::files_below(dir.path());
         assert!(after == before, "{:?}", after.keys());
     }
 }

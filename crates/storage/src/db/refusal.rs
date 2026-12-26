@@ -30,15 +30,15 @@ pub(super) fn refuse_unsupported(found: Option<i64>, path: &Path) -> Result<()> 
     }
 }
 
-/// [`refuse_unsupported`] for the database file at `path`, without changing a file or leaving one
-/// behind. Call it before every ordinary open, which creates the files of the write-ahead log, also
-/// when it only reads.
+/// Errors with [`DbError::OlderDatabase`] or [`DbError::SchemaNewer`] when this build does not open the
+/// database file at `path`, without changing a file or leaving one behind. Call it before every
+/// ordinary open, which creates the files of the write-ahead log, also when it only reads.
 ///
 /// Errors as well when `key` does not open the database or the database is damaged: the open that
 /// follows would meet the same error, and closing it would move the log into the file. A database
 /// whose version cannot be read for another reason is not refused: it is missing, another process
 /// has it open and its log with it, or the open that follows first has to undo a transaction.
-pub(super) fn refuse_before_opening(path: &Path, key: Option<&DerivedKey>) -> Result<()> {
+pub fn refuse_before_opening(path: &Path, key: Option<&DerivedKey>) -> Result<()> {
     match connect_without_a_trace(path, key).and_then(|conn| schema_version(&conn)) {
         Ok(found) => refuse_unsupported(found, path),
         Err(error) if error.is_unreadable_database() => Err(error),

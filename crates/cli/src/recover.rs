@@ -16,6 +16,8 @@ use adamantine_backup::rekey::change_is_pending;
 use adamantine_backup::verify::verify_chain_with_index;
 use adamantine_core::crypto::KeySet;
 use adamantine_core::text::{error_chain, format_size};
+use adamantine_storage::DbError;
+use adamantine_storage::db::refuse_before_opening;
 use anyhow::{Context, Result, bail};
 use chrono::{DateTime, Utc};
 use clap::CommandFactory;
@@ -319,6 +321,7 @@ impl Recovery<'_> {
             if !backups_dir.exists() {
                 bail!("backups directory does not exist: {}", backups_dir.display());
             }
+            self.refuse_older_database()?;
             let rebuilt = match rebuild_backup_index(
                 self.data_dir,
                 self.keys,
@@ -360,6 +363,16 @@ impl Recovery<'_> {
             println!("{}", report.summary());
             Ok(())
         })
+    }
+
+    /// Errors for a database made before 4.0.0, whose backups only the version that made it reads. A
+    /// rebuild works beside a database that is missing or cannot be read for another reason.
+    fn refuse_older_database(&self) -> Result<()> {
+        let database = self.data_dir.join("data.db");
+        match refuse_before_opening(&database, self.keys.map(KeySet::db_key)) {
+            Err(older @ DbError::OlderDatabase(_)) => Err(older.into()),
+            _ => Ok(()),
+        }
     }
 
     /// The backup points a restore can choose from, newest first, once a pending passkey change is
