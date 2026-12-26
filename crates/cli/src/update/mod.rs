@@ -2,7 +2,7 @@
 //!
 //! Entry point is [`run`].
 
-pub(crate) mod asset;
+mod asset;
 mod github;
 mod install;
 mod version;

@@ -1,4 +1,4 @@
-//! Release assets as both `admc update` and the legacy migration utility download use them.
+//! The release assets `admc update` installs.
 
 use std::path::Path;
 use std::time::Instant;
@@ -9,26 +9,26 @@ use reqwest::Client;
 
 use super::TARGET;
 
-/// The asset of `release` that holds `program` built for this platform, if the release has one.
-pub(crate) fn release_asset<'a>(release: &'a Release, program: &str) -> Option<&'a Asset> {
-    let expected_name = format!("{program}-{TARGET}{}", std::env::consts::EXE_SUFFIX);
+/// The asset of `release` that holds `admc` built for this platform, if the release has one.
+pub(super) fn release_asset(release: &Release) -> Option<&Asset> {
+    let expected_name = format!("admc-{TARGET}{}", std::env::consts::EXE_SUFFIX);
     release.assets.iter().find(|a| a.name == expected_name)
 }
 
-/// Downloads `asset` and returns its bytes. `what` names it in error messages.
+/// Downloads `asset` and returns its bytes.
 ///
 /// # Errors
 ///
 /// Fails when the request cannot be made or the body cannot be read, and when the server answers
 /// with a status other than success; that error carries the status and the response body.
-pub(crate) async fn download_asset(client: &Client, asset: &Asset, what: &str) -> Result<Vec<u8>> {
+pub(super) async fn download_asset(client: &Client, asset: &Asset) -> Result<Vec<u8>> {
     let start = Instant::now();
     let response = client
         .get(&asset.url)
         .header(reqwest::header::ACCEPT, "application/octet-stream")
         .send()
         .await
-        .with_context(|| format!("failed to download {what}"))?;
+        .context("failed to download binary")?;
     let status = response.status();
     if !status.is_success() {
         let body = response.text().await.unwrap_or_default();
@@ -59,10 +59,10 @@ pub(crate) async fn download_asset(client: &Client, asset: &Asset, what: &str) -
 }
 
 /// Writes `bytes` to `path` and makes the file executable where the platform has such a mode.
-/// `what` names the file in error messages. Errors when the file cannot be written or its mode
-/// cannot be set, which can leave a part of it at `path`.
-pub(crate) fn write_executable(path: &Path, bytes: &[u8], what: &str) -> Result<()> {
-    std::fs::write(path, bytes).with_context(|| format!("failed to write {what}"))?;
+/// Errors when the file cannot be written or its mode cannot be set, which can leave a part of it
+/// at `path`.
+pub(super) fn write_executable(path: &Path, bytes: &[u8]) -> Result<()> {
+    std::fs::write(path, bytes).context("failed to write temporary file")?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -99,7 +99,6 @@ mod tests {
         let bytes = download_asset(
             &adamantine_app::update_check::build_client(None).expect("client"),
             &asset_on(&server),
-            "binary",
         )
         .await
         .expect("the download succeeds");
@@ -118,7 +117,6 @@ mod tests {
         let error = download_asset(
             &adamantine_app::update_check::build_client(None).expect("client"),
             &asset_on(&server),
-            "binary",
         )
         .await
         .expect_err("a 403 fails the download");
@@ -134,11 +132,11 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
 
         let dir = tempfile::tempdir().expect("temp dir");
-        let file = dir.path().join("migrate");
+        let file = dir.path().join("admc");
         std::fs::write(&file, b"old").expect("an existing file");
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o600)).expect("mode");
 
-        write_executable(&file, b"new", "utility").expect("written");
+        write_executable(&file, b"new").expect("written");
 
         assert_eq!(std::fs::read(&file).expect("read"), b"new");
         let mode = std::fs::metadata(&file)
@@ -149,27 +147,23 @@ mod tests {
     }
 
     #[test]
-    fn the_asset_is_picked_by_program_and_platform() {
+    fn the_asset_is_admc_for_this_platform() {
         let release: Release = serde_json::from_value(serde_json::json!({
             "tag_name": "v4.0.0",
             "html_url": "https://example.com/release",
             "target_commitish": "master",
             "body": null,
             "assets": [
-                {"name": format!("migrate-{TARGET}{}", std::env::consts::EXE_SUFFIX), "url": "u1"},
-                {"name": format!("admc-{TARGET}{}", std::env::consts::EXE_SUFFIX), "url": "u2"},
+                {"name": format!("adamantine-{TARGET}{}", std::env::consts::EXE_SUFFIX), "url": "desktop"},
+                {"name": "admc-another-platform", "url": "elsewhere"},
+                {"name": format!("admc-{TARGET}{}", std::env::consts::EXE_SUFFIX), "url": "ours"},
             ],
         }))
         .expect("release parses");
 
         assert_eq!(
-            release_asset(&release, "admc").map(|a| a.url.as_str()),
-            Some("u2")
+            release_asset(&release).map(|a| a.url.as_str()),
+            Some("ours")
         );
-        assert_eq!(
-            release_asset(&release, "migrate").map(|a| a.url.as_str()),
-            Some("u1")
-        );
-        assert!(release_asset(&release, "other").is_none());
     }
 }

@@ -35,7 +35,7 @@ fn is_running_build(
 
 /// Downloads `asset` and puts it in place of the running binary.
 async fn replace_running_binary(client: &reqwest::Client, asset: &Asset) -> Result<()> {
-    let bytes = download_asset(client, asset, "binary").await?;
+    let bytes = download_asset(client, asset).await?;
     let exe_path =
         std::env::current_exe().context("failed to determine current executable path")?;
     replace_binary(&exe_path, &bytes)
@@ -49,7 +49,7 @@ fn replace_binary(exe_path: &Path, bytes: &[u8]) -> Result<()> {
     let tmp_path = with_suffix(exe_path, ".tmp");
     let old_path = with_suffix(exe_path, ".old");
 
-    write_executable(&tmp_path, bytes, "temporary file")?;
+    write_executable(&tmp_path, bytes)?;
 
     if old_path.exists() {
         remove_old_binary(&old_path);
@@ -92,7 +92,7 @@ async fn install(
     already_running: Option<String>,
     installed: String,
 ) -> Result<()> {
-    let asset = release_asset(release, "admc").context(format!(
+    let asset = release_asset(release).context(format!(
         "no asset found for this platform ({TARGET}) in the release"
     ))?;
 
