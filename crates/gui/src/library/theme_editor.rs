@@ -531,7 +531,9 @@ impl LibraryEditor for ThemeEditor {
 
     fn is_dirty(&self, cx: &App) -> bool {
         let edit = self.edit(cx);
-        edit.name != self.start.name || edit.mode != self.start.mode || !edit.colours.is_empty()
+        edit.name != self.start.name.trim()
+            || edit.mode != self.start.mode
+            || !edit.colours.is_empty()
     }
 
     fn save(

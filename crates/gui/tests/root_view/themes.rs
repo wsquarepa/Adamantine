@@ -2450,6 +2450,21 @@ async fn leaving_a_changed_theme_draft_asks_first(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+async fn an_untouched_theme_whose_name_has_spaces_around_it_closes_without_a_question(
+    cx: &mut TestAppContext,
+) {
+    let _data_dir = isolated_data_dir();
+    let theme = json!({ "name": " Ocean ", "mode": "dark" });
+    let (view, mut visual) = open_with_themes(cx, Config::default(), [theme]);
+    edit_theme(&mut visual, " Ocean ");
+
+    click(&mut visual, EDITOR_CANCEL_SELECTOR);
+
+    assert!(!guard_open(&mut visual));
+    assert_eq!(editor_breadcrumb(&view, &visual), None);
+}
+
+#[gpui::test]
 async fn edit_beside_the_appearance_select_opens_the_chosen_theme_or_a_duplicate_and_returns_to_settings(
     cx: &mut TestAppContext,
 ) {
